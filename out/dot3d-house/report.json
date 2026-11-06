@@ -1,0 +1,88 @@
+{
+  "sourceUrl": "https://sketchfab.com/3d-models/dot3d-house-scan-ios-lidar-1-decimation-120799b362d441088b82c96ab58fc94b",
+  "sourceLicense": "CC BY 4.0",
+  "sourceCredit": "DotProduct — Dot3D House Scan (iOS LiDAR, 1% decimation). Full-density capture: 2brhouse-comp.dp.",
+  "sourceWhy": "Caitlin's Sketchfab link (house scan by bybob) is an exterior photogrammetry shell, not a whole-house interior. This Dot3D capture is a downloadable CC BY 4.0 iPhone 15 Pro LiDAR scan of an entire home, with 1,166 posed depth frames.",
+  "sourceId": "dot3d-2br",
+  "sourceRooms": {
+    "note": "Room counts below are what the pipeline drew from the scan."
+  },
+  "pipeline": {
+    "beds": 2,
+    "baths": 1,
+    "internalAreaM2": 113.8,
+    "externalAreaM2": 0,
+    "confidence": 0.96,
+    "dimensionCheck": "pass",
+    "maxWallLengthError": 0,
+    "wallError": 0,
+    "rooms": [
+      {
+        "label": "Sunroom",
+        "categories": [
+          "sunroom"
+        ],
+        "widthM": 4.29,
+        "depthM": 4.3,
+        "areaM2": 18.4,
+        "confidence": 0.96
+      },
+      {
+        "label": "Bed 2",
+        "categories": [
+          "bedroom"
+        ],
+        "widthM": 4.29,
+        "depthM": 3.92,
+        "areaM2": 16.8,
+        "confidence": 0.96
+      },
+      {
+        "label": "Kitchen",
+        "categories": [
+          "kitchen"
+        ],
+        "widthM": 6.3,
+        "depthM": 2.95,
+        "areaM2": 18.6,
+        "confidence": 0.96
+      },
+      {
+        "label": "Living",
+        "categories": [
+          "livingRoom"
+        ],
+        "widthM": 6.3,
+        "depthM": 5.27,
+        "areaM2": 33.2,
+        "confidence": 0.96
+      },
+      {
+        "label": "Bed 1",
+        "categories": [
+          "bedroom"
+        ],
+        "widthM": 3.79,
+        "depthM": 4.85,
+        "areaM2": 18.4,
+        "confidence": 0.96
+      },
+      {
+        "label": "Bath",
+        "categories": [
+          "bathroom"
+        ],
+        "widthM": 3.79,
+        "depthM": 2.22,
+        "areaM2": 8.4,
+        "confidence": 0.96
+      }
+    ]
+  },
+  "missed": [
+    "Room outlines were recovered from a horizontal slice of the posed depth frames (about 1.2–2.0 m above the floor) after the floor plane was levelled. Camera height above that plane is 1.40 m.",
+    "Wall lines were snapped where neighbouring rooms sat within about half a metre, so the sheet uses shared wall centre-lines. Sizes are the measured wall-to-wall distances, rounded to the centimetre. DotProduct described the walk as 1,600 sq ft; the enclosed rooms recovered here total less than that because closets, the porch and glass returns did not close into rooms.",
+    "Door and window positions are the openings implied by the room adjacencies. The scan does not label swing direction. Furniture is the standard symbol for the room type, not objects segmented from the cloud.",
+    "The sunroom is the corner room that matches the embedded capture photo: timber floor, red chairs, and glass on two sides."
+  ]
+}

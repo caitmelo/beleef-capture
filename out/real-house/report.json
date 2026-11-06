@@ -1,0 +1,159 @@
+{
+  "sourceUrl": "https://github.com/m-agour/ResPlan",
+  "sourceLicense": "CC BY 4.0",
+  "sourceId": 3807,
+  "sourceRooms": {
+    "bedrooms": 4,
+    "living": 1,
+    "kitchen": 1,
+    "bathrooms": 4,
+    "balconies": 3,
+    "netAreaM2": 129.3
+  },
+  "pipeline": {
+    "beds": 4,
+    "baths": 4,
+    "internalAreaM2": 129.3,
+    "externalAreaM2": 18.8,
+    "confidence": 0.96,
+    "dimensionCheck": "pass",
+    "maxWallLengthError": 0.007,
+    "wallError": 0.006577765549129992,
+    "rooms": [
+      {
+        "label": "Bed 1",
+        "categories": [
+          "bedroom"
+        ],
+        "widthM": 5.32,
+        "depthM": 3.6,
+        "areaM2": 19.1,
+        "confidence": 0.96
+      },
+      {
+        "label": "Bed 2",
+        "categories": [
+          "bedroom"
+        ],
+        "widthM": 3.52,
+        "depthM": 5.07,
+        "areaM2": 16.4,
+        "confidence": 0.96
+      },
+      {
+        "label": "Bed 3",
+        "categories": [
+          "bedroom"
+        ],
+        "widthM": 3.93,
+        "depthM": 4.93,
+        "areaM2": 15.2,
+        "confidence": 0.96
+      },
+      {
+        "label": "Bed 4",
+        "categories": [
+          "bedroom"
+        ],
+        "widthM": 3.46,
+        "depthM": 4.17,
+        "areaM2": 14,
+        "confidence": 0.96
+      },
+      {
+        "label": "Living",
+        "categories": [
+          "livingRoom"
+        ],
+        "widthM": 8.57,
+        "depthM": 7.39,
+        "areaM2": 35.6,
+        "confidence": 0.96
+      },
+      {
+        "label": "Kitchen",
+        "categories": [
+          "kitchen"
+        ],
+        "widthM": 3.21,
+        "depthM": 3.01,
+        "areaM2": 9.6,
+        "confidence": 0.96
+      },
+      {
+        "label": "Bath",
+        "categories": [
+          "bathroom"
+        ],
+        "widthM": 2.13,
+        "depthM": 4.24,
+        "areaM2": 8.2,
+        "confidence": 0.96
+      },
+      {
+        "label": "Ens",
+        "categories": [
+          "bathroom"
+        ],
+        "widthM": 2.37,
+        "depthM": 1.68,
+        "areaM2": 4,
+        "confidence": 0.96
+      },
+      {
+        "label": "Bath 4",
+        "categories": [
+          "bathroom"
+        ],
+        "widthM": 2.33,
+        "depthM": 1.51,
+        "areaM2": 3.5,
+        "confidence": 0.96
+      },
+      {
+        "label": "Bath 3",
+        "categories": [
+          "bathroom"
+        ],
+        "widthM": 1.62,
+        "depthM": 2.33,
+        "areaM2": 3.6,
+        "confidence": 0.96
+      },
+      {
+        "label": "Balcony",
+        "categories": [
+          "balcony"
+        ],
+        "widthM": 2.37,
+        "depthM": 1.43,
+        "areaM2": 3.4,
+        "confidence": 0.96
+      },
+      {
+        "label": "Balcony",
+        "categories": [
+          "balcony"
+        ],
+        "widthM": 4.52,
+        "depthM": 2.6,
+        "areaM2": 9.2,
+        "confidence": 0.96
+      },
+      {
+        "label": "Balcony",
+        "categories": [
+          "balcony"
+        ],
+        "widthM": 3.91,
+        "depthM": 1.6,
+        "areaM2": 6.3,
+        "confidence": 0.96
+      }
+    ]
+  },
+  "missed": [
+    "Furniture symbols are typical fittings for the room type. ResPlan has no scanned furniture.",
+    "This is a CC BY 4.0 listing plan, not a RoomPlan LiDAR capture. No public CapturedRoom of a whole house was found with a licence that allows reuse."
+  ]
+}

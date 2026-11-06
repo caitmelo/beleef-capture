@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- beleef-sheet furniture-v4 -->
+<svg xmlns="http://www.w3.org/2000/svg" width="420mm" height="297mm" viewBox="0 0 420 297" font-family="Helvetica, Arial, sans-serif">
+<rect width="420" height="297" fill="#fff"/>
+
+
+<g fill="none" stroke="#3a4352" stroke-width="0.7">
+    <rect x="366" y="8" width="36" height="16" rx="1.2"/>
+    <path d="M 374 24 L 371 28 L 380 24"/>
+  </g>
+  
+
+<g data-kind="north" stroke="#3c4654" stroke-width="0.81" stroke-linejoin="round">
+    <polygon points="394,179.64 394,195.48 387.16,200.52" fill="#00b9bc"/>
+    <polygon points="394,179.64 400.84,200.52 394,195.48" fill="#ffffff"/>
+    
+  </g>
+
+
+</svg>

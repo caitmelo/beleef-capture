@@ -1,0 +1,157 @@
+default_platform(:ios)
+
+platform :ios do
+  desc "Build Beleef Capture and upload an internal TestFlight build"
+  lane :beta do
+    setup_ci if ENV["CI"]
+
+    key_id = ENV.fetch("APP_STORE_CONNECT_KEY_ID")
+    issuer_id = ENV.fetch("APP_STORE_CONNECT_ISSUER_ID")
+    key_content = Base64.decode64(ENV.fetch("APP_STORE_CONNECT_KEY_P8_BASE64"))
+    team_id = ENV.fetch("APPLE_TEAM_ID")
+
+    api_key = app_store_connect_api_key(
+      key_id: key_id,
+      issuer_id: issuer_id,
+      key_content: key_content,
+      in_house: false
+    )
+
+    match(
+      type: "appstore",
+      app_identifier: "com.beleef.floorplans.capture",
+      git_url: "https://github.com/#{ENV.fetch("GITHUB_REPOSITORY")}.git",
+      git_branch: "match-certs",
+      git_basic_authorization: ENV["MATCH_GIT_BASIC_AUTHORIZATION"],
+      readonly: false,
+      api_key: api_key
+    )
+
+    upload_url = ENV["BELEEF_UPLOAD_URL"].to_s.strip
+    if !upload_url.empty?
+      sh("plutil", "-replace", "BeleefUploadURL", "-string", upload_url, "BeleefCapture/BeleefCapture/Info.plist")
+    end
+
+    produce(
+      app_identifier: "com.beleef.floorplans.capture",
+      app_name: "Beleef Capture",
+      language: "en-AU",
+      sku: "beleef-capture",
+      skip_itc: false
+    )
+
+    increment_build_number(xcodeproj: "BeleefCapture.xcodeproj")
+    update_code_signing_settings(
+      use_automatic_signing: false,
+      path: "BeleefCapture.xcodeproj",
+      team_id: team_id,
+      code_sign_identity: "Apple Distribution",
+      profile_name: "match AppStore com.beleef.floorplans.capture",
+      targets: ["BeleefCapture"]
+    )
+
+    options = File.read("fastlane/ExportOptions.plist").gsub("YOUR_TEAM_ID", team_id)
+    FileUtils.mkdir_p("build")
+    File.write("build/ExportOptions.plist", options)
+
+    gym(
+      project: "BeleefCapture.xcodeproj",
+      scheme: "BeleefCapture",
+      configuration: "Release",
+      export_method: "app-store",
+      export_options: "build/ExportOptions.plist",
+      output_directory: "build",
+      clean: true
+    )
+
+    upload_to_testflight(
+      api_key: api_key,
+      skip_waiting_for_build_processing: true,
+      distribute_external: false
+    )
+  end
+
+  desc "Archive Beleef Capture for EAS Submit. Does not upload."
+  lane :store do
+    setup_ci if ENV["CI"]
+
+    key_id = ENV["EXPO_ASC_KEY_ID"].to_s.strip
+    key_id = ENV["APP_STORE_CONNECT_KEY_ID"].to_s.strip if key_id.empty?
+    issuer_id = ENV["EXPO_ASC_ISSUER_ID"].to_s.strip
+    issuer_id = ENV["APP_STORE_CONNECT_ISSUER_ID"].to_s.strip if issuer_id.empty?
+    key_path = ENV["EXPO_ASC_API_KEY_PATH"].to_s.strip
+    team_id = ENV["EXPO_APPLE_TEAM_ID"].to_s.strip
+    team_id = ENV["APPLE_TEAM_ID"].to_s.strip if team_id.empty?
+
+    UI.user_error!("Set EXPO_ASC_API_KEY_PATH to the .p8 file. Do not commit that file.") if key_path.empty? || !File.file?(key_path)
+    UI.user_error!("Set EXPO_ASC_KEY_ID") if key_id.empty?
+    UI.user_error!("Set EXPO_ASC_ISSUER_ID") if issuer_id.empty?
+    UI.user_error!("Set EXPO_APPLE_TEAM_ID to the 10-character Team ID") if team_id.empty?
+
+    ENV["APPLE_TEAM_ID"] = team_id
+
+    api_key = app_store_connect_api_key(
+      key_id: key_id,
+      issuer_id: issuer_id,
+      key_filepath: key_path,
+      in_house: false
+    )
+
+    # App Manager can fail here if the bundle id does not exist yet, or if the
+    # Account Holder has not accepted the latest license agreement.
+    # produce cannot create a bundle id with an API key in fastlane 2.241.
+    # The App Store Connect app record is created later by eas submit.
+    bundle_id = "com.beleef.floorplans.capture"
+    existing = Spaceship::ConnectAPI::BundleId.find(bundle_id)
+    if existing
+      UI.success("Bundle id #{bundle_id} is already registered")
+    else
+      Spaceship::ConnectAPI::BundleId.create(
+        name: "Beleef Capture",
+        platform: "IOS",
+        identifier: bundle_id
+      )
+      UI.success("Registered bundle id #{bundle_id}")
+    end
+
+    update_code_signing_settings(
+      use_automatic_signing: true,
+      path: "BeleefCapture.xcodeproj",
+      team_id: team_id,
+      targets: ["BeleefCapture"]
+    )
+
+    build_number = ENV["BUILD_NUMBER"].to_s.strip
+    build_number = Time.now.utc.strftime("%Y%m%d%H%M") if build_number.empty?
+    increment_build_number(
+      build_number: build_number,
+      xcodeproj: "BeleefCapture.xcodeproj"
+    )
+
+    upload_url = ENV["BELEEF_UPLOAD_URL"].to_s.strip
+    unless upload_url.empty?
+      sh("plutil", "-replace", "BeleefUploadURL", "-string", upload_url, "BeleefCapture/BeleefCapture/Info.plist")
+    end
+
+    quoted_key_path = key_path.gsub('"', '\"')
+    auth = "-allowProvisioningUpdates -authenticationKeyPath \"#{quoted_key_path}\" -authenticationKeyID #{key_id} -authenticationKeyIssuerID #{issuer_id}"
+    gym(
+      project: "BeleefCapture.xcodeproj",
+      scheme: "BeleefCapture",
+      configuration: "Release",
+      export_method: "app-store",
+      export_team_id: team_id,
+      xcargs: auth,
+      export_options: {
+        method: "app-store-connect",
+        signingStyle: "automatic",
+        teamID: team_id,
+        uploadSymbols: true,
+        manageAppVersionAndBuildNumber: false
+      },
+      output_directory: "build",
+      output_name: "BeleefCapture.ipa",
+      clean: true
+    )
+  end
+end

@@ -1,0 +1,93 @@
+{
+  "meta": {
+    "addressLine1": "Dot3D sample residence",
+    "addressLine2": "iPhone 15 Pro LiDAR",
+    "agencyName": "Stone",
+    "logoText": "STONE"
+  },
+  "targetInternal": 0,
+  "source": {
+    "url": "https://sketchfab.com/3d-models/dot3d-house-scan-ios-lidar-1-decimation-120799b362d441088b82c96ab58fc94b",
+    "license": "CC BY 4.0",
+    "credit": "DotProduct — Dot3D House Scan (iOS LiDAR, 1% decimation). Full-density capture: 2brhouse-comp.dp.",
+    "why": "Caitlin's Sketchfab link (house scan by bybob) is an exterior photogrammetry shell, not a whole-house interior. This Dot3D capture is a downloadable CC BY 4.0 iPhone 15 Pro LiDAR scan of an entire home, with 1,166 posed depth frames.",
+    "notes": [
+      "Room outlines were recovered from a horizontal slice of the posed depth frames (about 1.2–2.0 m above the floor) after the floor plane was levelled. Camera height above that plane is 1.40 m.",
+      "Wall lines were snapped where neighbouring rooms sat within about half a metre, so the sheet uses shared wall centre-lines. Sizes are the measured wall-to-wall distances, rounded to the centimetre. DotProduct described the walk as 1,600 sq ft; the enclosed rooms recovered here total less than that because closets, the porch and glass returns did not close into rooms.",
+      "Door and window positions are the openings implied by the room adjacencies. The scan does not label swing direction. Furniture is the standard symbol for the room type, not objects segmented from the cloud.",
+      "The sunroom is the corner room that matches the embedded capture photo: timber floor, red chairs, and glass on two sides."
+    ]
+  },
+  "rooms": [
+    {
+      "label": "sunroom",
+      "ring": [
+        { "x": 0.0, "y": 0.0 },
+        { "x": 4.29, "y": 0.0 },
+        { "x": 4.29, "y": 4.3 },
+        { "x": 0.0, "y": 4.3 }
+      ]
+    },
+    {
+      "label": "bedroom",
+      "ring": [
+        { "x": 0.0, "y": 4.3 },
+        { "x": 4.29, "y": 4.3 },
+        { "x": 4.29, "y": 8.22 },
+        { "x": 0.0, "y": 8.22 }
+      ]
+    },
+    {
+      "label": "kitchen",
+      "ring": [
+        { "x": 4.29, "y": 0.0 },
+        { "x": 10.59, "y": 0.0 },
+        { "x": 10.59, "y": 2.95 },
+        { "x": 4.29, "y": 2.95 }
+      ]
+    },
+    {
+      "label": "livingRoom",
+      "ring": [
+        { "x": 4.29, "y": 2.95 },
+        { "x": 10.59, "y": 2.95 },
+        { "x": 10.59, "y": 8.22 },
+        { "x": 4.29, "y": 8.22 }
+      ]
+    },
+    {
+      "label": "bedroom",
+      "ring": [
+        { "x": 10.59, "y": 1.15 },
+        { "x": 14.38, "y": 1.15 },
+        { "x": 14.38, "y": 6.0 },
+        { "x": 10.59, "y": 6.0 }
+      ]
+    },
+    {
+      "label": "bathroom",
+      "ring": [
+        { "x": 10.59, "y": 6.0 },
+        { "x": 14.38, "y": 6.0 },
+        { "x": 14.38, "y": 8.22 },
+        { "x": 10.59, "y": 8.22 }
+      ]
+    }
+  ],
+  "openings": [
+    { "kind": "door", "x": 4.29, "y": 1.5, "width": 0.82 },
+    { "kind": "door", "x": 7.5, "y": 2.95, "width": 1.4 },
+    { "kind": "door", "x": 4.29, "y": 6.3, "width": 0.82 },
+    { "kind": "door", "x": 10.59, "y": 4.4, "width": 0.82 },
+    { "kind": "door", "x": 12.4, "y": 6.0, "width": 0.76 },
+    { "kind": "window", "x": 0.0, "y": 2.1, "width": 1.8 },
+    { "kind": "window", "x": 2.0, "y": 0.0, "width": 2.2 },
+    { "kind": "window", "x": 0.0, "y": 6.3, "width": 1.2 },
+    { "kind": "window", "x": 2.1, "y": 8.22, "width": 1.5 },
+    { "kind": "window", "x": 7.4, "y": 8.22, "width": 1.8 },
+    { "kind": "window", "x": 7.4, "y": 0.0, "width": 1.6 },
+    { "kind": "window", "x": 14.38, "y": 3.6, "width": 1.5 },
+    { "kind": "window", "x": 14.38, "y": 7.1, "width": 0.9 },
+    { "kind": "window", "x": 12.4, "y": 8.22, "width": 0.9 }
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "addressLine1": "42 Willoughby Road",
+  "addressLine2": "Cremorne NSW 2090",
+  "agencyName": "Beleef",
+  "logoText": "Beleef",
+  "capturedAt": "2026-10-12T23:40:00.000Z",
+  "captureMethod": "roomplan-lidar",
+  "deviceModel": "iPhone 16 Pro",
+  "level": "Ground",
+  "trueNorthClockwiseFromPlanUpDeg": 14,
+  "disclaimer": "Indicative only. Dimensions to scanned wall surfaces. Not for construction."
+}

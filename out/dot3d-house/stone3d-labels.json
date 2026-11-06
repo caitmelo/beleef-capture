@@ -1,0 +1,74 @@
+[
+  {
+    "name": "SUNROOM",
+    "x": 2.594,
+    "z": 0.806,
+    "w": 1.988,
+    "d": 0.411,
+    "furnGap": 0.075,
+    "wallScreenGap": 71.03,
+    "labelScreenH": 52.39,
+    "need": 78.58,
+    "clearedWall": false
+  },
+  {
+    "name": "BED 2",
+    "x": 1.669,
+    "z": 7.317,
+    "w": 1.539,
+    "d": 0.434,
+    "furnGap": 0.107,
+    "wallScreenGap": 89.96,
+    "labelScreenH": 55.22,
+    "need": 82.83,
+    "clearedWall": true
+  },
+  {
+    "name": "KITCHEN",
+    "x": 9.44,
+    "z": 1.506,
+    "w": 1.7,
+    "d": 0.413,
+    "furnGap": 0.15,
+    "wallScreenGap": 31.5,
+    "labelScreenH": 52.58,
+    "need": 78.87,
+    "clearedWall": false
+  },
+  {
+    "name": "LIVING",
+    "x": 6.451,
+    "z": 6.456,
+    "w": 1.522,
+    "d": 0.413,
+    "furnGap": 0.478,
+    "wallScreenGap": 139.73,
+    "labelScreenH": 52.58,
+    "need": 78.87,
+    "clearedWall": true
+  },
+  {
+    "name": "BED 1",
+    "x": 12.466,
+    "z": 4.668,
+    "w": 1.553,
+    "d": 0.435,
+    "furnGap": 0.235,
+    "wallScreenGap": 110.21,
+    "labelScreenH": 55.43,
+    "need": 83.15,
+    "clearedWall": true
+  },
+  {
+    "name": "BATH",
+    "x": 12.465,
+    "z": 7.106,
+    "w": 1.551,
+    "d": 0.413,
+    "furnGap": 0.267,
+    "wallScreenGap": 110.21,
+    "labelScreenH": 52.57,
+    "need": 78.85,
+    "clearedWall": true
+  }
+]

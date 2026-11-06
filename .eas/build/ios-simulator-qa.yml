@@ -1,0 +1,12 @@
+build:
+  name: Simulator QA screenshots
+  steps:
+    - eas/checkout
+    - run:
+        name: Screenshot every screen in the iOS Simulator
+        command: bash ios/scripts/simulator-qa.sh
+    - eas/upload_artifact:
+        name: QA screenshots
+        inputs:
+          type: application-archive
+          path: qa-screens.zip

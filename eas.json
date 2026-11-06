@@ -1,0 +1,44 @@
+{
+  "cli": {
+    "version": ">= 16.0.0",
+    "appVersionSource": "local"
+  },
+  "build": {
+    "production": {
+      "distribution": "store",
+      "environment": "production",
+      "env": {
+        "BUILD_NUMBER": "202611061800"
+      },
+      "ios": {
+        "image": "latest",
+        "scheme": "BeleefCapture",
+        "withoutCredentials": true,
+        "config": "ios-production.yml"
+      }
+    },
+    "simulator-qa": {
+      "distribution": "internal",
+      "ios": {
+        "image": "latest",
+        "simulator": true,
+        "withoutCredentials": true,
+        "config": "ios-simulator-qa.yml"
+      }
+    }
+  },
+  "submit": {
+    "production": {
+      "ios": {
+        "ascApiKeyPath": "$EXPO_ASC_API_KEY_PATH",
+        "ascApiKeyId": "9AF4R5V8P5",
+        "ascApiKeyIssuerId": "fe87372c-4137-4e75-be3b-20b722c465a6",
+        "ascAppId": "6827881371",
+        "bundleIdentifier": "com.beleef.floorplans.capture",
+        "language": "en-AU",
+        "sku": "beleef-capture",
+        "appName": "Beleef Capture"
+      }
+    }
+  }
+}

@@ -1,0 +1,4 @@
+Furniture models and the rug texture are CC0 assets from Poly Haven (https://polyhaven.com).
+No attribution is required. Models used: sofa_03, GothicBed_01, WoodenTable_01,
+painted_wooden_chair_02, modern_coffee_table_01, modern_arm_chair_01,
+painted_wooden_nightstand, potted_plant_01, and the floral_jacquard texture.

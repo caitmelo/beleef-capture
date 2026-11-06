@@ -1,0 +1,24 @@
+{
+  "expo": {
+    "name": "Beleef Capture",
+    "owner": "beleef-caitlin",
+    "slug": "beleef-capture",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./ios/BeleefCapture/BeleefCapture/Assets.xcassets/AppIcon.appiconset/AppIcon.png",
+    "ios": {
+      "bundleIdentifier": "com.beleef.floorplans.capture",
+      "buildNumber": "202611061800",
+      "supportsTablet": true,
+      "infoPlist": {
+        "CFBundleDisplayName": "Beleef Capture",
+        "ITSAppUsesNonExemptEncryption": false
+      }
+    },
+    "extra": {
+      "eas": {
+        "projectId": "5def76d9-f0c0-41d0-87de-df1e121d1568"
+      }
+    }
+  }
+}

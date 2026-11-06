@@ -1,0 +1,118 @@
+{
+  "rooms": [
+    {
+      "id": "living",
+      "category": "livingRoom",
+      "x0": 0,
+      "y0": 0,
+      "x1": 7.5,
+      "y1": 4.8,
+      "width": 7.5,
+      "depth": 4.8,
+      "area": 36
+    },
+    {
+      "id": "kitchen",
+      "category": "kitchen",
+      "x0": 7.5,
+      "y0": 0,
+      "x1": 10.8,
+      "y1": 4.8,
+      "width": 3.3,
+      "depth": 4.8,
+      "area": 15.84
+    },
+    {
+      "id": "laundry",
+      "category": "unidentified",
+      "x0": 10.8,
+      "y0": 0,
+      "x1": 13.8,
+      "y1": 2.2,
+      "width": 3,
+      "depth": 2.2,
+      "area": 6.6
+    },
+    {
+      "id": "bath",
+      "category": "bathroom",
+      "x0": 10.8,
+      "y0": 2.2,
+      "x1": 13.8,
+      "y1": 4.8,
+      "width": 3,
+      "depth": 2.6,
+      "area": 7.8
+    },
+    {
+      "id": "hall",
+      "category": "unidentified",
+      "x0": 0,
+      "y0": 4.8,
+      "x1": 13.8,
+      "y1": 6,
+      "width": 13.8,
+      "depth": 1.2,
+      "area": 16.56
+    },
+    {
+      "id": "bed1",
+      "category": "bedroom",
+      "x0": 0,
+      "y0": 6,
+      "x1": 4.8,
+      "y1": 10.5,
+      "width": 4.8,
+      "depth": 4.5,
+      "area": 21.6
+    },
+    {
+      "id": "ensuite",
+      "category": "bathroom",
+      "x0": 4.8,
+      "y0": 6,
+      "x1": 7.5,
+      "y1": 8.2,
+      "width": 2.7,
+      "depth": 2.2,
+      "area": 5.94
+    },
+    {
+      "id": "wir",
+      "category": "unidentified",
+      "x0": 4.8,
+      "y0": 8.2,
+      "x1": 7.5,
+      "y1": 10.5,
+      "width": 2.7,
+      "depth": 2.3,
+      "area": 6.21
+    },
+    {
+      "id": "bed2",
+      "category": "bedroom",
+      "x0": 7.5,
+      "y0": 6,
+      "x1": 10.8,
+      "y1": 10.5,
+      "width": 3.3,
+      "depth": 4.5,
+      "area": 14.85
+    },
+    {
+      "id": "bed3",
+      "category": "bedroom",
+      "x0": 10.8,
+      "y0": 6,
+      "x1": 13.8,
+      "y1": 10.5,
+      "width": 3,
+      "depth": 4.5,
+      "area": 13.5
+    }
+  ],
+  "totalArea": 144.9,
+  "width": 13.8,
+  "depth": 10.5,
+  "fragmentId": "b1eef000-0000-4000-8000-000000000031"
+}

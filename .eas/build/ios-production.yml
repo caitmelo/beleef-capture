@@ -1,0 +1,36 @@
+build:
+  name: Beleef Capture App Store archive
+  steps:
+    - eas/checkout
+    - run:
+        name: Install fastlane
+        working_directory: ios
+        command: |
+          set -euo pipefail
+          gem install bundler --no-document
+          bundle install
+    - run:
+        name: Archive the RoomPlan app
+        working_directory: ios
+        command: |
+          set -euo pipefail
+          if [ -z "${EXPO_ASC_API_KEY_PATH:-}" ]; then
+            if [ -z "${APP_STORE_CONNECT_KEY_P8_BASE64:-}" ]; then
+              echo "Set EXPO_ASC_API_KEY_PATH or APP_STORE_CONNECT_KEY_P8_BASE64. Do not commit the .p8."
+              exit 1
+            fi
+            mkdir -p "$HOME/.appstoreconnect"
+            printf '%s' "$APP_STORE_CONNECT_KEY_P8_BASE64" | base64 -d > "$HOME/.appstoreconnect/AuthKey.p8"
+            chmod 600 "$HOME/.appstoreconnect/AuthKey.p8"
+            export EXPO_ASC_API_KEY_PATH="$HOME/.appstoreconnect/AuthKey.p8"
+            set-env EXPO_ASC_API_KEY_PATH "$HOME/.appstoreconnect/AuthKey.p8"
+          fi
+          export EXPO_ASC_KEY_ID="${EXPO_ASC_KEY_ID:-9AF4R5V8P5}"
+          export EXPO_ASC_ISSUER_ID="${EXPO_ASC_ISSUER_ID:-fe87372c-4137-4e75-be3b-20b722c465a6}"
+          export APPLE_TEAM_ID="${EXPO_APPLE_TEAM_ID:?Set EXPO_APPLE_TEAM_ID to the 10-character Team ID}"
+          bundle exec fastlane ios store
+    - eas/upload_artifact:
+        name: Upload the App Store ipa
+        inputs:
+          type: application-archive
+          path: ios/build/BeleefCapture.ipa
