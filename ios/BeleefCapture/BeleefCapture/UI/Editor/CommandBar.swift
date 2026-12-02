@@ -12,7 +12,7 @@ struct CommandBar: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            TextField("Type a change", text: $text)
+            TextField("Tap anything to edit, or type a change", text: $text)
                 .font(.system(size: 15))
                 .foregroundStyle(Theme.ink)
                 .focused(focused)
@@ -45,6 +45,51 @@ struct CommandBar: View {
             text = ""
             focused.wrappedValue = false
         }
+    }
+}
+
+/// What the type bar shows when it isn't sure: a question, and answers to tap.
+struct HelpCard: View {
+    @ObservedObject var model: EditorModel
+    var help: CommandHelp
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .top, spacing: 8) {
+                Text(help.text)
+                    .font(.system(size: 14))
+                    .foregroundStyle(Theme.ink)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Button { model.help = nil } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(Theme.ink)
+                        .frame(width: 24, height: 24)
+                        .background(Color(white: 0.93), in: Circle())
+                }
+                .accessibilityLabel("Close")
+            }
+            FlowLayout(spacing: 6) {
+                ForEach(help.options) { option in
+                    Button { model.run(option.command) } label: {
+                        Text(option.label)
+                            .font(.system(size: 13))
+                            .foregroundStyle(Theme.ink)
+                            .lineLimit(1)
+                            .padding(.horizontal, 11)
+                            .frame(height: 30)
+                            .background(Color.white, in: Capsule())
+                            .overlay(Capsule().stroke(Theme.ink))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .background(Color.white, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Color(white: 0.88)))
+        .shadow(color: .black.opacity(0.08), radius: 12, y: 4)
     }
 }
 

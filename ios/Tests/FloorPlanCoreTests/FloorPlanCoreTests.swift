@@ -236,4 +236,40 @@ final class CommandParserTests: XCTestCase {
         XCTAssertTrue(f.setRoomExtent(living.id, horizontal: false, to: 3.5))
         XCTAssertEqual(f.area(of: f.rooms.first { $0.id == living.id }!), 5.2 * 3.5, accuracy: 1e-9)
     }
+
+    func testForgivesEverydayWordsAndTypos() {
+        XCTAssertEqual(CommandParser.normalise("add a couple of vehicles in the lounge room"), "add two cars in the living")
+        XCTAssertEqual(CommandParser.parse("add a couple of vehicles in the garge"), .addItems(count: 2, item: "car", room: "garge"))
+        XCTAssertEqual(CommandParser.parse("add 2 chiars in kitchen"), .addItems(count: 2, item: "chair", room: "kitchen"))
+        XCTAssertEqual(CommandParser.parse("put a jacuzzi in the bathroom"), .unknownItem(count: 1, word: "jacuzzi", room: "bath"))
+        XCTAssertEqual(CommandParser.parse("hide furniture"), .toggle(.furniture, on: false))
+        XCTAssertEqual(CommandParser.parse("remove room sizes"), .toggle(.roomSizes, on: false))
+        XCTAssertEqual(CommandParser.parse("remove site plan"), .siteOff)
+        XCTAssertEqual(CommandParser.parse("delete bed 2 door"), .deleteDoor(room: "bed 2"))
+        XCTAssertEqual(CommandParser.distance("chiars", "chairs"), 1)
+        XCTAssertEqual(CommandParser.nearestItems("jacuzzi").count, 3)
+    }
+
+    func testFindsRoomsDespiteTypos() {
+        var f = Floor(name: "Test")
+        f.addWall(from: Point2(0, 0), to: Point2(6, 0))
+        f.addWall(from: Point2(6, 0), to: Point2(6, 6))
+        f.addWall(from: Point2(6, 6), to: Point2(0, 6))
+        f.addWall(from: Point2(0, 6), to: Point2(0, 0))
+        f.addRoom(at: Point2(3, 3), kind: .garage)
+        f.rooms[0].name = "Garage"
+        XCTAssertEqual(CommandParser.findRoom("garge", in: f)?.name, "Garage")
+        XCTAssertEqual(CommandParser.findRoom("the garage", in: f)?.name, "Garage")
+        XCTAssertNil(CommandParser.findRoom("games room", in: f))
+    }
+
+    func testOlderHomesGetSheetDefaults() throws {
+        let data = try JSONEncoder().encode(Project(addressLine1: "1 Test St"))
+        var json = try XCTUnwrap(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        for key in ["orientation", "northStyle", "showDisclaimer"] { json.removeValue(forKey: key) }
+        let old = try JSONDecoder().decode(Project.self, from: JSONSerialization.data(withJSONObject: json))
+        XCTAssertEqual(old.orientation, .landscape)
+        XCTAssertEqual(old.northStyle, .arrow)
+        XCTAssertTrue(old.showDisclaimer)
+    }
 }

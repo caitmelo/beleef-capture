@@ -26,6 +26,8 @@ public enum PlanCommand: Equatable, Sendable {
     case removeItems(item: String, room: String?)
     case walkthrough
     case deleteDoor(room: String)
+    /// "put a jacuzzi in the bathroom": an add command whose item isn't in the catalogue.
+    case unknownItem(count: Int, word: String, room: String)
     case unknown
 }
 
@@ -39,6 +41,25 @@ public enum CommandParser {
     ]
 
     public static let help = "Try: add two cars in the garage · rename Bed 3 to Study · make Living 5.2 m wide"
+
+    /// Shown as tappable examples when a sentence isn't understood.
+    public static let examples = ["add two cars in the garage", "rename Bed 3 to Study", "make Living 5.2 m wide", "hide furniture"]
+
+    /// The sentence shapes the type bar understands, for the on-device rewrite.
+    public static let forms = [
+        "rename <room> to <new name>",
+        "make <room> <number> m wide",
+        "make <room> <number> m deep",
+        "make <room> <number> x <number>",
+        "add <number> <item> in <room>",
+        "remove <item>",
+        "remove <item> from <room>",
+        "delete <room> door",
+        "show furniture", "hide furniture", "show fixtures", "hide fixtures",
+        "show internal size", "hide internal size", "show room sizes", "hide room sizes",
+        "add site plan", "remove site plan",
+        "black and white", "colour", "3d", "undo", "export", "video",
+    ]
 
     /// Things that can be added by typing. `symbol` is the plan symbol; sizes are in metres.
     public struct CatalogueItem: Sendable, Equatable {
@@ -73,7 +94,7 @@ public enum CommandParser {
         "table": "table", "tables": "table", "dining table": "table", "dining tables": "table",
         "desk": "desk", "desks": "desk",
         "chair": "chair", "chairs": "chair",
-        "toilet": "toilet", "toilets": "toilet",
+        "toilet": "toilet", "toilets": "toilet", "loo": "toilet", "wc": "toilet",
         "basin": "basin", "basins": "basin", "sink": "basin", "sinks": "basin", "vanity": "basin", "vanities": "basin",
         "bath": "bath", "baths": "bath", "bathtub": "bath", "bathtubs": "bath",
         "shower": "shower", "showers": "shower",
@@ -84,11 +105,72 @@ public enum CommandParser {
 
     static let numberWords: [String: Int] = ["a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6]
 
-    /// The catalogue key for what was typed ("couches" → "sofa"), if it's something that can be added.
+    /// The catalogue key for what was typed ("couches" → "sofa", "chiars" → "chair"), if it's something
+    /// that can be added. Small typos are forgiven.
     public static func item(_ word: String) -> String? {
         var w = word.trimmingCharacters(in: .whitespaces).lowercased()
         if w.hasPrefix("the ") { w = String(w.dropFirst(4)) }
-        return itemWords[w]
+        if let exact = itemWords[w] { return exact }
+        guard w.count >= 3 else { return nil }
+        var best: (key: String, d: Int)?
+        for (k, v) in itemWords {
+            let d = distance(w, k)
+            if best == nil || d < best!.d || (d == best!.d && v < best!.key) { best = (v, d) }
+        }
+        guard let hit = best, hit.d <= allowance(w) else { return nil }
+        return hit.key
+    }
+
+    /// The three catalogue items closest to a word the app doesn't know, for "Did you mean…".
+    public static func nearestItems(_ word: String, count: Int = 3) -> [String] {
+        var w = word.trimmingCharacters(in: .whitespaces).lowercased()
+        if w.hasSuffix("s") { w = String(w.dropLast()) }
+        return catalogue.keys.sorted { a, b in
+            let da = distance(w, a), db = distance(w, b)
+            return da == db ? a < b : da < db
+        }.prefix(count).map { $0 }
+    }
+
+    /// How many slips a word may have: one, or two for words of five letters or more.
+    static func allowance(_ word: String) -> Int { word.count >= 5 ? 2 : 1 }
+
+    /// Edit distance where swapping two neighbouring letters counts as one slip.
+    public static func distance(_ a: String, _ b: String) -> Int {
+        let x = Array(a), y = Array(b)
+        if x.isEmpty { return y.count }
+        if y.isEmpty { return x.count }
+        var d = [[Int]](repeating: [Int](repeating: 0, count: y.count + 1), count: x.count + 1)
+        for i in 0...x.count { d[i][0] = i }
+        for j in 0...y.count { d[0][j] = j }
+        for i in 1...x.count {
+            for j in 1...y.count {
+                let cost = x[i - 1] == y[j - 1] ? 0 : 1
+                d[i][j] = Swift.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + cost)
+                if i > 1, j > 1, x[i - 1] == y[j - 2], x[i - 2] == y[j - 1] {
+                    d[i][j] = Swift.min(d[i][j], d[i - 2][j - 2] + 1)
+                }
+            }
+        }
+        return d[x.count][y.count]
+    }
+
+    /// Everyday words swapped for the ones the plan uses.
+    static let swaps: [(String, String)] = [
+        (#"\b(?:a\s+)?couple(?:\s+of)?\b"#, "two"), (#"\b(?:a\s+)?pair\s+of\b"#, "two"), (#"\ba\s+few\b"#, "three"),
+        (#"\bvehicles\b"#, "cars"), (#"\bvehicle\b"#, "car"),
+        (#"\blounge\s+room\b"#, "living"), (#"\bliving\s+room\b"#, "living"),
+        (#"\bmaster\s+bedroom\b"#, "master bed"), (#"\bbedroom\s+(\d)\b"#, "bed $1"),
+        (#"\bbathroom\b"#, "bath"), (#"\bensuite\b"#, "ens"), (#"\blaundry\b"#, "l'dry"),
+        (#"\bcouches\b"#, "sofas"), (#"\bcouch\b"#, "sofa"),
+    ]
+
+    /// "a couple of vehicles in the lounge room" → "two cars in the living".
+    public static func normalise(_ text: String) -> String {
+        var out = text.lowercased()
+        for (pattern, replacement) in swaps {
+            out = out.replacingOccurrences(of: pattern, with: replacement, options: .regularExpression)
+        }
+        return out
     }
 
     private static let unit = #"(?:m|mm|metres?|meters?)?"#
@@ -96,7 +178,7 @@ public enum CommandParser {
     public static func parse(_ raw: String) -> PlanCommand {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return .unknown }
-        let low = text.lowercased()
+        let low = normalise(text)
 
         if let g = match(#"^(?:rename|call|change|name)\s+(.+?)\s+(?:to|as)\s+(.+)$"#, text) {
             return .rename(room: g[0], to: g[1].trimmingCharacters(in: .whitespaces))
@@ -108,15 +190,6 @@ public enum CommandParser {
         if let g = match(#"^(?:make|set)\s+(.+?)\s+(?:to\s+)?([\d.,]+)\s*\#(unit)\s+(wide|width|long|length|deep|depth)$"#, low),
            let v = metres(g[1]) {
             return g[2].hasPrefix("wid") ? .setWidth(room: g[0], metres: v) : .setDepth(room: g[0], metres: v)
-        }
-        if let g = match(#"^(?:add|put|place)\s+(?:(a|an|one|two|three|four|five|six|\d+)\s+)?(.+?)\s+(?:in|into|to)\s+(?:the\s+)?(.+)$"#, low),
-           let key = item(g[1]) {
-            let count = g[0].isEmpty ? 1 : (numberWords[g[0]] ?? Int(g[0]) ?? 1)
-            return .addItems(count: min(max(count, 1), 20), item: key, room: g[2])
-        }
-        if let g = match(#"^(?:remove|delete|take out)\s+(?:all\s+)?(?:the\s+)?(.+?)(?:\s+(?:from|in)\s+(?:the\s+)?(.+))?$"#, low),
-           let key = item(g[0]) {
-            return .removeItems(item: key, room: g[1].isEmpty ? nil : g[1])
         }
         if match(#"^(?:add|show|turn on)\s+(?:a\s+|the\s+)?site(?:\s+plan)?$"#, low) != nil { return .siteOn }
         if match(#"^(?:remove|hide|turn off)\s+(?:the\s+)?site(?:\s+plan)?$"#, low) != nil { return .siteOff }
@@ -131,12 +204,22 @@ public enum CommandParser {
             }
             return .toggle(what, on: on)
         }
+        if let g = match(#"^(?:add|put|place)\s+(?:(a|an|one|two|three|four|five|six|\d+)\s+)?(.+?)\s+(?:in|into|to)\s+(?:the\s+)?(.+)$"#, low),
+           !g[1].contains("site") {
+            let count = min(max(g[0].isEmpty ? 1 : (numberWords[g[0]] ?? Int(g[0]) ?? 1), 1), 20)
+            if let key = item(g[1]) { return .addItems(count: count, item: key, room: g[2]) }
+            return .unknownItem(count: count, word: g[1], room: g[2])
+        }
+        if let g = match(#"^(?:delete|remove)\s+(?:the\s+)?(.+?)\s+door$"#, low) { return .deleteDoor(room: g[0]) }
+        if let g = match(#"^(?:remove|delete|take out)\s+(?:all\s+)?(?:the\s+)?(.+?)(?:\s+(?:from|in)\s+(?:the\s+)?(.+))?$"#, low),
+           let key = item(g[0]) {
+            return .removeItems(item: key, room: g[1].isEmpty ? nil : g[1])
+        }
         if match(#"^(black and white|b&w|bw|mono|monochrome)"#, low) != nil { return .template(.mono) }
         if match(#"^colou?r"#, low) != nil { return .template(.colour) }
         if low.hasPrefix("3d") { return .template(.iso3D) }
         if low.hasPrefix("undo") { return .undo }
         if match(#"^(export|pdf|png|share)"#, low) != nil { return .export }
-        if let g = match(#"^(?:delete|remove)\s+(?:the\s+)?(.+?)\s+door$"#, low) { return .deleteDoor(room: g[0]) }
         if low.contains("site") { return .site }
         if match(#"(walk|video|tour)"#, low) != nil { return .walkthrough }
         return .unknown
@@ -149,17 +232,43 @@ public enum CommandParser {
         return v >= 100 ? v / 1000 : v
     }
 
-    /// Finds a room by what the user called it: exact name, then the start of a name, then anywhere in one.
+    /// Finds a room by what the user called it: exact name, the start of a name, anywhere in one, its
+    /// type, and finally a near miss ("garge" → Garage). Tries the words as typed, then everyday
+    /// words swapped for plan ones ("lounge room" → Living).
     public static func findRoom(_ query: String, in floor: Floor) -> Room? {
-        var q = query.trimmingCharacters(in: .whitespaces).lowercased()
-        if q.hasPrefix("the ") { q = String(q.dropFirst(4)) }
-        if q.hasSuffix(" room") { q = String(q.dropLast(5)) }
-        guard !q.isEmpty else { return nil }
-        let rooms = floor.rooms
-        return rooms.first { $0.name.lowercased() == q }
-            ?? rooms.first { $0.name.lowercased().hasPrefix(q) }
-            ?? rooms.first { $0.name.lowercased().contains(q) }
-            ?? rooms.first { $0.kind.title.lowercased() == q }
+        let raw = query.trimmingCharacters(in: .whitespaces).lowercased()
+        var tried: [String] = []
+        for candidate in [raw, normalise(raw)] {
+            var q = candidate
+            if q.hasPrefix("the ") { q = String(q.dropFirst(4)) }
+            if q.hasSuffix(" room") { q = String(q.dropLast(5)) }
+            q = q.trimmingCharacters(in: .whitespaces)
+            guard !q.isEmpty, !tried.contains(q) else { continue }
+            tried.append(q)
+            let rooms = floor.rooms
+            if let exact = rooms.first(where: { $0.name.lowercased() == q }) { return exact }
+            if q.count >= 3 {
+                if let starts = rooms.first(where: { $0.name.lowercased().hasPrefix(q) }) { return starts }
+                if let inside = rooms.first(where: { $0.name.lowercased().contains(q) }) { return inside }
+            }
+            if let byType = rooms.first(where: { $0.kind.title.lowercased() == q || $0.kind.planLabel.lowercased() == q }) {
+                return byType
+            }
+            // "l'dry" for a room called Laundry, "living" for one called Lounge. Not for numbered rooms.
+            let numbered = q.contains(where: { $0.isNumber })
+            if !numbered, let kind = PlanNames.kind(forName: q), let byKind = rooms.first(where: { $0.kind == kind }) {
+                return byKind
+            }
+        }
+        // Near misses.
+        var best: (room: Room, d: Int)?
+        for q in tried where q.count >= 3 {
+            for room in floor.rooms where !room.name.isEmpty {
+                let d = distance(q, room.name.lowercased())
+                if d <= allowance(q), best == nil || d < best!.d { best = (room, d) }
+            }
+        }
+        return best?.room
     }
 
     private static func match(_ pattern: String, _ text: String) -> [String]? {

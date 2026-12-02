@@ -25,7 +25,7 @@ private struct EditorContent: View {
     @FocusState private var commandFocused: Bool
 
     enum Sheet: String, Identifiable {
-        case details, site, siteSatellite, sitePhoto, model3D, export, icons
+        case details, site, siteSatellite, sitePhoto, model3D, export, icons, branding
         var id: String { rawValue }
     }
 
@@ -45,46 +45,47 @@ private struct EditorContent: View {
                 }
             }
             .ignoresSafeArea(edges: .bottom)
-            .overlay(alignment: .topLeading) { menuAnchors }
 
-            // One stack at the bottom, so its pieces can never sit on top of each other:
-            // hint or suggestions, then the internal size, then the type bar.
+            // One stack under the plan. Whatever is being edited shows here, in place of the type bar,
+            // so nothing ever opens on top of the drawing.
             VStack(spacing: 8) {
                 if model.tool != .select {
-                    // Drawing a wall or a measurement, from the More menu.
+                    // Drawing a wall or a measurement.
                     HStack(spacing: 10) {
                         Text(model.tool.hint).font(.footnote).lineLimit(2)
                         Button("Done") { model.tool = .select }.font(.footnote.weight(.semibold))
                     }
                     .padding(.horizontal, 14).padding(.vertical, 8)
                     .background(.regularMaterial, in: Capsule())
-                } else if commandFocused && command.isEmpty {
-                    SuggestionChips(text: $command)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .transition(.opacity)
-                } else if !model.hasEdited && !commandFocused {
-                    // How-to, until the first change.
-                    Text("Tap anything to edit it, or type below")
-                        .font(.footnote)
-                        .lineLimit(1)
-                        .padding(.horizontal, 14).padding(.vertical, 7)
-                        .background(Theme.paper, in: Capsule())
-                        .overlay(Capsule().stroke(Theme.line))
+                } else if let panel = model.panel {
+                    EditPanel(model: model, panel: panel) { destination in
+                        switch destination {
+                        case .fixtures: sheet = .icons
+                        case .site: sheet = .site
+                        case .logo: sheet = .branding
+                        case .model3D: sheet = .model3D
+                        }
+                    }
+                } else {
+                    if let help = model.help {
+                        HelpCard(model: model, help: help)
+                    } else if commandFocused && command.isEmpty {
+                        SuggestionChips(text: $command)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    if model.project.showInternalSize && model.help == nil {
+                        Text(model.project.internalSizeText)
+                            .font(.system(size: 13, weight: .semibold).monospacedDigit())
+                            .foregroundStyle(Theme.ink)
+                            .lineLimit(1)
+                            .frame(maxWidth: .infinity, alignment: .trailing)
+                            .padding(.trailing, 6)
+                    }
+                    CommandBar(model: model, text: $command, focused: $commandFocused)
                 }
-                if model.project.showInternalSize {
-                    Text(model.project.internalSizeText)
-                        .font(.system(size: 13, weight: .semibold).monospacedDigit())
-                        .foregroundStyle(Theme.ink)
-                        .lineLimit(1)
-                        .frame(maxWidth: .infinity, alignment: .trailing)
-                        .padding(.trailing, 6)
-                        .accessibilityLabel(model.project.internalSizeText)
-                }
-                CommandBar(model: model, text: $command, focused: $commandFocused)
             }
             .padding(.horizontal, 12)
             .padding(.bottom, 8)
-            .animation(.easeInOut(duration: 0.15), value: commandFocused && command.isEmpty)
         }
         // Messages sit at the top of the plan, never over the bottom stack.
         .overlay(alignment: .top) {
@@ -118,6 +119,7 @@ private struct EditorContent: View {
             case .sitePhoto: SitePlanScreen(model: model, initial: .photo)
             case .model3D: ModelScreen(model: model)
             case .export: ExportScreen(model: model)
+            case .branding: SettingsView().environmentObject(model.store)
             case .icons:
                 IconPicker { symbol in
                     if let p = model.addPoint, let anchor = model.popoverAnchor {
@@ -156,32 +158,6 @@ private struct EditorContent: View {
         .onDisappear { model.saveNow() }
     }
 
-    /// Invisible points the edit menus hang from, placed where you tapped.
-    @ViewBuilder private var menuAnchors: some View {
-        let at = model.popoverAnchor ?? .zero
-        Color.clear
-            .frame(width: 2, height: 2)
-            .popover(isPresented: Binding(get: { model.showPopover }, set: { if !$0 { model.closePopover() } }),
-                     attachmentAnchor: .point(.center), arrowEdge: .top) {
-                EditPopover(model: model)
-                    .presentationCompactAdaptation(.popover)
-            }
-            .position(x: at.x, y: at.y)
-        Color.clear
-            .frame(width: 2, height: 2)
-            .popover(isPresented: $model.showAddMenu, attachmentAnchor: .point(.center), arrowEdge: .top) {
-                AddMenu(model: model, anchor: at) {
-                    model.showAddMenu = false
-                    Task { @MainActor in
-                        try? await Task.sleep(nanoseconds: 350_000_000)
-                        sheet = .icons
-                    }
-                }
-                .presentationCompactAdaptation(.popover)
-            }
-            .position(x: at.x, y: at.y)
-    }
-
     private var scanFiles: [URL] {
         [ProjectStore.scanURL(model.project.id), ProjectStore.modelURL(model.project.id)]
             .filter { FileManager.default.fileExists(atPath: $0.path) }
@@ -190,7 +166,7 @@ private struct EditorContent: View {
     /// 2D colour, 2D black & white, or the 3D model, right under the top bar.
     private var templatePicker: some View {
         Picker("Template", selection: Binding(get: { model.project.template }, set: { t in
-            model.closePopover()
+            model.closePanel()
             model.editProject { $0.template = t }
         })) {
             ForEach(PlanTemplate.allCases) { Text($0.title).tag($0) }
@@ -220,6 +196,19 @@ private struct EditorContent: View {
                 if model.project.floors.count > 1 {
                     Button("Delete this level", systemImage: "trash", role: .destructive) { confirmDeleteFloor = true }
                 }
+                Divider()
+                Button("Address", systemImage: "textformat") { sheet = .details }
+                Toggle(isOn: Binding(get: { model.project.showFixtures }, set: { v in model.editProject { $0.showFixtures = v } })) {
+                    Label("Fixtures", systemImage: "toilet")
+                }
+                Toggle(isOn: Binding(get: { model.project.showFurniture }, set: { v in model.editProject { $0.showFurniture = v } })) {
+                    Label("Furniture", systemImage: "bed.double")
+                }
+                Button("Fit plan to screen", systemImage: "arrow.up.left.and.arrow.down.right") { model.fitRequest += 1 }
+                if model.store.hasScan(model.project.id) {
+                    ShareLink(items: scanFiles) { Label("Share scan file", systemImage: "square.and.arrow.up.on.square") }
+                    Button("Rebuild from scan", systemImage: "arrow.clockwise") { confirmRebuild = true }
+                }
             } label: {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(model.project.title).font(.system(size: 16, weight: .semibold)).lineLimit(1)
@@ -238,33 +227,9 @@ private struct EditorContent: View {
             Button { model.redo() } label: { Image(systemName: "arrow.uturn.forward").frame(width: 36, height: 40) }
                 .disabled(!model.canRedo).accessibilityLabel("Redo")
 
-            Menu {
-                Button("Draw a wall", systemImage: "line.diagonal") { model.closePopover(); model.tool = .wall }
-                Button("Measure", systemImage: "ruler") { model.closePopover(); model.tool = .measure }
-                Button("Site plan", systemImage: "map") { sheet = .site }
-                Button("3D and walk-through", systemImage: "cube") { sheet = .model3D }
-                Button("Export", systemImage: "square.and.arrow.up") { sheet = .export }
-                Divider()
-                Button(model.project.showInternalSize ? "Hide internal size" : "Show internal size", systemImage: "square.dashed") {
-                    model.editProject { $0.showInternalSize.toggle() }
-                }
-                Button("Reset label positions", systemImage: "arrow.uturn.backward.square") { model.resetLabelPositions() }
-                Divider()
-                Button("Address and branding", systemImage: "textformat") { sheet = .details }
-                Toggle(isOn: Binding(get: { model.project.showFixtures }, set: { v in model.editProject { $0.showFixtures = v } })) {
-                    Label("Fixtures", systemImage: "toilet")
-                }
-                Toggle(isOn: Binding(get: { model.project.showFurniture }, set: { v in model.editProject { $0.showFurniture = v } })) {
-                    Label("Furniture", systemImage: "bed.double")
-                }
-                Divider()
-                Button("Fit plan to screen", systemImage: "arrow.up.left.and.arrow.down.right") { model.fitRequest += 1 }
-                if model.store.hasScan(model.project.id) {
-                    ShareLink(items: scanFiles) { Label("Share scan file", systemImage: "square.and.arrow.up.on.square") }
-                }
-                if model.store.hasScan(model.project.id) {
-                    Button("Rebuild from scan", systemImage: "arrow.clockwise") { confirmRebuild = true }
-                }
+            Button {
+                commandFocused = false
+                model.toggleMore()
             } label: {
                 Image(systemName: "ellipsis.circle").font(.system(size: 20)).frame(width: 40, height: 40)
             }

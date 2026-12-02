@@ -23,6 +23,13 @@ final class ProjectStore: ObservableObject {
         didSet { UserDefaults.standard.set(defaultTemplateRaw, forKey: "defaultTemplate") }
     }
 
+    /// The disclaimer new plans start with: the wording, and whether it is printed.
+    @Published var defaultDisclaimer = UserDefaults.standard.string(forKey: "defaultDisclaimer") ?? Project.defaultDisclaimer {
+        didSet { UserDefaults.standard.set(defaultDisclaimer, forKey: "defaultDisclaimer") }
+    }
+    @Published var defaultShowDisclaimer = (UserDefaults.standard.object(forKey: "defaultShowDisclaimer") as? Bool) ?? true {
+        didSet { UserDefaults.standard.set(defaultShowDisclaimer, forKey: "defaultShowDisclaimer") }
+    }
     /// The agency logo, uploaded once in Settings and used on every plan.
     @Published private(set) var logo: UIImage? = UIImage(contentsOfFile: ProjectStore.logoURL.path)
     /// Where the logo goes on new plans.
@@ -154,8 +161,10 @@ final class ProjectStore: ObservableObject {
             planUpBearing: built.planUpBearing,
             template: PlanTemplate(rawValue: defaultTemplateRaw) ?? .colour,
             agencyName: agencyName,
-            accentHex: accentHex
+            accentHex: accentHex,
+            disclaimer: defaultDisclaimer
         )
+        project.showDisclaimer = defaultShowDisclaimer
         project.createdAt = Date()
         try? scanJSON.write(to: Self.scanURL(project.id), options: .atomic)
         if let usdz { try? usdz.write(to: Self.modelURL(project.id), options: .atomic) }
@@ -166,14 +175,16 @@ final class ProjectStore: ObservableObject {
 
     /// A blank plan for drawing by hand.
     func createBlank(addressLine1: String, addressLine2: String) -> Project {
-        let project = Project(
+        var project = Project(
             addressLine1: addressLine1,
             addressLine2: addressLine2,
             floors: [Floor(name: Floor.defaultName(level: 0))],
             template: PlanTemplate(rawValue: defaultTemplateRaw) ?? .colour,
             agencyName: agencyName,
-            accentHex: accentHex
+            accentHex: accentHex,
+            disclaimer: defaultDisclaimer
         )
+        project.showDisclaimer = defaultShowDisclaimer
         save(project)
         return project
     }

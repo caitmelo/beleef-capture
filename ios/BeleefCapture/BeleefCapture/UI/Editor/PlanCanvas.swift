@@ -106,7 +106,7 @@ final class PlanCanvasView: UIView, UIGestureRecognizerDelegate {
             return
         }
         // Leave room above for a message, and below for the tallest state of the bottom stack:
-        // two rows of suggestions, the internal size line and the type bar.
+        // the edit panel, or two rows of suggestions, the internal size line and the type bar.
         let rect = bounds.inset(by: UIEdgeInsets(top: 52, left: 10, bottom: 236, right: 10))
         viewport = PlanViewport.fit(min: b.min, max: b.max, in: rect, margin: 30)
         setNeedsDisplay()
@@ -332,12 +332,7 @@ final class PlanCanvasView: UIView, UIGestureRecognizerDelegate {
     @objc private func onTap(_ g: UITapGestureRecognizer) {
         guard let model else { return }
         let p = viewport.plan(g.location(in: self))
-        if model.showPopover || model.showAddMenu {
-            model.closePopover()
-            model.showAddMenu = false
-            setNeedsDisplay()
-            return
-        }
+        let wasOpen = model.panel != nil
         guard model.tool == .select else { return }
         let floor = model.floor
         let target: (PlanSelection, Point2)?
@@ -359,10 +354,11 @@ final class PlanCanvasView: UIView, UIGestureRecognizerDelegate {
         } else {
             target = nil
         }
-        if case let (sel, at)? = target {
+        if case let (sel, at)? = target, !(wasOpen && isRoomBackground(sel, p, floor)) {
             model.openPopover(for: sel, at: viewport.screen(at))
         } else {
-            model.selection = nil
+            // An empty spot closes the panel.
+            model.closePanel()
         }
         setNeedsDisplay()
     }
@@ -373,6 +369,12 @@ final class PlanCanvasView: UIView, UIGestureRecognizerDelegate {
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         model.openAddMenu(at: viewport.plan(loc), screen: loc)
         setNeedsDisplay()
+    }
+
+    /// A tap on a room's floor rather than on its name. With a panel open, that just closes it.
+    private func isRoomBackground(_ sel: PlanSelection, _ p: Point2, _ floor: Floor) -> Bool {
+        guard case .room = sel else { return false }
+        return hitRoomLabel(p, floor) == nil
     }
 
     /// Where a room's name is drawn, in plan metres.

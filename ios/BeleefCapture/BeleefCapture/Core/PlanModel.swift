@@ -365,6 +365,27 @@ public struct LogoPlacement: Codable, Hashable, Sendable {
     }
 }
 
+/// The exported sheet is A3, either way up.
+public enum SheetOrientation: String, Codable, CaseIterable, Identifiable, Sendable {
+    case landscape, portrait
+    public var id: String { rawValue }
+    public var title: String { self == .landscape ? "Landscape" : "Portrait" }
+}
+
+/// How north is drawn on the sheet.
+public enum NorthStyle: String, Codable, CaseIterable, Identifiable, Sendable {
+    case arrow, circle, line, none
+    public var id: String { rawValue }
+    public var title: String {
+        switch self {
+        case .arrow: return "Arrow"
+        case .circle: return "Circle"
+        case .line: return "Line"
+        case .none: return "None"
+        }
+    }
+}
+
 public struct Project: Codable, Hashable, Identifiable, Sendable {
     public var id: UUID
     public var addressLine1: String
@@ -390,6 +411,11 @@ public struct Project: Codable, Hashable, Identifiable, Sendable {
     public var logo: LogoPlacement?
     /// "Internal Size : 112 m² (approx.)" in the bottom right of the plan and the sheet.
     public var showInternalSize: Bool
+    /// A3 landscape or portrait.
+    public var orientation: SheetOrientation
+    public var northStyle: NorthStyle
+    /// The disclaimer strip along the bottom of the sheet.
+    public var showDisclaimer: Bool
 
     public init(id: UUID = UUID(), addressLine1: String = "", addressLine2: String = "",
                 floors: [Floor] = [], site: SitePlan = SitePlan(), planUpBearing: Double? = nil,
@@ -412,11 +438,15 @@ public struct Project: Codable, Hashable, Identifiable, Sendable {
         self.showFurniture = true
         self.logo = nil
         self.showInternalSize = true
+        self.orientation = .landscape
+        self.northStyle = .arrow
+        self.showDisclaimer = true
     }
 
     enum CodingKeys: String, CodingKey {
         case id, addressLine1, addressLine2, createdAt, updatedAt, floors, site, planUpBearing, template
         case agencyName, accentHex, disclaimer, calibrationScale, showFixtures, showFurniture, logo, showInternalSize
+        case orientation, northStyle, showDisclaimer
     }
 
     /// Reads homes saved by earlier versions, which lack the newer settings.
@@ -439,6 +469,9 @@ public struct Project: Codable, Hashable, Identifiable, Sendable {
         showFurniture = try c.decodeIfPresent(Bool.self, forKey: .showFurniture) ?? true
         logo = try c.decodeIfPresent(LogoPlacement.self, forKey: .logo)
         showInternalSize = try c.decodeIfPresent(Bool.self, forKey: .showInternalSize) ?? true
+        orientation = try c.decodeIfPresent(SheetOrientation.self, forKey: .orientation) ?? .landscape
+        northStyle = try c.decodeIfPresent(NorthStyle.self, forKey: .northStyle) ?? .arrow
+        showDisclaimer = try c.decodeIfPresent(Bool.self, forKey: .showDisclaimer) ?? true
     }
 
     /// The line printed in the bottom right, e.g. "Internal Size : 112 m² (approx.)".
@@ -452,8 +485,9 @@ public struct Project: Codable, Hashable, Identifiable, Sendable {
     }
 
     public static let defaultDisclaimer =
-        "This plan is for marketing purposes and is a guide only. Dimensions are measured to scanned wall surfaces "
-        + "and are approximate. Interested parties should make and rely on their own enquiries."
+        "PLEASE NOTE: These Floorplan + Site Plans have been generated for marketing purposes and are to be used as a "
+        + "guide only. While all care is taken, no guarantee can be given in respect of accuracy; sizes and dimensions "
+        + "are approximate, actual may vary."
 
     public var title: String {
         addressLine1.isEmpty ? "Untitled home" : addressLine1

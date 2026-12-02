@@ -1,3 +1,4 @@
+import PhotosUI
 import SwiftUI
 
 struct ExportScreen: View {
@@ -34,15 +35,21 @@ struct ExportScreen: View {
     private func pickSite(_ choice: SiteChoice) {
         switch choice {
         case .none:
+            wantsPhoto = false
             includeSite = false
             model.editProject { $0.site.showOnPlan = false }
         case .satellite, .photo:
             let wanted: SiteSource = choice == .satellite ? .satellite : .photo
             if hasSite, model.project.site.source == wanted {
+                wantsPhoto = false
                 includeSite = true
                 model.editProject { $0.site.showOnPlan = true }
+            } else if choice == .photo {
+                // No drone photo yet: the "Choose a drone photo" button appears under the picker.
+                wantsPhoto = true
             } else {
-                // Nothing of that kind yet: set it up first.
+                // No satellite image yet: fetch and line it up first.
+                wantsPhoto = false
                 siteSetup = choice
             }
         }
@@ -52,47 +59,23 @@ struct ExportScreen: View {
     private var hasSite: Bool { model.siteImage != nil && model.project.site.source != .none }
     private var logo: UIImage? { model.store.logo }
 
+    @State private var logoItem: PhotosPickerItem?
+    @State private var wantsPhoto = false
+    @State private var disclaimerText = ""
+    @FocusState private var disclaimerFocused: Bool
+
+    private var pageSize: CGSize { SheetRenderer.page(model.project) }
+
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: 14) {
                     Picker("Template", selection: $template) {
                         ForEach(PlanTemplate.allCases) { Text($0.title).tag($0) }
                     }
                     .pickerStyle(.segmented)
 
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Site plan").font(.subheadline.weight(.semibold))
-                        Picker("Site plan", selection: Binding(get: { siteChoice }, set: { pickSite($0) })) {
-                            ForEach(SiteChoice.allCases) { Text($0.title).tag($0) }
-                        }
-                        .pickerStyle(.segmented)
-                    }
-
-                    Toggle("Show internal size", isOn: Binding(get: { model.project.showInternalSize }, set: { v in
-                        model.editProject { $0.showInternalSize = v }
-                        render()
-                    }))
-                    .tint(Theme.ink)
-
                     sheetPreview
-
-                    if logo != nil {
-                        HStack(spacing: 10) {
-                            Image(systemName: "photo").foregroundStyle(Theme.muted)
-                            Slider(value: Binding(get: { placement.width }, set: { placement.width = $0 }),
-                                   in: 0.06...0.3, onEditingChanged: { editing in if !editing { saveLogo() } })
-                                .tint(Theme.ink)
-                            Button("Reset") {
-                                placement = model.store.logoPlacement
-                                model.editProject { $0.logo = nil }
-                                render()
-                            }
-                            .font(.subheadline)
-                        }
-                        Text("Drag the logo to move it on this plan. Change the default in Settings.")
-                            .font(.footnote).foregroundStyle(Theme.muted)
-                    }
 
                     HStack(spacing: 12) {
                         if let pdfURL {
@@ -106,28 +89,125 @@ struct ExportScreen: View {
                     }
                     .disabled(working)
 
-                    WalkthroughVideoSection(model: model)
-
-                    VStack(alignment: .leading, spacing: 6) {
-                        LabeledContent("Internal", value: MeasureFormat.area(model.project.internalArea))
-                        LabeledContent("External", value: MeasureFormat.area(model.project.externalArea))
-                        if model.project.garageArea > 0.05 {
-                            LabeledContent("Garage", value: MeasureFormat.area(model.project.garageArea))
+                    card("Orientation") {
+                        Picker("Orientation", selection: Binding(get: { model.project.orientation }, set: { o in
+                            model.editProject { $0.orientation = o }
+                            render()
+                        })) {
+                            ForEach(SheetOrientation.allCases) { Text($0.title).tag($0) }
                         }
-                        LabeledContent("Total", value: MeasureFormat.area(model.project.totalArea))
+                        .pickerStyle(.segmented)
                     }
-                    .font(.subheadline)
+
+                    card("North symbol") {
+                        Picker("North symbol", selection: Binding(get: { model.project.northStyle }, set: { n in
+                            model.editProject { $0.northStyle = n }
+                            render()
+                        })) {
+                            ForEach(NorthStyle.allCases) { Text($0.title).tag($0) }
+                        }
+                        .pickerStyle(.segmented)
+                        if model.project.northStyle != .none {
+                            HStack(spacing: 10) {
+                                Text("Direction").font(.footnote).foregroundStyle(Theme.muted)
+                                Slider(value: Binding(get: { northDegrees }, set: { setNorth($0) }), in: -180...180, step: 1,
+                                       onEditingChanged: { editing in if !editing { render() } })
+                                Text("\(Int(northDegrees))°").font(.footnote.monospacedDigit()).frame(width: 44, alignment: .trailing)
+                            }
+                            Text(model.project.planUpBearing == nil
+                                 ? "No compass reading on this plan. Slide to point north."
+                                 : "Set from the phone's compass during the scan. Adjust if needed.")
+                                .font(.caption).foregroundStyle(Theme.muted)
+                        }
+                    }
+
+                    card("Site plan") {
+                        Picker("Site plan", selection: Binding(get: { wantsPhoto ? .photo : siteChoice }, set: { pickSite($0) })) {
+                            ForEach(SiteChoice.allCases) { Text($0.title).tag($0) }
+                        }
+                        .pickerStyle(.segmented)
+                        if wantsPhoto || siteChoice == .photo {
+                            Button {
+                                siteSetup = .photo
+                            } label: {
+                                Text(model.project.site.source == .photo && hasSite ? "Change drone photo" : "Choose a drone photo")
+                            }
+                            .buttonStyle(PrimaryButton())
+                        }
+                    }
+
+                    card("Logo") {
+                        if logo != nil {
+                            Picker("Corner", selection: Binding(get: { nearestCorner(placement) }, set: { c in
+                                placement = .corner(c, width: placement.width)
+                                saveLogo()
+                            })) {
+                                ForEach(LogoPlacement.Corner.allCases) { Text($0.title).tag($0) }
+                            }
+                            .pickerStyle(.segmented)
+                            HStack(spacing: 10) {
+                                Text("Size").font(.footnote).foregroundStyle(Theme.muted)
+                                Slider(value: Binding(get: { placement.width }, set: { placement.width = $0 }),
+                                       in: 0.06...0.3, onEditingChanged: { editing in if !editing { saveLogo() } })
+                            }
+                            Text("Drag the logo on the preview to move it on this plan.")
+                                .font(.caption).foregroundStyle(Theme.muted)
+                        }
+                        PhotosPicker(selection: $logoItem, matching: .images) {
+                            Text(logo == nil ? "Upload logo" : "Change logo").frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.bordered)
+                    }
+
+                    Group {
+                    card("Internal size") {
+                        Toggle(model.project.internalSizeText, isOn: Binding(get: { model.project.showInternalSize }, set: { v in
+                            model.editProject { $0.showInternalSize = v }
+                            render()
+                        }))
+                        .font(.subheadline)
+                    }
+
+                    card("Disclaimer") {
+                        Toggle("Disclaimer along the bottom", isOn: Binding(get: { model.project.showDisclaimer }, set: { v in
+                            model.editProject { $0.showDisclaimer = v }
+                            model.store.defaultShowDisclaimer = v
+                            render()
+                        }))
+                        .font(.subheadline)
+                        if model.project.showDisclaimer {
+                            TextField("Disclaimer", text: $disclaimerText, axis: .vertical)
+                                .font(.footnote)
+                                .lineLimit(3...8)
+                                .focused($disclaimerFocused)
+                                .padding(10)
+                                .background(Theme.paper, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            Text("Write your own, or keep this one. It's saved for every new plan.")
+                                .font(.caption).foregroundStyle(Theme.muted)
+                        }
+                    }
+
+                    WalkthroughVideoSection(model: model)
+                    }
                 }
-                .padding(20)
+                .padding(16)
+                .tint(Theme.ink)
             }
             .background(Theme.paper)
             .navigationTitle("Export")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { commitDisclaimer(); dismiss() } }
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button("Done") { disclaimerFocused = false }
+                }
+            }
             .onAppear {
                 template = model.project.template
                 includeSite = model.project.site.showOnPlan
                 placement = model.project.logo ?? model.store.logoPlacement
+                disclaimerText = model.project.disclaimer
                 render()
             }
             .onChange(of: template) { _, t in
@@ -135,8 +215,22 @@ struct ExportScreen: View {
                 render()
             }
             .onChange(of: includeSite) { _, _ in render() }
+            .onChange(of: disclaimerFocused) { _, focused in if !focused { commitDisclaimer() } }
+            .onChange(of: logoItem) { _, item in
+                guard let item else { return }
+                Task {
+                    if let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data) {
+                        await MainActor.run {
+                            model.store.setLogo(image)
+                            render()
+                        }
+                    }
+                    await MainActor.run { logoItem = nil }
+                }
+            }
             .sheet(item: $siteSetup, onDismiss: {
                 includeSite = hasSite && model.project.site.showOnPlan
+                wantsPhoto = false
                 render()
             }) { choice in
                 SitePlanScreen(model: model, initial: choice == .photo ? .photo : .satellite)
@@ -144,17 +238,61 @@ struct ExportScreen: View {
         }
     }
 
+    /// A titled white card.
+    private func card<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(title).font(.system(size: 15, weight: .semibold))
+            content()
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .cardStyle()
+    }
+
+    /// The slider's value: which way north points on the page, −180…180°, 0 = up.
+    private var northDegrees: Double {
+        let up = model.project.planUpBearing ?? 0
+        // North is drawn turned anticlockwise by the bearing of "page up".
+        var d = -up.truncatingRemainder(dividingBy: 360)
+        if d > 180 { d -= 360 }
+        if d < -180 { d += 360 }
+        return d
+    }
+
+    private func setNorth(_ degrees: Double) {
+        var up = (-degrees).truncatingRemainder(dividingBy: 360)
+        if up < 0 { up += 360 }
+        model.setQuietly { $0.planUpBearing = up }
+    }
+
+    private func commitDisclaimer() {
+        let text = disclaimerText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard text != model.project.disclaimer else { return }
+        model.editProject { $0.disclaimer = text }
+        model.store.defaultDisclaimer = text
+        render()
+    }
+
+    private func nearestCorner(_ p: LogoPlacement) -> LogoPlacement.Corner {
+        switch (p.x < 0.5, p.y < 0.5) {
+        case (true, true): return .topLeft
+        case (false, true): return .topRight
+        case (true, false): return .bottomLeft
+        case (false, false): return .bottomRight
+        }
+    }
+
     /// The sheet, drawn without the logo, with the logo laid on top so it can be dragged live.
     private var sheetPreview: some View {
         GeometryReader { geo in
-            let scale = geo.size.width / SheetRenderer.pageSize.width
+            let scale = geo.size.width / pageSize.width
             ZStack(alignment: .topLeading) {
                 Color.white
                 if let preview {
                     Image(uiImage: preview).resizable().frame(width: geo.size.width, height: geo.size.height)
                 }
                 if let logo {
-                    let rect = SheetRenderer.logoRect(logo, placement, clearOf: SheetRenderer.internalSizeRect(model.project))
+                    let rect = SheetRenderer.logoRect(logo, placement, for: model.project)
                     Image(uiImage: logo)
                         .resizable()
                         .frame(width: rect.width * scale, height: rect.height * scale)
@@ -177,7 +315,7 @@ struct ExportScreen: View {
                 if working { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity) }
             }
         }
-        .aspectRatio(SheetRenderer.pageSize.width / SheetRenderer.pageSize.height, contentMode: .fit)
+        .aspectRatio(pageSize.width / pageSize.height, contentMode: .fit)
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Theme.line))
         .shadow(color: .black.opacity(0.06), radius: 10, y: 4)

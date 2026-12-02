@@ -45,7 +45,7 @@ struct SitePlanScreen: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) { Button("Save") { save() }.bold() }
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { save() }.bold() }
             }
             .onAppear {
                 site = model.project.site
@@ -77,7 +77,7 @@ struct SitePlanScreen: View {
 
                 Button { loadSatellite() } label: {
                     sourceRow("globe.asia.australia", "Satellite image",
-                              model.project.addressLine1.isEmpty ? "Add the address first (More → Address and branding)."
+                              model.project.addressLine1.isEmpty ? "Add the address first (tap the home's name, then Address)."
                               : "Apple Maps imagery for \(model.project.addressLine1), to scale.")
                 }
                 .buttonStyle(.plain)

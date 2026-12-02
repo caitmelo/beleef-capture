@@ -35,6 +35,23 @@ enum EditorRequest: Equatable {
     case export, site, siteSatellite, sitePhoto, model3D
 }
 
+/// What the type bar says when it needs help: a line of text and things to tap.
+struct CommandHelp: Equatable {
+    struct Option: Equatable, Identifiable {
+        var label: String
+        var command: String
+        var id: String { label + "|" + command }
+    }
+    var text: String
+    var options: [Option]
+}
+
+/// What the edit panel under the plan is showing.
+enum EditorPanel: Equatable {
+    case room(UUID), wall(UUID), opening(UUID), icon(UUID), label(UUID), dimension(UUID), vertex(UUID)
+    case add, more
+}
+
 /// Things you can add from the press-and-hold menu.
 enum AddKind {
     case roomName, text, door, window, fixture(String)
@@ -58,6 +75,10 @@ final class EditorModel: ObservableObject {
     /// The press-and-hold menu: where it points, and the plan point it adds at.
     @Published var addPoint: Point2?
     @Published var showAddMenu = false
+    /// The ⋯ panel.
+    @Published var showMore = false
+    /// The type bar's "did you mean" card.
+    @Published var help: CommandHelp?
     @Published var toast: String?
     @Published private(set) var canUndo = false
     /// Set by the first change, so the how-to hint can go away.
@@ -236,10 +257,42 @@ final class EditorModel: ObservableObject {
 
     // MARK: Menus
 
+    /// The one edit panel, under the plan. Nothing ever opens over the plan itself.
+    var panel: EditorPanel? {
+        if showMore { return .more }
+        if showAddMenu { return .add }
+        guard showPopover, let selection else { return nil }
+        switch selection {
+        case .room(let id): return .room(id)
+        case .wall(let id): return .wall(id)
+        case .opening(let id): return .opening(id)
+        case .icon(let id): return .icon(id)
+        case .label(let id): return .label(id)
+        case .dimension(let id): return .dimension(id)
+        case .vertex(let id): return .vertex(id)
+        }
+    }
+
+    func closePanel() {
+        showMore = false
+        showAddMenu = false
+        showPopover = false
+        selection = nil
+    }
+
+    func toggleMore() {
+        let open = !showMore
+        closePanel()
+        help = nil
+        showMore = open
+    }
+
     func openPopover(for selection: PlanSelection, at point: CGPoint) {
         self.selection = selection
         popoverAnchor = point
         showAddMenu = false
+        showMore = false
+        help = nil
         showPopover = true
     }
 
@@ -251,6 +304,8 @@ final class EditorModel: ObservableObject {
     func openAddMenu(at plan: Point2, screen: CGPoint) {
         selection = nil
         showPopover = false
+        showMore = false
+        help = nil
         addPoint = plan
         popoverAnchor = screen
         showAddMenu = true
@@ -322,8 +377,28 @@ final class EditorModel: ObservableObject {
     /// Carries out what was typed. Returns true when it was understood, so the field can clear.
     @discardableResult
     func run(_ text: String) -> Bool {
+        help = nil
+        closePanel()
         let command = CommandParser.parse(text)
-        let noRoom: (String) -> Bool = { name in self.show("No room called \"\(name)\" on this level."); return false }
+        // A room that isn't there: ask which one, and re-run the same sentence with the answer.
+        var remake: (String) -> String = { _ in text }
+        let noRoom: (String) -> Bool = { name in
+            let rooms = self.floor.rooms.filter { !$0.name.isEmpty }.prefix(10)
+            self.help = CommandHelp(text: "There's no room called \"\(name)\". Which room?",
+                                    options: rooms.map { CommandHelp.Option(label: $0.name, command: remake($0.name)) })
+            return true
+        }
+        let number: (Double) -> String = { PlanText.trim2($0) }
+        switch command {
+        case .rename(_, let newName): remake = { "rename \($0) to \(newName)" }
+        case .setWidth(_, let m): remake = { "make \($0) \(number(m)) m wide" }
+        case .setDepth(_, let m): remake = { "make \($0) \(number(m)) m deep" }
+        case .setSize(_, let w, let d): remake = { "make \($0) \(number(w)) x \(number(d))" }
+        case .addItems(let count, let key, _): remake = { "add \(count) \(key) in \($0)" }
+        case .removeItems(let key, _): remake = { "remove \(key) from \($0)" }
+        case .deleteDoor: remake = { "delete \($0) door" }
+        default: break
+        }
         switch command {
         case .rename(let name, let newName):
             guard let room = CommandParser.findRoom(name, in: floor) else { return noRoom(name) }
@@ -387,7 +462,7 @@ final class EditorModel: ObservableObject {
             guard placed > 0 else { undoDiscard(); show("Couldn't fit that in \(room.name)."); return false }
             show("Added \(placed) \(placed == 1 ? item.singular : item.plural) to \(room.name). Drag to place \(placed == 1 ? "it" : "them").")
         case .removeItems(let key, let name):
-            guard let item = CommandParser.catalogue[key] else { show(CommandParser.help); return false }
+            guard let item = CommandParser.catalogue[key] else { help = genericHelp; return true }
             var roomID: UUID?
             if let name {
                 guard let room = CommandParser.findRoom(name, in: floor) else { return noRoom(name) }
@@ -404,11 +479,38 @@ final class EditorModel: ObservableObject {
             edit { ok = $0.deleteDoor(in: room.id) }
             if !ok { undoDiscard(); show("\(room.name) has no door on its walls."); return false }
             show("\(room.name) door deleted.")
+        case .unknownItem(let count, let word, let room):
+            let near = CommandParser.nearestItems(word)
+            help = CommandHelp(text: "I don't know \"\(word)\". Did you mean:", options: near.compactMap { key in
+                guard let item = CommandParser.catalogue[key] else { return nil }
+                return CommandHelp.Option(label: item.singular.prefix(1).uppercased() + item.singular.dropFirst(),
+                                          command: "add \(count) \(key) in \(room)")
+            })
         case .unknown:
-            show(CommandParser.help)
-            return false
+            askForHelp(text)
         }
         return true
+    }
+
+    private var genericHelp: CommandHelp {
+        CommandHelp(text: "I didn't understand that. You can type things like:",
+                    options: CommandParser.examples.map { CommandHelp.Option(label: $0, command: $0) })
+    }
+
+    /// Nothing matched. On iPhones with Apple's on-device model, ask it to reword the sentence into
+    /// something the type bar knows, and offer that to tap. It is never run without the tap.
+    private func askForHelp(_ text: String) {
+        let rooms = floor.rooms.map(\.name).filter { !$0.isEmpty }
+        guard CommandAI.isAvailable else { help = genericHelp; return }
+        show("Thinking…")
+        Task { @MainActor in
+            if let suggestion = await CommandAI.rewrite(text, rooms: rooms) {
+                self.help = CommandHelp(text: "Did you mean:", options: [CommandHelp.Option(label: suggestion, command: suggestion)])
+            } else {
+                self.help = self.genericHelp
+            }
+            if self.toast == "Thinking…" { self.toast = nil }
+        }
     }
 
     /// Sets a room's width (across the page) and depth (down it) in one undo step. The far walls move
@@ -443,6 +545,35 @@ final class EditorModel: ObservableObject {
     func resetLabelPositions() {
         editProject { p in for i in p.floors.indices { p.floors[i].resetLabelPositions() } }
         show("Room names back in their best spots.")
+    }
+
+    /// Saves a room's name and size together, as one undo step.
+    func saveRoom(_ id: UUID, name: String, width: Double?, depth: Double?) {
+        guard let room = floor.rooms.first(where: { $0.id == id }) else { return }
+        let before = project
+        let n = name.trimmingCharacters(in: .whitespaces)
+        var ok = true
+        edit { f in
+            if !n.isEmpty, let i = f.rooms.firstIndex(where: { $0.id == id }), f.rooms[i].name != n {
+                f.rooms[i].name = n
+                if let kind = PlanNames.kind(forName: n) { f.rooms[i].kind = kind }
+            }
+            if let width { ok = f.setRoomExtent(id, horizontal: true, to: width) && ok }
+            if let depth { ok = f.setRoomExtent(id, horizontal: false, to: depth) && ok }
+        }
+        if !ok {
+            undoDiscardTo(before)
+            show("Couldn't resize \(room.name). Tap one of its walls and type the length instead.")
+            return
+        }
+        if project == before { undoDiscard() } else { show("Saved.") }
+        closePanel()
+    }
+
+    /// Changes the project without an undo step, for text typed a letter at a time.
+    func setQuietly(_ change: (inout Project) -> Void) {
+        change(&project)
+        scheduleSave()
     }
 
     func deleteSelection() {

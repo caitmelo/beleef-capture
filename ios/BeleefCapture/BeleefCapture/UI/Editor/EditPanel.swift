@@ -1,0 +1,390 @@
+import SwiftUI
+import UIKit
+
+/// The one edit panel. It sits under the plan, in place of the type bar, so nothing ever opens on
+/// top of the drawing. Tap something on the plan and its controls appear here.
+struct EditPanel: View {
+    @ObservedObject var model: EditorModel
+    var panel: EditorPanel
+    /// Opens the fixture picker, the site plan, branding or the 3D screen.
+    var open: (Destination) -> Void
+
+    enum Destination { case fixtures, site, logo, model3D }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text(title.uppercased())
+                    .font(.system(size: 13, weight: .semibold))
+                    .kerning(0.4)
+                    .foregroundStyle(Theme.muted)
+                Spacer()
+                Button("Done") {
+                    hideKeyboard()
+                    model.closePanel()
+                }
+                .font(.system(size: 15, weight: .semibold))
+            }
+            content
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .background(Color.white, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Color(white: 0.88)))
+        .shadow(color: .black.opacity(0.08), radius: 12, y: 4)
+        .foregroundStyle(Theme.ink)
+        .tint(Theme.ink)
+        // Tap a field and type over what's there.
+        .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidBeginEditingNotification)) { note in
+            guard let field = note.object as? UITextField else { return }
+            DispatchQueue.main.async { field.selectAll(nil) }
+        }
+    }
+
+    private var title: String {
+        switch panel {
+        case .room: return "Room"
+        case .wall: return "Wall"
+        case .opening(let id):
+            return model.floor.openings.first { $0.id == id }?.kind.title ?? "Door"
+        case .icon(let id):
+            let symbol = model.floor.icons.first { $0.id == id }?.symbol ?? ""
+            return FixtureSymbols.item(symbol)?.title ?? "Fixture"
+        case .label: return "Text"
+        case .dimension: return "Measurement"
+        case .vertex: return "Corner"
+        case .add: return "Add here"
+        case .more: return "More"
+        }
+    }
+
+    @ViewBuilder private var content: some View {
+        switch panel {
+        case .room(let id): RoomPanel(model: model, id: id).id(id)
+        case .wall(let id): WallPanel(model: model, id: id).id(id)
+        case .opening(let id): openingChips(id)
+        case .icon(let id): iconChips(id)
+        case .label(let id): LabelPanel(model: model, id: id).id(id)
+        case .dimension, .vertex:
+            FlowLayout(spacing: 8) { PanelChip(title: "Delete", destructive: true) { model.deleteSelection() } }
+        case .add: addChips
+        case .more: moreChips
+        }
+    }
+
+    // MARK: Door and window
+
+    @ViewBuilder private func openingChips(_ id: UUID) -> some View {
+        if let o = model.floor.openings.first(where: { $0.id == id }) {
+            FlowLayout(spacing: 8) {
+                if o.kind == .door || o.kind == .doubleDoor {
+                    PanelChip(title: "Flip swing") { updateOpening(id) { $0.flipSide.toggle() } }
+                    PanelChip(title: "Swap hinge") { updateOpening(id) { $0.hingeAtEnd.toggle() } }
+                }
+                if o.kind != .window {
+                    PanelChip(title: o.kind == .slidingDoor ? "Hinged" : "Sliding") {
+                        updateOpening(id) { $0.kind = $0.kind == .slidingDoor ? .door : .slidingDoor }
+                    }
+                }
+                PanelChip(title: "Delete", destructive: true) { model.deleteSelection() }
+            }
+        }
+    }
+
+    private func updateOpening(_ id: UUID, _ change: @escaping (inout Opening) -> Void) {
+        model.edit { f in
+            guard let i = f.openings.firstIndex(where: { $0.id == id }) else { return }
+            change(&f.openings[i])
+        }
+    }
+
+    // MARK: Fixtures and furniture
+
+    @ViewBuilder private func iconChips(_ id: UUID) -> some View {
+        if let icon = model.floor.icons.first(where: { $0.id == id }) {
+            FlowLayout(spacing: 8) {
+                PanelChip(title: "Rotate") { updateIcon(id) { $0.rotation += .pi / 2 } }
+                PanelChip(title: "Bigger") { updateIcon(id) { $0.width *= 1.1; $0.depth *= 1.1 } }
+                PanelChip(title: "Smaller") { updateIcon(id) { $0.width *= 0.9; $0.depth *= 0.9 } }
+                PanelChip(title: "Duplicate") {
+                    var copy = icon
+                    copy.id = UUID()
+                    copy.position = icon.position + Point2(0.4, 0.4)
+                    model.edit { $0.icons.append(copy) }
+                    model.selection = .icon(copy.id)
+                }
+                PanelChip(title: "Delete", destructive: true) { model.deleteSelection() }
+            }
+        }
+    }
+
+    private func updateIcon(_ id: UUID, _ change: @escaping (inout PlacedIcon) -> Void) {
+        model.edit { f in if let i = f.icons.firstIndex(where: { $0.id == id }) { change(&f.icons[i]) } }
+    }
+
+    // MARK: Press and hold, and More
+
+    private var addChips: some View {
+        FlowLayout(spacing: 8) {
+            PanelChip(title: "Room name") { add(.roomName) }
+            PanelChip(title: "Text") { add(.text) }
+            PanelChip(title: "Fixture") { model.showAddMenu = false; open(.fixtures) }
+            PanelChip(title: "Door") { add(.door) }
+            PanelChip(title: "Window") { add(.window) }
+        }
+    }
+
+    private func add(_ kind: AddKind) {
+        guard let p = model.addPoint else { return }
+        model.add(kind, at: p, anchor: model.popoverAnchor ?? .zero)
+    }
+
+    private var moreChips: some View {
+        FlowLayout(spacing: 8) {
+            PanelChip(title: "Site plan") { model.closePanel(); open(.site) }
+            PanelChip(title: "Logo") { model.closePanel(); open(.logo) }
+            PanelChip(title: "3D walk-through") { model.closePanel(); open(.model3D) }
+            PanelChip(title: "Draw wall") { model.closePanel(); model.tool = .wall }
+            PanelChip(title: "Measure") { model.closePanel(); model.tool = .measure }
+            PanelChip(title: "Reset labels") { model.closePanel(); model.resetLabelPositions() }
+        }
+    }
+
+    private func hideKeyboard() {
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+    }
+}
+
+/// A rounded button in the edit panel.
+struct PanelChip: View {
+    var title: String
+    var destructive = false
+    var action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 14))
+                .foregroundStyle(destructive ? Color(red: 0.70, green: 0.15, blue: 0.12) : Theme.ink)
+                .lineLimit(1)
+                .padding(.horizontal, 14)
+                .frame(height: 36)
+                .background(Color.white, in: Capsule())
+                .overlay(Capsule().stroke(Color(white: 0.87)))
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// A small labelled text field in the edit panel.
+private struct PanelField: View {
+    var label: String
+    @Binding var text: String
+    var decimal = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(label).font(.system(size: 11)).foregroundStyle(Theme.muted)
+            TextField(label, text: $text)
+                .font(.system(size: 16, weight: .semibold).monospacedDigit())
+                .keyboardType(decimal ? .decimalPad : .default)
+                .autocorrectionDisabled()
+                .submitLabel(.done)
+                .padding(.horizontal, 10)
+                .frame(height: 40)
+                .background(Color.white, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Color(white: 0.87)))
+        }
+    }
+}
+
+private struct SaveButton: View {
+    var action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            Text("Save")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 20)
+                .frame(height: 36)
+                .background(Theme.ink, in: Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+// MARK: Room
+
+/// Name, width and depth on one row; Save applies them together.
+private struct RoomPanel: View {
+    @ObservedObject var model: EditorModel
+    let id: UUID
+    @State private var name = ""
+    @State private var width = ""
+    @State private var depth = ""
+    @State private var widthWas = ""
+    @State private var depthWas = ""
+
+    var body: some View {
+        if let room = model.floor.rooms.first(where: { $0.id == id }) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .bottom, spacing: 8) {
+                    PanelField(label: "Name", text: $name).frame(maxWidth: .infinity)
+                    PanelField(label: "Width m", text: $width, decimal: true).frame(width: 78)
+                    PanelField(label: "Depth m", text: $depth, decimal: true).frame(width: 78)
+                }
+                HStack(spacing: 8) {
+                    PanelChip(title: room.showSize ? "Hide size" : "Show size") {
+                        model.edit { f in if let i = f.rooms.firstIndex(where: { $0.id == id }) { f.rooms[i].showSize.toggle() } }
+                    }
+                    PanelChip(title: "Remove", destructive: true) { model.deleteSelection() }
+                    Spacer(minLength: 0)
+                    SaveButton(action: save)
+                }
+            }
+            .onAppear {
+                name = room.name
+                if let e = model.roomExtent(id) {
+                    width = String(format: "%.2f", e.width)
+                    depth = String(format: "%.2f", e.depth)
+                }
+                widthWas = width
+                depthWas = depth
+            }
+        }
+    }
+
+    private func save() {
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        // Only a size you changed is applied, so an untouched one can't shift the walls by rounding.
+        let w = width == widthWas ? nil : MetresField.parse(width)
+        let d = depth == depthWas ? nil : MetresField.parse(depth)
+        model.saveRoom(id, name: name, width: w, depth: d)
+    }
+}
+
+// MARK: Wall
+
+private struct WallPanel: View {
+    @ObservedObject var model: EditorModel
+    let id: UUID
+    @State private var length = ""
+    @State private var calibrating = false
+    @State private var trueLength = 0.0
+
+    private var wallEnds: (Point2, Point2)? {
+        guard let wall = model.floor.wall(id) else { return nil }
+        return model.floor.ends(of: wall)
+    }
+
+    var body: some View {
+        if let ends = wallEnds {
+            let a = ends.0, b = ends.1
+            let current = a.distance(to: b)
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .bottom, spacing: 8) {
+                    PanelField(label: "Length m", text: $length, decimal: true).frame(width: 110)
+                    Spacer(minLength: 0)
+                    SaveButton {
+                        guard let l = MetresField.parse(length), abs(l - current) > 0.0005 else { model.closePanel(); return }
+                        model.edit { $0.setLength(ofWall: id, to: l, keep: .keepStart) }
+                        model.closePanel()
+                    }
+                }
+                FlowLayout(spacing: 8) {
+                    PanelChip(title: "Laser-measured") { trueLength = MetresField.parse(length) ?? current; calibrating = true }
+                    PanelChip(title: "Split") {
+                        model.edit { _ = $0.splitWall(id, at: (a + b) / 2) }
+                        model.closePanel()
+                    }
+                    PanelChip(title: "Delete", destructive: true) { model.deleteSelection() }
+                }
+            }
+            .onAppear { length = String(format: "%.2f", current) }
+            .sheet(isPresented: $calibrating) {
+                CalibrateSheet(scanned: current, trueLength: $trueLength) {
+                    model.calibrate(wall: id, to: trueLength)
+                    model.closePanel()
+                }
+            }
+        }
+    }
+}
+
+struct CalibrateSheet: View {
+    var scanned: Double
+    @Binding var trueLength: Double
+    var apply: () -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    LabeledContent("Scanned", value: MeasureFormat.metres(scanned, decimals: 3))
+                    MetresField(title: "Measured", value: $trueLength, autofocus: true)
+                } footer: {
+                    Text("Measure this wall with a laser or tape. Every wall, room and area in the home is scaled by the same amount, so one good measurement corrects them all.")
+                }
+            }
+            .navigationTitle("Scale whole plan")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { Button("Apply") { apply(); dismiss() }.bold() }
+            }
+        }
+        .presentationDetents([.medium])
+    }
+}
+
+// MARK: Text
+
+private struct LabelPanel: View {
+    @ObservedObject var model: EditorModel
+    let id: UUID
+    @State private var text = ""
+
+    var body: some View {
+        if model.floor.labels.contains(where: { $0.id == id }) {
+            VStack(alignment: .leading, spacing: 10) {
+                PanelField(label: "Text", text: $text)
+                HStack(spacing: 8) {
+                    PanelChip(title: "Turn") { update { $0.rotation = $0.rotation == 0 ? -.pi / 2 : 0 } }
+                    PanelChip(title: "Delete", destructive: true) { model.deleteSelection() }
+                    Spacer(minLength: 0)
+                    SaveButton {
+                        let t = text.trimmingCharacters(in: .whitespaces)
+                        if !t.isEmpty { update { $0.text = t } }
+                        model.closePanel()
+                    }
+                }
+            }
+            .onAppear { text = model.floor.labels.first { $0.id == id }?.text ?? "" }
+        }
+    }
+
+    private func update(_ change: @escaping (inout TextLabel) -> Void) {
+        model.edit { f in if let i = f.labels.firstIndex(where: { $0.id == id }) { change(&f.labels[i]) } }
+    }
+}
+
+/// Room sizes as listing plans write them: "3.9 x 3m".
+enum PlanText {
+    static func size(_ a: Double, _ b: Double) -> String {
+        "\(trim(a)) x \(trim(b))m"
+    }
+
+    static func trim(_ v: Double) -> String {
+        let s = String(format: "%.1f", v)
+        return s.hasSuffix(".0") ? String(s.dropLast(2)) : s
+    }
+
+    /// Up to two decimals, with trailing zeros dropped: 5.2, 4.25, 3.
+    static func trim2(_ v: Double) -> String {
+        var s = String(format: "%.2f", v)
+        while s.hasSuffix("0") { s.removeLast() }
+        if s.hasSuffix(".") { s.removeLast() }
+        return s
+    }
+}
