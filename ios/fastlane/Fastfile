@@ -156,8 +156,9 @@ platform :ios do
     if ai_key.empty?
       UI.important("BELEEF_LLM_API_KEY is not set: this build will not fill in inspection reports.")
     else
-      plist_path = File.expand_path("BeleefCapture/BeleefCapture/Info.plist")
-      UI.user_error!("Info.plist not found") unless File.file?(plist_path)
+      # Resolve from this Fastfile, not cwd — increment_build_number may change the working directory.
+      plist_path = File.expand_path("../BeleefCapture/BeleefCapture/Info.plist", __dir__)
+      UI.user_error!("Info.plist not found at #{plist_path}") unless File.file?(plist_path)
       contents = File.read(plist_path)
       pattern = /(<key>BeleefAIKey<\/key>\s*<string>)[^<]*(<\/string>)/
       UI.user_error!("BeleefAIKey is missing from Info.plist") unless contents.match?(pattern)
