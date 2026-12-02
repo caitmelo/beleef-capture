@@ -372,15 +372,11 @@ enum PlanRenderer {
                         var angle = CGFloat(icon.rotation) + (w >= h ? 0 : .pi / 2)
                         while angle > .pi / 2 { angle -= .pi }
                         while angle <= -.pi / 2 { angle += .pi }
-                        drawLines([(word, font, selected(icon, options) ? style.accent : style.fixture)], centeredAt: c, rotation: angle)
+                        drawLines([(word, font, selected ? style.accent : style.fixture)], centeredAt: c, rotation: angle)
                     }
                 }
             }
         }
-    }
-
-    private static func selected(_ icon: PlacedIcon, _ options: PlanDrawOptions) -> Bool {
-        options.editing && options.selection == .icon(icon.id)
     }
 
     static func drawTextLabels(_ floor: Floor, ctx: CGContext, vp: PlanViewport, style: PlanStyle, options: PlanDrawOptions) {

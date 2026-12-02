@@ -8,7 +8,7 @@
     "icon": "./ios/BeleefCapture/BeleefCapture/Assets.xcassets/AppIcon.appiconset/AppIcon.png",
     "ios": {
       "bundleIdentifier": "com.beleef.floorplans.capture",
-      "buildNumber": "202612022222",
+      "buildNumber": "202612022226",
       "supportsTablet": true,
       "infoPlist": {
         "CFBundleDisplayName": "Beleef Capture",
