@@ -529,6 +529,39 @@ public enum NorthSide: String, Codable, CaseIterable, Identifiable, Sendable {
     public var title: String { self == .left ? "Bottom left" : "Bottom right" }
 }
 
+/// A record that the person filming said they had permission to film inside the property.
+public struct FilmingConsent: Codable, Hashable, Sendable {
+    /// The agency or device the confirmation was made on.
+    public var by: String
+    public var at: Date
+
+    public init(by: String, at: Date = Date()) {
+        self.by = by
+        self.at = at
+    }
+}
+
+/// How much of a plan came straight from the scanner. Words only: the app never invents a percentage.
+public enum ScanAccuracy: String, Sendable {
+    case scanned, partlyEstimated, calibrated
+
+    public var title: String {
+        switch self {
+        case .scanned: return "Scanned"
+        case .partlyEstimated: return "Partly estimated"
+        case .calibrated: return "Calibrated"
+        }
+    }
+
+    public var explanation: String {
+        switch self {
+        case .scanned: return "Every wall was read by the scanner."
+        case .partlyEstimated: return "The scanner couldn't finish some rooms, so the app estimated their walls."
+        case .calibrated: return "Every wall was read by the scanner, then scaled to a length you measured."
+        }
+    }
+}
+
 public struct Project: Codable, Hashable, Identifiable, Sendable {
     public var id: UUID
     public var addressLine1: String
@@ -561,6 +594,12 @@ public struct Project: Codable, Hashable, Identifiable, Sendable {
     public var northSide: NorthSide
     /// The disclaimer strip along the bottom of the sheet.
     public var showDisclaimer: Bool
+    /// The example home that comes with the app. Optional so older homes still load.
+    public var sample: Bool?
+    /// Who confirmed they may film inside this property, and when.
+    public var filmingConsent: FilmingConsent?
+
+    public var isSample: Bool { sample ?? false }
 
     public init(id: UUID = UUID(), addressLine1: String = "", addressLine2: String = "",
                 floors: [Floor] = [], site: SitePlan = SitePlan(), planUpBearing: Double? = nil,
@@ -592,7 +631,7 @@ public struct Project: Codable, Hashable, Identifiable, Sendable {
     enum CodingKeys: String, CodingKey {
         case id, addressLine1, addressLine2, createdAt, updatedAt, floors, site, planUpBearing, template
         case agencyName, accentHex, disclaimer, calibrationScale, showFixtures, showFurniture, logo, showInternalSize
-        case orientation, northStyle, northSide, showDisclaimer
+        case orientation, northStyle, northSide, showDisclaimer, sample, filmingConsent
     }
 
     /// Reads homes saved by earlier versions, which lack the newer settings.
@@ -619,6 +658,8 @@ public struct Project: Codable, Hashable, Identifiable, Sendable {
         northStyle = try c.decodeIfPresent(NorthStyle.self, forKey: .northStyle) ?? .arrow
         northSide = try c.decodeIfPresent(NorthSide.self, forKey: .northSide) ?? .left
         showDisclaimer = try c.decodeIfPresent(Bool.self, forKey: .showDisclaimer) ?? true
+        sample = try c.decodeIfPresent(Bool.self, forKey: .sample)
+        filmingConsent = try c.decodeIfPresent(FilmingConsent.self, forKey: .filmingConsent)
     }
 
     /// The line printed in the bottom right, e.g. "Internal Size : 112 m² (approx.)".
@@ -638,5 +679,12 @@ public struct Project: Codable, Hashable, Identifiable, Sendable {
 
     public var title: String {
         addressLine1.isEmpty ? "Untitled home" : addressLine1
+    }
+
+    /// Estimated rooms come first: a calibrated plan with an estimated room is still partly estimated.
+    public var accuracy: ScanAccuracy {
+        let estimated = floors.contains { f in f.rooms.contains(where: \.isApproximate) || f.walls.contains(where: \.isAssumed) }
+        if estimated { return .partlyEstimated }
+        return abs(calibrationScale - 1) > 0.0005 ? .calibrated : .scanned
     }
 }

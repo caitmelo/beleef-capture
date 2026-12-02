@@ -17,6 +17,8 @@ enum ScanInspection {
         let address = [project.addressLine1, project.addressLine2].filter { !$0.isEmpty }.joined(separator: ", ")
         let ingoing = kind == .outgoing ? inspections.ingoing(for: address) : nil
         var report = inspections.newReport(kind: kind, address: address, comparing: ingoing)
+        // The permission to film was given before the scan this report is made from.
+        report.consent = project.filmingConsent
 
         // The report's rooms follow the plan's rooms: Bedroom 4 or a Study get their own section.
         var names: [UUID: String] = [:]

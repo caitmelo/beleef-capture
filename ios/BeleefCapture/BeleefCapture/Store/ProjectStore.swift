@@ -42,6 +42,63 @@ final class ProjectStore: ObservableObject {
     init() {
         migrateOldScans()
         reload()
+        addSampleOnce()
+    }
+
+    // MARK: First run
+
+    /// The example home, added the first time the app opens with nothing in it. Deleting it is final.
+    private func addSampleOnce() {
+        let key = "sampleHomeAdded"
+        guard !UserDefaults.standard.bool(forKey: key) else { return }
+        UserDefaults.standard.set(true, forKey: key)
+        guard projects.isEmpty else { return }
+        save(SampleHome.project())
+    }
+
+    // MARK: Remembered choices
+
+    /// True once the user has been through the choices after a scan. Later scans skip straight to the finished plan.
+    var hasRememberedChoices: Bool { UserDefaults.standard.bool(forKey: "choicesRemembered") }
+
+    /// The site plan the user last chose: "satellite", "photo" or "none".
+    var rememberedSiteSource: SiteSource {
+        SiteSource(rawValue: UserDefaults.standard.string(forKey: "choiceSite") ?? "") ?? SiteSource.none
+    }
+
+    /// Keeps this plan's choices as the starting point for the next scan.
+    /// The logo and the disclaimer's wording are already kept when they are changed.
+    func rememberChoices(from p: Project) {
+        guard !p.isSample else { return }
+        let d = UserDefaults.standard
+        d.set(true, forKey: "choicesRemembered")
+        if defaultTemplateRaw != p.template.rawValue { defaultTemplateRaw = p.template.rawValue }
+        d.set(p.orientation.rawValue, forKey: "choiceOrientation")
+        d.set(p.northStyle.rawValue, forKey: "choiceNorthStyle")
+        d.set(p.northSide.rawValue, forKey: "choiceNorthSide")
+        d.set(p.showFixtures, forKey: "choiceFixtures")
+        d.set(p.showFurniture, forKey: "choiceFurniture")
+        d.set(p.showInternalSize, forKey: "choiceInternalSize")
+        d.set(p.site.showOnPlan ? p.site.source.rawValue : SiteSource.none.rawValue, forKey: "choiceSite")
+        if defaultShowDisclaimer != p.showDisclaimer { defaultShowDisclaimer = p.showDisclaimer }
+    }
+
+    /// Starts a new plan from the choices made last time.
+    private func applyRememberedChoices(to p: inout Project) {
+        let d = UserDefaults.standard
+        guard d.bool(forKey: "choicesRemembered") else { return }
+        if let o = SheetOrientation(rawValue: d.string(forKey: "choiceOrientation") ?? "") { p.orientation = o }
+        if let n = NorthStyle(rawValue: d.string(forKey: "choiceNorthStyle") ?? "") { p.northStyle = n }
+        if let n = NorthSide(rawValue: d.string(forKey: "choiceNorthSide") ?? "") { p.northSide = n }
+        if let v = d.object(forKey: "choiceFixtures") as? Bool { p.showFixtures = v }
+        if let v = d.object(forKey: "choiceFurniture") as? Bool { p.showFurniture = v }
+        if let v = d.object(forKey: "choiceInternalSize") as? Bool { p.showInternalSize = v }
+    }
+
+    /// The name recorded with a filming-permission tick: the agency if set, otherwise this device.
+    var consentName: String {
+        let name = agencyName.trimmingCharacters(in: .whitespaces)
+        return name.isEmpty ? UIDevice.current.name : name
     }
 
     nonisolated static var logoURL: URL {
@@ -148,6 +205,7 @@ final class ProjectStore: ObservableObject {
         guard var copy = project(id) else { return nil }
         let oldID = copy.id
         copy.id = UUID()
+        copy.sample = nil
         copy.addressLine1 += " (copy)"
         copy.createdAt = Date()
         for file in ["scan.json", "model.usdz", "mesh.bin", "site.jpg"] {
@@ -213,7 +271,7 @@ final class ProjectStore: ObservableObject {
     }
 
     func createProject(scanJSON: Data, usdz: Data?, mesh: Data? = nil, floors: [Floor]? = nil,
-                       addressLine1: String, addressLine2: String) -> Project? {
+                       addressLine1: String, addressLine2: String, consent: FilmingConsent? = nil) -> Project? {
         guard let scan = ScanParser.parse(scanJSON) else { return nil }
         var built = PlanBuilder.build(scan)
         if let floors, !floors.isEmpty { built.floors = floors }
@@ -231,6 +289,8 @@ final class ProjectStore: ObservableObject {
             disclaimer: defaultDisclaimer
         )
         project.showDisclaimer = defaultShowDisclaimer
+        applyRememberedChoices(to: &project)
+        project.filmingConsent = consent
         project.createdAt = Date()
         try? scanJSON.write(to: Self.scanURL(project.id), options: .atomic)
         if let usdz { try? usdz.write(to: Self.modelURL(project.id), options: .atomic) }

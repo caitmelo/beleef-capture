@@ -25,7 +25,7 @@ private struct EditorContent: View {
     @FocusState private var commandFocused: Bool
 
     enum Sheet: String, Identifiable {
-        case details, site, siteSatellite, sitePhoto, model3D, export, icons, branding
+        case details, site, siteSatellite, sitePhoto, model3D, export, icons, branding, problem
         var id: String { rawValue }
     }
 
@@ -121,6 +121,7 @@ private struct EditorContent: View {
             case .model3D: ModelScreen(model: model)
             case .export: ExportScreen(model: model)
             case .branding: SettingsView().environmentObject(model.store)
+            case .problem: ProblemReportSheet(project: model.project)
             case .icons:
                 IconPicker { symbol in
                     if let p = model.addPoint, let anchor = model.popoverAnchor {
@@ -217,6 +218,10 @@ private struct EditorContent: View {
                 if model.store.hasScan(model.project.id) {
                     ShareLink(items: scanFiles) { Label("Share scan file", systemImage: "square.and.arrow.up.on.square") }
                     Button("Rebuild from scan", systemImage: "arrow.clockwise") { confirmRebuild = true }
+                    Button("Report a problem with this scan", systemImage: "exclamationmark.bubble") {
+                        model.saveNow()
+                        sheet = .problem
+                    }
                 }
             } label: {
                 VStack(alignment: .leading, spacing: 0) {

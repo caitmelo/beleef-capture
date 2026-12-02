@@ -27,6 +27,10 @@ struct InspectionsHome: View {
     @State private var showServer = false
     @State private var pickScan = false
     @State private var making = false
+    /// The filming-permission tick, asked once for each new inspection before the camera opens.
+    @State private var askConsent = false
+    @State private var compareWith: ConditionReport?
+    @State private var consented: ConditionReport?
     @EnvironmentObject private var projects: ProjectStore
 
     var body: some View {
@@ -86,6 +90,20 @@ struct InspectionsHome: View {
             Text("The report, its video and its photos will be removed from this iPhone.")
         }
         .sheet(isPresented: $showServer) { AnalysisServerSheet().environmentObject(store) }
+        // The camera opens only once this sheet has gone, and only if the box was ticked.
+        .sheet(isPresented: $askConsent, onDismiss: {
+            if let report = consented {
+                consented = nil
+                recording = report
+            }
+        }) {
+            BeforeFilmingSheet(purpose: "inspection", showGuide: false, name: projects.consentName) { record in
+                var report = store.newReport(kind: kind, address: address.trimmingCharacters(in: .whitespaces), comparing: compareWith)
+                report.consent = record
+                store.save(report)
+                consented = report
+            }
+        }
         .sheet(isPresented: $pickScan) {
             PreviousScanPicker { home in
                 making = true
@@ -165,10 +183,11 @@ struct InspectionsHome: View {
         .cardStyle()
     }
 
+    /// The report is only made once the user has ticked that they may film here.
     private func start(comparing ingoing: ConditionReport?) {
-        let report = store.newReport(kind: kind, address: address.trimmingCharacters(in: .whitespaces), comparing: ingoing)
-        store.save(report)
-        recording = report
+        compareWith = ingoing
+        consented = nil
+        askConsent = true
     }
 }
 

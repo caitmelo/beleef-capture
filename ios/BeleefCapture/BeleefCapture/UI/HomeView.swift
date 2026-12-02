@@ -17,6 +17,11 @@ struct HomeView: View {
     @State private var openReport: ReportRef?
     @State private var afterReport: UUID?
     @State private var madeReport: ReportRef?
+    /// The guide (first time) and the filming-permission tick, shown before the camera opens.
+    @State private var beforeFilming = false
+    @State private var consent: FilmingConsent?
+    @State private var reporting: Project?
+    @AppStorage("scanGuideSeen") private var guideSeen = false
 
     struct ReportRef: Identifiable {
         var id: UUID
@@ -46,6 +51,9 @@ struct HomeView: View {
                                         Button("Duplicate", systemImage: "plus.square.on.square") {
                                             if let copy = store.duplicate(project.id) { path.append(copy.id) }
                                         }
+                                        if store.hasScan(project.id) {
+                                            Button("Report a problem with this scan", systemImage: "exclamationmark.bubble") { reporting = project }
+                                        }
                                         Button("Delete", systemImage: "trash", role: .destructive) { confirmDelete = project }
                                     }
                             }
@@ -62,7 +70,13 @@ struct HomeView: View {
             .toolbar(.hidden, for: .navigationBar)
         }
         .fullScreenCover(isPresented: $scanning) {
-            ScanFlowView { project in
+            ScanFlowView(consent: consent, closed: { project in
+                // Shared from the finished plan: back to the list, without opening the editor.
+                scanning = false
+                afterReport = nil
+                madeReport = nil
+                if ProjectStore.hasVideo(project.id) { offer = project }
+            }) { project in
                 scanning = false
                 guard let project else { return }
                 // The same walk can fill in a condition report, if its video was saved.
@@ -104,6 +118,14 @@ struct HomeView: View {
                 .environmentObject(store)
         }
         .sheet(isPresented: $showSettings) { SettingsView().environmentObject(store) }
+        // The camera opens only once this sheet has gone, and only if the box was ticked.
+        .sheet(isPresented: $beforeFilming, onDismiss: { if consent != nil { scanning = true } }) {
+            BeforeFilmingSheet(purpose: "scan", showGuide: !guideSeen, name: store.consentName) { record in
+                guideSeen = true
+                consent = record
+            }
+        }
+        .sheet(item: $reporting) { project in ProblemReportSheet(project: project) }
         .alert("This device can't scan", isPresented: $showNoLidar) {
             Button("Start a blank plan") {
                 let p = store.createBlank(addressLine1: "", addressLine2: "")
@@ -153,7 +175,12 @@ struct HomeView: View {
                 .font(.system(size: 15, weight: .medium))
                 .tint(Theme.ink)
             Button("Start scanning") {
-                if Device.canScan { scanning = true } else { showNoLidar = true }
+                if Device.canScan {
+                    consent = nil
+                    beforeFilming = true
+                } else {
+                    showNoLidar = true
+                }
             }
             .buttonStyle(PrimaryButton())
             Button("Draw a plan by hand") {
@@ -219,11 +246,25 @@ struct ProjectRow: View {
                 .frame(width: 84, height: 84)
                 .background(Theme.paper, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             VStack(alignment: .leading, spacing: 4) {
-                Text(project.title).font(.system(size: 17, weight: .semibold)).lineLimit(1)
+                HStack(spacing: 6) {
+                    Text(project.title).font(.system(size: 17, weight: .semibold)).lineLimit(1)
+                    if project.isSample {
+                        Text("Sample")
+                            .font(.caption2.weight(.semibold))
+                            .padding(.horizontal, 7)
+                            .frame(height: 18)
+                            .background(Theme.paper, in: Capsule())
+                            .overlay(Capsule().stroke(Theme.line))
+                    }
+                }
                 if !project.addressLine2.isEmpty {
                     Text(project.addressLine2).foregroundStyle(Theme.muted).lineLimit(1)
                 }
-                Text(summary).font(.footnote).foregroundStyle(Theme.muted)
+                Text(summary).font(.footnote).foregroundStyle(Theme.muted).lineLimit(1)
+                // Only homes that came from a scan say how much of the plan the scanner read.
+                if FileManager.default.fileExists(atPath: ProjectStore.scanURL(project.id).path) {
+                    Text(project.accuracy.title).font(.footnote.weight(.semibold)).foregroundStyle(Theme.ink).lineLimit(1)
+                }
             }
             Spacer()
             Image(systemName: "chevron.right").foregroundStyle(Theme.muted)

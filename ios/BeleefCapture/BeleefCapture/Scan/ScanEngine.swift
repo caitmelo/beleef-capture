@@ -26,6 +26,8 @@ final class ScanSession: ObservableObject {
     /// Gaps in the walls, as the user would count them.
     var gapCount: Int { (looseEndCount + 1) / 2 }
     @Published var startedAt = Date()
+    /// The walls read so far, seen from above, for the small map on the scan screen.
+    @Published var map = ScanMap()
     /// Plan preview built from the scan so far.
     @Published var preview: [Floor] = []
     /// The LiDAR shape of the home, for the 3D review.
@@ -89,6 +91,20 @@ final class ScanSession: ObservableObject {
     }
 }
 
+/// What the small map on the scan screen draws: walls from above, in metres, in the scan's own axes.
+struct ScanMap: Equatable {
+    struct Wall: Equatable {
+        var a: CGPoint
+        var b: CGPoint
+    }
+    var walls: [Wall] = []
+    /// Wall ends that don't meet anything yet.
+    var loose: [CGPoint] = []
+    var phone: CGPoint?
+    /// The way the camera faces, as an angle on the map (radians, from +x towards +y).
+    var facing: Double = 0
+}
+
 /// One continuous RoomPlan capture for the whole home, stairs and upper levels included.
 ///
 /// A single ARSession is shared by RoomPlan and an ARView that draws the LiDAR mesh as a fine
@@ -114,6 +130,10 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate {
     private var running = false
     private var cancelled = false
     private var lastGapCheck: CFTimeInterval = 0
+    private var lastMapAt: CFTimeInterval = 0
+    private var lastPhoneAt: CFTimeInterval = 0
+    /// Walls from stretches of the walk that have already ended (after a pause or "Keep scanning").
+    private var earlierSegments: [ScanMap.Wall] = []
     private var completing = false
     private var interrupted = false
     private var origin: SIMD3<Float>?
@@ -242,9 +262,9 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate {
         start()
     }
 
-    /// Wall ends that neither meet another wall's end nor stop against another wall's side.
-    nonisolated static func looseEnds(in walls: [CapturedRoom.Surface]) -> Int {
-        var segs: [(SIMD2<Float>, SIMD2<Float>)] = []
+    /// Each wall as a line seen from above: its two ends in metres (x, z).
+    nonisolated static func segments(of walls: [CapturedRoom.Surface]) -> [ScanMap.Wall] {
+        var segs: [ScanMap.Wall] = []
         for w in walls {
             let c = w.transform.columns.3, x = w.transform.columns.0
             let centre = SIMD2<Float>(c.x, c.z)
@@ -252,22 +272,36 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate {
             let len = simd_length(axis)
             guard len > 0.0001, w.dimensions.x > 0.15 else { continue }
             let half = axis / len * (w.dimensions.x / 2)
-            segs.append((centre - half, centre + half))
+            let a = centre - half, b = centre + half
+            segs.append(ScanMap.Wall(a: CGPoint(x: CGFloat(a.x), y: CGFloat(a.y)), b: CGPoint(x: CGFloat(b.x), y: CGFloat(b.y))))
         }
-        var loose = 0
-        for (i, s) in segs.enumerated() {
-            for p in [s.0, s.1] {
+        return segs
+    }
+
+    /// Wall ends that neither meet another wall's end nor stop against another wall's side.
+    nonisolated static func loosePoints(in segs: [ScanMap.Wall]) -> [CGPoint] {
+        var loose: [CGPoint] = []
+        for i in segs.indices {
+            for p in [segs[i].a, segs[i].b] {
                 var joined = false
-                for (j, o) in segs.enumerated() where j != i {
-                    let d = o.1 - o.0
-                    let len2 = simd_dot(d, d)
-                    let t = len2 > 0 ? max(0, min(1, simd_dot(p - o.0, d) / len2)) : 0
-                    if simd_distance(p, o.0 + d * t) < 0.4 { joined = true; break }
+                for j in segs.indices where j != i {
+                    let o = segs[j]
+                    let dx = o.b.x - o.a.x, dy = o.b.y - o.a.y
+                    let len2 = dx * dx + dy * dy
+                    var t: CGFloat = 0
+                    if len2 > 0 { t = max(0, min(1, ((p.x - o.a.x) * dx + (p.y - o.a.y) * dy) / len2)) }
+                    let qx = o.a.x + dx * t, qy = o.a.y + dy * t
+                    let d = ((p.x - qx) * (p.x - qx) + (p.y - qy) * (p.y - qy)).squareRoot()
+                    if d < 0.4 { joined = true; break }
                 }
-                if !joined { loose += 1 }
+                if !joined { loose.append(p) }
             }
         }
         return loose
+    }
+
+    nonisolated static func looseEnds(in walls: [CapturedRoom.Surface]) -> Int {
+        loosePoints(in: segments(of: walls)).count
     }
 
     private func showDamageCue() {
@@ -288,6 +322,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate {
         roomSession.stop(pauseARSession: true)
         UIApplication.shared.isIdleTimerDisabled = false
         rooms.removeAll()
+        earlierSegments.removeAll()
     }
 
     private func pauseForBackground() {
@@ -321,10 +356,21 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate {
             lastGapCheck = now
             loose = Self.looseEnds(in: room.walls)
         }
+        // The small map is redrawn at most twice a second.
+        var live: [ScanMap.Wall]?
+        if now - lastMapAt >= 0.5 {
+            lastMapAt = now
+            live = Self.segments(of: room.walls)
+        }
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             self.session.wallCount = walls
             if let loose { self.session.looseEndCount = loose }
+            if let live {
+                let all = self.earlierSegments + live
+                self.session.map.walls = all
+                self.session.map.loose = Self.loosePoints(in: all)
+            }
             if let frame {
                 self.noteHeading(frame)
                 self.trackSpeed(frame)
@@ -346,7 +392,12 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate {
         if !cancelled { Self.savePartial(data) }
         Task {
             if let room = try? await RoomBuilder(options: [.beautifyObjects]).capturedRoom(from: data) {
-                await MainActor.run { self.rooms.append(room) }
+                let segs = Self.segments(of: room.walls)
+                await MainActor.run {
+                    self.rooms.append(room)
+                    // Kept on the map when scanning carries on.
+                    self.earlierSegments.append(contentsOf: segs)
+                }
             }
             if self.completing {
                 await self.exportStructure()
@@ -512,6 +563,14 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate {
         guard running, let frame = arSession.currentFrame else { return }
         enableMeshIfNeeded()
         let now = CACurrentMediaTime()
+        if now - lastPhoneAt >= 0.5 {
+            lastPhoneAt = now
+            let t = frame.camera.transform
+            // The camera looks along −Z of its own axes.
+            let fx = -Double(t.columns.2.x), fz = -Double(t.columns.2.z)
+            session.map.phone = CGPoint(x: CGFloat(t.columns.3.x), y: CGFloat(t.columns.3.z))
+            if fx * fx + fz * fz > 0.04 { session.map.facing = atan2(fz, fx) }
+        }
         if now - lastWireAt > 0.45 {
             lastWireAt = now
             let anchors = frame.anchors.compactMap { $0 as? ARMeshAnchor }

@@ -78,6 +78,12 @@ struct SettingsView: View {
                     Text("Web address of the server that reads inspection videos. Leave it empty to fill condition reports in yourself.")
                 }
 
+                Section {
+                    NavigationLink("Help") { HelpScreen() }
+                } footer: {
+                    Text("How to scan, and answers to common questions.")
+                }
+
                 Section("About") {
                     LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
                     LabeledContent("Build", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "")

@@ -771,4 +771,23 @@ final class CommandParserTests: XCTestCase {
         XCTAssertEqual(report.pinList.count, 2)
         XCTAssertTrue(ConditionReport.outgoing(from: report).pinList.isEmpty)
     }
+
+    func testSampleHomeIsClosedAndMeasured() {
+        let p = SampleHome.project()
+        XCTAssertTrue(p.isSample)
+        let f = p.floors[0]
+        XCTAssertEqual(f.rooms.count, 8)
+        XCTAssertTrue(f.looseEnds.isEmpty)
+        XCTAssertEqual(p.accuracy, .scanned)
+        // 12 m by 9 m, measured to wall centre lines.
+        XCTAssertEqual(f.internalArea, 108, accuracy: 1e-6)
+    }
+
+    func testAccuracyWords() {
+        var p = SampleHome.project()
+        p.calibrationScale = 1.01
+        XCTAssertEqual(p.accuracy, .calibrated)
+        p.floors[0].rooms[0].isApproximate = true
+        XCTAssertEqual(p.accuracy, .partlyEstimated)
+    }
 }

@@ -213,6 +213,8 @@ public struct ConditionReport: Codable, Equatable, Identifiable, Sendable {
     public var pins: [ReportPin]?
     /// Which room the camera was in from each moment of the video, in time order.
     public var roomSpans: [RoomSpan]?
+    /// Who confirmed they may film inside this property, and when. Asked once per inspection.
+    public var consent: FilmingConsent?
 
     public var phase: ReportPhase { kind.phase }
 

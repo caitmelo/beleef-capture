@@ -1,9 +1,14 @@
 import SceneKit
 import SwiftUI
 
-/// Scan → review the 3D scan → address → site plan → fixtures and furniture → the plan.
-/// Calls `done` with the saved home, or nil if the scan was discarded.
+/// Scan → check the scan (only if a room was estimated) → address → the finished plan, ready to share.
+/// The first scan also asks about the site plan and what goes on the plan; later scans reuse those choices.
+/// Calls `done` with the saved home to open it for editing, or nil if the scan was discarded.
 struct ScanFlowView: View {
+    /// The filming-permission tick made before the camera opened.
+    var consent: FilmingConsent? = nil
+    /// The plan was finished and closed without opening the editor.
+    var closed: (Project) -> Void = { _ in }
     var done: (Project?) -> Void
     @EnvironmentObject private var store: ProjectStore
     @StateObject private var session = ScanSession()
@@ -18,7 +23,12 @@ struct ScanFlowView: View {
     @AppStorage("scanAlsoInspect") private var alsoInspect = false
     @State private var marks = 0
 
-    enum Step { case capture, address, site, options }
+    enum Step { case capture, address, site, options, finished }
+
+    /// Nothing was estimated and the choices are already known, so there is nothing to check.
+    private var skipsReview: Bool {
+        store.hasRememberedChoices && !session.preview.contains { !$0.approximateRooms.isEmpty }
+    }
 
     struct SiteChoice: Identifiable {
         var source: SiteSource
@@ -34,7 +44,11 @@ struct ScanFlowView: View {
                 case .scanning, .paused: scanningChrome
                 case .processing: processing
                 case .review:
-                    ScanReview(session: session, approve: approve, keepScanning: { session.resume() })
+                    if skipsReview {
+                        processing
+                    } else {
+                        ScanReview(session: session, approve: approve, keepScanning: { session.resume() })
+                    }
                 case .failed(let message): failure(message)
                 }
             case .address:
@@ -42,8 +56,18 @@ struct ScanFlowView: View {
             case .site:
                 siteStep
             case .options:
-                if let editor { OptionsStep(model: editor) { finish(editor) } }
+                if let editor { OptionsStep(model: editor) { finishChoices(editor) } }
+            case .finished:
+                if let editor {
+                    FinishedPlanStep(model: editor, edit: { finish(editor) }, close: {
+                        editor.saveNow()
+                        closed(editor.project)
+                    })
+                }
             }
+        }
+        .onChange(of: session.phase) { _, phase in
+            if phase == .review, step == .capture, skipsReview { approve() }
         }
         .statusBarHidden(step == .capture && session.phase == .scanning)
         .animation(.easeInOut(duration: 0.2), value: step)
@@ -59,7 +83,7 @@ struct ScanFlowView: View {
         } message: {
             Text("What you've scanned so far will be lost.")
         }
-        .sheet(item: $siteChoice, onDismiss: { step = .options }) { choice in
+        .sheet(item: $siteChoice, onDismiss: { if step == .site { step = .options } }) { choice in
             if let editor { SitePlanScreen(model: editor, initial: choice.source) }
         }
         .onAppear {
@@ -111,6 +135,11 @@ struct ScanFlowView: View {
                 .padding(20)
             } else {
                 VStack(spacing: 14) {
+                    HStack {
+                        ScanMiniMap(map: session.map)
+                        Spacer()
+                    }
+                    .padding(.horizontal, 20)
                     if session.damageCue {
                         coachPill(InspectionCue.damage.text)
                     } else if !session.coach.isEmpty {
@@ -194,7 +223,8 @@ struct ScanFlowView: View {
     // MARK: Address
 
     private var addressStep: some View {
-        StepPage(number: 1, title: "Address", detail: "Printed on the plan and used to find the satellite image.") {
+        StepPage(number: 1, total: store.hasRememberedChoices ? 1 : 3, title: "Address",
+                 detail: "Printed on the plan and used to find the satellite image.") {
             VStack(spacing: 12) {
                 TextField("Street address", text: $line1)
                     .textContentType(.fullStreetAddress)
@@ -207,7 +237,7 @@ struct ScanFlowView: View {
                 }
             }
         } actions: {
-            Button("Next") { saveAddress() }.buttonStyle(PrimaryButton())
+            Button("Continue") { saveAddress() }.buttonStyle(PrimaryButton())
         }
     }
 
@@ -215,14 +245,15 @@ struct ScanFlowView: View {
         if let editor {
             let a = line1, b = line2
             editor.editProject { $0.addressLine1 = a; $0.addressLine2 = b }
-            step = .site
+            step = store.hasRememberedChoices ? .finished : .site
             return
         }
         guard let json = session.scanJSON,
               let project = store.createProject(scanJSON: json, usdz: session.usdz, mesh: session.meshData,
                                                 floors: session.preview,
                                                 addressLine1: line1.trimmingCharacters(in: .whitespaces),
-                                                addressLine2: line2.trimmingCharacters(in: .whitespaces)) else {
+                                                addressLine2: line2.trimmingCharacters(in: .whitespaces),
+                                                consent: consent) else {
             saveFailed = true
             return
         }
@@ -230,7 +261,8 @@ struct ScanFlowView: View {
         ScanViewController.markPartialUsed()
         ProjectStore.adoptScanVideo(for: project.id)
         editor = EditorModel(project: project, store: store)
-        step = .site
+        // The choices made last time are already on the plan, so later scans go straight to it.
+        step = store.hasRememberedChoices ? .finished : .site
     }
 
     // MARK: Site
@@ -266,6 +298,13 @@ struct ScanFlowView: View {
             .cardStyle()
         }
         .buttonStyle(.plain)
+    }
+
+    /// The first scan's choices are kept for every scan after it.
+    private func finishChoices(_ editor: EditorModel) {
+        editor.saveNow()
+        store.rememberChoices(from: editor.project)
+        step = .finished
     }
 
     private func finish(_ editor: EditorModel) {
@@ -536,6 +575,7 @@ private struct OptionsStep: View {
             }
         } actions: {
             Button("Make the floor plan") { finish() }.buttonStyle(PrimaryButton())
+            Text("These choices are remembered for your next scan.").font(.footnote).foregroundStyle(Theme.muted)
         }
     }
 
@@ -560,6 +600,8 @@ private struct OptionsStep: View {
 /// One page of the after-scan steps.
 struct StepPage<Content: View, Actions: View>: View {
     var number: Int
+    /// How many steps there are. With one, the "Step 1 of 1" line is left out.
+    var total: Int = 3
     var title: String
     var detail: String
     @ViewBuilder var content: Content
@@ -569,7 +611,9 @@ struct StepPage<Content: View, Actions: View>: View {
         VStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    Text("Step \(number) of 3").font(.footnote.weight(.semibold)).foregroundStyle(Theme.muted)
+                    if total > 1 {
+                        Text("Step \(number) of \(total)").font(.footnote.weight(.semibold)).foregroundStyle(Theme.muted)
+                    }
                     Text(title).font(Theme.title(28))
                     Text(detail).foregroundStyle(Theme.muted)
                     content

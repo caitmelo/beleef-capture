@@ -1,0 +1,210 @@
+import SwiftUI
+
+// MARK: - How to scan
+
+/// The three cards shown before the first scan and in Settings → Help.
+struct ScanGuideCards: View {
+    private struct Card: Identifiable {
+        var id: Int
+        var symbol: String
+        var title: String
+        var detail: String
+    }
+
+    private let cards = [
+        Card(id: 1, symbol: "figure.walk", title: "Walk slowly along each wall",
+             detail: "Point the iPhone at the wall from floor to ceiling and keep moving at a slow, steady pace."),
+        Card(id: 2, symbol: "lightbulb", title: "Open doors and turn on lights",
+             detail: "Do this before you start, so you can walk the whole home in one go."),
+        Card(id: 3, symbol: "map", title: "Finish when the map shows no red dots",
+             detail: "The small map shows the walls so far. A red dot is a wall end the scanner hasn't joined up yet."),
+    ]
+
+    var body: some View {
+        VStack(spacing: 12) {
+            ForEach(cards) { card in
+                HStack(alignment: .top, spacing: 14) {
+                    Image(systemName: card.symbol)
+                        .font(.system(size: 22, weight: .medium))
+                        .frame(width: 40, height: 40)
+                        .background(Theme.paper, in: Circle())
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("\(card.id). \(card.title)").font(.headline)
+                        Text(card.detail).font(.subheadline).foregroundStyle(Theme.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(16)
+                .cardStyle()
+            }
+        }
+    }
+}
+
+// MARK: - Before filming
+
+/// Shown before the camera opens: the guide the first time, then the permission tick.
+/// `proceed` is called with the record once the box is ticked; closing the sheet any other way cancels.
+struct BeforeFilmingSheet: View {
+    /// "scan" or "inspection", for the wording.
+    var purpose: String
+    /// Show the three how-to-scan cards first.
+    var showGuide: Bool
+    var name: String
+    var proceed: (FilmingConsent) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var onGuide = true
+    @State private var ticked = false
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    if showGuide && onGuide {
+                        Text("How to scan").font(Theme.title(28))
+                        ScanGuideCards()
+                    } else {
+                        Text("Before you film").font(Theme.title(28))
+                        Text("This \(purpose) records video inside the property. The video stays on this iPhone unless you share it.")
+                            .foregroundStyle(Theme.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Button { ticked.toggle() } label: {
+                            HStack(alignment: .top, spacing: 12) {
+                                Image(systemName: ticked ? "checkmark.square.fill" : "square")
+                                    .font(.system(size: 24))
+                                    .foregroundStyle(Theme.ink)
+                                Text("I have permission to film inside this property")
+                                    .font(.system(size: 17, weight: .semibold))
+                                    .foregroundStyle(Theme.ink)
+                                    .multilineTextAlignment(.leading)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                Spacer(minLength: 0)
+                            }
+                            .padding(16)
+                            .cardStyle()
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(ticked ? .isSelected : [])
+                        Text("Saved with this \(purpose) as confirmed by \(name), with today's date and time.")
+                            .font(.footnote).foregroundStyle(Theme.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .padding(20)
+            }
+            .background(Theme.paper.ignoresSafeArea())
+            .safeAreaInset(edge: .bottom) {
+                Group {
+                    if showGuide && onGuide {
+                        Button("Next") { onGuide = false }.buttonStyle(PrimaryButton())
+                    } else {
+                        Button("Start filming") {
+                            proceed(FilmingConsent(by: name))
+                            dismiss()
+                        }
+                        .buttonStyle(PrimaryButton())
+                        .disabled(!ticked)
+                        .opacity(ticked ? 1 : 0.4)
+                    }
+                }
+                .padding(20)
+                .background(Theme.paper)
+            }
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+        }
+    }
+}
+
+// MARK: - Accuracy
+
+/// "Scanned", "Partly estimated" or "Calibrated". Tap for one line on what it means.
+struct AccuracyTag: View {
+    var accuracy: ScanAccuracy
+    @State private var explained = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Button { explained.toggle() } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: symbol).font(.system(size: 12, weight: .semibold))
+                    Text(accuracy.title).font(.footnote.weight(.semibold))
+                    Image(systemName: "info.circle").font(.system(size: 12))
+                }
+                .foregroundStyle(Theme.ink)
+                .padding(.horizontal, 12)
+                .frame(height: 30)
+                .background(Color.white, in: Capsule())
+                .overlay(Capsule().stroke(Theme.line))
+            }
+            .buttonStyle(.plain)
+            if explained {
+                Text(accuracy.explanation).font(.footnote).foregroundStyle(Theme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private var symbol: String {
+        switch accuracy {
+        case .scanned: return "checkmark.circle"
+        case .partlyEstimated: return "exclamationmark.circle"
+        case .calibrated: return "ruler"
+        }
+    }
+}
+
+// MARK: - Help
+
+struct HelpScreen: View {
+    private struct Question: Identifiable {
+        var id: Int
+        var ask: String
+        var answer: String
+    }
+
+    private let questions = [
+        Question(id: 1, ask: "Why is a room marked approximate?",
+                 answer: "The scanner couldn't read every wall of that room, so the app finished it and estimated the missing wall. The room is listed in a red box before you save and when you export."),
+        Question(id: 2, ask: "How do I fix a room's size?",
+                 answer: "Tap the room's name in the red box, then choose Scan this room to scan only that room, or type its width and depth. On the plan you can also tap any wall and type its length."),
+        Question(id: 3, ask: "How do I share a plan?",
+                 answer: "After a scan, tap Share on the finished plan. For a saved home, open it, tap Next, then PDF or PNG."),
+    ]
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                Text("How to scan").font(Theme.title(22))
+                ScanGuideCards()
+                Text("Questions").font(Theme.title(22)).padding(.top, 6)
+                VStack(spacing: 12) {
+                    ForEach(questions) { q in
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(q.ask).font(.headline)
+                            Text(q.answer).font(.subheadline).foregroundStyle(Theme.muted)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .padding(16)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .cardStyle()
+                    }
+                }
+                Text("Beleef Capture \(AppInfo.version) (\(AppInfo.build))")
+                    .font(.footnote).foregroundStyle(Theme.muted)
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 6)
+            }
+            .padding(20)
+        }
+        .background(Theme.paper.ignoresSafeArea())
+        .navigationTitle("Help")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+enum AppInfo {
+    static var version: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "" }
+    static var build: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "" }
+}

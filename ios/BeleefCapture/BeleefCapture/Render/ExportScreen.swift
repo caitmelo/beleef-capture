@@ -77,12 +77,17 @@ struct ExportScreen: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    if !model.approximateRooms.isEmpty {
-                        // A reminder only: the sheet itself never marks a room.
-                        ApproximateBox(rooms: model.approximateRooms.map { (id: $0.room.id, floor: $0.floor, name: ApproximateText.name($0.room)) },
-                                       roomCount: nil) { id, floor in
-                            model.showRoom(id, onFloor: floor)
-                            dismiss()
+                    Group {
+                        if model.store.hasScan(model.project.id) {
+                            AccuracyTag(accuracy: model.project.accuracy)
+                        }
+                        if !model.approximateRooms.isEmpty {
+                            // A reminder only: the sheet itself never marks a room.
+                            ApproximateBox(rooms: model.approximateRooms.map { (id: $0.room.id, floor: $0.floor, name: ApproximateText.name($0.room)) },
+                                           roomCount: nil) { id, floor in
+                                model.showRoom(id, onFloor: floor)
+                                dismiss()
+                            }
                         }
                     }
                     Picker("Template", selection: $template) {
@@ -261,6 +266,8 @@ struct ExportScreen: View {
                 render()
             }
             .onChange(of: includeSite) { _, _ in render() }
+            // What was chosen here is where the next scan starts.
+            .onDisappear { model.store.rememberChoices(from: model.project) }
             .onChange(of: disclaimerFocused) { _, focused in if !focused { commitDisclaimer() } }
             .onChange(of: logoItem) { _, item in
                 guard let item else { return }

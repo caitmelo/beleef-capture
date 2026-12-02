@@ -127,6 +127,15 @@ Tests for `Core/` (every Cremorne room within 2%, and all ten rooms still found 
 cd ios && swift test
 ```
 
+### Scanning and finishing
+
+- **Map while scanning.** A small map (bottom left, tap to enlarge) shows the walls read so far from above. Red dots are wall ends that don't meet anything yet; the white dot and wedge are the phone and the way it faces. It updates at most twice a second.
+- **One-tap finish.** The first scan asks about the site plan and what goes on the plan. Those choices (template, orientation, north symbol, fixtures, furniture, internal size, disclaimer, logo, site source) are remembered, so later scans go: check the scan (only if a room was estimated) → address → the finished sheet with **Share**, **Edit plan** and **Change settings**. A satellite or drone site plan still needs lining up, so it is offered on the finished sheet instead of added by itself.
+- **First run.** A sample home (tagged "Sample", deletable) is added once, and a three-card "How to scan" guide is shown before the first scan. The guide is also in Settings → Help with a short FAQ.
+- **Permission to film.** Before the camera opens for a scan or an inspection, the user ticks "I have permission to film inside this property". Who and when is saved with the home (`filmingConsent`) or the report (`consent`).
+- **Accuracy.** Each scanned home is labelled Scanned, Partly estimated or Calibrated, on the home row and at the top of Export (tap for what it means). No percentages.
+- **Report a problem with this scan.** In a home's menu: shares `summary.txt`, `scan.json` and `project.json`. The video is only added if "Include video" is switched on.
+
 ## Inspections
 
 The app's second tab. A rental agent films the home for an ingoing or outgoing inspection, and the NSW condition report (Residential Tenancies Regulation 2019, Schedule 2) is laid out ready to check, sign and export.
