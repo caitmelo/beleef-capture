@@ -18,6 +18,7 @@
 		B1EEF1000000000000000114 /* ExportScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF1000000000000000113 /* ExportScreen.swift */; };
 		B1EEF1000000000000000116 /* FixtureDrawing.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF1000000000000000115 /* FixtureDrawing.swift */; };
 		B1EEF1000000000000000118 /* PlanRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF1000000000000000117 /* PlanRenderer.swift */; };
+		B1EEF1000000000000000902 /* PlanLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF1000000000000000901 /* PlanLayout.swift */; };
 		B1EEF100000000000000011A /* PlanStyle.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF1000000000000000119 /* PlanStyle.swift */; };
 		B1EEF100000000000000011C /* SheetRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF100000000000000011B /* SheetRenderer.swift */; };
 		B1EEF100000000000000011E /* AddressLocator.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF100000000000000011D /* AddressLocator.swift */; };
@@ -69,6 +70,7 @@
 		B1EEF1000000000000000113 /* ExportScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ExportScreen.swift"; path = "Render/ExportScreen.swift"; sourceTree = "<group>"; };
 		B1EEF1000000000000000115 /* FixtureDrawing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "FixtureDrawing.swift"; path = "Render/FixtureDrawing.swift"; sourceTree = "<group>"; };
 		B1EEF1000000000000000117 /* PlanRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "PlanRenderer.swift"; path = "Render/PlanRenderer.swift"; sourceTree = "<group>"; };
+		B1EEF1000000000000000901 /* PlanLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "PlanLayout.swift"; path = "Render/PlanLayout.swift"; sourceTree = "<group>"; };
 		B1EEF1000000000000000119 /* PlanStyle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "PlanStyle.swift"; path = "Render/PlanStyle.swift"; sourceTree = "<group>"; };
 		B1EEF100000000000000011B /* SheetRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "SheetRenderer.swift"; path = "Render/SheetRenderer.swift"; sourceTree = "<group>"; };
 		B1EEF100000000000000011D /* AddressLocator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "AddressLocator.swift"; path = "Scan/AddressLocator.swift"; sourceTree = "<group>"; };
@@ -141,6 +143,7 @@
 				B1EEF1000000000000000113 /* ExportScreen.swift */,
 				B1EEF1000000000000000115 /* FixtureDrawing.swift */,
 				B1EEF1000000000000000117 /* PlanRenderer.swift */,
+				B1EEF1000000000000000901 /* PlanLayout.swift */,
 				B1EEF1000000000000000119 /* PlanStyle.swift */,
 				B1EEF100000000000000011B /* SheetRenderer.swift */,
 				B1EEF100000000000000011D /* AddressLocator.swift */,
@@ -286,6 +289,7 @@
 				B1EEF1000000000000000114 /* ExportScreen.swift in Sources */,
 				B1EEF1000000000000000116 /* FixtureDrawing.swift in Sources */,
 				B1EEF1000000000000000118 /* PlanRenderer.swift in Sources */,
+				B1EEF1000000000000000902 /* PlanLayout.swift in Sources */,
 				B1EEF100000000000000011A /* PlanStyle.swift in Sources */,
 				B1EEF100000000000000011C /* SheetRenderer.swift in Sources */,
 				B1EEF100000000000000011E /* AddressLocator.swift in Sources */,

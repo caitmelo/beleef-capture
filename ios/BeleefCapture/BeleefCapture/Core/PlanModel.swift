@@ -370,6 +370,8 @@ public struct Project: Codable, Hashable, Identifiable, Sendable {
     public var showFurniture: Bool
     /// This plan's logo position. Nil uses the position saved in Settings.
     public var logo: LogoPlacement?
+    /// "Internal Size : 112 m² (approx.)" in the bottom right of the plan and the sheet.
+    public var showInternalSize: Bool
 
     public init(id: UUID = UUID(), addressLine1: String = "", addressLine2: String = "",
                 floors: [Floor] = [], site: SitePlan = SitePlan(), planUpBearing: Double? = nil,
@@ -391,11 +393,12 @@ public struct Project: Codable, Hashable, Identifiable, Sendable {
         self.showFixtures = true
         self.showFurniture = true
         self.logo = nil
+        self.showInternalSize = true
     }
 
     enum CodingKeys: String, CodingKey {
         case id, addressLine1, addressLine2, createdAt, updatedAt, floors, site, planUpBearing, template
-        case agencyName, accentHex, disclaimer, calibrationScale, showFixtures, showFurniture, logo
+        case agencyName, accentHex, disclaimer, calibrationScale, showFixtures, showFurniture, logo, showInternalSize
     }
 
     /// Reads homes saved by earlier versions, which lack the newer settings.
@@ -417,6 +420,12 @@ public struct Project: Codable, Hashable, Identifiable, Sendable {
         showFixtures = try c.decodeIfPresent(Bool.self, forKey: .showFixtures) ?? true
         showFurniture = try c.decodeIfPresent(Bool.self, forKey: .showFurniture) ?? true
         logo = try c.decodeIfPresent(LogoPlacement.self, forKey: .logo)
+        showInternalSize = try c.decodeIfPresent(Bool.self, forKey: .showInternalSize) ?? true
+    }
+
+    /// The line printed in the bottom right, e.g. "Internal Size : 112 m² (approx.)".
+    public var internalSizeText: String {
+        "Internal Size : \(Int(internalArea.rounded())) m² (approx.)"
     }
 
     /// Whether an icon is shown under this plan's two toggles.

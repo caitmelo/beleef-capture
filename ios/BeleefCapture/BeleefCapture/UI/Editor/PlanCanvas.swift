@@ -41,6 +41,21 @@ final class PlanCanvasView: UIView, UIGestureRecognizerDelegate {
     private var drag: Drag?
     private var draft: (Point2, Point2)?
 
+    /// Where the text went on the last drawing. Reused while only panning, rebuilt when anything else changes.
+    private(set) var layout: PlanLayout?
+    private var layoutKey: LayoutKey?
+    private var layoutOffset: CGPoint = .zero
+
+    private struct LayoutKey: Equatable {
+        var floor: Int
+        var scale: CGFloat
+        var template: PlanTemplate
+        var fixtures: Bool
+        var furniture: Bool
+        var selection: PlanSelection?
+        var editing: Bool
+    }
+
     override init(frame: CGRect) {
         super.init(frame: frame)
         backgroundColor = .white
@@ -90,7 +105,8 @@ final class PlanCanvasView: UIView, UIGestureRecognizerDelegate {
             setNeedsDisplay()
             return
         }
-        let rect = bounds.inset(by: UIEdgeInsets(top: 20, left: 10, bottom: 120, right: 10))
+        // Leave room at the bottom for the hint, the internal size and the tool bar.
+        let rect = bounds.inset(by: UIEdgeInsets(top: 20, left: 10, bottom: 190, right: 10))
         viewport = PlanViewport.fit(min: b.min, max: b.max, in: rect, margin: 30)
         setNeedsDisplay()
     }
@@ -110,8 +126,18 @@ final class PlanCanvasView: UIView, UIGestureRecognizerDelegate {
         options.selection = model.selection
         options.minimumFontSize = 9
         options.draft = draft
-        PlanRenderer.draw(model.floor, in: ctx, viewport: viewport, style: model.style, options: options,
-                          site: model.project.site, siteImage: model.siteImage)
+        let key = LayoutKey(floor: model.floor.hashValue, scale: viewport.scale, template: model.project.template,
+                            fixtures: options.showFixtures, furniture: options.showFurniture,
+                            selection: model.selection, editing: true)
+        var reuse: PlanLayout?
+        if let layout, layoutKey == key {
+            reuse = layout.shifted(by: viewport.offset - layoutOffset)
+        }
+        let drawn = PlanRenderer.draw(model.floor, in: ctx, viewport: viewport, style: model.style, options: options,
+                                      site: model.project.site, siteImage: model.siteImage, layout: reuse)
+        layout = drawn
+        layoutKey = key
+        layoutOffset = viewport.offset
     }
 
     /// Faint one-metre grid.
@@ -348,13 +374,20 @@ final class PlanCanvasView: UIView, UIGestureRecognizerDelegate {
         setNeedsDisplay()
     }
 
+    /// Where a room's name is drawn, in plan metres.
     private func roomLabelPoint(_ room: Room, _ floor: Floor) -> Point2 {
-        Geometry.centroid(floor.polygon(of: room)) + room.labelOffset
+        if let placed = layout?.roomLabel(room.id) { return viewport.plan(placed.center) }
+        return Geometry.centroid(floor.polygon(of: room)) + room.labelOffset
     }
 
-    /// A room's name and size, roughly 1.2 m wide and 0.5 m tall around its label point.
+    /// A room's name and size, where the layout drew them.
     private func hitRoomLabel(_ p: Point2, _ floor: Floor) -> Room? {
-        floor.rooms.first { room in
+        if let layout {
+            let sp = viewport.screen(p)
+            guard let hit = layout.roomLabels.first(where: { $0.rect.insetBy(dx: -8, dy: -8).contains(sp) }) else { return nil }
+            return floor.rooms.first { $0.id == hit.roomID }
+        }
+        return floor.rooms.first { room in
             let c = roomLabelPoint(room, floor)
             let halfW = max(0.6, Double(room.name.count) * 0.09) + tol * 0.3
             return abs(p.x - c.x) <= halfW && abs(p.y - c.y) <= 0.35 + tol * 0.3
@@ -364,6 +397,11 @@ final class PlanCanvasView: UIView, UIGestureRecognizerDelegate {
     /// A wall, or the length printed beside it.
     private func hitWallOrLength(_ p: Point2, _ floor: Floor) -> Wall? {
         if let w = floor.nearestWall(to: p, within: tol) { return w }
+        if let layout {
+            let sp = viewport.screen(p)
+            guard let hit = layout.wallLabels.first(where: { $0.rect.insetBy(dx: -8, dy: -8).contains(sp) }) else { return nil }
+            return floor.wall(hit.wallID)
+        }
         let reach = Double(30 / viewport.scale)
         return floor.walls.first { w in
             guard case let (a, b)? = floor.ends(of: w) else { return false }

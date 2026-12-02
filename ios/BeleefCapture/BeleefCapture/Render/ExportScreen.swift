@@ -28,6 +28,12 @@ struct ExportScreen: View {
                         Toggle("Include the site plan", isOn: $includeSite).tint(Theme.ink)
                     }
 
+                    Toggle("Show internal size", isOn: Binding(get: { model.project.showInternalSize }, set: { v in
+                        model.editProject { $0.showInternalSize = v }
+                        render()
+                    }))
+                    .tint(Theme.ink)
+
                     sheetPreview
 
                     if logo != nil {

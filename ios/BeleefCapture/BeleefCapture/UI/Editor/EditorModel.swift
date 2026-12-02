@@ -55,6 +55,8 @@ final class EditorModel: ObservableObject {
     @Published var showAddMenu = false
     @Published var toast: String?
     @Published private(set) var canUndo = false
+    /// Set by the first change, so the how-to hint can go away.
+    @Published private(set) var hasEdited = false
     @Published private(set) var canRedo = false
     @Published private(set) var siteImage: UIImage?
     /// Bumped to make the canvas refit the drawing.
@@ -107,6 +109,7 @@ final class EditorModel: ObservableObject {
 
     func endDrag() {
         if let snap = dragSnapshot, snap != project {
+            hasEdited = true
             undoStack.append(snap)
             redoStack.removeAll()
             updateUndoFlags()
@@ -116,6 +119,7 @@ final class EditorModel: ObservableObject {
     }
 
     private func record() {
+        hasEdited = true
         undoStack.append(project)
         if undoStack.count > 100 { undoStack.removeFirst() }
         redoStack.removeAll()

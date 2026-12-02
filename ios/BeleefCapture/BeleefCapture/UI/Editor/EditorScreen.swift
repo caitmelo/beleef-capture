@@ -46,11 +46,23 @@ private struct EditorContent: View {
                         .padding(.horizontal, 14).padding(.vertical, 9)
                         .background(Theme.ink.opacity(0.9), in: Capsule())
                         .transition(.opacity)
-                } else if model.tool != .select {
-                    Text(model.tool.hint)
+                } else if !model.hasEdited {
+                    // How-to, until the first change.
+                    Text(model.tool == .select ? "Tap a name, measurement or door. Hold anywhere to add." : model.tool.hint)
                         .font(.footnote)
                         .padding(.horizontal, 14).padding(.vertical, 9)
                         .background(.regularMaterial, in: Capsule())
+                }
+                if model.project.showInternalSize {
+                    HStack {
+                        Spacer()
+                        Text(model.project.internalSizeText)
+                            .font(.system(size: 13, weight: .semibold).monospacedDigit())
+                            .foregroundStyle(Theme.ink)
+                            .padding(.horizontal, 10).padding(.vertical, 6)
+                            .background(Color.white.opacity(0.92), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                            .accessibilityLabel(model.project.internalSizeText)
+                    }
                 }
                 ToolBar(model: model, open: { sheet = $0 })
             }
@@ -173,6 +185,9 @@ private struct EditorContent: View {
                 }
                 Toggle(isOn: Binding(get: { model.project.showFurniture }, set: { v in model.editProject { $0.showFurniture = v } })) {
                     Label("Furniture", systemImage: "bed.double")
+                }
+                Toggle(isOn: Binding(get: { model.project.showInternalSize }, set: { v in model.editProject { $0.showInternalSize = v } })) {
+                    Label("Internal size", systemImage: "square.dashed")
                 }
                 Divider()
                 Button("Fit plan to screen", systemImage: "arrow.up.left.and.arrow.down.right") { model.fitRequest += 1 }

@@ -61,10 +61,15 @@ struct PlanDrawOptions {
 
 /// Draws a floor into any CoreGraphics context. The editor and the exported sheets both use it.
 enum PlanRenderer {
+    /// Draws the floor. Returns where its text went, so the editor can hit-test labels.
+    /// Pass a `layout` worked out earlier for the same floor and viewport to skip recomputing it.
+    @discardableResult
     static func draw(_ floor: Floor, in ctx: CGContext, viewport vp: PlanViewport, style: PlanStyle,
-                     options: PlanDrawOptions = PlanDrawOptions(), site: SitePlan? = nil, siteImage: UIImage? = nil) {
+                     options: PlanDrawOptions = PlanDrawOptions(), site: SitePlan? = nil, siteImage: UIImage? = nil,
+                     layout precomputed: PlanLayout? = nil) -> PlanLayout {
         UIGraphicsPushContext(ctx)
         defer { UIGraphicsPopContext() }
+        let layout = precomputed ?? makeLayout(floor, vp: vp, style: style, options: options)
 
         if let site, let siteImage, site.showOnPlan { drawSite(site, image: siteImage, ctx: ctx, vp: vp, options: options) }
         drawRoomFills(floor, ctx: ctx, vp: vp, style: style, options: options)
@@ -72,11 +77,12 @@ enum PlanRenderer {
         drawWalls(floor, ctx: ctx, vp: vp, style: style, options: options)
         drawOpenings(floor, ctx: ctx, vp: vp, style: style, options: options)
         if options.showText {
-            drawRoomLabels(floor, ctx: ctx, vp: vp, style: style, options: options)
+            drawRoomLabels(layout)
             drawTextLabels(floor, ctx: ctx, vp: vp, style: style, options: options)
             drawDimensions(floor, ctx: ctx, vp: vp, style: style, options: options)
         }
-        if options.editing { drawEditing(floor, ctx: ctx, vp: vp, style: style, options: options) }
+        if options.editing { drawEditing(floor, layout: layout, ctx: ctx, vp: vp, style: style, options: options) }
+        return layout
     }
 
     // MARK: Site
@@ -136,19 +142,9 @@ enum PlanRenderer {
         max(metres * vp.scale * options.typeScale, options.minimumFontSize)
     }
 
-    static func drawRoomLabels(_ floor: Floor, ctx: CGContext, vp: PlanViewport, style: PlanStyle, options: PlanDrawOptions) {
-        for room in floor.rooms {
-            let poly = floor.polygon(of: room)
-            guard poly.count >= 3 else { continue }
-            let c = vp.screen(Geometry.centroid(poly) + room.labelOffset)
-            let name = style.uppercaseLabels ? room.name.uppercased() : room.name
-            let nameSize = fontSize(0.24 * style.labelScale, vp: vp, options: options)
-            var lines: [(String, UIFont, UIColor)] = [(name, style.labelFont(nameSize), style.label)]
-            if options.showRoomSizes, room.showSize, let s = floor.size(of: room) {
-                lines.append((PlanText.size(s.length, s.width), style.sizeFont(fontSize(0.2 * style.labelScale, vp: vp, options: options)), style.sizeText))
-            }
-            drawLines(lines, centeredAt: c)
-        }
+    /// Room names and sizes, where the layout placed them.
+    static func drawRoomLabels(_ layout: PlanLayout) {
+        for label in layout.roomLabels { drawLines(label.lines, centeredAt: label.center) }
     }
 
     static func drawLines(_ lines: [(String, UIFont, UIColor)], centeredAt c: CGPoint, rotation: CGFloat = 0) {
@@ -349,25 +345,13 @@ enum PlanRenderer {
 
     // MARK: Editor overlay
 
-    static func drawEditing(_ floor: Floor, ctx: CGContext, vp: PlanViewport, style: PlanStyle, options: PlanDrawOptions) {
-        // Every wall's length, outside the building where possible.
-        let centre = floor.vertices.isEmpty ? Point2.zero
-            : floor.vertices.map(\.position).reduce(Point2.zero, +) / Double(floor.vertices.count)
-        let font = UIFont.monospacedDigitSystemFont(ofSize: max(9, min(13, vp.scale * 0.16)), weight: .semibold)
-        for wall in floor.walls {
-            guard case let (a, b)? = floor.ends(of: wall) else { continue }
-            let len = a.distance(to: b)
-            guard len * Double(vp.scale) > 34 else { continue }
-            let d = (b - a) / len
-            var n = d.perpendicular
-            let mid = (a + b) / 2
-            if (mid - centre).dot(n) < 0 { n = -n }
-            var angle = CGFloat(atan2(d.y, d.x))
-            if angle > .pi / 2 { angle -= .pi }
-            if angle < -.pi / 2 { angle += .pi }
-            let pos = vp.screen(mid + n * (wall.thickness / 2)) + CGPoint(x: CGFloat(n.x) * 9, y: CGFloat(n.y) * 9)
-            let selected = options.selection == .wall(wall.id)
-            drawLines([(MeasureFormat.metres(len), font, selected ? style.accent : UIColor(white: 0.3, alpha: 1))], centeredAt: pos, rotation: angle)
+    static func drawEditing(_ floor: Floor, layout: PlanLayout, ctx: CGContext, vp: PlanViewport, style: PlanStyle,
+                            options: PlanDrawOptions) {
+        // Each wall's length, where the layout found room for it outside the building.
+        for label in layout.wallLabels {
+            let selected = options.selection == .wall(label.wallID)
+            drawLines([(label.text, label.font, selected ? style.accent : UIColor(white: 0.3, alpha: 1))],
+                      centeredAt: label.center, rotation: label.angle)
         }
         // Corners.
         for v in floor.vertices {

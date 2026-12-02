@@ -85,31 +85,20 @@ enum SheetRenderer {
         }
         if showSite, let img = input.siteImage { drawSite(p, image: img, in: siteRect, ctx: ctx, ink: ink) }
 
-        // Footer: areas, scale, north, disclaimer.
-        if mono {
-            // "Internal Area : 177 m²" bottom right, address bottom left.
-            let area = String(format: "Internal Area :  %.0f m²", p.internalArea.rounded())
-            let a = NSAttributedString(string: area, attributes: [.font: UIFont.systemFont(ofSize: 18, weight: .bold), .foregroundColor: ink])
-            a.draw(at: CGPoint(x: W - m - a.size().width, y: H - 80))
-            if !p.addressLine1.isEmpty {
-                let address = [p.addressLine1, p.addressLine2].filter { !$0.isEmpty }.joined(separator: ", ")
-                text(address, at: CGPoint(x: m, y: H - 92), font: .systemFont(ofSize: 26, weight: .regular), color: ink)
-            }
-        } else {
-            let areaFont = UIFont.systemFont(ofSize: 18, weight: .regular)
-            var rows: [(String, Double)] = [("Internal Area:", p.internalArea), ("External Area:", p.externalArea),
-                                            ("Garage Area:", p.garageArea)].filter { $0.1 > 0.05 }
-            if rows.count > 1 { rows.append(("Total Area:", p.totalArea)) }
-            var y = H - 60 - CGFloat(rows.count) * 22
-            for (label, value) in rows {
-                text(label, at: CGPoint(x: m, y: y), font: areaFont, color: ink)
-                let v = NSAttributedString(string: String(format: "%.0f sqm", value.rounded()),
-                                           attributes: [.font: areaFont, .foregroundColor: ink])
-                v.draw(at: CGPoint(x: m + 200 - v.size().width, y: y))
-                y += 22
-            }
+        // Footer: address (black and white plan), internal size, scale, north, disclaimer.
+        if mono, !p.addressLine1.isEmpty {
+            let address = [p.addressLine1, p.addressLine2].filter { !$0.isEmpty }.joined(separator: ", ")
+            text(address, at: CGPoint(x: m, y: H - 92), font: .systemFont(ofSize: 26, weight: .regular), color: ink)
         }
-        if drawnScale > 0 { scaleBar(pointsPerMetre: drawnScale, at: CGPoint(x: W * 0.4, y: H - 96), ink: ink, ctx: ctx) }
+        if p.showInternalSize {
+            // Bottom right, always worded the same: "Internal Size : 112 m² (approx.)".
+            let a = NSAttributedString(string: p.internalSizeText, attributes: [
+                .font: UIFont.systemFont(ofSize: 18, weight: .bold), .foregroundColor: ink,
+            ])
+            a.draw(at: CGPoint(x: W - m - a.size().width, y: H - 80))
+        }
+        // On the black and white plan the address runs along the bottom, so the scale bar sits above it.
+        if drawnScale > 0 { scaleBar(pointsPerMetre: drawnScale, at: CGPoint(x: W * 0.4, y: mono ? H - 124 : H - 96), ink: ink, ctx: ctx) }
         if let up = p.planUpBearing {
             northArrow(at: CGPoint(x: W - m - 34, y: mono ? H - 150 : H - 110), bearingOfPageUp: up,
                        accent: mono ? ink : accent, ink: ink, ctx: ctx)
