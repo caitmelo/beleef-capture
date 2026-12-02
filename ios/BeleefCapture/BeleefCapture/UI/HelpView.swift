@@ -52,6 +52,8 @@ struct BeforeFilmingSheet: View {
     /// Show the three how-to-scan cards first.
     var showGuide: Bool
     var name: String
+    /// For a scan: "" for no inspection report, or the kind to make from the same walk. Nil hides the row.
+    var inspectionKind: Binding<String>? = nil
     var proceed: (FilmingConsent) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var onGuide = true
@@ -89,6 +91,26 @@ struct BeforeFilmingSheet: View {
                         Text("Saved with this \(purpose) as confirmed by \(name), with today's date and time.")
                             .font(.footnote).foregroundStyle(Theme.muted)
                             .fixedSize(horizontal: false, vertical: true)
+                        if let inspectionKind {
+                            // Asked now, so nothing interrupts between the scan and the finished plan.
+                            VStack(alignment: .leading, spacing: 10) {
+                                Text("Also make an inspection report from this scan")
+                                    .font(.system(size: 16, weight: .semibold)).foregroundStyle(Theme.ink)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                Picker("Inspection report", selection: inspectionKind) {
+                                    Text("None").tag("")
+                                    ForEach(InspectionKind.allCases) { Text($0.title).tag($0.rawValue) }
+                                }
+                                .pickerStyle(.segmented)
+                                Text(inspectionKind.wrappedValue.isEmpty
+                                     ? "Just the floor plan."
+                                     : "It opens when you've finished the floor plan. No need to film again.")
+                                    .font(.footnote).foregroundStyle(Theme.muted)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            .padding(16)
+                            .cardStyle()
+                        }
                     }
                 }
                 .padding(20)

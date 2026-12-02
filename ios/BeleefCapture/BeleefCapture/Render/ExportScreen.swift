@@ -416,11 +416,8 @@ struct ExportScreen: View {
             HStack(spacing: 10) {
                 Button("PNG") { share(.png) }.buttonStyle(SecondaryButton())
                 Button("JPEG") { share(.jpeg) }.buttonStyle(SecondaryButton())
-                Button("SVG") { share(.svg) }.buttonStyle(SecondaryButton())
             }
             Button("Share all") { share(.all) }.buttonStyle(SecondaryButton())
-            Text("SVG has the walls and lettering only, for restyling in a drawing program.")
-                .font(.caption).foregroundStyle(Theme.muted)
         }
         .disabled(working)
     }
@@ -632,7 +629,7 @@ struct ExportScreen: View {
                     if (try? data.write(to: url, options: .atomic)) != nil { urls.append(url) }
                 }
             }
-            if format == .svg || format == .all, let data = SheetSVG.svg(i).data(using: .utf8) {
+            if format == .svg, let data = SheetSVG.svg(i).data(using: .utf8) {
                 let url = dir.appendingPathComponent("\(base).svg")
                 if (try? data.write(to: url, options: .atomic)) != nil { urls.append(url) }
             }

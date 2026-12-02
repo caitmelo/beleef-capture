@@ -10,13 +10,15 @@ struct HomeView: View {
     @State private var canRecover = ScanViewController.hasUnsavedPartial
     @State private var confirmDelete: Project?
     @EnvironmentObject private var inspections: InspectionStore
-    @AppStorage("scanAlsoInspect") private var alsoInspect = false
-    /// The home just scanned, while asking whether it needs an inspection report.
-    @State private var offer: Project?
-    @State private var makingReport = false
+    /// "" for a floor plan only, or the inspection report to make from the same walk. Asked before filming.
+    @AppStorage("scanInspectionKind") private var inspectKindRaw = ""
+    /// The home whose inspection report is being made in the background while the plan is finished.
+    @State private var reportHome: UUID?
+    @State private var preparingReport = false
+    @State private var readyReport: ReportRef?
+    /// The floor plan is finished, so the report opens as soon as it is ready.
+    @State private var wantsReport = false
     @State private var openReport: ReportRef?
-    @State private var afterReport: UUID?
-    @State private var madeReport: ReportRef?
     /// The guide (first time) and the filming-permission tick, shown before the camera opens.
     @State private var beforeFilming = false
     @State private var consent: FilmingConsent?
@@ -37,6 +39,7 @@ struct HomeView: View {
                 VStack(alignment: .leading, spacing: 20) {
                     header
                     scanCard
+                    if wantsReport && preparingReport { preparingCard }
                     if canRecover { recoverCard }
                     if store.projects.isEmpty {
                         emptyState
@@ -72,50 +75,32 @@ struct HomeView: View {
             }
             .toolbar(.hidden, for: .navigationBar)
         }
-        .fullScreenCover(isPresented: $scanning) {
+        // The report opens only once the scan cover has gone: two covers can't change places in one step.
+        .fullScreenCover(isPresented: $scanning, onDismiss: { openReportIfReady() }) {
             ScanFlowView(consent: consent, closed: { project in
-                // Shared from the finished plan: back to the list, without opening the editor.
+                // Done on the finished plan: back to the list, then on to the inspection report if one was asked for.
+                startReport(for: project)
+                if reportHome == project.id { wantsReport = true }
                 scanning = false
-                afterReport = nil
-                madeReport = nil
-                if ProjectStore.hasVideo(project.id) { offer = project }
+            }, prepared: { project in
+                startReport(for: project)
             }) { project in
                 scanning = false
                 guard let project else { return }
-                // The same walk can fill in a condition report, if its video was saved.
-                afterReport = project.id
-                madeReport = nil
-                if ProjectStore.hasVideo(project.id) { offer = project } else { path = [project.id] }
+                // "Edit plan": the editor first. The report follows when the editor is closed.
+                startReport(for: project)
+                path = [project.id]
             }
             .environmentObject(store)
             .environmentObject(inspections)
         }
-        // The report opens only once this sheet has gone: two covers can't change places in one step.
-        .sheet(item: $offer, onDismiss: {
-            if let ref = madeReport {
-                madeReport = nil
-                openReport = ref
-            } else if let id = afterReport {
-                path = [id]
+        .onChange(of: path) { _, now in
+            if now.isEmpty, reportHome != nil {
+                wantsReport = true
+                openReportIfReady()
             }
-        }) { project in
-            InspectionOfferSheet(project: project, busy: makingReport) { kind in
-                afterReport = project.id
-                guard let kind else {
-                    offer = nil
-                    return
-                }
-                makingReport = true
-                Task { @MainActor in
-                    let report = await ScanInspection.make(from: project, kind: kind, inspections: inspections)
-                    makingReport = false
-                    madeReport = report.map { ReportRef(id: $0.id, homeID: project.id) }
-                    offer = nil
-                }
-            }
-            .interactiveDismissDisabled(makingReport)
         }
-        .fullScreenCover(item: $openReport, onDismiss: { if let id = afterReport { path = [id] } }) { ref in
+        .fullScreenCover(item: $openReport) { ref in
             NavigationStack { ConditionReportScreen(reportID: ref.id) }
                 .environmentObject(inspections)
                 .environmentObject(store)
@@ -123,7 +108,8 @@ struct HomeView: View {
         .sheet(isPresented: $showSettings) { SettingsView().environmentObject(store) }
         // The camera opens only once this sheet has gone, and only if the box was ticked.
         .sheet(isPresented: $beforeFilming, onDismiss: { if consent != nil { scanning = true } }) {
-            BeforeFilmingSheet(purpose: "scan", showGuide: !guideSeen, name: store.consentName) { record in
+            BeforeFilmingSheet(purpose: "scan", showGuide: !guideSeen, name: store.consentName,
+                               inspectionKind: $inspectKindRaw) { record in
                 guideSeen = true
                 consent = record
             }
@@ -158,18 +144,25 @@ struct HomeView: View {
     private var header: some View {
         HStack(alignment: .firstTextBaseline) {
             VStack(alignment: .leading, spacing: 4) {
-                Text("Beleef").font(Theme.title(34))
+                Text("Beleef").font(Theme.title(34)).foregroundStyle(Theme.ink)
                 Text("Floor plans from a LiDAR scan").foregroundStyle(Theme.muted)
             }
             Spacer()
-            Button { showSettings = true } label: {
-                Image(systemName: "gearshape")
+            Menu {
+                Button("Settings", systemImage: "gearshape") { showSettings = true }
+                Button("Draw a plan by hand", systemImage: "pencil.and.ruler") {
+                    let p = store.createBlank(addressLine1: "", addressLine2: "")
+                    path.append(p.id)
+                }
+            } label: {
+                Image(systemName: "ellipsis")
                     .font(.system(size: 19, weight: .medium))
+                    .foregroundStyle(Theme.ink)
                     .frame(width: 44, height: 44)
                     .background(Color.white, in: Circle())
                     .overlay(Circle().stroke(Theme.line))
             }
-            .accessibilityLabel("Settings")
+            .accessibilityLabel("More")
         }
     }
 
@@ -177,13 +170,11 @@ struct HomeView: View {
         VStack(alignment: .leading, spacing: 14) {
             Image(systemName: "viewfinder")
                 .font(.system(size: 28, weight: .medium))
-            Text("Scan a home").font(Theme.title(22))
+                .foregroundStyle(Theme.ink)
+            Text("Scan a home").font(Theme.title(22)).foregroundStyle(Theme.ink)
             Text("Walk the whole home in one go, room to room and up the stairs. The plan is ready to edit when you finish.")
                 .foregroundStyle(Theme.muted)
                 .fixedSize(horizontal: false, vertical: true)
-            Toggle("Also make an inspection report", isOn: $alsoInspect)
-                .font(.system(size: 15, weight: .medium))
-                .tint(Theme.ink)
             Button("Start scanning") {
                 if Device.canScan {
                     consent = nil
@@ -197,22 +188,60 @@ struct HomeView: View {
                 }
             }
             .buttonStyle(PrimaryButton())
-            Button("Draw a plan by hand") {
-                let p = store.createBlank(addressLine1: "", addressLine2: "")
-                path.append(p.id)
-            }
-            .font(.system(size: 15, weight: .medium))
-            .frame(maxWidth: .infinity)
         }
         .padding(20)
         .cardStyle()
+    }
+
+    private var preparingCard: some View {
+        HStack(spacing: 12) {
+            ProgressView().tint(Theme.ink)
+            Text("Preparing the inspection report…").font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.ink)
+            Spacer(minLength: 0)
+        }
+        .padding(16)
+        .cardStyle()
+    }
+
+    /// Starts the inspection report chosen before the scan, once, from the scan's video.
+    private func startReport(for project: Project) {
+        guard let kind = InspectionKind(rawValue: inspectKindRaw), reportHome != project.id,
+              ProjectStore.hasVideo(project.id) else { return }
+        reportHome = project.id
+        readyReport = nil
+        wantsReport = false
+        preparingReport = true
+        let home = project.id
+        Task { @MainActor in
+            // The plan as it stands now, with any rooms renamed since.
+            let latest = store.projects.first { $0.id == home } ?? project
+            let report = await ScanInspection.make(from: latest, kind: kind, inspections: inspections)
+            guard reportHome == home else { return }
+            preparingReport = false
+            if let report {
+                readyReport = ReportRef(id: report.id, homeID: home)
+                openReportIfReady()
+            } else {
+                reportHome = nil
+                wantsReport = false
+            }
+        }
+    }
+
+    /// Opens the report when the floor plan is finished with, the report is made and nothing else is on screen.
+    private func openReportIfReady() {
+        guard wantsReport, !scanning, path.isEmpty, let ref = readyReport else { return }
+        readyReport = nil
+        reportHome = nil
+        wantsReport = false
+        openReport = ref
     }
 
     private var recoverCard: some View {
         HStack(spacing: 14) {
             Image(systemName: "arrow.counterclockwise.circle.fill").font(.title2).foregroundStyle(Theme.accent)
             VStack(alignment: .leading, spacing: 2) {
-                Text("An unsaved scan is on this iPhone").font(.system(size: 15, weight: .semibold))
+                Text("An unsaved scan is on this iPhone").font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.ink)
                 Text("The app closed before it was saved.").font(.footnote).foregroundStyle(Theme.muted)
             }
             Spacer()
@@ -229,7 +258,7 @@ struct HomeView: View {
     private var emptyState: some View {
         VStack(spacing: 8) {
             Image(systemName: "square.dashed").font(.largeTitle).foregroundStyle(Theme.muted)
-            Text("No homes yet").font(.headline)
+            Text("No homes yet").font(.headline).foregroundStyle(Theme.ink)
             Text("Your scanned homes will appear here.").foregroundStyle(Theme.muted)
         }
         .frame(maxWidth: .infinity)
@@ -261,7 +290,7 @@ struct ProjectRow: View {
                 .background(Theme.paper, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
-                    Text(project.title).font(.system(size: 17, weight: .semibold)).lineLimit(1)
+                    Text(project.title).font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.ink).lineLimit(1)
                     if project.isSample {
                         Text("Sample")
                             .font(.caption2.weight(.semibold))

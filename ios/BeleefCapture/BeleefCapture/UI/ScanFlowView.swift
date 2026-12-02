@@ -9,6 +9,8 @@ struct ScanFlowView: View {
     var consent: FilmingConsent? = nil
     /// The plan was finished and closed without opening the editor.
     var closed: (Project) -> Void = { _ in }
+    /// The plan has just been made: anything that follows the scan (an inspection report) can start now.
+    var prepared: (Project) -> Void = { _ in }
     var done: (Project?) -> Void
     @EnvironmentObject private var store: ProjectStore
     @StateObject private var session = ScanSession()
@@ -20,7 +22,8 @@ struct ScanFlowView: View {
     @State private var line2 = ""
     @State private var saveFailed = false
     /// The agent wants an inspection report from this walk too.
-    @AppStorage("scanAlsoInspect") private var alsoInspect = false
+    @AppStorage("scanInspectionKind") private var inspectKindRaw = ""
+    private var alsoInspect: Bool { !inspectKindRaw.isEmpty }
     @State private var marks = 0
 
     enum Step { case capture, address, site, options, finished }
@@ -64,6 +67,12 @@ struct ScanFlowView: View {
                         closed(editor.project)
                     })
                 }
+            }
+        }
+        .onChange(of: step) { _, now in
+            if now == .finished, let editor {
+                editor.saveNow()
+                prepared(editor.project)
             }
         }
         .onChange(of: session.phase) { _, phase in

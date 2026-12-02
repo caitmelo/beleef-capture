@@ -121,42 +121,6 @@ enum ScanInspection {
     }
 }
 
-/// Asked once after a scan: the same walk can fill in a condition report.
-struct InspectionOfferSheet: View {
-    var project: Project
-    var busy: Bool
-    /// The kind chosen, or nil for "Not now".
-    var choose: (InspectionKind?) -> Void
-    @EnvironmentObject private var inspections: InspectionStore
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            if busy {
-                Text("Filling in the report").font(Theme.title(24))
-                Text(inspections.analysisOn ? "Checking walls, floors and fittings…" : "Sorting the video into rooms…").foregroundStyle(Theme.muted)
-                ProgressView().tint(Theme.ink)
-            } else {
-                Text("Need an inspection report for this home?").font(Theme.title(24))
-                Text(inspections.analysisOn
-                     ? "It's made from the video of the scan you just did. No need to film again."
-                     : "It's laid out from the video of the scan you just did, ready to fill in.")
-                    .foregroundStyle(Theme.muted)
-                    .fixedSize(horizontal: false, vertical: true)
-                Button("Ingoing report") { choose(.ingoing) }.buttonStyle(PrimaryButton())
-                Button("Outgoing report") { choose(.outgoing) }.buttonStyle(SecondaryButton())
-                Button("Periodic report") { choose(.periodic) }.buttonStyle(SecondaryButton())
-                Button("Not now") { choose(nil) }
-                    .font(.system(size: 16, weight: .medium))
-                    .frame(maxWidth: .infinity, minHeight: 44)
-            }
-        }
-        .padding(24)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .presentationDetents([.medium])
-        .background(Theme.paper.ignoresSafeArea())
-    }
-}
-
 /// Homes whose scan saved a video, to make a report from without filming again.
 struct PreviousScanPicker: View {
     var pick: (Project) -> Void

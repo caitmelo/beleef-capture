@@ -12,24 +12,7 @@ struct SettingsView: View {
             Form {
                 BrandsSection(actions: $brandActions)
 
-                Section("New plans") {
-                    Picker("Template", selection: $store.defaultTemplateRaw) {
-                        ForEach(PlanTemplate.allCases) { Text($0.title).tag($0.rawValue) }
-                    }
-                }
-
                 AIKeySection()
-
-                Section {
-                    TextField("Analysis server", text: $inspections.analysisServer)
-                        .keyboardType(.URL)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                } header: {
-                    Text("Inspections")
-                } footer: {
-                    Text("Web address of the server that reads inspection videos. Leave it empty to fill condition reports in yourself.")
-                }
 
                 Section {
                     NavigationLink("Help") { HelpScreen() }

@@ -225,7 +225,6 @@ struct BrandEditor: View {
 
             Section("Agency") {
                 TextField("Agency name", text: $brand.agencyName)
-                ColorPicker("Accent colour", selection: $accent, supportsOpacity: false)
             }
 
             Section {

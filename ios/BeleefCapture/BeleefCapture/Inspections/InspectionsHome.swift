@@ -44,7 +44,8 @@ struct InspectionsHome: View {
                         Text(subtitle).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
                     }
                     newCard
-                    CallAgentCard { target in calling = target }
+                    // Hidden until real calling replaces the demo.
+                    if !CallAgent.isDemo { CallAgentCard { target in calling = target } }
                     if !store.reports.isEmpty {
                         sectionTitle("Reports").padding(.top, 6)
                         LazyVStack(spacing: 12) {
@@ -207,19 +208,6 @@ struct AnalysisServerSheet: View {
         NavigationStack {
             Form {
                 AIKeySection()
-                Section {
-                    TextField("https://your-review-app.example", text: $store.analysisServer)
-                        .keyboardType(.URL)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                } header: {
-                    Text("Analysis server")
-                } footer: {
-                    Text("Only if you run your own server instead of using a key above. Without either, the phone sorts the video into rooms, gives filming tips and keeps your marked photos, but it can't judge condition, so you fill the report in yourself.")
-                }
-                if !store.analysisServer.isEmpty, ServerAnalyzer.endpoint(store.analysisServer) == nil {
-                    Text("That isn't a web address.").foregroundStyle(.red)
-                }
             }
             .navigationTitle("AI analysis")
             .navigationBarTitleDisplayMode(.inline)
