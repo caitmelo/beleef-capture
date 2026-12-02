@@ -15,7 +15,8 @@ enum PlanScene {
         var solids: [(Point2, Point2)]
     }
 
-    static func build(_ floor: Floor, template: PlanTemplate, elevation: Double = 0) -> Built {
+    static func build(_ floor: Floor, template: PlanTemplate, elevation: Double = 0,
+                      showFixtures: Bool = true, showFurniture: Bool = true) -> Built {
         let scene = SCNScene()
         scene.background.contents = UIColor.white
         let root = scene.rootNode
@@ -96,6 +97,7 @@ enum PlanScene {
         // Fixtures as simple solids.
         let fixtureMat = material(UIColor(white: 0.99, alpha: 1))
         for icon in floor.icons {
+            guard FixtureSymbols.isFurniture(icon.symbol) ? showFurniture : showFixtures else { continue }
             let h = fixtureHeight(icon.symbol)
             guard h > 0 else { continue }
             let box = SCNBox(width: CGFloat(icon.width), height: CGFloat(h), length: CGFloat(icon.depth), chamferRadius: 0.03)

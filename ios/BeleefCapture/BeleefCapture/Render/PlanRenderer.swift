@@ -38,6 +38,17 @@ struct PlanDrawOptions {
     var showRoomSizes = true
     /// Room names, text labels and measurements. Off for thumbnails.
     var showText = true
+    /// The plan's two toggles.
+    var showFixtures = true
+    var showFurniture = true
+
+    /// Options with a home's toggles applied.
+    static func forProject(_ p: Project) -> PlanDrawOptions {
+        var o = PlanDrawOptions()
+        o.showFixtures = p.showFixtures
+        o.showFurniture = p.showFurniture
+        return o
+    }
     /// Smallest text size in points, so labels stay readable when zoomed out on screen.
     var minimumFontSize: CGFloat = 0
     /// Text size scales with the drawing: this many points per metre of plan gives 1 pt of type.
@@ -268,6 +279,7 @@ enum PlanRenderer {
 
     static func drawIcons(_ floor: Floor, ctx: CGContext, vp: PlanViewport, style: PlanStyle, options: PlanDrawOptions) {
         for icon in floor.icons {
+            guard FixtureSymbols.isFurniture(icon.symbol) ? options.showFurniture : options.showFixtures else { continue }
             let c = vp.screen(icon.position)
             let w = CGFloat(icon.width) * vp.scale, h = CGFloat(icon.depth) * vp.scale
             ctx.saveGState()
@@ -356,14 +368,14 @@ enum PlanRenderer {
             if angle < -.pi / 2 { angle += .pi }
             let pos = vp.screen(mid + n * (wall.thickness / 2)) + CGPoint(x: CGFloat(n.x) * 9, y: CGFloat(n.y) * 9)
             let selected = options.selection == .wall(wall.id)
-            drawLines([(MeasureFormat.metres(len), font, selected ? style.accent : UIColor.systemBlue)], centeredAt: pos, rotation: angle)
+            drawLines([(MeasureFormat.metres(len), font, selected ? style.accent : UIColor(white: 0.3, alpha: 1))], centeredAt: pos, rotation: angle)
         }
         // Corners.
         for v in floor.vertices {
             let p = vp.screen(v.position)
             let selected = options.selection == .vertex(v.id)
             let r: CGFloat = selected ? 6 : 3.5
-            ctx.setFillColor((selected ? style.accent : UIColor.systemBlue).cgColor)
+            ctx.setFillColor((selected ? style.accent : UIColor(white: 0.15, alpha: 1)).cgColor)
             ctx.fillEllipse(in: CGRect(x: p.x - r, y: p.y - r, width: 2 * r, height: 2 * r))
         }
         if case let (p, q)? = options.draft {

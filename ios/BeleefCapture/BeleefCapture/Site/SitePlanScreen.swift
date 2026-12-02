@@ -5,7 +5,11 @@ import SwiftUI
 
 struct SitePlanScreen: View {
     @ObservedObject var model: EditorModel
+    /// Start straight into satellite or the photo picker.
+    var initial: SiteSource? = nil
     @Environment(\.dismiss) private var dismiss
+    @State private var showPicker = false
+    @State private var started = false
     @State private var site = SitePlan()
     @State private var image: UIImage?
     @State private var mode = SiteMode.move
@@ -46,7 +50,12 @@ struct SitePlanScreen: View {
             .onAppear {
                 site = model.project.site
                 image = model.siteImage
+                guard !started else { return }
+                started = true
+                if initial == .satellite, image == nil { loadSatellite() }
+                if initial == .photo { showPicker = true }
             }
+            .photosPicker(isPresented: $showPicker, selection: $photoItem, matching: .images)
             .onChange(of: photoItem) { _, item in loadPhoto(item) }
             .alert("Real distance", isPresented: $askScale) {
                 TextField("Metres", text: $scaleText).keyboardType(.decimalPad)
@@ -346,8 +355,8 @@ private final class SiteAlignUIView: UIView, UIGestureRecognizerDelegate {
         outline.dimensions = []
         var options = PlanDrawOptions()
         options.showText = false
-        var style = PlanStyle.make(.mono, accent: .systemTeal)
-        style.wall = UIColor.systemYellow
+        var style = PlanStyle.make(.mono, accent: .white)
+        style.wall = UIColor.white
         style.fill = { _ in UIColor.white.withAlphaComponent(0.25) }
         PlanRenderer.draw(outline, in: ctx, viewport: v, style: style, options: options)
 

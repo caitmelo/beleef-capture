@@ -46,6 +46,7 @@ final class ProjectStore: ObservableObject {
     nonisolated static func projectURL(_ id: UUID) -> URL { folder(id).appendingPathComponent("project.json") }
     nonisolated static func scanURL(_ id: UUID) -> URL { folder(id).appendingPathComponent("scan.json") }
     nonisolated static func modelURL(_ id: UUID) -> URL { folder(id).appendingPathComponent("model.usdz") }
+    nonisolated static func meshURL(_ id: UUID) -> URL { folder(id).appendingPathComponent("mesh.bin") }
     nonisolated static func siteURL(_ id: UUID) -> URL { folder(id).appendingPathComponent("site.jpg") }
 
     private static let encoder: JSONEncoder = {
@@ -97,7 +98,7 @@ final class ProjectStore: ObservableObject {
         copy.id = UUID()
         copy.addressLine1 += " (copy)"
         copy.createdAt = Date()
-        for file in ["scan.json", "model.usdz", "site.jpg"] {
+        for file in ["scan.json", "model.usdz", "mesh.bin", "site.jpg"] {
             let from = Self.folder(oldID).appendingPathComponent(file)
             let to = Self.folder(copy.id).appendingPathComponent(file)
             try? FileManager.default.copyItem(at: from, to: to)
@@ -110,7 +111,7 @@ final class ProjectStore: ObservableObject {
 
     /// Builds a new editable plan from a finished scan. The raw scan and model are kept untouched,
     /// so the plan can always be rebuilt from them.
-    func createProject(scanJSON: Data, usdz: Data?, addressLine1: String, addressLine2: String) -> Project? {
+    func createProject(scanJSON: Data, usdz: Data?, mesh: Data? = nil, addressLine1: String, addressLine2: String) -> Project? {
         guard let scan = ScanParser.parse(scanJSON) else { return nil }
         let built = PlanBuilder.build(scan)
         guard !built.floors.isEmpty else { return nil }
@@ -126,6 +127,7 @@ final class ProjectStore: ObservableObject {
         project.createdAt = Date()
         try? scanJSON.write(to: Self.scanURL(project.id), options: .atomic)
         if let usdz { try? usdz.write(to: Self.modelURL(project.id), options: .atomic) }
+        if let mesh { try? mesh.write(to: Self.meshURL(project.id), options: .atomic) }
         save(project)
         return project
     }

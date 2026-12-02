@@ -24,6 +24,8 @@ final class ScanSession: ObservableObject {
     @Published var startedAt = Date()
     /// Plan preview built from the scan so far.
     @Published var preview: [Floor] = []
+    /// The LiDAR shape of the home, for the 3D review.
+    @Published var meshData: Data?
     /// The finished scan, ready to save as a home.
     private(set) var scanJSON: Data?
     private(set) var usdz: Data?
@@ -182,6 +184,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate {
     private func complete() {
         guard running else {
             // Already stopped (for example after an interruption): build from what we have.
+            if session.meshData == nil, let mesh = MeshArchive.encode(cachedTriangles) { session.meshData = mesh }
             completing = true
             Task { await exportStructure() }
             return
@@ -189,6 +192,9 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate {
         completing = true
         running = false
         stopDisplayLink()
+        // Keep the whole LiDAR shape for the 3D review before the drawn wireframe is cleared.
+        let mesh = MeshArchive.capture(from: arSession) ?? MeshArchive.encode(cachedTriangles)
+        if let mesh { session.meshData = mesh }
         clearMesh()
         UIApplication.shared.isIdleTimerDisabled = false
         Task { @MainActor in self.session.phase = .processing }

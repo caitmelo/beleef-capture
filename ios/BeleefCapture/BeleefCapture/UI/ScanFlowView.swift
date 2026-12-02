@@ -1,31 +1,49 @@
+import SceneKit
 import SwiftUI
 
-/// Camera → review → address → new home. Calls `done` with the saved home, or nil if cancelled.
+/// Scan → review the 3D scan → address → site plan → fixtures and furniture → the plan.
+/// Calls `done` with the saved home, or nil if the scan was discarded.
 struct ScanFlowView: View {
     var done: (Project?) -> Void
     @EnvironmentObject private var store: ProjectStore
     @StateObject private var session = ScanSession()
+    @State private var step = Step.capture
+    @State private var editor: EditorModel?
+    @State private var siteChoice: SiteChoice?
     @State private var confirmCancel = false
-    @State private var askAddress = false
     @State private var line1 = ""
     @State private var line2 = ""
     @State private var saveFailed = false
 
+    enum Step { case capture, address, site, options }
+
+    struct SiteChoice: Identifiable {
+        var source: SiteSource
+        var id: String { source.rawValue }
+    }
+
     var body: some View {
         ZStack {
             ScanCameraView(session: session).ignoresSafeArea()
-            switch session.phase {
-            case .scanning, .paused:
-                scanningChrome
-            case .processing:
-                processing
-            case .review:
-                review
-            case .failed(let message):
-                failure(message)
+            switch step {
+            case .capture:
+                switch session.phase {
+                case .scanning, .paused: scanningChrome
+                case .processing: processing
+                case .review:
+                    ScanReview(session: session, approve: approve, keepScanning: { session.resume() })
+                case .failed(let message): failure(message)
+                }
+            case .address:
+                addressStep
+            case .site:
+                siteStep
+            case .options:
+                if let editor { OptionsStep(model: editor) { finish(editor) } }
             }
         }
-        .statusBarHidden(session.phase == .scanning)
+        .statusBarHidden(step == .capture && session.phase == .scanning)
+        .animation(.easeInOut(duration: 0.2), value: step)
         .confirmationDialog("Stop this scan?", isPresented: $confirmCancel, titleVisibility: .visible) {
             Button("Discard scan", role: .destructive) {
                 session.cancel()
@@ -35,7 +53,9 @@ struct ScanFlowView: View {
         } message: {
             Text("What you've scanned so far will be lost.")
         }
-        .sheet(isPresented: $askAddress) { addressSheet }
+        .sheet(item: $siteChoice, onDismiss: { step = .options }) { choice in
+            if let editor { SitePlanScreen(model: editor, initial: choice.source) }
+        }
         .onAppear {
             session.place.onPlace = { a, b, _ in
                 if line1.isEmpty { line1 = a }
@@ -52,13 +72,11 @@ struct ScanFlowView: View {
                 FloatingIconButton(system: "xmark", label: "Stop scan") { confirmCancel = true }
                 Spacer()
                 HStack(spacing: 8) {
-                    Circle().fill(.red).frame(width: 8, height: 8)
+                    Circle().fill(.white).frame(width: 8, height: 8)
                     TimelineView(.periodic(from: .now, by: 1)) { ctx in
                         Text(elapsed(ctx.date)).monospacedDigit()
                     }
-                    if session.wallCount > 0 {
-                        Text("· \(session.wallCount) walls")
-                    }
+                    if session.wallCount > 0 { Text("· \(session.wallCount) walls") }
                 }
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(.white)
@@ -83,14 +101,10 @@ struct ScanFlowView: View {
                 .padding(20)
             } else {
                 VStack(spacing: 14) {
-                    if !session.coach.isEmpty {
-                        coachPill(session.coach)
-                    }
-                    if let warning = session.warning, warning != session.coach {
-                        coachPill(warning)
-                    }
+                    if !session.coach.isEmpty { coachPill(session.coach) }
+                    if let warning = session.warning, warning != session.coach { coachPill(warning) }
                     Button("Finish scan") { session.complete() }
-                        .buttonStyle(PrimaryButton(tint: Color(red: 0.32, green: 0.20, blue: 0.62)))
+                        .buttonStyle(SecondaryButton())
                         .padding(.horizontal, 20)
                 }
                 .padding(.bottom, 12)
@@ -106,15 +120,12 @@ struct ScanFlowView: View {
             .padding(.horizontal, 18)
             .padding(.vertical, 10)
             .background(.black.opacity(0.55), in: Capsule())
-            .animation(.easeInOut, value: text)
     }
 
     private func elapsed(_ now: Date) -> String {
         let s = max(0, Int(now.timeIntervalSince(session.startedAt)))
         return String(format: "%d:%02d", s / 60, s % 60)
     }
-
-    // MARK: After the walk
 
     private var processing: some View {
         VStack(spacing: 14) {
@@ -123,37 +134,6 @@ struct ScanFlowView: View {
         }
         .padding(30)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-    }
-
-    private var review: some View {
-        VStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Check the plan").font(Theme.title(24))
-                Text(reviewSummary).foregroundStyle(Theme.muted)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(20)
-
-            FloorPreview(floors: session.preview)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Color.white)
-
-            VStack(spacing: 10) {
-                Text("Missed a room? Keep scanning and it joins this plan.")
-                    .font(.footnote).foregroundStyle(Theme.muted)
-                Button("Save this home") { askAddress = true }.buttonStyle(PrimaryButton())
-                Button("Keep scanning") { session.resume() }.buttonStyle(SecondaryButton())
-            }
-            .padding(20)
-        }
-        .background(Theme.paper.ignoresSafeArea())
-    }
-
-    private var reviewSummary: String {
-        let rooms = session.preview.reduce(0) { $0 + $1.rooms.count }
-        let area = session.preview.reduce(0) { $0 + $1.internalArea }
-        let levels = session.preview.count > 1 ? " on \(session.preview.count) levels" : ""
-        return "\(rooms) rooms\(levels), about \(MeasureFormat.area(area)) inside."
     }
 
     private func failure(_ message: String) -> some View {
@@ -168,40 +148,295 @@ struct ScanFlowView: View {
         .padding(20)
     }
 
-    private var addressSheet: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    TextField("Street address", text: $line1).textContentType(.fullStreetAddress)
-                    TextField("Suburb, state, postcode", text: $line2).textContentType(.addressCityAndState)
-                } footer: {
-                    Text("Filled from your location. It's printed on the plan and used to find the satellite image.")
-                }
-                if saveFailed {
-                    Text("The plan couldn't be built from this scan. Keep scanning and try again.")
-                        .foregroundStyle(.red)
-                }
-            }
-            .navigationTitle("Address")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Back") { askAddress = false } }
-                ToolbarItem(placement: .confirmationAction) { Button("Save") { save() }.bold() }
-            }
-        }
-        .presentationDetents([.medium])
+    private func approve() {
+        // The camera isn't needed any more.
+        session.cancel()
+        step = .address
     }
 
-    private func save() {
+    // MARK: Address
+
+    private var addressStep: some View {
+        StepPage(number: 1, title: "Address", detail: "Printed on the plan and used to find the satellite image.") {
+            VStack(spacing: 12) {
+                TextField("Street address", text: $line1)
+                    .textContentType(.fullStreetAddress)
+                    .fieldStyle()
+                TextField("Suburb, state, postcode", text: $line2)
+                    .textContentType(.addressCityAndState)
+                    .fieldStyle()
+                if saveFailed {
+                    Text("The plan couldn't be built from this scan.").foregroundStyle(.red).font(.footnote)
+                }
+            }
+        } actions: {
+            Button("Next") { saveAddress() }.buttonStyle(PrimaryButton())
+        }
+    }
+
+    private func saveAddress() {
+        if let editor {
+            let a = line1, b = line2
+            editor.editProject { $0.addressLine1 = a; $0.addressLine2 = b }
+            step = .site
+            return
+        }
         guard let json = session.scanJSON,
-              let project = store.createProject(scanJSON: json, usdz: session.usdz,
+              let project = store.createProject(scanJSON: json, usdz: session.usdz, mesh: session.meshData,
                                                 addressLine1: line1.trimmingCharacters(in: .whitespaces),
                                                 addressLine2: line2.trimmingCharacters(in: .whitespaces)) else {
             saveFailed = true
             return
         }
-        askAddress = false
-        done(project)
+        editor = EditorModel(project: project, store: store)
+        step = .site
+    }
+
+    // MARK: Site
+
+    private var siteStep: some View {
+        StepPage(number: 2, title: "Site plan", detail: "Put the home on its block. You can change this later.") {
+            VStack(spacing: 12) {
+                choiceRow("globe.asia.australia", "Satellite", "Aerial image for the address, to scale") {
+                    siteChoice = SiteChoice(source: .satellite)
+                }
+                .disabled(line1.isEmpty)
+                choiceRow("photo", "Drone photo", "A straight-down photo of the block") {
+                    siteChoice = SiteChoice(source: .photo)
+                }
+            }
+        } actions: {
+            Button("No site plan") { step = .options }.buttonStyle(SecondaryButton())
+        }
+    }
+
+    private func choiceRow(_ symbol: String, _ title: String, _ detail: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 14) {
+                Image(systemName: symbol).font(.title2).frame(width: 40)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.headline)
+                    Text(detail).font(.footnote).foregroundStyle(Theme.muted)
+                }
+                Spacer()
+                Image(systemName: "chevron.right").foregroundStyle(Theme.muted)
+            }
+            .padding(16)
+            .cardStyle()
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func finish(_ editor: EditorModel) {
+        editor.saveNow()
+        done(editor.project)
+    }
+}
+
+// MARK: - 3D review
+
+/// The scan as captured, before anything else happens. Scan shows the raw LiDAR shape;
+/// Model shows RoomPlan's walls, doors, windows and furniture.
+private struct ScanReview: View {
+    @ObservedObject var session: ScanSession
+    var approve: () -> Void
+    var keepScanning: () -> Void
+    @State private var view = Mode.scan
+
+    enum Mode: String, CaseIterable, Identifiable {
+        case scan = "Scan", model = "Model", plan = "Plan"
+        var id: String { rawValue }
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Check the scan").font(Theme.title(24))
+                Text(summary).foregroundStyle(Theme.muted)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 20)
+            .padding(.top, 20)
+
+            Picker("View", selection: $view) {
+                ForEach(Mode.allCases) { Text($0.rawValue).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .padding(20)
+
+            Group {
+                switch view {
+                case .scan: ScanSceneView(content: .mesh(session.meshData))
+                case .model: ScanSceneView(content: .model(session.usdz))
+                case .plan: FloorPreview(floors: session.preview, template: .mono)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color.white)
+
+            VStack(spacing: 10) {
+                ForEach(warnings, id: \.self) { w in
+                    Label(w, systemImage: "exclamationmark.triangle")
+                        .font(.footnote)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                Button("Looks right") { approve() }.buttonStyle(PrimaryButton())
+                Button("Keep scanning") { keepScanning() }.buttonStyle(SecondaryButton())
+            }
+            .padding(20)
+        }
+        .background(Theme.paper.ignoresSafeArea())
+    }
+
+    private var summary: String {
+        let rooms = session.preview.reduce(0) { $0 + $1.rooms.count }
+        let area = session.preview.reduce(0) { $0 + $1.internalArea }
+        let levels = session.preview.count > 1 ? " on \(session.preview.count) levels" : ""
+        return "\(rooms) rooms\(levels), about \(MeasureFormat.area(area)) inside. Drag to turn it."
+    }
+
+    private var warnings: [String] {
+        var out: [String] = []
+        let rooms = session.preview.reduce(0) { $0 + $1.rooms.count }
+        let loose = session.preview.reduce(0) { $0 + $1.looseEnds }
+        if rooms == 0 {
+            out.append("No rooms were found. Keep scanning and walk the edge of each room.")
+        }
+        if loose > 0 {
+            out.append("\(loose) wall end\(loose == 1 ? "" : "s") didn't join up. Keep scanning there, or fix it in the plan.")
+        }
+        return out
+    }
+}
+
+/// SceneKit view of either the LiDAR mesh or RoomPlan's USDZ.
+private struct ScanSceneView: UIViewRepresentable {
+    enum Content {
+        case mesh(Data?)
+        case model(Data?)
+    }
+    var content: Content
+
+    func makeUIView(context: Context) -> SCNView {
+        let view = SCNView()
+        view.backgroundColor = .white
+        view.antialiasingMode = .multisampling4X
+        view.allowsCameraControl = true
+        view.autoenablesDefaultLighting = true
+        view.defaultCameraController.interactionMode = .orbitTurntable
+        load(into: view)
+        return view
+    }
+
+    func updateUIView(_ view: SCNView, context: Context) {}
+
+    private func load(into view: SCNView) {
+        let scene: SCNScene
+        switch content {
+        case .mesh(let data):
+            scene = SCNScene()
+            if let data, let node = MeshArchive.node(from: data) { scene.rootNode.addChildNode(node) }
+        case .model(let data):
+            if let data {
+                let url = FileManager.default.temporaryDirectory.appendingPathComponent("review-\(UUID().uuidString).usdz")
+                try? data.write(to: url)
+                scene = (try? SCNScene(url: url)) ?? SCNScene()
+            } else {
+                scene = SCNScene()
+            }
+        }
+        scene.background.contents = UIColor.white
+        view.scene = scene
+        // Look down at the whole home from above and to one side.
+        let (lo, hi) = scene.rootNode.boundingBox
+        let center = SCNVector3((lo.x + hi.x) / 2, (lo.y + hi.y) / 2, (lo.z + hi.z) / 2)
+        let size = max(hi.x - lo.x, hi.z - lo.z, 4)
+        let camera = SCNNode()
+        camera.camera = SCNCamera()
+        camera.camera?.fieldOfView = 40
+        camera.camera?.zFar = 500
+        camera.position = SCNVector3(center.x - size * 0.5, center.y + size * 1.1, center.z + size * 0.9)
+        camera.look(at: center)
+        scene.rootNode.addChildNode(camera)
+        view.pointOfView = camera
+        view.defaultCameraController.target = center
+    }
+}
+
+// MARK: - Fixtures and furniture
+
+private struct OptionsStep: View {
+    @ObservedObject var model: EditorModel
+    var finish: () -> Void
+
+    var body: some View {
+        StepPage(number: 3, title: "On the plan", detail: "Choose what the scan puts on the plan. You can switch these any time.") {
+            VStack(spacing: 12) {
+                toggleRow("toilet", "Fixtures", "Toilet, bath, basin, cooktop, fridge, washer",
+                          isOn: Binding(get: { model.project.showFixtures }, set: { v in model.editProject { $0.showFixtures = v } }))
+                toggleRow("bed.double", "Furniture", "Beds, sofas, tables and desks, chairs, TV",
+                          isOn: Binding(get: { model.project.showFurniture }, set: { v in model.editProject { $0.showFurniture = v } }))
+                FloorPreview(floors: model.project.floors, template: model.project.template,
+                             showFixtures: model.project.showFixtures, showFurniture: model.project.showFurniture)
+                    .frame(height: 240)
+                    .background(Color.white, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Theme.line))
+            }
+        } actions: {
+            Button("Make the floor plan") { finish() }.buttonStyle(PrimaryButton())
+        }
+    }
+
+    private func toggleRow(_ symbol: String, _ title: String, _ detail: String, isOn: Binding<Bool>) -> some View {
+        Toggle(isOn: isOn) {
+            HStack(spacing: 14) {
+                Image(systemName: symbol).font(.title3).frame(width: 34)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.headline)
+                    Text(detail).font(.footnote).foregroundStyle(Theme.muted)
+                }
+            }
+        }
+        .tint(Theme.ink)
+        .padding(16)
+        .cardStyle()
+    }
+}
+
+// MARK: - Shared
+
+/// One page of the after-scan steps.
+struct StepPage<Content: View, Actions: View>: View {
+    var number: Int
+    var title: String
+    var detail: String
+    @ViewBuilder var content: Content
+    @ViewBuilder var actions: Actions
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    Text("Step \(number) of 3").font(.footnote.weight(.semibold)).foregroundStyle(Theme.muted)
+                    Text(title).font(Theme.title(28))
+                    Text(detail).foregroundStyle(Theme.muted)
+                    content
+                }
+                .padding(20)
+            }
+            VStack(spacing: 10) { actions }.padding(20)
+        }
+        .background(Theme.paper.ignoresSafeArea())
+    }
+}
+
+extension View {
+    func fieldStyle() -> some View {
+        self.font(.system(size: 17))
+            .padding(.horizontal, 14)
+            .frame(height: 50)
+            .background(Color.white, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Theme.line))
     }
 }
 
@@ -209,6 +444,8 @@ struct ScanFlowView: View {
 struct FloorPreview: View {
     var floors: [Floor]
     var template: PlanTemplate = .colour
+    var showFixtures = true
+    var showFurniture = true
 
     var body: some View {
         Canvas { context, size in
@@ -222,7 +459,9 @@ struct FloorPreview: View {
                 context.withCGContext { cg in
                     var options = PlanDrawOptions()
                     options.minimumFontSize = 8
-                    PlanRenderer.draw(floor, in: cg, viewport: vp, style: .make(template, accent: .systemTeal), options: options)
+                    options.showFixtures = showFixtures
+                    options.showFurniture = showFurniture
+                    PlanRenderer.draw(floor, in: cg, viewport: vp, style: .make(template, accent: .black), options: options)
                 }
             }
         }

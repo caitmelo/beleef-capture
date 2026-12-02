@@ -21,54 +21,56 @@
 		B1EEF100000000000000011A /* SheetRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF1000000000000000119 /* SheetRenderer.swift */; };
 		B1EEF100000000000000011C /* AddressLocator.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF100000000000000011B /* AddressLocator.swift */; };
 		B1EEF100000000000000011E /* LidarMesh.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF100000000000000011D /* LidarMesh.swift */; };
-		B1EEF1000000000000000120 /* ScanCoach.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF100000000000000011F /* ScanCoach.swift */; };
-		B1EEF1000000000000000122 /* ScanEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF1000000000000000121 /* ScanEngine.swift */; };
-		B1EEF1000000000000000124 /* SitePlanScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF1000000000000000123 /* SitePlanScreen.swift */; };
-		B1EEF1000000000000000126 /* ProjectStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF1000000000000000125 /* ProjectStore.swift */; };
-		B1EEF1000000000000000128 /* EditorModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF1000000000000000127 /* EditorModel.swift */; };
-		B1EEF100000000000000012A /* EditorScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF1000000000000000129 /* EditorScreen.swift */; };
-		B1EEF100000000000000012C /* InspectorPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF100000000000000012B /* InspectorPanel.swift */; };
-		B1EEF100000000000000012E /* PlanCanvas.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF100000000000000012D /* PlanCanvas.swift */; };
-		B1EEF1000000000000000130 /* HomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF100000000000000012F /* HomeView.swift */; };
-		B1EEF1000000000000000132 /* ScanFlowView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF1000000000000000131 /* ScanFlowView.swift */; };
-		B1EEF1000000000000000134 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF1000000000000000133 /* SettingsView.swift */; };
-		B1EEF1000000000000000136 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF1000000000000000135 /* Theme.swift */; };
+		B1EEF1000000000000000120 /* MeshArchive.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF100000000000000011F /* MeshArchive.swift */; };
+		B1EEF1000000000000000122 /* ScanCoach.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF1000000000000000121 /* ScanCoach.swift */; };
+		B1EEF1000000000000000124 /* ScanEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF1000000000000000123 /* ScanEngine.swift */; };
+		B1EEF1000000000000000126 /* SitePlanScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF1000000000000000125 /* SitePlanScreen.swift */; };
+		B1EEF1000000000000000128 /* ProjectStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF1000000000000000127 /* ProjectStore.swift */; };
+		B1EEF100000000000000012A /* EditorModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF1000000000000000129 /* EditorModel.swift */; };
+		B1EEF100000000000000012C /* EditorScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF100000000000000012B /* EditorScreen.swift */; };
+		B1EEF100000000000000012E /* InspectorPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF100000000000000012D /* InspectorPanel.swift */; };
+		B1EEF1000000000000000130 /* PlanCanvas.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF100000000000000012F /* PlanCanvas.swift */; };
+		B1EEF1000000000000000132 /* HomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF1000000000000000131 /* HomeView.swift */; };
+		B1EEF1000000000000000134 /* ScanFlowView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF1000000000000000133 /* ScanFlowView.swift */; };
+		B1EEF1000000000000000136 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF1000000000000000135 /* SettingsView.swift */; };
+		B1EEF1000000000000000138 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF1000000000000000137 /* Theme.swift */; };
 		B1EEF0000000000000000028 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = B1EEF0000000000000000019 /* PrivacyInfo.xcprivacy */; };
 		B1EEF0000000000000000029 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B1EEF000000000000000001A /* Assets.xcassets */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
 		B1EEF0000000000000000006 /* BeleefCapture.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = BeleefCapture.app; sourceTree = BUILT_PRODUCTS_DIR; };
-		B1EEF1000000000000000101 /* BeleefCaptureApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeleefCaptureApp.swift; sourceTree = "<group>"; };
-		B1EEF1000000000000000103 /* Geometry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = Geometry.swift; path = Core/Geometry.swift; sourceTree = "<group>"; };
-		B1EEF1000000000000000105 /* PlanEditing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PlanEditing.swift; path = Core/PlanEditing.swift; sourceTree = "<group>"; };
-		B1EEF1000000000000000107 /* PlanModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PlanModel.swift; path = Core/PlanModel.swift; sourceTree = "<group>"; };
-		B1EEF1000000000000000109 /* PlanTopology.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PlanTopology.swift; path = Core/PlanTopology.swift; sourceTree = "<group>"; };
-		B1EEF100000000000000010B /* ScanImport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ScanImport.swift; path = Core/ScanImport.swift; sourceTree = "<group>"; };
-		B1EEF100000000000000010D /* ModelScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ModelScreen.swift; path = Model3D/ModelScreen.swift; sourceTree = "<group>"; };
-		B1EEF100000000000000010F /* PlanScene.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PlanScene.swift; path = Model3D/PlanScene.swift; sourceTree = "<group>"; };
-		B1EEF1000000000000000111 /* ExportScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ExportScreen.swift; path = Render/ExportScreen.swift; sourceTree = "<group>"; };
-		B1EEF1000000000000000113 /* FixtureDrawing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = FixtureDrawing.swift; path = Render/FixtureDrawing.swift; sourceTree = "<group>"; };
-		B1EEF1000000000000000115 /* PlanRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PlanRenderer.swift; path = Render/PlanRenderer.swift; sourceTree = "<group>"; };
-		B1EEF1000000000000000117 /* PlanStyle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PlanStyle.swift; path = Render/PlanStyle.swift; sourceTree = "<group>"; };
-		B1EEF1000000000000000119 /* SheetRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = SheetRenderer.swift; path = Render/SheetRenderer.swift; sourceTree = "<group>"; };
-		B1EEF100000000000000011B /* AddressLocator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = AddressLocator.swift; path = Scan/AddressLocator.swift; sourceTree = "<group>"; };
-		B1EEF100000000000000011D /* LidarMesh.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LidarMesh.swift; path = Scan/LidarMesh.swift; sourceTree = "<group>"; };
-		B1EEF100000000000000011F /* ScanCoach.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ScanCoach.swift; path = Scan/ScanCoach.swift; sourceTree = "<group>"; };
-		B1EEF1000000000000000121 /* ScanEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ScanEngine.swift; path = Scan/ScanEngine.swift; sourceTree = "<group>"; };
-		B1EEF1000000000000000123 /* SitePlanScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = SitePlanScreen.swift; path = Site/SitePlanScreen.swift; sourceTree = "<group>"; };
-		B1EEF1000000000000000125 /* ProjectStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ProjectStore.swift; path = Store/ProjectStore.swift; sourceTree = "<group>"; };
-		B1EEF1000000000000000127 /* EditorModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = EditorModel.swift; path = UI/Editor/EditorModel.swift; sourceTree = "<group>"; };
-		B1EEF1000000000000000129 /* EditorScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = EditorScreen.swift; path = UI/Editor/EditorScreen.swift; sourceTree = "<group>"; };
-		B1EEF100000000000000012B /* InspectorPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = InspectorPanel.swift; path = UI/Editor/InspectorPanel.swift; sourceTree = "<group>"; };
-		B1EEF100000000000000012D /* PlanCanvas.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PlanCanvas.swift; path = UI/Editor/PlanCanvas.swift; sourceTree = "<group>"; };
-		B1EEF100000000000000012F /* HomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = HomeView.swift; path = UI/HomeView.swift; sourceTree = "<group>"; };
-		B1EEF1000000000000000131 /* ScanFlowView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ScanFlowView.swift; path = UI/ScanFlowView.swift; sourceTree = "<group>"; };
-		B1EEF1000000000000000133 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = SettingsView.swift; path = UI/SettingsView.swift; sourceTree = "<group>"; };
-		B1EEF1000000000000000135 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = Theme.swift; path = UI/Theme.swift; sourceTree = "<group>"; };
+		B1EEF1000000000000000101 /* BeleefCaptureApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "BeleefCaptureApp.swift"; sourceTree = "<group>"; };
+		B1EEF1000000000000000103 /* Geometry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "Geometry.swift"; path = "Core/Geometry.swift"; sourceTree = "<group>"; };
+		B1EEF1000000000000000105 /* PlanEditing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "PlanEditing.swift"; path = "Core/PlanEditing.swift"; sourceTree = "<group>"; };
+		B1EEF1000000000000000107 /* PlanModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "PlanModel.swift"; path = "Core/PlanModel.swift"; sourceTree = "<group>"; };
+		B1EEF1000000000000000109 /* PlanTopology.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "PlanTopology.swift"; path = "Core/PlanTopology.swift"; sourceTree = "<group>"; };
+		B1EEF100000000000000010B /* ScanImport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ScanImport.swift"; path = "Core/ScanImport.swift"; sourceTree = "<group>"; };
+		B1EEF100000000000000010D /* ModelScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ModelScreen.swift"; path = "Model3D/ModelScreen.swift"; sourceTree = "<group>"; };
+		B1EEF100000000000000010F /* PlanScene.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "PlanScene.swift"; path = "Model3D/PlanScene.swift"; sourceTree = "<group>"; };
+		B1EEF1000000000000000111 /* ExportScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ExportScreen.swift"; path = "Render/ExportScreen.swift"; sourceTree = "<group>"; };
+		B1EEF1000000000000000113 /* FixtureDrawing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "FixtureDrawing.swift"; path = "Render/FixtureDrawing.swift"; sourceTree = "<group>"; };
+		B1EEF1000000000000000115 /* PlanRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "PlanRenderer.swift"; path = "Render/PlanRenderer.swift"; sourceTree = "<group>"; };
+		B1EEF1000000000000000117 /* PlanStyle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "PlanStyle.swift"; path = "Render/PlanStyle.swift"; sourceTree = "<group>"; };
+		B1EEF1000000000000000119 /* SheetRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "SheetRenderer.swift"; path = "Render/SheetRenderer.swift"; sourceTree = "<group>"; };
+		B1EEF100000000000000011B /* AddressLocator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "AddressLocator.swift"; path = "Scan/AddressLocator.swift"; sourceTree = "<group>"; };
+		B1EEF100000000000000011D /* LidarMesh.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "LidarMesh.swift"; path = "Scan/LidarMesh.swift"; sourceTree = "<group>"; };
+		B1EEF100000000000000011F /* MeshArchive.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "MeshArchive.swift"; path = "Scan/MeshArchive.swift"; sourceTree = "<group>"; };
+		B1EEF1000000000000000121 /* ScanCoach.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ScanCoach.swift"; path = "Scan/ScanCoach.swift"; sourceTree = "<group>"; };
+		B1EEF1000000000000000123 /* ScanEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ScanEngine.swift"; path = "Scan/ScanEngine.swift"; sourceTree = "<group>"; };
+		B1EEF1000000000000000125 /* SitePlanScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "SitePlanScreen.swift"; path = "Site/SitePlanScreen.swift"; sourceTree = "<group>"; };
+		B1EEF1000000000000000127 /* ProjectStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ProjectStore.swift"; path = "Store/ProjectStore.swift"; sourceTree = "<group>"; };
+		B1EEF1000000000000000129 /* EditorModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "EditorModel.swift"; path = "UI/Editor/EditorModel.swift"; sourceTree = "<group>"; };
+		B1EEF100000000000000012B /* EditorScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "EditorScreen.swift"; path = "UI/Editor/EditorScreen.swift"; sourceTree = "<group>"; };
+		B1EEF100000000000000012D /* InspectorPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "InspectorPanel.swift"; path = "UI/Editor/InspectorPanel.swift"; sourceTree = "<group>"; };
+		B1EEF100000000000000012F /* PlanCanvas.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "PlanCanvas.swift"; path = "UI/Editor/PlanCanvas.swift"; sourceTree = "<group>"; };
+		B1EEF1000000000000000131 /* HomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "HomeView.swift"; path = "UI/HomeView.swift"; sourceTree = "<group>"; };
+		B1EEF1000000000000000133 /* ScanFlowView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ScanFlowView.swift"; path = "UI/ScanFlowView.swift"; sourceTree = "<group>"; };
+		B1EEF1000000000000000135 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "SettingsView.swift"; path = "UI/SettingsView.swift"; sourceTree = "<group>"; };
+		B1EEF1000000000000000137 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "Theme.swift"; path = "UI/Theme.swift"; sourceTree = "<group>"; };
 		B1EEF0000000000000000016 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
-		B1EEF0000000000000000019 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
-		B1EEF000000000000000001A /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		B1EEF0000000000000000019 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = "PrivacyInfo.xcprivacy"; sourceTree = "<group>"; };
+		B1EEF000000000000000001A /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = "Assets.xcassets"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -108,18 +110,19 @@
 				B1EEF1000000000000000119 /* SheetRenderer.swift */,
 				B1EEF100000000000000011B /* AddressLocator.swift */,
 				B1EEF100000000000000011D /* LidarMesh.swift */,
-				B1EEF100000000000000011F /* ScanCoach.swift */,
-				B1EEF1000000000000000121 /* ScanEngine.swift */,
-				B1EEF1000000000000000123 /* SitePlanScreen.swift */,
-				B1EEF1000000000000000125 /* ProjectStore.swift */,
-				B1EEF1000000000000000127 /* EditorModel.swift */,
-				B1EEF1000000000000000129 /* EditorScreen.swift */,
-				B1EEF100000000000000012B /* InspectorPanel.swift */,
-				B1EEF100000000000000012D /* PlanCanvas.swift */,
-				B1EEF100000000000000012F /* HomeView.swift */,
-				B1EEF1000000000000000131 /* ScanFlowView.swift */,
-				B1EEF1000000000000000133 /* SettingsView.swift */,
-				B1EEF1000000000000000135 /* Theme.swift */,
+				B1EEF100000000000000011F /* MeshArchive.swift */,
+				B1EEF1000000000000000121 /* ScanCoach.swift */,
+				B1EEF1000000000000000123 /* ScanEngine.swift */,
+				B1EEF1000000000000000125 /* SitePlanScreen.swift */,
+				B1EEF1000000000000000127 /* ProjectStore.swift */,
+				B1EEF1000000000000000129 /* EditorModel.swift */,
+				B1EEF100000000000000012B /* EditorScreen.swift */,
+				B1EEF100000000000000012D /* InspectorPanel.swift */,
+				B1EEF100000000000000012F /* PlanCanvas.swift */,
+				B1EEF1000000000000000131 /* HomeView.swift */,
+				B1EEF1000000000000000133 /* ScanFlowView.swift */,
+				B1EEF1000000000000000135 /* SettingsView.swift */,
+				B1EEF1000000000000000137 /* Theme.swift */,
 				B1EEF0000000000000000019 /* PrivacyInfo.xcprivacy */,
 				B1EEF000000000000000001A /* Assets.xcassets */,
 				B1EEF0000000000000000016 /* Info.plist */,
@@ -219,18 +222,19 @@
 				B1EEF100000000000000011A /* SheetRenderer.swift in Sources */,
 				B1EEF100000000000000011C /* AddressLocator.swift in Sources */,
 				B1EEF100000000000000011E /* LidarMesh.swift in Sources */,
-				B1EEF1000000000000000120 /* ScanCoach.swift in Sources */,
-				B1EEF1000000000000000122 /* ScanEngine.swift in Sources */,
-				B1EEF1000000000000000124 /* SitePlanScreen.swift in Sources */,
-				B1EEF1000000000000000126 /* ProjectStore.swift in Sources */,
-				B1EEF1000000000000000128 /* EditorModel.swift in Sources */,
-				B1EEF100000000000000012A /* EditorScreen.swift in Sources */,
-				B1EEF100000000000000012C /* InspectorPanel.swift in Sources */,
-				B1EEF100000000000000012E /* PlanCanvas.swift in Sources */,
-				B1EEF1000000000000000130 /* HomeView.swift in Sources */,
-				B1EEF1000000000000000132 /* ScanFlowView.swift in Sources */,
-				B1EEF1000000000000000134 /* SettingsView.swift in Sources */,
-				B1EEF1000000000000000136 /* Theme.swift in Sources */,
+				B1EEF1000000000000000120 /* MeshArchive.swift in Sources */,
+				B1EEF1000000000000000122 /* ScanCoach.swift in Sources */,
+				B1EEF1000000000000000124 /* ScanEngine.swift in Sources */,
+				B1EEF1000000000000000126 /* SitePlanScreen.swift in Sources */,
+				B1EEF1000000000000000128 /* ProjectStore.swift in Sources */,
+				B1EEF100000000000000012A /* EditorModel.swift in Sources */,
+				B1EEF100000000000000012C /* EditorScreen.swift in Sources */,
+				B1EEF100000000000000012E /* InspectorPanel.swift in Sources */,
+				B1EEF1000000000000000130 /* PlanCanvas.swift in Sources */,
+				B1EEF1000000000000000132 /* HomeView.swift in Sources */,
+				B1EEF1000000000000000134 /* ScanFlowView.swift in Sources */,
+				B1EEF1000000000000000136 /* SettingsView.swift in Sources */,
+				B1EEF1000000000000000138 /* Theme.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

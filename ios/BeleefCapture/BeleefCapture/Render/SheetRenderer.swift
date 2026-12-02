@@ -63,7 +63,7 @@ enum SheetRenderer {
         if input.template == .iso3D {
             drawIso(input.isoImages, floors: floors, in: planRect, ink: ink)
         } else {
-            drawnScale = drawFloors(floors, in: planRect, style: style, ink: ink, ctx: ctx)
+            drawnScale = drawFloors(floors, in: planRect, style: style, ink: ink, ctx: ctx, drawOptions: .forProject(p))
         }
         if showSite, let img = input.siteImage { drawSite(p, image: img, in: siteRect, ctx: ctx, ink: ink) }
 
@@ -96,7 +96,8 @@ enum SheetRenderer {
 
     /// Lays out every level side by side at one shared scale. Returns points per metre.
     @discardableResult
-    static func drawFloors(_ floors: [Floor], in rect: CGRect, style: PlanStyle, ink: UIColor, ctx: CGContext) -> CGFloat {
+    static func drawFloors(_ floors: [Floor], in rect: CGRect, style: PlanStyle, ink: UIColor, ctx: CGContext,
+                           drawOptions: PlanDrawOptions = PlanDrawOptions()) -> CGFloat {
         let boxes = floors.compactMap { f -> (Floor, Point2, Point2)? in
             guard let b = f.bounds else { return nil }
             return (f, b.min, b.max)
@@ -115,7 +116,7 @@ enum SheetRenderer {
             let top = rect.minY + (rect.height - caption - h) / 2
             let vp = PlanViewport(scale: scale, offset: CGPoint(x: x + CGFloat(0.5) * scale - CGFloat(lo.x) * scale,
                                                                 y: top - CGFloat(lo.y) * scale))
-            var options = PlanDrawOptions()
+            var options = drawOptions
             // Keep room names near 8.5 pt whatever the scale.
             options.typeScale = 8.5 / (0.24 * scale)
             options.minimumFontSize = 6

@@ -6,7 +6,8 @@ enum Theme {
     static let ink = Color(red: 0.07, green: 0.07, blue: 0.08)
     static let muted = Color(red: 0.45, green: 0.45, blue: 0.47)
     static let line = Color.black.opacity(0.08)
-    static let accent = Color(red: 0.08, green: 0.70, blue: 0.72)
+    /// The app is monochrome. Colour only appears on the plans themselves.
+    static let accent = ink
 
     static func title(_ size: CGFloat = 28) -> Font { .system(size: size, weight: .semibold, design: .default) }
 }

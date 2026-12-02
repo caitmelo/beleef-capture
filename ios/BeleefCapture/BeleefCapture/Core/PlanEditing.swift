@@ -27,7 +27,16 @@ extension Floor {
     public func size(of room: Room) -> (length: Double, width: Double)? { Geometry.orientedExtents(polygon(of: room)) }
 
     public var internalArea: Double { rooms.filter { !$0.kind.isExternal }.reduce(0) { $0 + area(of: $1) } }
-    public var externalArea: Double { rooms.filter { $0.kind.isExternal }.reduce(0) { $0 + area(of: $1) } }
+    /// Outdoor living: alfresco, patio, deck, balcony. The garage is counted on its own.
+    public var externalArea: Double { rooms.filter { $0.kind.isExternal && $0.kind != .garage }.reduce(0) { $0 + area(of: $1) } }
+    public var garageArea: Double { rooms.filter { $0.kind == .garage }.reduce(0) { $0 + area(of: $1) } }
+
+    /// Wall ends that don't meet another wall. Usually a sign the scan missed something.
+    public var looseEnds: Int {
+        var degree: [UUID: Int] = [:]
+        for w in walls { degree[w.start, default: 0] += 1; degree[w.end, default: 0] += 1 }
+        return degree.values.filter { $0 == 1 }.count
+    }
 
     public func walls(touching vertexID: UUID) -> [Wall] {
         walls.filter { $0.start == vertexID || $0.end == vertexID }
@@ -349,6 +358,8 @@ extension Floor {
 extension Project {
     public var internalArea: Double { floors.reduce(0) { $0 + $1.internalArea } }
     public var externalArea: Double { floors.reduce(0) { $0 + $1.externalArea } }
+    public var garageArea: Double { floors.reduce(0) { $0 + $1.garageArea } }
+    public var totalArea: Double { internalArea + externalArea + garageArea }
 
     /// Corrects the whole plan from one trusted measurement (for example a laser-measured wall).
     /// Every floor is scaled by the same factor, so all other lengths are corrected with it.

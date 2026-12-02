@@ -315,6 +315,38 @@ public enum PlanTemplate: String, Codable, CaseIterable, Identifiable, Sendable 
     }
 }
 
+/// Where the agency logo sits on the sheet, as fractions of the page: centre x, centre y, and width.
+public struct LogoPlacement: Codable, Hashable, Sendable {
+    public var x: Double
+    public var y: Double
+    public var width: Double
+
+    public init(x: Double, y: Double, width: Double) {
+        self.x = x
+        self.y = y
+        self.width = width
+    }
+
+    public enum Corner: String, Codable, CaseIterable, Identifiable, Sendable {
+        case topLeft, topRight, bottomLeft, bottomRight
+        public var id: String { rawValue }
+        public var title: String {
+            switch self {
+            case .topLeft: return "Top left"
+            case .topRight: return "Top right"
+            case .bottomLeft: return "Bottom left"
+            case .bottomRight: return "Bottom right"
+            }
+        }
+    }
+
+    public static func corner(_ c: Corner, width: Double = 0.16) -> LogoPlacement {
+        let x = (c == .topLeft || c == .bottomLeft) ? 0.04 + width / 2 : 0.96 - width / 2
+        let y = (c == .topLeft || c == .topRight) ? 0.1 : 0.9
+        return LogoPlacement(x: x, y: y, width: width)
+    }
+}
+
 public struct Project: Codable, Hashable, Identifiable, Sendable {
     public var id: UUID
     public var addressLine1: String
@@ -332,6 +364,12 @@ public struct Project: Codable, Hashable, Identifiable, Sendable {
     public var disclaimer: String
     /// Total scale applied by calibration, kept so it can be shown and undone.
     public var calibrationScale: Double
+    /// Toilets, baths, basins, cooktops and other fittings.
+    public var showFixtures: Bool
+    /// Beds, sofas, tables, desks, chairs and other furniture.
+    public var showFurniture: Bool
+    /// This plan's logo position. Nil uses the position saved in Settings.
+    public var logo: LogoPlacement?
 
     public init(id: UUID = UUID(), addressLine1: String = "", addressLine2: String = "",
                 floors: [Floor] = [], site: SitePlan = SitePlan(), planUpBearing: Double? = nil,
@@ -350,6 +388,40 @@ public struct Project: Codable, Hashable, Identifiable, Sendable {
         self.accentHex = accentHex
         self.disclaimer = disclaimer
         self.calibrationScale = calibrationScale
+        self.showFixtures = true
+        self.showFurniture = true
+        self.logo = nil
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, addressLine1, addressLine2, createdAt, updatedAt, floors, site, planUpBearing, template
+        case agencyName, accentHex, disclaimer, calibrationScale, showFixtures, showFurniture, logo
+    }
+
+    /// Reads homes saved by earlier versions, which lack the newer settings.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        addressLine1 = try c.decodeIfPresent(String.self, forKey: .addressLine1) ?? ""
+        addressLine2 = try c.decodeIfPresent(String.self, forKey: .addressLine2) ?? ""
+        createdAt = try c.decodeIfPresent(Date.self, forKey: .createdAt) ?? Date()
+        updatedAt = try c.decodeIfPresent(Date.self, forKey: .updatedAt) ?? Date()
+        floors = try c.decodeIfPresent([Floor].self, forKey: .floors) ?? []
+        site = try c.decodeIfPresent(SitePlan.self, forKey: .site) ?? SitePlan()
+        planUpBearing = try c.decodeIfPresent(Double.self, forKey: .planUpBearing)
+        template = try c.decodeIfPresent(PlanTemplate.self, forKey: .template) ?? .colour
+        agencyName = try c.decodeIfPresent(String.self, forKey: .agencyName) ?? ""
+        accentHex = try c.decodeIfPresent(String.self, forKey: .accentHex) ?? "#14B3B8"
+        disclaimer = try c.decodeIfPresent(String.self, forKey: .disclaimer) ?? Project.defaultDisclaimer
+        calibrationScale = try c.decodeIfPresent(Double.self, forKey: .calibrationScale) ?? 1
+        showFixtures = try c.decodeIfPresent(Bool.self, forKey: .showFixtures) ?? true
+        showFurniture = try c.decodeIfPresent(Bool.self, forKey: .showFurniture) ?? true
+        logo = try c.decodeIfPresent(LogoPlacement.self, forKey: .logo)
+    }
+
+    /// Whether an icon is shown under this plan's two toggles.
+    public func shows(_ icon: PlacedIcon) -> Bool {
+        FixtureSymbols.isFurniture(icon.symbol) ? showFurniture : showFixtures
     }
 
     public static let defaultDisclaimer =

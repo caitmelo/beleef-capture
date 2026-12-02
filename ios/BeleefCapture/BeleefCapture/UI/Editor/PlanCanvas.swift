@@ -99,7 +99,7 @@ final class PlanCanvasView: UIView, UIGestureRecognizerDelegate {
         ctx.setFillColor(UIColor.white.cgColor)
         ctx.fill(bounds)
         drawGrid(ctx)
-        var options = PlanDrawOptions()
+        var options = PlanDrawOptions.forProject(model.project)
         options.editing = true
         options.selection = model.selection
         options.minimumFontSize = 9
