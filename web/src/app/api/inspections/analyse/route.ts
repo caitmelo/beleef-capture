@@ -7,7 +7,7 @@ export const maxDuration = 300;
 // answers with rows for the condition report. The model key stays on this server.
 //
 // Request (whole video):
-//   { kind: "ingoing" | "outgoing", address: string,
+//   { kind: "ingoing" | "outgoing" | "periodic", address: string,
 //     rooms: [{ name, items: string[], frames: [{ index, time, marked, jpegBase64 }] }] }
 // Reply:
 //   { findings: [{ room, item, clean?, undamaged?, working?, comment?, frameIndex?, box? }] }

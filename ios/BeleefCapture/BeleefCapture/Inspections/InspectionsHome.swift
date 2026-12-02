@@ -133,9 +133,10 @@ struct InspectionsHome: View {
     private var newCard: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("New inspection").font(Theme.title(20))
-            HStack(spacing: 10) {
+            VStack(spacing: 8) {
                 kindButton(.ingoing, "Start of a tenancy. Records the home before the tenant moves in.")
                 kindButton(.outgoing, "End of a tenancy. Compared with the ingoing report.")
+                kindButton(.periodic, "Routine visit during a tenancy. A stand-alone record of the home's condition.")
             }
             LabeledField(title: "Address", text: $address, placeholder: "Street address", plain: true)
             Button("Start video walk-through") {

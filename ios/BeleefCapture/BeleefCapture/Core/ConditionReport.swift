@@ -28,11 +28,19 @@ public enum Tri: String, Codable, Sendable, CaseIterable {
 }
 
 public enum InspectionKind: String, Codable, Sendable, CaseIterable, Identifiable {
-    case ingoing, outgoing
+    case ingoing, outgoing, periodic
     public var id: String { rawValue }
-    public var title: String { self == .ingoing ? "Ingoing" : "Outgoing" }
-    /// Which half of the form this inspection fills in.
-    public var phase: ReportPhase { self == .ingoing ? .start : .end }
+    public var title: String {
+        switch self {
+        case .ingoing: return "Ingoing"
+        case .outgoing: return "Outgoing"
+        case .periodic: return "Periodic"
+        }
+    }
+    /// The report's name: a periodic visit is an inspection report, not the tenancy's condition report.
+    public var reportTitle: String { self == .periodic ? "Periodic inspection report" : "\(title) condition report" }
+    /// Which half of the form this inspection fills in. A periodic visit stands alone and uses the first.
+    public var phase: ReportPhase { self == .outgoing ? .end : .start }
 }
 
 public enum ReportPhase: String, Codable, Sendable {

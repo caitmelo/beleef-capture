@@ -144,6 +144,7 @@ struct InspectionOfferSheet: View {
                     .fixedSize(horizontal: false, vertical: true)
                 Button("Ingoing report") { choose(.ingoing) }.buttonStyle(PrimaryButton())
                 Button("Outgoing report") { choose(.outgoing) }.buttonStyle(SecondaryButton())
+                Button("Periodic report") { choose(.periodic) }.buttonStyle(SecondaryButton())
                 Button("Not now") { choose(nil) }
                     .font(.system(size: 16, weight: .medium))
                     .frame(maxWidth: .infinity, minHeight: 44)

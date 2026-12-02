@@ -348,7 +348,7 @@ private struct ConditionReportContent: View {
             VStack(alignment: .leading, spacing: 0) {
                 Text(model.report.address.isEmpty ? "Condition report" : model.report.address)
                     .font(.system(size: 16, weight: .semibold)).lineLimit(1)
-                Text("\(model.report.kind.title) condition report").font(.footnote).foregroundStyle(Theme.muted)
+                Text(model.report.kind.reportTitle).font(.footnote).foregroundStyle(Theme.muted)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             Menu {
