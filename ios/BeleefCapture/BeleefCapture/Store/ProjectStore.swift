@@ -483,7 +483,7 @@ final class ProjectStore: ObservableObject {
         for i in built.floors.indices {
             built.floors[i].completePlan()
             // A big kitchen, dining and living space gets its own names and sizes, with no wall drawn.
-            openPlan += built.floors[i].splitOpenPlan()
+            openPlan += built.floors[i].tidyOpenPlan()
         }
         var project = Project(
             addressLine1: addressLine1,

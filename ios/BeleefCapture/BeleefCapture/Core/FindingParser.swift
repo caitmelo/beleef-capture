@@ -153,11 +153,22 @@ public enum FindingParser {
                   let item = items.first(where: { ConditionReport.normalise($0) == key })
                     ?? items.first(where: { ConditionReport.normalise($0).contains(key) || key.contains(ConditionReport.normalise($0)) }),
                   !seen.contains(item) else { continue }
-            let clean = bool(row["clean"]), undamaged = bool(row["undamaged"]), working = bool(row["working"])
+            var clean = bool(row["clean"]), undamaged = bool(row["undamaged"]), working = bool(row["working"])
             var comment = (row["comment"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
             if let c = comment, c.isEmpty || c.lowercased() == "null" { comment = nil }
             if let c = comment, c.count > 160 { comment = String(c.prefix(160)) }
+            // A comment that says "intact" or "clean" is an answer, even if the boxes came back empty.
+            if let c = comment {
+                let read = infer(from: c)
+                if clean == nil { clean = read.clean }
+                if undamaged == nil { undamaged = read.undamaged }
+                if working == nil { working = read.working }
+            }
+            // A wall or a floor is never "working".
+            if !ConditionReport.asksWorking(item) { working = nil }
             guard clean != nil || undamaged != nil || working != nil || comment != nil else { continue }
+            // "Not sure" only stands when there is no answer at all: an answered row is not unclear.
+            let unsure = bool(row["uncertain"]) == true && clean == nil && undamaged == nil && working == nil
             var frame: Int?
             if let n = (row["frameIndex"] as? NSNumber)?.intValue ?? (row["photo"] as? NSNumber)?.intValue,
                photoIndexes.indices.contains(n - 1) {
@@ -166,9 +177,56 @@ public enum FindingParser {
             seen.insert(item)
             out.append(InspectionFinding(room: room, item: item, clean: clean, undamaged: undamaged, working: working,
                                          comment: comment, frameIndex: frame, box: frame == nil ? nil : box(row["box"]),
-                                         uncertain: bool(row["uncertain"])))
+                                         uncertain: unsure))
         }
         return out
+    }
+
+    /// What a short description says about an item: "wall surface appears intact" is undamaged,
+    /// "stain near the window" is not clean. Nil where the words say nothing either way.
+    public static func infer(from comment: String) -> (clean: Bool?, undamaged: Bool?, working: Bool?) {
+        var text = " " + comment.lowercased() + " "
+        func has(_ pattern: String) -> Bool { text.range(of: pattern, options: .regularExpression) != nil }
+        func strip(_ pattern: String) { text = text.replacingOccurrences(of: pattern, with: " ", options: .regularExpression) }
+        var clean: Bool?, undamaged: Bool?, working: Bool?
+
+        // "No visible damage", "free of marks", "not working": read the negatives first, then take them out.
+        let none = #"\b(no|not any|without|free of|free from)\s+(?:\w+\s+){0,2}?"#
+        if has(#"\b(not|isn't|doesn't|does not|won't)\s+(?:be\s+)?(work\w*|function\w*|operat\w*)\b"#) || has(#"\b(faulty|inoperable)\b"#) {
+            working = false
+            strip(#"\b(not|isn't|doesn't|does not|won't)\s+(?:be\s+)?(work\w*|function\w*|operat\w*)\b"#)
+        }
+        if has(none + #"(damage\w*|crack\w*|chip\w*|scuff\w*|holes?|dent\w*|scratch\w*|tears?|defects?)\b"#) {
+            undamaged = true
+            strip(none + #"(damage\w*|crack\w*|chip\w*|scuff\w*|holes?|dent\w*|scratch\w*|tears?|defects?)\b"#)
+        }
+        if has(none + #"(stain\w*|marks?|dirt\w*|mould\w*|grime|dust|grease)\b"#) {
+            clean = true
+            strip(none + #"(stain\w*|marks?|dirt\w*|mould\w*|grime|dust|grease)\b"#)
+        }
+        if has(#"\b(not|isn't)\s+clean\b"#) || has(#"\bunclean\b"#) {
+            clean = false
+            strip(#"\b(not|isn't)\s+clean\b"#)
+        }
+
+        if undamaged == nil {
+            if has(#"\b(damage\w*|broken|crack\w*|chip\w*|scuff\w*|holes?|dent\w*|torn|tears?|scratch\w*|missing|peeling|loose|bent|split|gouge\w*|burns?)\b"#) {
+                undamaged = false
+            } else if has(#"\b(intact|undamaged|good condition|good order|sound|well maintained)\b"#) {
+                undamaged = true
+            }
+        }
+        if clean == nil {
+            if has(#"\b(dirty|stain\w*|mould\w*|grime|grimy|grease|greasy|dusty|soiled|grubby|marks?|marked|cobwebs?|residue)\b"#) {
+                clean = false
+            } else if has(#"\b(clean|tidy|spotless)\b"#) {
+                clean = true
+            }
+        }
+        if working == nil, has(#"\b(working|works|switched on|turned on|is on|illuminated|lit|operational|functioning)\b"#) {
+            working = true
+        }
+        return (clean, undamaged, working)
     }
 
     /// The answer to "is there something here worth a closer look?".

@@ -182,6 +182,10 @@ struct ReportWalkthrough: View {
             if track == nil { track = InspectionStore.track(model.id) }
         }
         .onDisappear { walk.close() }
+        // A typed note with no room in it is about the open bubble, or the room that is playing.
+        .onAppear { focusTypeBar() }
+        .onChange(of: selected) { _, _ in focusTypeBar() }
+        .onChange(of: currentRoom) { _, _ in focusTypeBar() }
         .sheet(item: $marking) { pin in
             PinMarkupSheet(reportID: model.id, time: pin.time, label: model.report.label(of: pin)) { image in
                 savePhoto(image, for: pin.id)
@@ -198,18 +202,24 @@ struct ReportWalkthrough: View {
     private var currentRoom: String? { model.report.room(at: walk.time) }
 
     private var video: some View {
-        ZStack {
-            Color.black
+        // Sized to the footage: as wide as the screen allows, up to a little over half its height, with
+        // no black bars either side. The panel scrolls beneath.
+        let screen = UIScreen.main.bounds.size
+        let aspect = max(walk.aspect, 0.3)
+        let height = min(screen.width / aspect, screen.height * 0.55)
+        return ZStack {
+            Theme.paper
             PlayerSurface(player: walk.player)
-                .aspectRatio(walk.aspect, contentMode: .fit)
+                .aspectRatio(aspect, contentMode: .fit)
                 .overlay {
                     GeometryReader { geo in
                         pinLayer(geo.size)
                     }
                 }
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
         .frame(maxWidth: .infinity)
-        .frame(height: min(UIScreen.main.bounds.height * 0.44, 420))
+        .frame(height: height)
         .overlay(alignment: .topLeading) {
             Text([currentRoom, WalkPlayer.clock(walk.time)].compactMap { $0 }.joined(separator: " · "))
                 .font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
@@ -448,7 +458,9 @@ struct ReportWalkthrough: View {
                 HStack(spacing: 6) {
                     TriPill(value: state.clean, yes: "Clean", no: "Not clean", unset: "Clean?", fills: true)
                     TriPill(value: state.undamaged, yes: "Undamaged", no: "Damaged", unset: "Damage?", fills: true)
-                    TriPill(value: state.working, yes: "Working", no: "Not working", unset: "Working?", fills: true)
+                    if ConditionReport.asksWorking(item?.name ?? "") || state.wrappedValue.working != .unset {
+                        TriPill(value: state.working, yes: "Working", no: "Not working", unset: "Working?", fills: true)
+                    }
                 }
                 TextField("Add a comment", text: state.comment, axis: .vertical)
                     .font(.system(size: 14)).lineLimit(1...4)
@@ -479,6 +491,17 @@ struct ReportWalkthrough: View {
     }
 
     // MARK: Actions
+
+    private func focusTypeBar() {
+        if let id = selected, let pin = model.report.pinList.first(where: { $0.id == id }),
+           let path = model.report.itemPath(of: pin) {
+            model.focusRoomName = model.report.rooms[path.room].name
+            model.focusItemKey = model.report.rooms[path.room].items[path.item].id.uuidString
+        } else {
+            model.focusRoomName = currentRoom
+            model.focusItemKey = nil
+        }
+    }
 
     private func select(_ id: UUID) {
         walk.pause()

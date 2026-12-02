@@ -31,6 +31,8 @@ public enum PlanCommand: Equatable, Sendable {
     /// "split living into kitchen and dining", "divide the living room in two": an open-plan space
     /// gets dividers that are never printed. `names` may be empty.
     case split(room: String, parts: Int, names: [String])
+    /// "add a garage section under the stairs": start drawing a section with that name.
+    case section(name: String)
     /// "put a jacuzzi in the bathroom": an add command whose item isn't in the catalogue.
     case unknownItem(count: Int, word: String, room: String)
     case unknown
@@ -60,7 +62,7 @@ public enum CommandParser {
         "remove <item>",
         "remove <item> from <room>",
         "delete <room> door",
-        "split <room> into <name> and <name>", "split <room> in two",
+        "split <room> into <name> and <name>", "split <room> in two", "add a <name> section",
         "show furniture", "hide furniture", "show fixtures", "hide fixtures",
         "show internal size", "hide internal size", "show room sizes", "hide room sizes",
         "add site plan", "remove site plan",
@@ -186,6 +188,10 @@ public enum CommandParser {
         guard !text.isEmpty else { return .unknown }
         let low = normalise(text)
 
+        if let g = match(#"^(?:add|draw|make|mark)\s+(?:a\s+|an\s+|the\s+)?(?:(\w+)\s+)?section\b.*$"#, low) {
+            let word = g[0].isEmpty || ["new", "a", "an"].contains(g[0]) ? "Garage" : splitName(g[0])
+            return .section(name: Floor.sectionNames.first { $0.name.lowercased() == word.lowercased() }?.name ?? word)
+        }
         if let g = match(#"^(?:split|divide|separate)\s+(?:up\s+)?(?:the\s+)?(.+?)\s+(?:in|into)\s+(.+)$"#, low) {
             let counts = ["two": 2, "2": 2, "half": 2, "halves": 2, "three": 3, "3": 3, "thirds": 3, "four": 4, "4": 4]
             let what = g[1].trimmingCharacters(in: .whitespaces)

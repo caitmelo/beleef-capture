@@ -34,7 +34,11 @@ extension Floor {
         return measured
     }
 
-    public var internalArea: Double { rooms.filter { !$0.kind.isExternal }.reduce(0) { $0 + area(of: $1) } }
+    /// A hand-drawn section counts only when it is a real indoor room kind: a void or an unnamed
+    /// section never adds to the internal size.
+    public var internalArea: Double {
+        rooms.filter { !$0.kind.isExternal && !($0.isSection && $0.kind == .other) }.reduce(0) { $0 + area(of: $1) }
+    }
     /// Outdoor living: alfresco, patio, deck, balcony. The garage is counted on its own.
     public var externalArea: Double { rooms.filter { $0.kind.isExternal && $0.kind != .garage }.reduce(0) { $0 + area(of: $1) } }
     public var garageArea: Double { rooms.filter { $0.kind == .garage }.reduce(0) { $0 + area(of: $1) } }
@@ -450,7 +454,7 @@ public enum PlanNames {
         return nil
     }
 
-    static let automatic: [String] = ["Bed", "Bath", "Ens", "WC", "Living", "Dining", "Kitchen", "Family", "Laundry",
+    static let automatic: [String] = ["Cupboard", "Bed", "Bath", "Ens", "WC", "Living", "Dining", "Kitchen", "Family", "Laundry",
                                       "WIR", "Study", "Hall", "Entry", "Stairs", "Storage", "Garage", "Alfresco",
                                       "Patio", "Deck", "Balcony", "Room", "Master Bed"]
 
@@ -753,7 +757,7 @@ extension Floor {
     /// A room is approximate while any of its walls was filled in by the app.
     public mutating func refreshApproximate() {
         for i in rooms.indices {
-            rooms[i].isApproximate = walls(of: rooms[i]).contains { $0.isAssumed && !$0.isDivider }
+            rooms[i].isApproximate = !rooms[i].isSection && walls(of: rooms[i]).contains { $0.isAssumed && !$0.isDivider }
         }
     }
 

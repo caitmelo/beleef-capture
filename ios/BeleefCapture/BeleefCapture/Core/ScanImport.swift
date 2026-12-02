@@ -319,6 +319,10 @@ public enum PlanBuilder {
             let inside = objects.filter { Geometry.contains(poly, $0.center) }.map(\.category)
             let section = sections.first { Geometry.contains(poly, $0.center) }?.label
             var kind = roomKind(section: section, objects: inside, area: Geometry.area(poly))
+            // A shallow pocket off a room is a cupboard, not an unexplained gap in the plan.
+            if kind == .other, let e = Geometry.orientedExtents(poly), e.width < 1.0, e.length <= 2.6, Geometry.area(poly) < 2.6 {
+                kind = .storage
+            }
             if kind == .other, let e = Geometry.orientedExtents(poly), e.width < 1.6, e.length > 2.5 * e.width {
                 kind = .hallway
             }
@@ -330,7 +334,13 @@ public enum PlanBuilder {
 
         // 7. Fixtures and furniture.
         for o in objects {
-            guard let symbol = FixtureSymbols.symbol(forScanCategory: o.category) else { continue }
+            guard var symbol = FixtureSymbols.symbol(forScanCategory: o.category) else { continue }
+            // Storage the scanner saw is built-in joinery: a robe in a bedroom, a cupboard elsewhere.
+            // A sliver under 30 cm either way is scan noise, not a cupboard.
+            if symbol == "cabinet.fill" {
+                if o.width < 0.3 || o.depth < 0.3 { continue }
+                symbol = FixtureSymbols.builtIn(inRoomOf: floor.room(containing: o.center)?.kind)
+            }
             let furniture = FixtureSymbols.isFurniture(symbol)
             if furniture ? options.includeFurniture : options.includeFixtures {
                 floor.icons.append(PlacedIcon(symbol: symbol, position: o.center, rotation: o.rotation,
@@ -645,6 +655,10 @@ public enum FixtureSymbols {
         Item(symbol: "chair.fill", title: "Chair", width: 0.5, depth: 0.5),
         Item(symbol: "tv.fill", title: "TV", width: 1.4, depth: 0.3),
         Item(symbol: "cabinet.fill", title: "Cupboard", width: 1.2, depth: 0.6),
+        Item(symbol: "robe.builtin", title: "Robe", width: 1.8, depth: 0.6),
+        Item(symbol: "pantry.builtin", title: "Pantry", width: 0.9, depth: 0.6),
+        Item(symbol: "store.builtin", title: "Store", width: 1.2, depth: 0.6),
+        Item(symbol: "joinery.builtin", title: "Joinery", width: 1.2, depth: 0.6),
         Item(symbol: "car.fill", title: "Car", width: 1.9, depth: 4.6),
         Item(symbol: "tree.fill", title: "Tree", width: 2.5, depth: 2.5),
         Item(symbol: "fan.ceiling.fill", title: "Ceiling fan", width: 1.2, depth: 1.2),
@@ -658,8 +672,34 @@ public enum FixtureSymbols {
     public static let fixtures: Set<String> = [
         "toilet.fill", "bathtub.fill", "shower.fill", "sink.fill", "stove.fill", "oven.fill", "refrigerator.fill",
         "dishwasher.fill", "washer.fill", "dryer.fill", "fireplace.fill", "stairs", "air.conditioner.horizontal.fill",
-        "fan.ceiling.fill",
+        "fan.ceiling.fill", "cabinet.fill", "robe.builtin", "pantry.builtin", "store.builtin", "joinery.builtin",
     ]
+
+    /// Built-in joinery: drawn as a light grey box with its name, not as loose furniture.
+    public static let builtIns: [String] = ["robe.builtin", "cabinet.fill", "pantry.builtin", "store.builtin", "joinery.builtin"]
+    public static func isBuiltIn(_ symbol: String) -> Bool { builtIns.contains(symbol) }
+
+    /// The word printed on a built-in, when it fits. Kitchen joinery prints none.
+    public static func builtInLabel(_ symbol: String) -> String? {
+        switch symbol {
+        case "robe.builtin": return "ROBE"
+        case "cabinet.fill": return "CUPBOARDS"
+        case "pantry.builtin": return "PANTRY"
+        case "store.builtin": return "STORE"
+        default: return nil
+        }
+    }
+
+    /// What a storage unit the scanner saw most likely is, from the room it stands in.
+    public static func builtIn(inRoomOf kind: RoomKind?) -> String {
+        switch kind {
+        case .bedroom, .wir: return "robe.builtin"
+        case .kitchen, .dining: return "joinery.builtin"
+        case .laundry, .bathroom, .ensuite, .living, .family, .study: return "cabinet.fill"
+        case .garage, .storage: return "store.builtin"
+        default: return "cabinet.fill"
+        }
+    }
 
     /// Things the agent may want to hide: beds, sofas, tables, cars, trees.
     public static func isFurniture(_ symbol: String) -> Bool { !fixtures.contains(symbol) && symbol != "location.north.fill" }

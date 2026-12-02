@@ -17,6 +17,10 @@ final class ReportModel: ObservableObject {
     @Published var thinking = false
     @Published var undo: ConditionReport?
     var toastTask: Task<Void, Never>?
+    /// What is in front of the user, so a typed note with no room in it lands there: the room that is
+    /// open or playing, and the row whose bubble is open.
+    var focusRoomName: String?
+    var focusItemKey: String?
     /// When the report was last written to this phone.
     @Published var savedAt: Date?
     /// The video is being read right now.
@@ -148,6 +152,12 @@ private struct ConditionReportContent: View {
         return true
     }
 
+    private func focusForm() {
+        guard tab == .form else { return }
+        model.focusRoomName = model.report.rooms.first { $0.id == openRoom }?.name
+        model.focusItemKey = nil
+    }
+
     private func makeCopy() {
         model.saveNow()
         let copy = model.store.duplicate(model.report)
@@ -166,6 +176,9 @@ private struct ConditionReportContent: View {
             }
             if !locked, !tenantMode { ReportTypeBar(model: model) }
         }
+        // On the form, a typed note with no room in it is about the room that is open.
+        .onChange(of: openRoom) { _, _ in focusForm() }
+        .onChange(of: tab) { _, _ in focusForm() }
         .background(Theme.paper.ignoresSafeArea())
         .connectionTag()
         .toolbar(.hidden, for: .navigationBar)
@@ -738,7 +751,9 @@ private struct ItemRow: View {
             HStack(spacing: 6) {
                 TriPill(value: state.clean, yes: "Clean", no: "Not clean", unset: "Clean?", fills: true)
                 TriPill(value: state.undamaged, yes: "Undamaged", no: "Damaged", unset: "Damage?", fills: true)
-                TriPill(value: state.working, yes: "Working", no: "Not working", unset: "Working?", fills: true)
+                if ConditionReport.asksWorking(item.name) || item.state(phase).working != .unset {
+                    TriPill(value: state.working, yes: "Working", no: "Not working", unset: "Working?", fills: true)
+                }
             }
             if phase == .end, item.start.isChecked || !item.start.comment.isEmpty {
                 // The ingoing answer sits beside the outgoing one.

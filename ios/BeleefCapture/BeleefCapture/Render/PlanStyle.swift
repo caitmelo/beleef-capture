@@ -15,6 +15,8 @@ struct PlanStyle {
     /// How room sizes are written, and how heavy walls are drawn against the standard.
     var sizeFormat: SizeFormat = .plain
     var wallScale: CGFloat = 1
+    /// The fill of a hand-drawn section, set apart from the white rooms.
+    var sectionFill: UIColor = UIColor(white: 0.32, alpha: 1)
     /// The brand's typeface, when it has one. Nil is the system font.
     var fontFamily: String?
     var labelFont: (CGFloat) -> UIFont
@@ -74,7 +76,7 @@ struct PlanStyle {
         switch template {
         case .mono:
             // Black and white. Lettering is exactly the 2D colour plan's; only the colours differ.
-            return PlanStyle(
+            var plain = PlanStyle(
                 paper: .white,
                 wall: .black,
                 thinLine: UIColor(white: 0.15, alpha: 1),
@@ -87,6 +89,9 @@ struct PlanStyle {
                 sizeFont: PlanStyle.roomSizeFont,
                 fill: { kind in (kind.isExternal && kind != .garage) ? UIColor(white: 0.88, alpha: 1) : nil }
             )
+            // Mid grey in black and white, so lettering and outlines still read.
+            plain.sectionFill = UIColor(white: 0.55, alpha: 1)
+            return plain
         case .colour, .iso3D:
             // White rooms, tinted outdoor areas, small uppercase labels.
             return PlanStyle(

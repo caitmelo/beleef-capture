@@ -75,7 +75,8 @@ enum PlanScene {
         glass.transparencyMode = .dualLayer
 
         // Floors.
-        for room in floor.rooms {
+        // A hand-drawn section lies over the room it was drawn in, so it gets no floor of its own.
+        for room in floor.rooms where !room.isSection {
             let poly = floor.polygon(of: room)
             guard poly.count >= 3 else { continue }
             let path = UIBezierPath()

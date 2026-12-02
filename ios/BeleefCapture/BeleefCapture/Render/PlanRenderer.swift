@@ -57,6 +57,8 @@ struct PlanDrawOptions {
     var showBoundary = true
     /// A wall being drawn, shown with its live length.
     var draft: (Point2, Point2)?
+    /// A section being drawn: the rectangle between two corners.
+    var draftBox: (Point2, Point2)?
     /// Red dots on wall ends that leave a gap, and a red dashed line across each gap.
     var markGaps = false
     /// Walls the app filled in are drawn dashed until the user confirms them. Off on the printed sheet.
@@ -133,7 +135,16 @@ enum PlanRenderer {
             let poly = floor.polygon(of: room)
             guard poly.count >= 3 else { continue }
             let path = polygonPath(poly, vp)
-            if let fill = style.fill(room.kind) {
+            if room.isSection {
+                // A hand-drawn section reads apart from the white rooms: dark grey, mid grey in black and white.
+                ctx.addPath(path)
+                ctx.setFillColor(style.sectionFill.cgColor)
+                ctx.fillPath()
+                ctx.addPath(path)
+                ctx.setStrokeColor(style.wall.cgColor)
+                ctx.setLineWidth(max(0.8, vp.scale * 0.02))
+                ctx.strokePath()
+            } else if let fill = style.fill(room.kind) {
                 ctx.addPath(path)
                 ctx.setFillColor(fill.cgColor)
                 ctx.fillPath()
@@ -350,7 +361,26 @@ enum PlanRenderer {
                 ctx.stroke(rect.insetBy(dx: -4, dy: -4))
             }
             ctx.restoreGState()
+            // A built-in's name, along its long side and never upside down, only when it fits.
+            if options.showText, let word = FixtureSymbols.builtInLabel(icon.symbol) {
+                let long = max(w, h), short = min(w, h)
+                let size = min(short * 0.42, 0.17 * vp.scale)
+                if size >= 3.5 {
+                    let font = style.sizeFont(size)
+                    let width = NSAttributedString(string: word, attributes: [.font: font]).size().width
+                    if width <= long * 0.92 {
+                        var angle = CGFloat(icon.rotation) + (w >= h ? 0 : .pi / 2)
+                        while angle > .pi / 2 { angle -= .pi }
+                        while angle <= -.pi / 2 { angle += .pi }
+                        drawLines([(word, font, selected(icon, options) ? style.accent : style.fixture)], centeredAt: c, rotation: angle)
+                    }
+                }
+            }
         }
+    }
+
+    private static func selected(_ icon: PlacedIcon, _ options: PlanDrawOptions) -> Bool {
+        options.editing && options.selection == .icon(icon.id)
     }
 
     static func drawTextLabels(_ floor: Floor, ctx: CGContext, vp: PlanViewport, style: PlanStyle, options: PlanDrawOptions) {
@@ -418,6 +448,19 @@ enum PlanRenderer {
             ctx.setStrokeColor(style.accent.cgColor)
             ctx.setLineWidth(max(2, 0.11 * vp.scale))
             line(ctx, vp, p, q)
+        }
+        if case let (p, q)? = options.draftBox {
+            let box = [p, Point2(q.x, p.y), q, Point2(p.x, q.y)]
+            ctx.saveGState()
+            ctx.addPath(polygonPath(box, vp))
+            ctx.setFillColor(UIColor(white: 0.3, alpha: 0.25).cgColor)
+            ctx.fillPath()
+            ctx.addPath(polygonPath(box, vp))
+            ctx.setStrokeColor(UIColor(white: 0.2, alpha: 1).cgColor)
+            ctx.setLineWidth(1.5)
+            ctx.setLineDash(phase: 0, lengths: [5, 4])
+            ctx.strokePath()
+            ctx.restoreGState()
         }
     }
 }

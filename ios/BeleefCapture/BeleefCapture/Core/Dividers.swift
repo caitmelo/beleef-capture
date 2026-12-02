@@ -310,9 +310,9 @@ extension Floor {
     /// parts with dividers, so each has its own name and size. Returns the names made, in order, or
     /// an empty list if nothing was split. Deliberately cautious: clear groups, well apart.
     @discardableResult
-    public mutating func splitOpenPlan(minArea: Double = 25, minSeparation: Double = 2.5) -> [String] {
+    public mutating func splitOpenPlan(minArea: Double = 18, minSeparation: Double = 2.5) -> [String] {
         var made: [String] = []
-        for room in rooms where !room.kind.isExternal && area(of: room) > minArea {
+        for room in rooms where !room.kind.isExternal && !room.isSection && area(of: room) > minArea {
             let poly = polygon(of: room)
             var groups: [SpaceUse: [Point2]] = [:]
             for icon in icons where Geometry.contains(poly, icon.position) {
@@ -347,6 +347,87 @@ extension Floor {
             renumberRooms()
         }
         return made
+    }
+}
+
+extension Floor {
+    /// A rectangle drawn by hand for an area that was not scanned or needs no size. It has no walls
+    /// of its own: it is a shaded, named area whose corners can be dragged.
+    @discardableResult
+    public mutating func addSection(from p: Point2, to q: Point2, name: String = "Garage") -> UUID? {
+        let lo = Point2(min(p.x, q.x), min(p.y, q.y)), hi = Point2(max(p.x, q.x), max(p.y, q.y))
+        guard hi.x - lo.x >= 0.3, hi.y - lo.y >= 0.3 else { return nil }
+        let corners = [lo, Point2(hi.x, lo.y), hi, Point2(lo.x, hi.y)].map { Vertex(position: $0) }
+        vertices.append(contentsOf: corners)
+        var room = Room(name: name, kind: Floor.sectionKind(forName: name), vertexIDs: corners.map(\.id), showSize: false)
+        room.isSection = true
+        rooms.append(room)
+        return room.id
+    }
+
+    /// Names offered for a section, with the kind of area each is.
+    public static let sectionNames: [(name: String, kind: RoomKind)] = [
+        ("Garage", .garage), ("Carport", .garage), ("Store", .storage), ("Void", .other),
+        ("Courtyard", .patio), ("Deck", .deck), ("Other", .other),
+    ]
+
+    public static func sectionKind(forName name: String) -> RoomKind {
+        let n = name.trimmingCharacters(in: .whitespaces).lowercased()
+        return sectionNames.first { $0.name.lowercased() == n }?.kind ?? PlanNames.kind(forName: name) ?? .other
+    }
+
+    /// A room with kitchen fittings is the kitchen, even when it is a small area beside the stairs.
+    /// A small room is simply renamed; a bigger living space with the fittings at one end has that end
+    /// divided off. Returns the names made when a room was divided.
+    @discardableResult
+    public mutating func nameKitchens() -> [String] {
+        var made: [String] = []
+        let fittings: Set<String> = ["stove.fill", "oven.fill", "refrigerator.fill", "dishwasher.fill"]
+        for room in rooms where !room.kind.isExternal && !room.isSection && room.kind != .kitchen {
+            guard room.name.isEmpty || PlanNames.isAutomatic(room.name) else { continue }
+            let poly = polygon(of: room)
+            let spots = icons.filter { fittings.contains($0.symbol) && Geometry.contains(poly, $0.position) }.map(\.position)
+            guard !spots.isEmpty else { continue }
+            let size = area(of: room)
+            if size < 12 {
+                setKind(.kitchen, of: room.id)
+                continue
+            }
+            // Bigger: only when the fittings sit clearly at one end.
+            let axis = longAxis(of: room)
+            let us = poly.map { $0.dot(axis) }
+            guard let lo = us.min(), let hi = us.max() else { continue }
+            let ks = spots.map { $0.dot(axis) }
+            guard let kLo = ks.min(), let kHi = ks.max() else { continue }
+            let centre = spots.reduce(.zero, +) / Double(spots.count)
+            let nearStart = (kLo + kHi) / 2 - lo < hi - (kLo + kHi) / 2
+            let cutU = nearStart ? kHi + 1.0 : kLo - 1.0
+            guard nearStart ? (cutU - lo >= 1.5 && hi - cutU >= 2.5) : (hi - cutU >= 1.5 && cutU - lo >= 2.5) else { continue }
+            let cut = axis * cutU + axis.perpendicular * centre.dot(axis.perpendicular)
+            guard let ends = chord(of: room, through: cut, along: axis.perpendicular),
+                  let split = splitRoom(room.id, from: ends.0, to: ends.1) else { continue }
+            for id in split.rooms {
+                guard let r = rooms.first(where: { $0.id == id }) else { continue }
+                if Geometry.contains(polygon(of: r), centre) {
+                    setKind(.kitchen, of: id)
+                } else if r.kind == .kitchen {
+                    setKind(room.kind == .kitchen ? .living : room.kind, of: id)
+                }
+            }
+            renumberRooms()
+            made.append(contentsOf: ["Kitchen", (room.kind == .other ? RoomKind.living : room.kind).title])
+        }
+        renumberRooms()
+        return made
+    }
+
+    /// Everything done by itself after a scan to name an open-plan space: the big kitchen, dining and
+    /// living split, then any kitchen that is still part of another room.
+    @discardableResult
+    public mutating func tidyOpenPlan() -> [String] {
+        let first = splitOpenPlan()
+        let second = nameKitchens()
+        return first.isEmpty ? second : first
     }
 }
 

@@ -209,7 +209,8 @@ extension PlanRenderer {
         let floorSize: CGFloat = options.editing ? 7 : 5
 
         func lines(name: String, withSize: Bool) -> [(String, UIFont, UIColor)] {
-            var out: [(String, UIFont, UIColor)] = [(name, style.labelFont(nameSize), style.label)]
+            // White lettering on a section's dark fill.
+            var out: [(String, UIFont, UIColor)] = [(name, style.labelFont(nameSize), room.isSection ? UIColor.white : style.label)]
             if withSize, let sizeText { out.append((sizeText, style.sizeFont(sizeSize), style.sizeText)) }
             // On screen only: the exported sheet never marks a room.
             if options.markAssumed, room.isApproximate {

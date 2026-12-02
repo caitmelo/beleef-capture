@@ -175,6 +175,93 @@ final class FloorPlanCoreTests: XCTestCase {
         XCTAssertEqual(Opening.sensibleKind(.window, width: 2.8), .window)
     }
 
+    func testSectionIsNamedUnsizedAndOutOfTheInternalSize() {
+        var f = openPlan()
+        let before = f.internalArea
+        let id = f.addSection(from: Point2(12, 0), to: Point2(15, 5), name: "Garage")!
+        let section = f.rooms.first { $0.id == id }!
+        XCTAssertTrue(section.isSection)
+        XCTAssertFalse(section.showSize)
+        XCTAssertEqual(section.kind, .garage)
+        XCTAssertEqual(f.internalArea, before, accuracy: 1e-6)
+        XCTAssertEqual(f.garageArea, 15, accuracy: 1e-6)
+        // A void adds to nothing.
+        _ = f.addSection(from: Point2(12, 6), to: Point2(14, 8), name: "Void")
+        XCTAssertEqual(f.internalArea, before, accuracy: 1e-6)
+        f.refreshApproximate()
+        XCTAssertTrue(f.approximateRooms.isEmpty)
+        XCTAssertEqual(CommandParser.parse("add a garage section under the stairs"), .section(name: "Garage"))
+    }
+
+    func testSmallRoomWithKitchenFittingsIsTheKitchen() {
+        var f = Floor(name: "Ground")
+        let pts = [Point2(0, 0), Point2(3, 0), Point2(3, 3), Point2(0, 3)]
+        for i in pts.indices { _ = f.addWall(from: pts[i], to: pts[(i + 1) % pts.count], snap: 0.01) }
+        _ = f.addRoom(at: Point2(1.5, 1.5), kind: .living)
+        f.icons.append(PlacedIcon(symbol: "refrigerator.fill", position: Point2(0.5, 0.5), width: 0.9, depth: 0.7))
+        XCTAssertTrue(f.nameKitchens().isEmpty)
+        XCTAssertEqual(f.rooms[0].kind, .kitchen)
+        XCTAssertEqual(f.rooms[0].name, "Kitchen")
+    }
+
+    func testKitchenAtOneEndOfALivingRoomIsDividedOff() {
+        var f = Floor(name: "Ground")
+        let pts = [Point2(0, 0), Point2(7, 0), Point2(7, 3.4), Point2(0, 3.4)]
+        for i in pts.indices { _ = f.addWall(from: pts[i], to: pts[(i + 1) % pts.count], snap: 0.01) }
+        _ = f.addRoom(at: Point2(3.5, 1.7), kind: .living)
+        f.icons.append(PlacedIcon(symbol: "stove.fill", position: Point2(0.6, 0.5), width: 0.6, depth: 0.6))
+        f.icons.append(PlacedIcon(symbol: "refrigerator.fill", position: Point2(1.4, 0.5), width: 0.9, depth: 0.7))
+        XCTAssertEqual(f.tidyOpenPlan(), ["Kitchen", "Living"])
+        XCTAssertEqual(f.rooms.count, 2)
+        XCTAssertEqual(f.dividers.count, 1)
+        let kitchen = f.rooms.first { Geometry.contains(f.polygon(of: $0), Point2(0.6, 0.5)) }
+        XCTAssertEqual(kitchen?.kind, .kitchen)
+        XCTAssertEqual(f.internalArea, 7 * 3.4, accuracy: 1e-6)
+    }
+
+    func testTypedNoteGoesToTheOpenRow() {
+        let r = ConditionReport(kind: .ingoing, address: "1 Test St")
+        let room = r.rooms.firstIndex { $0.name == "Lounge room" }!
+        let row = r.rooms[room].items.firstIndex { $0.name.lowercased().contains("blind") }!
+        // Nothing open: the words alone can't place it.
+        if case .edit = ReportCommandParser.parse("Need to be replaced", in: r) { XCTFail("should not be placed") }
+        // The blinds' bubble is open: the note and the answer go on that row.
+        guard case .edit(let edit) = ReportCommandParser.parse("Need to be replaced", in: r, focusRoom: room, focusItem: row) else {
+            return XCTFail("not placed")
+        }
+        XCTAssertEqual(edit.room, room)
+        XCTAssertEqual(edit.item, row)
+        XCTAssertEqual(edit.undamaged, .no)
+        XCTAssertEqual(edit.comment, "Need to be replaced")
+        // A row named in the words still wins over the open one.
+        guard case .edit(let other) = ReportCommandParser.parse("kitchen oven dirty", in: r, focusRoom: room, focusItem: row) else {
+            return XCTFail("not placed")
+        }
+        XCTAssertEqual(r.rooms[other.room ?? -1].name, "Kitchen")
+    }
+
+    func testAnswersAreReadFromTheComment() {
+        let intact = FindingParser.infer(from: "Framed pictures hung on wall; wall surface appears intact")
+        XCTAssertEqual(intact.undamaged, true)
+        XCTAssertNil(intact.clean)
+        XCTAssertEqual(FindingParser.infer(from: "No visible damage, clean").undamaged, true)
+        XCTAssertEqual(FindingParser.infer(from: "No visible damage, clean").clean, true)
+        XCTAssertEqual(FindingParser.infer(from: "Carpet stain near window").clean, false)
+        XCTAssertEqual(FindingParser.infer(from: "Crack above the door frame").undamaged, false)
+        XCTAssertEqual(FindingParser.infer(from: "Light not working").working, false)
+
+        let text = #"[{"item": "walls/picture hooks", "clean": null, "undamaged": null, "working": true, "comment": "Wall surface appears intact", "uncertain": true}]"#
+        let found = FindingParser.findings(from: text, room: "Lounge room", items: ["walls/picture hooks"], photoIndexes: [])
+        XCTAssertEqual(found.count, 1)
+        XCTAssertEqual(found[0].undamaged, true)
+        XCTAssertNil(found[0].working)          // a wall is never "working"
+        XCTAssertEqual(found[0].uncertain, false) // answered, so not unclear
+        XCTAssertFalse(ConditionReport.asksWorking("walls/picture hooks"))
+        XCTAssertFalse(ConditionReport.asksWorking("floor coverings"))
+        XCTAssertTrue(ConditionReport.asksWorking("ceiling/light fittings"))
+        XCTAssertTrue(ConditionReport.asksWorking("blinds/curtains"))
+    }
+
     func testSetLengthStretchesAndStaysSquare() {
         var f = twoRooms()
         let top = f.walls.first { w in

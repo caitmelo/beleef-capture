@@ -128,7 +128,7 @@ final class PlanCanvasView: UIView, UIGestureRecognizerDelegate {
         options.markAssumed = true
         options.selection = model.selection
         options.minimumFontSize = 9
-        options.draft = draft
+        if model.tool == .section { options.draftBox = draft } else { options.draft = draft }
         let key = LayoutKey(floor: model.floor.hashValue, scale: viewport.scale, template: model.project.template,
                             fixtures: options.showFixtures, furniture: options.showFurniture,
                             selection: model.selection, editing: true)
@@ -228,7 +228,8 @@ final class PlanCanvasView: UIView, UIGestureRecognizerDelegate {
                     f.openings[i].offset = min(max(Geometry.projectedOffset(of: p, onto: a, b), half), len - half)
                 }
             case .draw(let start):
-                draft = (start, snapEnd(from: start, to: p, floor: model.floor))
+                // A section is a box, so its far corner goes where the finger is, not square to the start.
+                draft = (start, model.tool == .section ? snapPoint(p, floor: model.floor) : snapEnd(from: start, to: p, floor: model.floor))
             }
             setNeedsDisplay()
         case .ended, .cancelled, .failed:
@@ -248,8 +249,10 @@ final class PlanCanvasView: UIView, UIGestureRecognizerDelegate {
     private func beginDrag(at p: Point2, model: EditorModel) -> Drag {
         let floor = model.floor
         switch model.tool {
-        case .wall, .measure, .divider:
+        case .wall, .measure, .divider, .section:
             return .draw(start: snapPoint(p, floor: floor))
+        case .door, .window:
+            return .pan(start: viewport.screen(p))
         case .select:
             model.showPopover = false
             if let v = floor.nearestVertex(to: p, within: tol) {
@@ -278,6 +281,14 @@ final class PlanCanvasView: UIView, UIGestureRecognizerDelegate {
 
     private func commitDraw(from start: Point2, to end: Point2, model: EditorModel) {
         guard start.distance(to: end) >= 0.1 else { return }
+        if model.tool == .section {
+            if let id = model.addSection(from: start, to: end) {
+                model.tool = .select
+                model.sizeTapped = false
+                model.openPopover(for: .room(id), at: viewport.screen((start + end) / 2))
+            }
+            return
+        }
         if model.tool == .divider {
             if let newRoom = model.splitRoom(from: start, to: end) {
                 // Straight to naming the new part.
@@ -346,6 +357,14 @@ final class PlanCanvasView: UIView, UIGestureRecognizerDelegate {
         guard let model else { return }
         let p = viewport.plan(g.location(in: self))
         let wasOpen = model.panel != nil
+        // The door and window tools: one tap on a wall puts it there.
+        if model.tool == .door || model.tool == .window {
+            let kind: AddKind = model.tool == .door ? .door : .window
+            model.tool = .select
+            model.add(kind, at: p, anchor: g.location(in: self))
+            setNeedsDisplay()
+            return
+        }
         guard model.tool == .select else { return }
         let floor = model.floor
         // A red dot is picked and another is tapped: join the two.

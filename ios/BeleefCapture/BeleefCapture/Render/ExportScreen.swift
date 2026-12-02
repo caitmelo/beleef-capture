@@ -118,6 +118,8 @@ struct ExportScreen: View {
     private var settledProject: Project { SheetRenderer.settle(input(withLogo: false)).project }
     private var pageSize: CGSize { SheetRenderer.page(settledProject) }
     @State private var blockDrag: BlockDrag?
+    /// On after a touch-and-hold on the plan, or the Move chip. Until then a drag over the preview scrolls.
+    @State private var moveMode = false
 
     /// A plan or site plan being dragged on the preview.
     private struct BlockDrag {
@@ -663,6 +665,11 @@ struct ExportScreen: View {
                     if let site = blocks.site {
                         dragHandle(site, site: true, scale: scale)
                     }
+                    if moveMode, blockDrag == nil {
+                        // What can be picked up, while moving is on.
+                        moveOutline(blocks.planDrawn, scale: scale)
+                        if let site = blocks.site { moveOutline(site, scale: scale) }
+                    }
                 }
                 if let drag = blockDrag {
                     // Where the block will land, while the finger is down.
@@ -707,12 +714,35 @@ struct ExportScreen: View {
 
     /// Drag the plan or the site plan on the preview. The sheet is redrawn when the finger lifts, and
     /// the renderer keeps the block on the page and out of the footer whatever was asked for.
+    @ViewBuilder
     private func dragHandle(_ rect: CGRect, site: Bool, scale: CGFloat) -> some View {
-        Color.clear
-            .contentShape(Rectangle())
-            .frame(width: max(rect.width * scale, 30), height: max(rect.height * scale, 30))
+        if moveMode {
+            Color.clear
+                .contentShape(Rectangle())
+                .frame(width: max(rect.width * scale, 30), height: max(rect.height * scale, 30))
+                .position(x: rect.midX * scale, y: rect.midY * scale)
+                .gesture(blockDragGesture(site: site, scale: scale))
+        } else {
+            // Not moving yet: a drag here scrolls the page like anywhere else. Touch and hold to start moving.
+            Color.clear
+                .contentShape(Rectangle())
+                .frame(width: max(rect.width * scale, 30), height: max(rect.height * scale, 30))
+                .position(x: rect.midX * scale, y: rect.midY * scale)
+                .onTapGesture {}
+                .onLongPressGesture(minimumDuration: 0.3) {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    moveMode = true
+                }
+        }
+    }
+
+    private func moveOutline(_ rect: CGRect, scale: CGFloat) -> some View {
+        RoundedRectangle(cornerRadius: 3)
+            .stroke(style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
+            .foregroundStyle(Theme.ink)
+            .frame(width: rect.width * scale, height: rect.height * scale)
             .position(x: rect.midX * scale, y: rect.midY * scale)
-            .gesture(blockDragGesture(site: site, scale: scale))
+            .allowsHitTesting(false)
     }
 
     private func blockDragGesture(site: Bool, scale: CGFloat) -> some Gesture {
@@ -769,11 +799,19 @@ struct ExportScreen: View {
     private var layoutControls: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text(hasSite && includeSite ? "Drag the plan or the site plan on the preview to move it."
-                                            : "Drag the plan on the preview to move it.")
+                Text(moveMode
+                     ? (hasSite && includeSite ? "Drag the plan or the site plan to where you want it." : "Drag the plan to where you want it.")
+                     : "Touch and hold the plan, or tap Move, to reposition it.")
                     .font(.caption).foregroundStyle(Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 8)
+                Button(moveMode ? "Done moving" : "Move") { moveMode.toggle() }
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(moveMode ? Color.white : Theme.ink)
+                    .padding(.horizontal, 10).frame(height: 26)
+                    .background(moveMode ? Theme.ink : Color.white, in: Capsule())
+                    .overlay(Capsule().stroke(Theme.line))
+                    .buttonStyle(.plain)
                 if layoutMoved {
                     Button("Reset layout") {
                         model.editProject { p in

@@ -116,8 +116,9 @@ struct ClaudeAnalyzer: InspectionAnalyzer {
 
     static let system = """
     You are helping a property manager fill in a residential tenancy condition report from photos taken \
-    during a video walk-through of one room. Be careful and literal. Report only what is clearly visible. \
-    Never guess. If an item is not clearly shown in any photo, leave it out. Reply with JSON only.
+    during a video walk-through of one room. Be careful and literal, and be decisive: when you can see an \
+    item, say whether it is clean and undamaged. If an item does not appear in any photo, leave it out. \
+    Reply with JSON only.
     """
 
     static func prompt(room: String, kind: String, items: [String], count: Int) -> String {
@@ -131,12 +132,13 @@ struct ClaudeAnalyzer: InspectionAnalyzer {
         [{"item": "...", "clean": true|false|null, "undamaged": true|false|null, "working": true|false|null, "comment": "...", "frameIndex": 3, "box": [x, y, w, h], "uncertain": true|false}]
 
         Rules:
-        - Leave out any item that is not clearly visible. Do not include items you cannot see.
-        - Use null for anything a photo cannot show. "working" is almost always null: a photo cannot show that something works, only that it is visibly broken.
+        - Leave out any item that does not appear in any photo.
+        - For every item you include, answer "clean" and "undamaged" with true or false. If it looks clean, say true. If you can see no damage, say true. If your comment would say "intact", "clean", "no damage" or "good condition", the matching answer must be true, never null.
+        - Only say clean or undamaged is false when a photo clearly shows dirt, a stain, mould, a scuff, a crack, a chip, a hole or something broken. Shadows and reflections are not damage.
+        - "working" is only for things that work: lights, switches, fans, taps, appliances, locks, blinds, doors and windows. Say true only when a photo shows it working (a light that is on, a blind that is drawn), false when it is visibly broken, otherwise null. For walls, floors, ceilings, skirting boards and other surfaces it is always null.
+        - "uncertain": true only when the item is hidden, out of frame for the most part, or too dark or blurred to judge at all. Then leave clean and undamaged null and say why in the comment. Otherwise false. Never return a comment with clean and undamaged both null unless uncertain is true.
         - "comment": at most 12 words, what and where, for example "Carpet stain near window". Use "" when there is nothing to note.
         - "frameIndex": the number of the photo that shows it best. "box": where the mark or damage is in that photo, as fractions of its width and height from the top left, or null.
-        - "uncertain": true when you can see the item but the photo is too dark, blurred or partly hidden to be sure of its condition. Otherwise false.
-        - Only say clean or undamaged is false when the photo clearly shows dirt, a stain, mould, a scuff, a crack, a chip, a hole or something broken. Shadows and reflections are not damage.
         """
     }
 

@@ -21,6 +21,18 @@ struct CommandBar: View {
                 .textInputAutocapitalization(.never)
                 .onSubmit(run)
                 .accessibilityLabel("Type a change to the plan")
+            // Everything that can be added: wall, divider, section, door, window, label, fixture.
+            Button {
+                focused.wrappedValue = false
+                model.toggleTools()
+            } label: {
+                Image(systemName: "plus")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(Theme.ink)
+                    .frame(width: 38, height: 38)
+                    .background(Color(white: 0.93), in: Circle())
+            }
+            .accessibilityLabel("Add to the plan")
             Button(action: run) {
                 Image(systemName: "arrow.up")
                     .font(.system(size: 15, weight: .bold))

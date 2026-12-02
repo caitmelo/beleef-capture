@@ -137,7 +137,9 @@ extension ReportModel {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, !report.isLocked, !thinking else { return }
         help = nil
-        switch ReportCommandParser.parse(text, in: report) {
+        let focusRoom = focusRoomName.flatMap { name in report.rooms.firstIndex { $0.name == name } }
+        let focusItem = focusRoom.flatMap { r in focusItemKey.flatMap { key in report.rooms[r].items.firstIndex { $0.id.uuidString == key } } }
+        switch ReportCommandParser.parse(text, in: report, focusRoom: focusRoom, focusItem: focusItem) {
         case .edit(let edit):
             commit(edit, typed: text, rooms: [])
         case .unclear(let rooms):

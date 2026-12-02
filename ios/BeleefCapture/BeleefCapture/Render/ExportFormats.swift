@@ -106,7 +106,7 @@ enum SheetSVG {
                 var options = PlanDrawOptions.forProject(p)
                 options.showFixtures = false
                 options.showFurniture = false
-                options.typeScale = 8.5 / (0.24 * scale)
+                options.typeScale = SheetRenderer.roomNameSize(scale: scale) / (0.24 * scale)
                 options.minimumFontSize = 6
                 let layout = PlanRenderer.makeLayout(floor, vp: vp, style: style, options: options)
                 for label in layout.roomLabels {

@@ -297,3 +297,12 @@ Everything is saved on the phone, so no connection is needed to scan, edit, expo
 - **Closed mid-scan.** Every 20 seconds, and whenever a stretch ends (pause, background), every room scanned so far is written to `Documents/scan-checkpoint.json`; the scan video is written in 5-second fragments with its camera record saved every 20 seconds. The home screen offers "Recover your last scan".
 - **Closed mid-filming.** The inspection video is written in 5-second fragments and the stills list is saved as it grows. On the next launch the report is marked as having its video, ready for Analyse now.
 - **Address later.** If the address can't be looked up, the scan's coordinates are kept and the address is filled in when online, only if it is still blank.
+
+## Open plan, sections and built-ins (2 Dec 2026)
+
+- **Dividers.** `Wall.isDivider` is a wall that splits a space into rooms for names and sizes and is never drawn on a sheet, image, 3D model or walk-through (the editor shows it dashed). Room panel → Split room, the "+" row → Divider, or type "split living into kitchen and dining". Deleting one joins the rooms. After a scan, `Floor.tidyOpenPlan()` splits a big kitchen/dining/living space by its fixtures and names a kitchen that is part of another room.
+- **Sections.** `Room.isSection` is a hand-drawn box (no walls) for an area that was not scanned: dark grey fill, a name from chips, no size by default, not in Internal Size unless its kind is an indoor room.
+- **"+" in the type bar** opens one row under the plan: Wall, Divider, Join walls, Label, Section, Door, Window, Fixture.
+- **Built-ins.** Storage the scanner saw is drawn as a light grey box named ROBE, CUPBOARDS, PANTRY or STORE (kitchen joinery has no name); slivers under 30 cm are dropped.
+- **Doors.** `Opening.drawnKind`: a hinged door wider than 1.1 m is drawn as a pair, wider than 1.9 m as a sliding door.
+- **Report.** A note typed with a bubble open goes on that row; "Working" is only asked of things that work; answers are read from the AI's comment when it left the boxes empty.

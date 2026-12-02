@@ -153,7 +153,7 @@ extension ConditionReport {
             let before = s
             if s.clean == .unset { s.clean = .yes }
             if s.undamaged == .unset { s.undamaged = .yes }
-            if s.working == .unset { s.working = .yes }
+            if s.working == .unset, ConditionReport.asksWorking(item.name) { s.working = .yes }
             if s != before {
                 rooms[r].items[i].setState(s, phase)
                 changed += 1
@@ -206,6 +206,24 @@ extension ConditionReport {
         r.finalHash = nil
         r.reminderOn = nil
         return r
+    }
+}
+
+// MARK: - Which rows can "work"
+
+extension ConditionReport {
+    static let workingWords = ["light", "switch", "power point", "fan", "heater", "heating", "air con", "door", "window", "lock",
+                               "blind", "curtain", "tap", "sink", "basin", "shower", "toilet", "cistern", "bath", "stove", "cooktop",
+                               "oven", "griller", "range hood", "exhaust", "dishwasher", "fridge", "refrigerator", "washing", "dryer",
+                               "alarm", "intercom", "remote", "tv", "antenna", "phone", "hot water", "pump", "pool", "garage",
+                               "gate", "screen", "tub", "appliance", "bell", "sensor", "sprinkler", "key", "socket", "internet"]
+
+    /// "Working" is only asked of things that work: lights, taps, doors, appliances. A wall, a floor
+    /// or a skirting board is clean and undamaged or it isn't; it is never "working".
+    public static func asksWorking(_ itemName: String) -> Bool {
+        let name = itemName.lowercased()
+        if name == "other" || name.isEmpty { return true }
+        return workingWords.contains { name.contains($0) }
     }
 }
 
@@ -352,9 +370,12 @@ public enum ReportCommandParser {
         } else if has(#"\b(clean|cleaned)\b"#, prepared) {
             clean = .yes
         }
-        if has(#"\b(undamaged|repaired|fixed|no damage)\b"#, prepared) {
+        if has(#"\b(needs?|need(?:s|ed|ing)?|to be|must be|should be|requires?)\s+(?:to\s+be\s+)?(replac\w*|repair\w*|fix\w*)\b"#, prepared)
+            || has(#"\b(replac\w*|missing)\b"#, prepared) {
+            undamaged = .no
+        } else if has(#"\b(undamaged|repaired|fixed|no damage)\b"#, prepared) {
             undamaged = .yes
-        } else if has(#"\b(damage\w*|broken|crack\w*|chip\w*|scuff\w*|holes?|dent\w*|torn|scratch\w*)\b"#, prepared) {
+        } else if has(#"\b(damage\w*|broken|crack\w*|chip\w*|scuff\w*|holes?|dent\w*|torn|scratch\w*|stain\w*)\b"#, prepared) {
             undamaged = .no
         }
         if has(#"\b(not working|doesn't work|doesnt work|does not work|won't work|faulty)\b"#, prepared) {
@@ -386,7 +407,9 @@ public enum ReportCommandParser {
         return scored.sorted { $0.d == $1.d ? $0.order < $1.order : $0.d < $1.d }.prefix(count).map(\.name)
     }
 
-    public static func parse(_ raw: String, in report: ConditionReport) -> ReportCommandOutcome {
+    /// `focusRoom` and `focusItem` are what the user has in front of them: the room that is open or
+    /// playing, and the row whose bubble is open. A sentence that names nothing is about those.
+    public static func parse(_ raw: String, in report: ConditionReport, focusRoom: Int? = nil, focusItem: Int? = nil) -> ReportCommandOutcome {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return .unclear([]) }
         let prepared = prepare(text)
@@ -409,8 +432,26 @@ public enum ReportCommandParser {
 
         var room = findRoom(prepared, in: report)
         var item: Int?
-        if let r = room {
+        // True when the row came from what is open on screen, not from the words typed.
+        var viaFocus = false
+        if room == nil, let fr = focusRoom, report.rooms.indices.contains(fr), focusItem != nil || !startsWithNote || hasColon {
+            if let named = findItem(prepared, room: fr, in: report) {
+                room = fr
+                item = named
+            } else if let fi = focusItem, report.rooms[fr].items.indices.contains(fi) {
+                room = fr
+                item = fi
+                viaFocus = true
+            }
+        }
+        if item != nil {
+            // Placed already.
+        } else if let r = room {
             item = findItem(prepared, room: r, in: report)
+            if item == nil, r == focusRoom, let fi = focusItem, report.rooms[r].items.indices.contains(fi) {
+                item = fi
+                viaFocus = true
+            }
         } else if !startsWithNote || hasColon {
             // No room named: use the row if only one room has it.
             let list = prepared.split(separator: " ").map(String.init)
@@ -439,8 +480,11 @@ public enum ReportCommandParser {
         }
 
         if let r = room, let i = item {
-            return .edit(ReportEdit(room: r, item: i, clean: said.clean, undamaged: said.undamaged, working: said.working,
-                                    comment: commandOnly || body.isEmpty ? nil : body))
+            // A note typed with a row open is written on that row as well as changing its answers.
+            let keepWords = viaFocus && !has(#"^(mark|set)\b"#, prepared)
+            let working = ConditionReport.asksWorking(report.rooms[r].items[i].name) ? said.working : nil
+            return .edit(ReportEdit(room: r, item: i, clean: said.clean, undamaged: said.undamaged, working: working,
+                                    comment: (commandOnly && !keepWords) || body.isEmpty ? nil : body))
         }
         if let r = room {
             let name = report.rooms[r].name

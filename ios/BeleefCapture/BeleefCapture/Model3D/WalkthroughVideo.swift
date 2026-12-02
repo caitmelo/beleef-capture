@@ -260,12 +260,47 @@ struct WalkthroughVideoSection: View {
     @State private var videoURL: URL?
     @State private var error: String?
     @State private var playing = false
+    @State private var watching: RoomVideoTarget?
+
+    /// The video filmed during the scan, when there is one. It is the walk-through people expect.
+    private var hasScanVideo: Bool { ProjectStore.hasVideo(model.project.id) }
 
     var body: some View {
+        if hasScanVideo { realVideo } else { generated }
+    }
+
+    /// The real footage: played room by room with each room's name, and shared as filmed.
+    private var realVideo: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Walk-through video").font(.headline)
-            Text("A walk from room to room through the doorways of \(model.floor.name.lowercased()), as an HD video.")
+            Text("The video filmed during your scan, played room by room with each room's name.")
                 .font(.footnote).foregroundStyle(Theme.muted)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 12) {
+                Button {
+                    let first = model.floor.rooms.max { model.floor.area(of: $0) < model.floor.area(of: $1) }
+                    if let first { watching = RoomVideoTarget(roomID: first.id) }
+                } label: { Label("Play", systemImage: "play.fill") }
+                    .buttonStyle(SecondaryButton())
+                    .disabled(model.floor.rooms.isEmpty)
+                ShareLink(item: ProjectStore.videoURL(model.project.id)) { Label("Share", systemImage: "square.and.arrow.up") }
+                    .buttonStyle(PrimaryButton())
+            }
+        }
+        .padding(16)
+        .cardStyle()
+        .fullScreenCover(item: $watching) { target in
+            RoomVideoScreen(project: model.project, floor: model.floor, roomID: target.roomID)
+        }
+    }
+
+    /// No footage: a walk through the 3D model instead, clearly named as a preview.
+    private var generated: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("3D preview").font(.headline)
+            Text("A walk through a 3D model of \(model.floor.name.lowercased()), room to room through the doorways. It is drawn from the plan, not filmed.")
+                .font(.footnote).foregroundStyle(Theme.muted)
+                .fixedSize(horizontal: false, vertical: true)
             if let progress {
                 HStack {
                     ProgressView(value: progress).tint(Theme.ink)

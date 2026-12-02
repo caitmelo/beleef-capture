@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum EditorTool: String, CaseIterable, Identifiable {
-    case select, wall, measure, divider
+    case select, wall, measure, divider, section, door, window
 
     var id: String { rawValue }
 
@@ -11,6 +11,9 @@ enum EditorTool: String, CaseIterable, Identifiable {
         case .wall: return "Draw wall"
         case .measure: return "Measure"
         case .divider: return "Split room"
+        case .section: return "Section"
+        case .door: return "Door"
+        case .window: return "Window"
         }
     }
 
@@ -20,6 +23,9 @@ enum EditorTool: String, CaseIterable, Identifiable {
         case .wall: return "line.diagonal"
         case .measure: return "ruler"
         case .divider: return "square.split.2x1"
+        case .section: return "rectangle.dashed"
+        case .door: return "door.left.hand.open"
+        case .window: return "window.vertical.closed"
         }
     }
 
@@ -29,6 +35,9 @@ enum EditorTool: String, CaseIterable, Identifiable {
         case .wall: return "Drag to draw a wall. It snaps to corners and keeps square."
         case .measure: return "Drag between two points to add a measurement."
         case .divider: return "Drag a line across the room, wall to wall. It splits the room for names and sizes and is never printed."
+        case .section: return "Drag a box over the area, such as the garage under the stairs. You can drag its corners afterwards."
+        case .door: return "Tap a wall where the door goes."
+        case .window: return "Tap a wall where the window goes."
         }
     }
 }
@@ -52,7 +61,7 @@ struct CommandHelp: Equatable {
 /// What the edit panel under the plan is showing.
 enum EditorPanel: Equatable {
     case room(UUID), wall(UUID), opening(UUID), icon(UUID), label(UUID), dimension(UUID), vertex(UUID)
-    case add, more
+    case add, more, tools
 }
 
 /// Things you can add from the press-and-hold menu.
@@ -84,6 +93,10 @@ final class EditorModel: ObservableObject {
     @Published var showAddMenu = false
     /// The ⋯ panel.
     @Published var showMore = false
+    /// The "+" row of things to add, under the plan.
+    @Published var showTools = false
+    /// The name the next section drawn will carry.
+    var sectionName = "Garage"
     /// The type bar's "did you mean" card.
     @Published var help: CommandHelp?
     @Published var toast: String?
@@ -356,6 +369,7 @@ final class EditorModel: ObservableObject {
 
     /// The one edit panel, under the plan. Nothing ever opens over the plan itself.
     var panel: EditorPanel? {
+        if showTools { return .tools }
         if showMore { return .more }
         if showAddMenu { return .add }
         guard showPopover, let selection else { return nil }
@@ -370,7 +384,41 @@ final class EditorModel: ObservableObject {
         }
     }
 
+    func toggleTools() {
+        let open = !showTools
+        closePanel()
+        help = nil
+        tool = .select
+        showTools = open
+    }
+
+    /// A spot to add things at when nothing was pressed: the middle of the plan.
+    var planCentre: Point2 {
+        guard let b = floor.bounds else { return .zero }
+        return (b.min + b.max) / 2
+    }
+
+    /// Draws a section the user dragged out, then opens it to be named.
+    func addSection(from start: Point2, to end: Point2) -> UUID? {
+        var newID: UUID?
+        let name = sectionName
+        edit { newID = $0.addSection(from: start, to: end, name: name) }
+        if newID == nil { undoDiscard(); show("Drag a bigger box for the section.") }
+        sectionName = "Garage"
+        return newID
+    }
+
+    /// Names a section from its chips: Garage, Carport, Store, Void…
+    func nameSection(_ id: UUID, _ name: String) {
+        edit { f in
+            guard let i = f.rooms.firstIndex(where: { $0.id == id }) else { return }
+            f.rooms[i].name = name
+            f.rooms[i].kind = Floor.sectionKind(forName: name)
+        }
+    }
+
     func closePanel() {
+        showTools = false
         showMore = false
         showAddMenu = false
         showPopover = false
@@ -389,6 +437,7 @@ final class EditorModel: ObservableObject {
         popoverAnchor = point
         showAddMenu = false
         showMore = false
+        showTools = false
         help = nil
         showPopover = true
     }
@@ -581,6 +630,10 @@ final class EditorModel: ObservableObject {
             edit { ok = $0.deleteDoor(in: room.id) }
             if !ok { undoDiscard(); show("\(room.name) has no door on its walls."); return false }
             show("\(room.name) door deleted.")
+        case .section(let name):
+            closePanel()
+            sectionName = name
+            tool = .section
         case .split(let name, let parts, let names):
             guard let room = CommandParser.findRoom(name, in: floor) else { return noRoom(name) }
             var made: [UUID] = []
@@ -745,7 +798,9 @@ final class EditorModel: ObservableObject {
                 f.rooms.removeAll { $0.vertexIDs.contains(id) }
                 f.pruneVertices()
             case .opening(let id): f.openings.removeAll { $0.id == id }
-            case .room(let id): f.rooms.removeAll { $0.id == id }
+            case .room(let id):
+                f.rooms.removeAll { $0.id == id }
+                f.pruneVertices()   // a section's corners belong to nothing else
             case .icon(let id): f.icons.removeAll { $0.id == id }
             case .label(let id): f.labels.removeAll { $0.id == id }
             case .dimension(let id): f.dimensions.removeAll { $0.id == id }

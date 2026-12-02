@@ -45,6 +45,7 @@ public enum RoomKind: String, Codable, CaseIterable, Identifiable, Sendable {
         case .ensuite: return "Ens"
         case .wir: return "WIR"
         case .hallway: return "Hall"
+        case .storage: return "Cupboard"
         default: return title
         }
     }
@@ -60,7 +61,7 @@ public enum RoomKind: String, Codable, CaseIterable, Identifiable, Sendable {
     /// Every room prints its size, except passages. Tiny rooms are decided by area when the plan is built.
     public var showsSizeByDefault: Bool {
         switch self {
-        case .hallway, .stairs, .entry: return false
+        case .hallway, .stairs, .entry, .storage: return false
         default: return true
         }
     }
@@ -208,6 +209,14 @@ public struct Room: Codable, Hashable, Identifiable, Sendable {
     /// The size the user typed for this room (length, width), shown exactly as typed while the room
     /// still measures that. Optional so homes saved before this existed still load.
     public var typedSize: [Double]?
+    /// An area drawn by hand that was not scanned or needs no size, such as a garage under the stairs.
+    /// Optional so homes saved before this existed still load.
+    public var section: Bool?
+
+    public var isSection: Bool {
+        get { section ?? false }
+        set { section = newValue ? true : nil }
+    }
 
     /// The room's size is an estimate: the scanner couldn't complete it.
     public var isApproximate: Bool {

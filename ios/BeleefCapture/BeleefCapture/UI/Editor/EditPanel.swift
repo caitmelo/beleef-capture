@@ -54,6 +54,7 @@ struct EditPanel: View {
         case .dimension: return "Measurement"
         case .vertex: return "Corner"
         case .add: return "Add here"
+        case .tools: return "Add"
         case .more: return "More"
         }
     }
@@ -70,6 +71,7 @@ struct EditPanel: View {
             FlowLayout(spacing: 8) { PanelChip(title: "Delete", destructive: true) { model.deleteSelection() } }
         case .add: addChips
         case .more: moreChips
+        case .tools: toolChips
         }
     }
 
@@ -99,13 +101,21 @@ struct EditPanel: View {
     @ViewBuilder private func openingChips(_ id: UUID) -> some View {
         if let o = model.floor.openings.first(where: { $0.id == id }) {
             FlowLayout(spacing: 8) {
-                if o.kind == .door || o.kind == .doubleDoor {
+                if o.drawnKind == .door || o.drawnKind == .doubleDoor {
                     PanelChip(title: "Flip swing") { updateOpening(id) { $0.flipSide.toggle() } }
                     PanelChip(title: "Swap hinge") { updateOpening(id) { $0.hingeAtEnd.toggle() } }
                 }
                 if o.kind != .window {
-                    PanelChip(title: o.kind == .slidingDoor ? "Hinged" : "Sliding") {
-                        updateOpening(id) { $0.kind = $0.kind == .slidingDoor ? .door : .slidingDoor }
+                    PanelChip(title: o.drawnKind == .slidingDoor ? "Hinged" : "Sliding") {
+                        updateOpening(id) { door in
+                            if door.drawnKind == .slidingDoor {
+                                // A hinged door is at most a pair of leaves wide.
+                                door.kind = door.width > 1.1 ? .doubleDoor : .door
+                                door.width = min(door.width, 1.8)
+                            } else {
+                                door.kind = .slidingDoor
+                            }
+                        }
                     }
                 }
                 PanelChip(title: "Delete", destructive: true) { model.deleteSelection() }
@@ -125,6 +135,13 @@ struct EditPanel: View {
     @ViewBuilder private func iconChips(_ id: UUID) -> some View {
         if let icon = model.floor.icons.first(where: { $0.id == id }) {
             FlowLayout(spacing: 8) {
+                if FixtureSymbols.isBuiltIn(icon.symbol) {
+                    // What kind of built-in this is: one tap changes its name on the plan.
+                    PanelChip(title: "Robe") { updateIcon(id) { $0.symbol = "robe.builtin" } }
+                    PanelChip(title: "Cupboard") { updateIcon(id) { $0.symbol = "cabinet.fill" } }
+                    PanelChip(title: "Pantry") { updateIcon(id) { $0.symbol = "pantry.builtin" } }
+                    PanelChip(title: "Store") { updateIcon(id) { $0.symbol = "store.builtin" } }
+                }
                 PanelChip(title: "Rotate") { updateIcon(id) { $0.rotation += .pi / 2 } }
                 PanelChip(title: "Bigger") { updateIcon(id) { $0.width *= 1.1; $0.depth *= 1.1 } }
                 PanelChip(title: "Smaller") { updateIcon(id) { $0.width *= 0.9; $0.depth *= 0.9 } }
@@ -135,7 +152,7 @@ struct EditPanel: View {
                     model.edit { $0.icons.append(copy) }
                     model.selection = .icon(copy.id)
                 }
-                PanelChip(title: "Delete", destructive: true) { model.deleteSelection() }
+                PanelChip(title: FixtureSymbols.isBuiltIn(icon.symbol) ? "Remove" : "Delete", destructive: true) { model.deleteSelection() }
             }
         }
     }
@@ -159,6 +176,38 @@ struct EditPanel: View {
     private func add(_ kind: AddKind) {
         guard let p = model.addPoint else { return }
         model.add(kind, at: p, anchor: model.popoverAnchor ?? .zero)
+    }
+
+    /// The "+" row: everything that can be added, each starting its own tool.
+    private var toolChips: some View {
+        FlowLayout(spacing: 8) {
+            PanelChip(title: "Wall") { start(.wall) }
+            PanelChip(title: "Divider") { start(.divider) }
+            PanelChip(title: "Join walls") {
+                let loose = model.floor.openEnds.count
+                model.closePanel()
+                model.show(loose < 2 ? "There are no loose wall ends to join." : "Tap a red dot, then the red dot to join it to.")
+            }
+            PanelChip(title: "Label") {
+                let at = model.planCentre
+                model.closePanel()
+                model.add(.text, at: at, anchor: .zero)
+            }
+            PanelChip(title: "Section") { start(.section) }
+            PanelChip(title: "Door") { start(.door) }
+            PanelChip(title: "Window") { start(.window) }
+            PanelChip(title: "Fixture") {
+                model.closePanel()
+                model.addPoint = model.planCentre
+                model.popoverAnchor = .zero
+                open(.fixtures)
+            }
+        }
+    }
+
+    private func start(_ tool: EditorTool) {
+        model.closePanel()
+        model.tool = tool
     }
 
     private var moreChips: some View {
@@ -294,10 +343,32 @@ private struct RoomPanel: View {
                     Text("×").font(.system(size: 16, weight: .semibold)).foregroundStyle(Theme.muted).padding(.bottom, 10)
                     SizeField(label: " ", text: $depth, autofocus: false).frame(width: 78)
                 }
+                if room.isSection {
+                    // A hand-drawn section: what it is, in one tap.
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            ForEach(Floor.sectionNames.map(\.name), id: \.self) { title in
+                                Button {
+                                    model.nameSection(id, title)
+                                    name = title
+                                } label: {
+                                    Text(title)
+                                        .font(.system(size: 13, weight: room.name == title ? .semibold : .regular))
+                                        .foregroundStyle(room.name == title ? Color.white : Theme.ink)
+                                        .padding(.horizontal, 12)
+                                        .frame(height: 32)
+                                        .background(room.name == title ? Theme.ink : Color.white, in: Capsule())
+                                        .overlay(Capsule().stroke(Color(white: 0.87)))
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                }
                 // One tap sets what kind of room this is, and names and numbers it.
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
-                        ForEach(RoomPanel.quickKinds) { kind in
+                        ForEach(room.isSection ? [] : RoomPanel.quickKinds) { kind in
                             Button {
                                 model.setRoomKind(id, kind)
                                 name = model.floor.rooms.first(where: { $0.id == id })?.name ?? name
@@ -322,8 +393,10 @@ private struct RoomPanel: View {
                     PanelChip(title: room.showSize ? "Hide size" : "Show size") {
                         model.edit { f in if let i = f.rooms.firstIndex(where: { $0.id == id }) { f.rooms[i].showSize.toggle() } }
                     }
-                    // Open plan: an unprinted line gives each part its own name and size.
-                    PanelChip(title: "Split room") { model.closePanel(); model.tool = .divider }
+                    if !room.isSection {
+                        // Open plan: an unprinted line gives each part its own name and size.
+                        PanelChip(title: "Split room") { model.closePanel(); model.tool = .divider }
+                    }
                     PanelChip(title: "Remove", destructive: true) { model.deleteSelection() }
                     Spacer(minLength: 0)
                     SaveButton(action: save)

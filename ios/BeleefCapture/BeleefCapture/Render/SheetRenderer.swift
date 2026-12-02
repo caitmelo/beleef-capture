@@ -10,6 +10,13 @@ enum SheetRenderer {
 
     static func page(_ p: Project) -> CGSize { page(orientation(p)) }
 
+    /// The size of a room's name on the sheet, in points: 1.6% of the page's short side at least
+    /// (the size line under it comes out at 1.3%), up to 2.6% on a plan drawn large.
+    static func roomNameSize(scale: CGFloat) -> CGFloat {
+        let short = min(page(.landscape).width, page(.landscape).height)
+        return min(max(0.24 * scale * 0.4, short * 0.016), short * 0.026)
+    }
+
     /// The orientation the sheet is drawn in. Landscape or portrait if that was chosen; otherwise
     /// whichever lets the plan (and the site plan, when it is shown) be drawn larger.
     static func orientation(_ p: Project) -> SheetOrientation {
@@ -453,8 +460,10 @@ enum SheetRenderer {
             let vp = PlanViewport(scale: scale, offset: CGPoint(x: x + CGFloat(0.5) * scale - CGFloat(lo.x) * scale,
                                                                 y: top - CGFloat(lo.y) * scale))
             var options = drawOptions
-            // Keep room names near 8.5 pt whatever the scale.
-            options.typeScale = 8.5 / (0.24 * scale)
+            // Room names are readable on the page whatever the plan's scale, and grow a little with a
+            // big drawing. A3 is 842 pt on its short side, so a name is never under about 13 pt.
+            let nameSize = SheetRenderer.roomNameSize(scale: scale)
+            options.typeScale = nameSize / (0.24 * scale)
             options.minimumFontSize = 6
             PlanRenderer.draw(floor, in: ctx, viewport: vp, style: style, options: options)
             if boxes.count > 1 || floors.count == 1 {
