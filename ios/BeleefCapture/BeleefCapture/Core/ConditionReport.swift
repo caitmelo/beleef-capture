@@ -1,0 +1,517 @@
+import Foundation
+
+// The NSW Residential Tenancies Regulation 2019, Schedule 2 condition report, as data.
+// Pure Foundation, so it is tested with `swift test`.
+
+/// A Yes / No answer that may not have been given yet.
+public enum Tri: String, Codable, Sendable, CaseIterable {
+    case unset, yes, no, notApplicable
+
+    public var letter: String {
+        switch self {
+        case .unset: return ""
+        case .yes: return "Y"
+        case .no: return "N"
+        case .notApplicable: return "N/A"
+        }
+    }
+
+    /// Unset → Yes → No → Unset. N/A is only reached where a question allows it.
+    public func next(allowsNA: Bool = false) -> Tri {
+        switch self {
+        case .unset: return .yes
+        case .yes: return .no
+        case .no: return allowsNA ? .notApplicable : .unset
+        case .notApplicable: return .unset
+        }
+    }
+}
+
+public enum InspectionKind: String, Codable, Sendable, CaseIterable, Identifiable {
+    case ingoing, outgoing
+    public var id: String { rawValue }
+    public var title: String { self == .ingoing ? "Ingoing" : "Outgoing" }
+    /// Which half of the form this inspection fills in.
+    public var phase: ReportPhase { self == .ingoing ? .start : .end }
+}
+
+public enum ReportPhase: String, Codable, Sendable {
+    case start, end
+    public var title: String { self == .start ? "START of tenancy" : "END of tenancy" }
+}
+
+/// One side (start or end) of an item row.
+public struct ItemState: Codable, Equatable, Sendable {
+    public var clean: Tri
+    public var undamaged: Tri
+    public var working: Tri
+    public var comment: String
+    public var tenantAgrees: Tri
+    public var tenantComment: String
+
+    public init(clean: Tri = .unset, undamaged: Tri = .unset, working: Tri = .unset, comment: String = "",
+                tenantAgrees: Tri = .unset, tenantComment: String = "") {
+        self.clean = clean
+        self.undamaged = undamaged
+        self.working = working
+        self.comment = comment
+        self.tenantAgrees = tenantAgrees
+        self.tenantComment = tenantComment
+    }
+
+    public var isChecked: Bool { clean != .unset || undamaged != .unset || working != .unset }
+    public var needsAttention: Bool { clean == .no || undamaged == .no || working == .no }
+}
+
+public struct ReportPhoto: Codable, Equatable, Identifiable, Sendable {
+    public var id: UUID
+    public var fileName: String
+    /// Seconds into the video, when it came from the video.
+    public var time: Double?
+    public var phase: ReportPhase
+    public var caption: String
+
+    public init(id: UUID = UUID(), fileName: String, time: Double? = nil, phase: ReportPhase, caption: String = "") {
+        self.id = id
+        self.fileName = fileName
+        self.time = time
+        self.phase = phase
+        self.caption = caption
+    }
+
+    public var timeLabel: String {
+        guard let time else { return "" }
+        let s = Int(time.rounded())
+        return String(format: "%d:%02d", s / 60, s % 60)
+    }
+}
+
+public struct ReportItem: Codable, Equatable, Identifiable, Sendable {
+    public var id: UUID
+    public var name: String
+    public var start: ItemState
+    public var end: ItemState
+    public var photos: [ReportPhoto]
+
+    public init(id: UUID = UUID(), name: String, start: ItemState = ItemState(), end: ItemState = ItemState(), photos: [ReportPhoto] = []) {
+        self.id = id
+        self.name = name
+        self.start = start
+        self.end = end
+        self.photos = photos
+    }
+
+    public func state(_ phase: ReportPhase) -> ItemState { phase == .start ? start : end }
+
+    public mutating func setState(_ s: ItemState, _ phase: ReportPhase) {
+        if phase == .start { start = s } else { end = s }
+    }
+
+    public var title: String { name.prefix(1).uppercased() + name.dropFirst() }
+}
+
+public struct ReportRoom: Codable, Equatable, Identifiable, Sendable {
+    public var id: UUID
+    public var name: String
+    public var items: [ReportItem]
+    /// Moments the agent marked in this room that are not yet attached to an item.
+    public var loosePhotos: [ReportPhoto]
+
+    public init(id: UUID = UUID(), name: String, items: [ReportItem], loosePhotos: [ReportPhoto] = []) {
+        self.id = id
+        self.name = name
+        self.items = items
+        self.loosePhotos = loosePhotos
+    }
+
+    public func attentionCount(_ phase: ReportPhase) -> Int { items.filter { $0.state(phase).needsAttention }.count }
+}
+
+public struct ReportQuestion: Codable, Equatable, Identifiable, Sendable {
+    public var id: String
+    public var section: String
+    public var text: String
+    public var answer: Tri
+    public var allowsNA: Bool
+    /// A date the form asks for beside this question, for example "Date last checked".
+    public var dateLabel: String?
+    public var date: String
+    /// Answered by the tenant rather than the landlord or agent.
+    public var forTenant: Bool
+    /// Free text the form asks for under this question ("If no, specify which items").
+    public var noteLabel: String?
+    public var note: String
+
+    public init(id: String, section: String, text: String, allowsNA: Bool = false, dateLabel: String? = nil,
+                forTenant: Bool = false, noteLabel: String? = nil) {
+        self.id = id
+        self.section = section
+        self.text = text
+        self.answer = .unset
+        self.allowsNA = allowsNA
+        self.dateLabel = dateLabel
+        self.date = ""
+        self.forTenant = forTenant
+        self.noteLabel = noteLabel
+        self.note = ""
+    }
+}
+
+public struct ReportSignature: Codable, Equatable, Sendable {
+    public var fileName: String?
+    public var date: String
+    public init(fileName: String? = nil, date: String = "") {
+        self.fileName = fileName
+        self.date = date
+    }
+    public var isSigned: Bool { fileName != nil }
+}
+
+public struct ConditionReport: Codable, Equatable, Identifiable, Sendable {
+    public var id: UUID
+    public var kind: InspectionKind
+    public var address: String
+    public var createdAt: Date
+    public var updatedAt: Date
+    public var rooms: [ReportRoom]
+    public var questions: [ReportQuestion]
+
+    public var tenantReceivedCopyOn: String
+    public var workDates: [String: String]
+    public var landlordPromise: String
+    public var landlordPromiseBy: String
+    public var waterLastChecked: String
+    public var meterStart: String
+    public var meterStartDate: String
+    public var meterEnd: String
+    public var meterEndDate: String
+    public var furniture: String
+    public var additionalComments: String
+
+    public var startAgent: ReportSignature
+    public var startTenant: ReportSignature
+    public var endAgent: ReportSignature
+    public var endTenant: ReportSignature
+    public var promiseSignature: ReportSignature
+
+    public var hasVideo: Bool
+    public var videoSeconds: Double
+    /// "server" when the form was filled from the video by the analysis server, otherwise "none".
+    public var analysis: String
+    /// The ingoing report this outgoing inspection was started from.
+    public var comparedWith: UUID?
+
+    public var phase: ReportPhase { kind.phase }
+
+    public var attentionCount: Int { rooms.reduce(0) { $0 + $1.attentionCount(phase) } }
+    public var itemCount: Int { rooms.reduce(0) { $0 + $1.items.count } }
+    public var checkedCount: Int { rooms.reduce(0) { $0 + $1.items.filter { $0.state(phase).isChecked }.count } }
+    public var photoCount: Int { rooms.reduce(0) { $0 + $1.loosePhotos.count + $1.items.reduce(0) { $0 + $1.photos.count } } }
+
+    public var summary: String {
+        let n = attentionCount
+        return n == 0 ? "Nothing marked" : "\(n) item\(n == 1 ? "" : "s") to check"
+    }
+
+    public static let workDateKeys = [
+        "Installation, repair or maintenance of smoke alarms",
+        "Painting of premises (external)",
+        "Painting of premises (internal)",
+        "Flooring laid/replaced/cleaned",
+    ]
+
+    /// A blank Schedule 2 form.
+    public init(kind: InspectionKind, address: String, id: UUID = UUID(), now: Date = Date()) {
+        self.id = id
+        self.kind = kind
+        self.address = address
+        self.createdAt = now
+        self.updatedAt = now
+        self.rooms = ConditionReport.templateRooms.map { room in
+            ReportRoom(name: room.0, items: room.1.map { ReportItem(name: $0) })
+        }
+        self.questions = ConditionReport.templateQuestions
+        self.tenantReceivedCopyOn = ""
+        self.workDates = [:]
+        self.landlordPromise = ""
+        self.landlordPromiseBy = ""
+        self.waterLastChecked = ""
+        self.meterStart = ""
+        self.meterStartDate = ""
+        self.meterEnd = ""
+        self.meterEndDate = ""
+        self.furniture = ""
+        self.additionalComments = ""
+        self.startAgent = ReportSignature()
+        self.startTenant = ReportSignature()
+        self.endAgent = ReportSignature()
+        self.endTenant = ReportSignature()
+        self.promiseSignature = ReportSignature()
+        self.hasVideo = false
+        self.videoSeconds = 0
+        self.analysis = "none"
+        self.comparedWith = nil
+    }
+
+    /// An outgoing report that keeps everything recorded at the start and leaves the END columns to fill.
+    public static func outgoing(from ingoing: ConditionReport, id: UUID = UUID(), now: Date = Date()) -> ConditionReport {
+        var r = ingoing
+        r.id = id
+        r.kind = .outgoing
+        r.createdAt = now
+        r.updatedAt = now
+        r.comparedWith = ingoing.id
+        r.hasVideo = false
+        r.videoSeconds = 0
+        r.analysis = "none"
+        r.endAgent = ReportSignature()
+        r.endTenant = ReportSignature()
+        for i in r.rooms.indices {
+            r.rooms[i].loosePhotos = r.rooms[i].loosePhotos.filter { $0.phase == .start }
+            for j in r.rooms[i].items.indices {
+                r.rooms[i].items[j].end = ItemState()
+                r.rooms[i].items[j].photos = r.rooms[i].items[j].photos.filter { $0.phase == .start }
+            }
+        }
+        return r
+    }
+
+    public func roomIndex(named name: String) -> Int? {
+        let key = ConditionReport.normalise(name)
+        return rooms.firstIndex { ConditionReport.normalise($0.name) == key }
+            ?? rooms.firstIndex { ConditionReport.normalise($0.name).hasPrefix(key) || key.hasPrefix(ConditionReport.normalise($0.name)) }
+    }
+
+    public func itemIndex(named name: String, inRoom r: Int) -> Int? {
+        guard rooms.indices.contains(r) else { return nil }
+        let key = ConditionReport.normalise(name)
+        let items = rooms[r].items
+        return items.firstIndex { ConditionReport.normalise($0.name) == key }
+            ?? items.firstIndex { ConditionReport.normalise($0.name).contains(key) || key.contains(ConditionReport.normalise($0.name)) }
+    }
+
+    static func normalise(_ s: String) -> String {
+        s.lowercased().filter { $0.isLetter || $0.isNumber }
+    }
+
+    // MARK: The form
+
+    static let standard = ["walls/picture hooks", "doors/doorway frames", "windows/screens/window safety devices",
+                           "ceiling/light fittings", "blinds/curtains", "lights/power points", "skirting boards",
+                           "floor coverings", "other"]
+
+    static let wet = ["walls/tiles", "floor tiles/floor coverings", "doors/doorway frames",
+                      "windows/screens/window safety devices", "ceiling/light fittings", "blinds/curtains",
+                      "lights/power points"]
+
+    public static let templateRooms: [(String, [String])] = [
+        ("Entrance / hall", ["front door/screen door/security door", "walls/picture hooks", "doorway frames",
+                             "windows/screens/window safety devices", "ceiling/light fittings", "blinds/curtains",
+                             "lights/power points/door bell", "skirting boards", "floor coverings", "other"]),
+        ("Lounge room", standard),
+        ("Dining room", standard),
+        ("Kitchen", ["walls/picture hooks", "doors/doorway frames", "windows/screens/window safety devices",
+                     "ceiling/light fittings", "blinds/curtains", "lights/power points", "skirting boards", "floor coverings",
+                     "cupboards/drawers", "bench tops/tiling", "sink/taps/disposal unit", "stove top/hot plates",
+                     "oven/griller", "exhaust fan/range hood", "dishwasher", "other"]),
+        ("Bedroom 1", ["walls/picture hooks", "built-in wardrobe/shelves"] + Array(standard.dropFirst())),
+        ("Ensuite", wet + ["bath/taps", "shower/screen/taps", "wash basin/taps", "mirror/cabinet/vanity", "towel rails",
+                           "toilet/cistern/seat", "toilet roll holder", "heating/exhaust fan/vent", "other"]),
+        ("Bedroom 2", ["walls/picture hooks", "built-in wardrobe/shelves"] + Array(standard.dropFirst())),
+        ("Bedroom 3", ["walls/picture hooks", "built-in wardrobe/shelves"] + Array(standard.dropFirst())),
+        ("Bathroom", wet + ["bath/taps", "shower/screen/taps", "wash basin/taps", "mirror/cabinet/vanity", "towel rails",
+                            "toilet/cistern/seat", "toilet roll holder", "heating/exhaust fan/vent", "other"]),
+        ("Laundry", wet + ["washing machine/taps", "exhaust fan/vent", "washing tub", "dryer", "other"]),
+        ("Security / safety", ["external door locks", "window locks", "keys/other security devices", "security/alarm system",
+                               "smoke alarms", "electrical safety switch", "other"]),
+        ("General", ["heating/air conditioning", "staircase/handrails", "external television antenna/tv points",
+                     "balcony/porch/deck", "swimming pool", "swimming pool fence/gate", "gates/fences", "grounds/garden",
+                     "garden hose/fittings", "watering system", "lawns/edges", "letter box/street number",
+                     "water tanks/septic tanks", "garbage bins", "paving/driveways", "clothesline",
+                     "garage/carport/storeroom", "garden shed", "hot water system", "gutters/downpipe", "other"]),
+    ]
+
+    public static let templateQuestions: [ReportQuestion] = {
+        let ms = "Minimum standards", hi = "Health issues", sa = "Smoke alarms", os = "Other safety issues"
+        let cf = "Communication facilities", wu = "Water usage charging and efficiency devices"
+        return [
+            ReportQuestion(id: "ms1", section: ms, text: "Are the premises structurally sound?"),
+            ReportQuestion(id: "ms2a", section: ms, text: "Adequate natural or artificial lighting in each room (excluding storage rooms or garages)?"),
+            ReportQuestion(id: "ms2b", section: ms, text: "Adequate ventilation?"),
+            ReportQuestion(id: "ms2c", section: ms, text: "Adequate electricity or gas outlet sockets for lighting, heating and appliances?"),
+            ReportQuestion(id: "ms2d", section: ms, text: "Adequate plumbing and drainage?"),
+            ReportQuestion(id: "ms3a", section: ms, text: "Supplied with electricity?"),
+            ReportQuestion(id: "ms3b", section: ms, text: "Supplied with gas?"),
+            ReportQuestion(id: "ms3c", section: ms, text: "Connected to a water supply that can supply hot and cold water for drinking, ablution and cleaning?"),
+            ReportQuestion(id: "ms4", section: ms, text: "Bathroom facilities, including toilet and washing facilities, that allow privacy for the user?"),
+            ReportQuestion(id: "ms5", section: ms, text: "Does the tenant agree with all of the above?", forTenant: true, noteLabel: "If no, specify which items"),
+
+            ReportQuestion(id: "hi-a", section: hi, text: "Are there any signs of mould and dampness?"),
+            ReportQuestion(id: "hi-b", section: hi, text: "Are there any pests and vermin?"),
+            ReportQuestion(id: "hi-c", section: hi, text: "Has any rubbish been left on the premises?"),
+            ReportQuestion(id: "hi-d", section: hi, text: "Are the premises listed on the Loose-Fill Asbestos Insulation Register?"),
+
+            ReportQuestion(id: "sa1", section: sa, text: "Have smoke alarms been installed in accordance with the Environmental Planning and Assessment Act 1979?"),
+            ReportQuestion(id: "sa2", section: sa, text: "Have all the smoke alarms been checked and found to be in working order?", dateLabel: "Date last checked"),
+            ReportQuestion(id: "sa3", section: sa, text: "Have the removable batteries in all the smoke alarms been replaced within the last 12 months, except for removable lithium batteries?", allowsNA: true, dateLabel: "Date batteries were last changed"),
+            ReportQuestion(id: "sa4", section: sa, text: "Have the batteries in all the smoke alarms that have a removable lithium battery been replaced in the period specified by the manufacturer?", allowsNA: true, dateLabel: "Date batteries were last changed"),
+
+            ReportQuestion(id: "os1", section: os, text: "Are there any visible signs of damaged appliances (if appliances are included as part of the tenancy)?"),
+            ReportQuestion(id: "os2", section: os, text: "Are there any visible hazards relating to electricity (e.g. a loose or damaged outlet socket, loose wiring or sparking power points)?"),
+            ReportQuestion(id: "os3", section: os, text: "Are there any visible hazards relating to gas (e.g. a loose or damaged gas outlet socket or an open-ended gas pipe or valve)?"),
+            ReportQuestion(id: "os4", section: os, text: "Does the tenant agree with all of the above?", forTenant: true, noteLabel: "If no, specify which items"),
+
+            ReportQuestion(id: "cf-a", section: cf, text: "A telephone line is connected to the residential premises"),
+            ReportQuestion(id: "cf-b", section: cf, text: "An internet line is connected to the residential premises"),
+
+            ReportQuestion(id: "wu1", section: wu, text: "Are the residential premises separately metered?"),
+            ReportQuestion(id: "wu2a", section: wu, text: "All showerheads have a maximum flow rate of 9 litres per minute"),
+            ReportQuestion(id: "wu2b", section: wu, text: "All toilets are dual flush toilets with a minimum 3 star WELS rating", allowsNA: true),
+            ReportQuestion(id: "wu2c", section: wu, text: "All internal cold water taps and single mixer taps in kitchen sinks or bathroom hand basins have a maximum flow rate of 9 litres per minute"),
+            ReportQuestion(id: "wu2d", section: wu, text: "The premises have been checked and any leaking taps or toilets have been fixed"),
+        ]
+    }()
+
+    public static var questionSections: [String] {
+        var seen: [String] = []
+        for q in templateQuestions where !seen.contains(q.section) { seen.append(q.section) }
+        return seen
+    }
+}
+
+// MARK: - What the analysis returns
+
+/// One thing the analysis saw in the video. This is also the JSON the analysis server sends back.
+public struct InspectionFinding: Codable, Equatable, Sendable {
+    public var room: String
+    public var item: String
+    public var clean: Bool?
+    public var undamaged: Bool?
+    public var working: Bool?
+    public var comment: String?
+    /// Index of the key frame that shows it.
+    public var frameIndex: Int?
+    /// Where in that frame, as x, y, width, height from 0 to 1.
+    public var box: [Double]?
+
+    public init(room: String, item: String, clean: Bool? = nil, undamaged: Bool? = nil, working: Bool? = nil,
+                comment: String? = nil, frameIndex: Int? = nil, box: [Double]? = nil) {
+        self.room = room
+        self.item = item
+        self.clean = clean
+        self.undamaged = undamaged
+        self.working = working
+        self.comment = comment
+        self.frameIndex = frameIndex
+        self.box = box
+    }
+}
+
+extension ConditionReport {
+    /// Writes findings into the half of the form this inspection covers. `photo` supplies the saved
+    /// picture for a finding's key frame. Returns how many findings matched a row.
+    @discardableResult
+    public mutating func apply(_ findings: [InspectionFinding], photo: (Int) -> ReportPhoto? = { _ in nil }) -> Int {
+        func tri(_ b: Bool?) -> Tri? { b.map { $0 ? .yes : .no } }
+        var matched = 0
+        for f in findings {
+            guard let r = roomIndex(named: f.room), let i = itemIndex(named: f.item, inRoom: r) else { continue }
+            matched += 1
+            var s = rooms[r].items[i].state(phase)
+            if let v = tri(f.clean) { s.clean = v }
+            if let v = tri(f.undamaged) { s.undamaged = v }
+            if let v = tri(f.working) { s.working = v }
+            if let c = f.comment, !c.isEmpty { s.comment = c }
+            rooms[r].items[i].setState(s, phase)
+            if let index = f.frameIndex, let p = photo(index), !rooms[r].items[i].photos.contains(where: { $0.fileName == p.fileName }) {
+                rooms[r].items[i].photos.append(p)
+            }
+        }
+        return matched
+    }
+}
+
+// MARK: - Cues while filming
+
+public enum InspectionCue: String, Sendable, Equatable {
+    case none, lights, lens, slow, steady, damage, cupboards, ceilingFloor
+
+    public var text: String {
+        switch self {
+        case .none: return ""
+        case .lights: return "Turn on the lights"
+        case .lens: return "Clean your lens"
+        case .slow: return "Walk slowly"
+        case .steady: return "Hold steady"
+        case .damage: return "Potential damage detected. Zoom in"
+        case .cupboards: return "Open the cupboards and the oven"
+        case .ceilingFloor: return "Point at the ceiling and the floor"
+        }
+    }
+}
+
+/// What the camera measured in the last half second.
+public struct FrameReading: Sendable {
+    /// Average brightness, 0 to 1.
+    public var brightness: Double
+    /// Variance of the Laplacian of the picture: low means soft or smeared.
+    public var sharpness: Double
+    /// Standard deviation of brightness, 0 to 1: low means flat or hazy.
+    public var contrast: Double
+    /// How fast the phone is turning, radians per second.
+    public var rotation: Double
+    /// How much the picture changed since the last reading, 0 to 1.
+    public var change: Double
+    public var possibleDamage: Bool
+    public var room: String
+    /// Seconds spent in this room so far.
+    public var secondsInRoom: Double
+
+    public init(brightness: Double, sharpness: Double, contrast: Double, rotation: Double, change: Double,
+                possibleDamage: Bool = false, room: String = "", secondsInRoom: Double = 0) {
+        self.brightness = brightness
+        self.sharpness = sharpness
+        self.contrast = contrast
+        self.rotation = rotation
+        self.change = change
+        self.possibleDamage = possibleDamage
+        self.room = room
+        self.secondsInRoom = secondsInRoom
+    }
+}
+
+/// Picks one cue at a time and holds it for at least three seconds.
+public struct CuePicker: Sendable {
+    public private(set) var current: InspectionCue = .none
+    private var since: Double = -100
+    private var promptedRooms: Set<String> = []
+    public var minimumHold: Double = 3
+
+    public init() {}
+
+    public static func wanted(_ r: FrameReading, alreadyPrompted: Set<String>) -> InspectionCue {
+        if r.possibleDamage { return .damage }
+        if r.brightness < 0.16 { return .lights }
+        if r.rotation > 1.6 || r.change > 0.32 { return .slow }
+        let steady = r.rotation < 0.35 && r.change < 0.08
+        if steady && r.brightness > 0.25 && r.sharpness < 0.0006 && r.contrast < 0.13 { return .lens }
+        if r.rotation > 0.9 { return .steady }
+        if r.secondsInRoom > 4, !alreadyPrompted.contains(r.room) {
+            return r.room.lowercased().contains("kitchen") ? .cupboards : .ceilingFloor
+        }
+        return .none
+    }
+
+    /// `time` is seconds since filming started.
+    public mutating func update(_ r: FrameReading, time: Double) -> InspectionCue {
+        let next = CuePicker.wanted(r, alreadyPrompted: promptedRooms)
+        // Damage interrupts anything. Otherwise let the current cue have its three seconds.
+        if next != current, next != .damage, current != .none, time - since < minimumHold { return current }
+        if next != current {
+            current = next
+            since = time
+            if next == .cupboards || next == .ceilingFloor { promptedRooms.insert(r.room) }
+        }
+        return current
+    }
+}

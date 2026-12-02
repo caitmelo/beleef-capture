@@ -44,7 +44,7 @@
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Beleef uses a photo you choose for the site plan.</string>
 	<key>NSCameraUsageDescription</key>
-	<string>Beleef uses the camera and LiDAR to scan each room of the home.</string>
+	<string>Beleef uses the camera and LiDAR to scan each room of the home, and the camera to film inspection walk-throughs.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Beleef uses the microphone during a room scan because RoomPlan and ARKit are linked to the capture.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>

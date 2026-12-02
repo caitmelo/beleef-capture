@@ -445,4 +445,97 @@ final class CommandParserTests: XCTestCase {
         XCTAssertTrue(decoded.features.isEmpty)
         XCTAssertEqual(decoded.source, .photo)
     }
+
+    // MARK: Condition report
+
+    func testConditionReportTemplateMatchesSchedule2() {
+        let r = ConditionReport(kind: .ingoing, address: "1 Test St")
+        XCTAssertEqual(r.rooms.map(\.name), ["Entrance / hall", "Lounge room", "Dining room", "Kitchen", "Bedroom 1", "Ensuite",
+                                             "Bedroom 2", "Bedroom 3", "Bathroom", "Laundry", "Security / safety", "General"])
+        XCTAssertEqual(r.rooms[3].items.count, 16)
+        XCTAssertTrue(r.rooms[11].items.contains { $0.name == "swimming pool fence/gate" })
+        XCTAssertEqual(ConditionReport.questionSections.count, 6)
+        XCTAssertEqual(r.questions.filter { $0.section == "Smoke alarms" }.count, 4)
+        // Nothing is answered for the agent.
+        XCTAssertEqual(r.checkedCount, 0)
+        XCTAssertTrue(r.questions.allSatisfy { $0.answer == .unset })
+        XCTAssertEqual(r.summary, "Nothing marked")
+    }
+
+    func testConditionReportRoundTripAndFindings() throws {
+        var r = ConditionReport(kind: .ingoing, address: "1 Test St")
+        let findings = [
+            InspectionFinding(room: "Kitchen", item: "oven/griller", clean: false, undamaged: true, working: true,
+                              comment: "Grease on oven door glass", frameIndex: 7, box: [0.2, 0.3, 0.4, 0.2]),
+            InspectionFinding(room: "entrance/hall", item: "Floor coverings", undamaged: false, comment: "Carpet stain near window"),
+            InspectionFinding(room: "Cellar", item: "walls", clean: true),
+        ]
+        let matched = r.apply(findings) { index in ReportPhoto(fileName: "frame-\(index).jpg", time: 14, phase: .start) }
+        XCTAssertEqual(matched, 2)
+        let oven = try XCTUnwrap(r.rooms[3].items.first { $0.name == "oven/griller" })
+        XCTAssertEqual(oven.start.clean, .no)
+        XCTAssertEqual(oven.start.working, .yes)
+        XCTAssertEqual(oven.photos.first?.timeLabel, "0:14")
+        XCTAssertEqual(oven.end, ItemState())
+        XCTAssertEqual(r.attentionCount, 2)
+        XCTAssertEqual(r.summary, "2 items to check")
+
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let data = try encoder.encode(r)
+        var back = try decoder.decode(ConditionReport.self, from: data)
+        back.createdAt = r.createdAt
+        back.updatedAt = r.updatedAt
+        XCTAssertEqual(back, r)
+
+        // The server's reply decodes with fields left out.
+        let json = #"{"room":"Bathroom","item":"shower/screen/taps","clean":false,"comment":"Mould on silicone"}"#
+        let f = try JSONDecoder().decode(InspectionFinding.self, from: Data(json.utf8))
+        XCTAssertNil(f.undamaged)
+        XCTAssertNil(f.box)
+    }
+
+    func testOutgoingKeepsStartAndFillsEnd() {
+        var ingoing = ConditionReport(kind: .ingoing, address: "1 Test St")
+        ingoing.rooms[0].items[1].start = ItemState(clean: .yes, undamaged: .yes, working: .yes, comment: "3 picture hooks")
+        ingoing.rooms[0].items[1].photos = [ReportPhoto(fileName: "a.jpg", phase: .start)]
+        var out = ConditionReport.outgoing(from: ingoing)
+        XCTAssertEqual(out.kind, .outgoing)
+        XCTAssertEqual(out.comparedWith, ingoing.id)
+        XCTAssertEqual(out.rooms[0].items[1].start.comment, "3 picture hooks")
+        XCTAssertEqual(out.rooms[0].items[1].photos.count, 1)
+        out.apply([InspectionFinding(room: "Entrance / hall", item: "walls/picture hooks", undamaged: false, comment: "Hole in wall")])
+        XCTAssertEqual(out.rooms[0].items[1].end.undamaged, .no)
+        XCTAssertEqual(out.rooms[0].items[1].start.undamaged, .yes)
+        XCTAssertEqual(out.attentionCount, 1)
+    }
+
+    func testCuesOneAtATimeWithHold() {
+        var picker = CuePicker()
+        let fine = FrameReading(brightness: 0.5, sharpness: 0.01, contrast: 0.3, rotation: 0.2, change: 0.02, room: "Kitchen", secondsInRoom: 1)
+        XCTAssertEqual(picker.update(fine, time: 0), .none)
+        var dark = fine
+        dark.brightness = 0.05
+        XCTAssertEqual(picker.update(dark, time: 1), .lights)
+        // Still held a second later even though the room is bright again.
+        XCTAssertEqual(picker.update(fine, time: 2), .lights)
+        XCTAssertEqual(picker.update(fine, time: 4.5), .none)
+        // Damage interrupts at once.
+        var fast = fine
+        fast.rotation = 2
+        XCTAssertEqual(picker.update(fast, time: 5), .slow)
+        var damage = fine
+        damage.possibleDamage = true
+        XCTAssertEqual(picker.update(damage, time: 5.5), .damage)
+        // A hazy, flat, steady picture asks for a lens wipe.
+        let hazy = FrameReading(brightness: 0.5, sharpness: 0.0001, contrast: 0.05, rotation: 0.1, change: 0.01)
+        XCTAssertEqual(CuePicker.wanted(hazy, alreadyPrompted: []), .lens)
+        // The kitchen prompt comes once.
+        var kitchen = fine
+        kitchen.secondsInRoom = 6
+        XCTAssertEqual(CuePicker.wanted(kitchen, alreadyPrompted: []), .cupboards)
+        XCTAssertEqual(CuePicker.wanted(kitchen, alreadyPrompted: ["Kitchen"]), .none)
+    }
 }

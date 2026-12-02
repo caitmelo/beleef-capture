@@ -7,7 +7,7 @@ struct BeleefCaptureApp: App {
 
     var body: some Scene {
         WindowGroup {
-            HomeView()
+            RootTabView()
                 .environmentObject(store)
                 .tint(Theme.ink)
         }

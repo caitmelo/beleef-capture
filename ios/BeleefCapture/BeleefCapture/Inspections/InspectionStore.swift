@@ -1,0 +1,122 @@
+import SwiftUI
+import UIKit
+
+/// Every inspection is a folder on this iPhone:
+///
+///     Documents/Inspections/<id>/report.json    the condition report
+///     Documents/Inspections/<id>/video.mov      the walk-through
+///     Documents/Inspections/<id>/photos/        stills from the video, and photos added later
+///     Documents/Inspections/<id>/frames/        key frames kept for analysis
+@MainActor
+final class InspectionStore: ObservableObject {
+    @Published private(set) var reports: [ConditionReport] = []
+
+    /// Where the video is analysed. Empty means the form is filled in by hand.
+    @Published var analysisServer = UserDefaults.standard.string(forKey: "analysisServerURL") ?? "" {
+        didSet { UserDefaults.standard.set(analysisServer, forKey: "analysisServerURL") }
+    }
+
+    init() { reload() }
+
+    nonisolated static var root: URL {
+        let url = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Inspections", isDirectory: true)
+        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        return url
+    }
+
+    nonisolated static func folder(_ id: UUID) -> URL {
+        let url = root.appendingPathComponent(id.uuidString, isDirectory: true)
+        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        return url
+    }
+
+    nonisolated static func subfolder(_ id: UUID, _ name: String) -> URL {
+        let url = folder(id).appendingPathComponent(name, isDirectory: true)
+        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        return url
+    }
+
+    nonisolated static func reportURL(_ id: UUID) -> URL { folder(id).appendingPathComponent("report.json") }
+    nonisolated static func videoURL(_ id: UUID) -> URL { folder(id).appendingPathComponent("video.mov") }
+    nonisolated static func photoURL(_ id: UUID, _ fileName: String) -> URL { subfolder(id, "photos").appendingPathComponent(fileName) }
+    nonisolated static func frameURL(_ id: UUID, _ index: Int) -> URL { subfolder(id, "frames").appendingPathComponent("frame-\(index).jpg") }
+    nonisolated static func signatureURL(_ id: UUID, _ fileName: String) -> URL { folder(id).appendingPathComponent(fileName) }
+
+    private static let encoder: JSONEncoder = {
+        let e = JSONEncoder()
+        e.outputFormatting = [.prettyPrinted, .sortedKeys]
+        e.dateEncodingStrategy = .iso8601
+        return e
+    }()
+
+    private static let decoder: JSONDecoder = {
+        let d = JSONDecoder()
+        d.dateDecodingStrategy = .iso8601
+        return d
+    }()
+
+    func reload() {
+        let dirs = (try? FileManager.default.contentsOfDirectory(at: Self.root, includingPropertiesForKeys: nil)) ?? []
+        var found: [ConditionReport] = []
+        for dir in dirs {
+            guard let data = try? Data(contentsOf: dir.appendingPathComponent("report.json")),
+                  let report = try? Self.decoder.decode(ConditionReport.self, from: data) else { continue }
+            found.append(report)
+        }
+        reports = found.sorted { $0.updatedAt > $1.updatedAt }
+    }
+
+    func report(_ id: UUID) -> ConditionReport? { reports.first { $0.id == id } }
+
+    func save(_ report: ConditionReport) {
+        var r = report
+        r.updatedAt = Date()
+        guard let data = try? Self.encoder.encode(r) else { return }
+        try? data.write(to: Self.reportURL(r.id), options: .atomic)
+        if let i = reports.firstIndex(where: { $0.id == r.id }) {
+            reports[i] = r
+        } else {
+            reports.insert(r, at: 0)
+        }
+    }
+
+    func delete(_ id: UUID) {
+        try? FileManager.default.removeItem(at: Self.root.appendingPathComponent(id.uuidString, isDirectory: true))
+        reports.removeAll { $0.id == id }
+    }
+
+    /// The most recent ingoing report for this address, to compare an outgoing inspection with.
+    func ingoing(for address: String) -> ConditionReport? {
+        let key = address.lowercased().filter { $0.isLetter || $0.isNumber }
+        guard !key.isEmpty else { return nil }
+        return reports.first { $0.kind == .ingoing && $0.address.lowercased().filter { $0.isLetter || $0.isNumber } == key }
+    }
+
+    /// Starts a report. An outgoing one carries over what was recorded at the start, with its photos.
+    func newReport(kind: InspectionKind, address: String, comparing ingoing: ConditionReport?) -> ConditionReport {
+        guard kind == .outgoing, let ingoing else { return ConditionReport(kind: kind, address: address) }
+        var r = ConditionReport.outgoing(from: ingoing)
+        r.address = address
+        let from = Self.subfolder(ingoing.id, "photos"), to = Self.subfolder(r.id, "photos")
+        for file in (try? FileManager.default.contentsOfDirectory(at: from, includingPropertiesForKeys: nil)) ?? [] {
+            try? FileManager.default.copyItem(at: file, to: to.appendingPathComponent(file.lastPathComponent))
+        }
+        for name in [ingoing.startAgent.fileName, ingoing.startTenant.fileName, ingoing.promiseSignature.fileName].compactMap({ $0 }) {
+            try? FileManager.default.copyItem(at: Self.signatureURL(ingoing.id, name), to: Self.signatureURL(r.id, name))
+        }
+        return r
+    }
+
+    nonisolated static func image(_ id: UUID, _ photo: ReportPhoto) -> UIImage? {
+        UIImage(contentsOfFile: photoURL(id, photo.fileName).path)
+    }
+
+    /// Saves a picture into the report's photos and returns its record.
+    nonisolated static func addPhoto(_ image: UIImage, to id: UUID, time: Double?, phase: ReportPhase, caption: String = "") -> ReportPhoto? {
+        guard let data = image.jpegData(compressionQuality: 0.8) else { return nil }
+        let name = "\(UUID().uuidString).jpg"
+        do { try data.write(to: photoURL(id, name), options: .atomic) } catch { return nil }
+        return ReportPhoto(fileName: name, time: time, phase: phase, caption: caption)
+    }
+}

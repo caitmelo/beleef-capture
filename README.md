@@ -127,6 +127,48 @@ Tests for `Core/` (every Cremorne room within 2%, and all ten rooms still found 
 cd ios && swift test
 ```
 
+## Inspections
+
+The app's second tab. A rental agent films the home for an ingoing or outgoing inspection, and the NSW condition report (Residential Tenancies Regulation 2019, Schedule 2) is laid out ready to check, sign and export.
+
+1. **New inspection.** Ingoing or Outgoing, and the address. An outgoing inspection can start from the ingoing report for the same address: the start-of-tenancy answers and photos are kept and this inspection fills the end-of-tenancy columns.
+2. **Video walk-through.** Saved to `Documents/Inspections/<id>/video.mov` with no sound. One cue shows at a time, each for at least three seconds:
+   - "Turn on the lights" when the picture is dark.
+   - "Clean your lens" when a steady picture is soft and flat.
+   - "Walk slowly" and "Hold steady" from the phone's motion and how fast the picture changes.
+   - "Open the cupboards and the oven" in a kitchen, "Point at the ceiling and the floor" elsewhere, once per room.
+   - "Potential damage detected. Zoom in" only when the analysis server is set up (below).
+   The room is worked out from the picture and can be set by hand. **Mark this** keeps a still of anything the agent wants on the report. There is a torch button.
+3. **The report.** Every room and item on the form with Clean / Undamaged / Working, comments, the tenant's agreement and comments, start and end columns, the standards, health, smoke alarm, safety, communication and water questions, meter readings, work dates, the landlord's promise, additional comments and four signatures. Rooms and items can be added and renamed. Photos come from the video (a frame picker), the camera, or the analysis. Everything saves as you go to `report.json`.
+4. **Export.** A landscape A4 PDF in the Schedule 2 layout, then the photos with their room, item and video time.
+
+### What is and isn't automatic
+
+On its own the phone sorts the video into rooms, gives the filming cues and keeps the marked stills. **It does not fill in the form or detect damage**: every row starts as "not checked". Telling a stain from a shadow needs a vision model, which the phone doesn't have.
+
+With an analysis server set (Settings → Inspections, or "Set up video analysis" on the Inspections tab) the app sends stills to it and fills in the rows it returns, with a photo for each. The standards and safety questions are never filled in automatically. The agent checks every row before signing: photos and video are not a substitute for an accurate written description.
+
+### Inspection analysis server
+
+`web/src/app/api/inspections/analyse/route.ts` in the Next.js app. It needs a vision-capable model: set `BELEEF_LLM_API_KEY`, and `BELEEF_LLM_VISION_MODEL` (or `BELEEF_LLM_MODEL`) and `BELEEF_LLM_BASE_URL` if not the defaults. Without a key it answers 501 and the app falls back to filling in by hand. The key is never in the iPhone app.
+
+The app posts to `{server}/api/inspections/analyse`:
+
+```json
+{ "kind": "ingoing", "address": "1 Test St",
+  "rooms": [{ "name": "Kitchen", "items": ["oven/griller", "dishwasher"],
+              "frames": [{ "index": 12, "time": 24.0, "marked": false, "jpegBase64": "…" }] }] }
+```
+
+At most one still every two seconds and 150 in all, each no wider than 768 px. The reply:
+
+```json
+{ "findings": [{ "room": "Kitchen", "item": "oven/griller", "clean": false, "undamaged": true, "working": true,
+                 "comment": "Grease on oven door glass", "frameIndex": 12, "box": [0.2, 0.3, 0.4, 0.2] }] }
+```
+
+`clean`, `undamaged`, `working`, `comment`, `frameIndex` and `box` are optional. `box` is x, y, width, height from 0 to 1. While filming, the app also posts one still every three seconds as `{ "live": true, "room": "Kitchen", "jpegBase64": "…" }` and expects `{ "damage": true, "box": [..] }`.
+
 ## TestFlight
 
 Caitlin does not need a Mac. The iPhone app is the native RoomPlan project `ios/BeleefCapture` (bundle ID `com.beleef.floorplans.capture`, on-device name Beleef Capture). It is not a React Native app. `eas build -p ios --profile production` runs `.eas/build/ios-production.yml`, which archives that Xcode project. `eas submit -p ios --profile production` uploads the ipa. The `.p8` is never committed.

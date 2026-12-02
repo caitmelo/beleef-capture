@@ -61,6 +61,14 @@
 		B1EEF1000000000000000E72 /* SiteGeometry.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF1000000000000000E71 /* SiteGeometry.swift */; };
 		B1EEF1000000000000000E74 /* SiteDetect.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF1000000000000000E73 /* SiteDetect.swift */; };
 		B1EEF1000000000000000E76 /* SiteRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF1000000000000000E75 /* SiteRenderer.swift */; };
+		B1EEF1000000000000000F13 /* ConditionReport.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF1000000000000000F12 /* ConditionReport.swift */; };
+		B1EEF1000000000000000F15 /* InspectionStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF1000000000000000F14 /* InspectionStore.swift */; };
+		B1EEF1000000000000000F17 /* InspectionAnalyzer.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF1000000000000000F16 /* InspectionAnalyzer.swift */; };
+		B1EEF1000000000000000F19 /* InspectionRecorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF1000000000000000F18 /* InspectionRecorder.swift */; };
+		B1EEF1000000000000000F1B /* ConditionReportScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF1000000000000000F1A /* ConditionReportScreen.swift */; };
+		B1EEF1000000000000000F1D /* SignaturePad.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF1000000000000000F1C /* SignaturePad.swift */; };
+		B1EEF1000000000000000F1F /* ConditionReportPDF.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF1000000000000000F1E /* ConditionReportPDF.swift */; };
+		B1EEF1000000000000000F21 /* InspectionsHome.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF1000000000000000F20 /* InspectionsHome.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -121,6 +129,14 @@
 		B1EEF1000000000000000E71 /* SiteGeometry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "SiteGeometry.swift"; path = "Core/SiteGeometry.swift"; sourceTree = "<group>"; };
 		B1EEF1000000000000000E73 /* SiteDetect.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "SiteDetect.swift"; path = "Site/SiteDetect.swift"; sourceTree = "<group>"; };
 		B1EEF1000000000000000E75 /* SiteRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "SiteRenderer.swift"; path = "Render/SiteRenderer.swift"; sourceTree = "<group>"; };
+		B1EEF1000000000000000F12 /* ConditionReport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ConditionReport.swift"; path = "Core/ConditionReport.swift"; sourceTree = "<group>"; };
+		B1EEF1000000000000000F14 /* InspectionStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "InspectionStore.swift"; path = "Inspections/InspectionStore.swift"; sourceTree = "<group>"; };
+		B1EEF1000000000000000F16 /* InspectionAnalyzer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "InspectionAnalyzer.swift"; path = "Inspections/InspectionAnalyzer.swift"; sourceTree = "<group>"; };
+		B1EEF1000000000000000F18 /* InspectionRecorder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "InspectionRecorder.swift"; path = "Inspections/InspectionRecorder.swift"; sourceTree = "<group>"; };
+		B1EEF1000000000000000F1A /* ConditionReportScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ConditionReportScreen.swift"; path = "Inspections/ConditionReportScreen.swift"; sourceTree = "<group>"; };
+		B1EEF1000000000000000F1C /* SignaturePad.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "SignaturePad.swift"; path = "Inspections/SignaturePad.swift"; sourceTree = "<group>"; };
+		B1EEF1000000000000000F1E /* ConditionReportPDF.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ConditionReportPDF.swift"; path = "Inspections/ConditionReportPDF.swift"; sourceTree = "<group>"; };
+		B1EEF1000000000000000F20 /* InspectionsHome.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "InspectionsHome.swift"; path = "Inspections/InspectionsHome.swift"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -161,6 +177,14 @@
 				B1EEF1000000000000000901 /* PlanLayout.swift */,
 				B1EEF1000000000000000E75 /* SiteRenderer.swift */,
 				B1EEF1000000000000000E73 /* SiteDetect.swift */,
+				B1EEF1000000000000000F20 /* InspectionsHome.swift */,
+				B1EEF1000000000000000F1E /* ConditionReportPDF.swift */,
+				B1EEF1000000000000000F1C /* SignaturePad.swift */,
+				B1EEF1000000000000000F1A /* ConditionReportScreen.swift */,
+				B1EEF1000000000000000F18 /* InspectionRecorder.swift */,
+				B1EEF1000000000000000F16 /* InspectionAnalyzer.swift */,
+				B1EEF1000000000000000F14 /* InspectionStore.swift */,
+				B1EEF1000000000000000F12 /* ConditionReport.swift */,
 				B1EEF1000000000000000E71 /* SiteGeometry.swift */,
 				B1EEF1000000000000000119 /* PlanStyle.swift */,
 				B1EEF100000000000000011B /* SheetRenderer.swift */,
@@ -314,6 +338,14 @@
 				B1EEF1000000000000000902 /* PlanLayout.swift in Sources */,
 				B1EEF1000000000000000E76 /* SiteRenderer.swift in Sources */,
 				B1EEF1000000000000000E74 /* SiteDetect.swift in Sources */,
+				B1EEF1000000000000000F21 /* InspectionsHome.swift in Sources */,
+				B1EEF1000000000000000F1F /* ConditionReportPDF.swift in Sources */,
+				B1EEF1000000000000000F1D /* SignaturePad.swift in Sources */,
+				B1EEF1000000000000000F1B /* ConditionReportScreen.swift in Sources */,
+				B1EEF1000000000000000F19 /* InspectionRecorder.swift in Sources */,
+				B1EEF1000000000000000F17 /* InspectionAnalyzer.swift in Sources */,
+				B1EEF1000000000000000F15 /* InspectionStore.swift in Sources */,
+				B1EEF1000000000000000F13 /* ConditionReport.swift in Sources */,
 				B1EEF1000000000000000E72 /* SiteGeometry.swift in Sources */,
 				B1EEF100000000000000011A /* PlanStyle.swift in Sources */,
 				B1EEF100000000000000011C /* SheetRenderer.swift in Sources */,

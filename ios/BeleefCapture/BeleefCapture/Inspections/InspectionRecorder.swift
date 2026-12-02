@@ -1,0 +1,567 @@
+import AVFoundation
+import CoreImage
+import CoreMotion
+import SwiftUI
+import UIKit
+import Vision
+
+/// Films the walk-through, watches each frame for things worth telling the agent, and keeps stills.
+final class InspectionRecorder: NSObject, ObservableObject, AVCaptureVideoDataOutputSampleBufferDelegate, AVCaptureFileOutputRecordingDelegate {
+    // Shown on screen. Only changed on the main thread.
+    @Published var cue: InspectionCue = .none
+    @Published var room = ""
+    @Published var elapsed: Double = 0
+    @Published var damageBox: CGRect?
+    @Published var marks = 0
+    @Published var torchOn = false
+    @Published var denied = false
+    @Published var roomIsManual = false
+
+    let session = AVCaptureSession()
+    private let movieOutput = AVCaptureMovieFileOutput()
+    private let dataOutput = AVCaptureVideoDataOutput()
+    private let sessionQueue = DispatchQueue(label: "inspection.session")
+    private let frameQueue = DispatchQueue(label: "inspection.frames")
+    private let motion = CMMotionManager()
+    private let ciContext = CIContext()
+    private var device: AVCaptureDevice?
+
+    private let inspectionID: UUID
+    private let roomNames: [String]
+    private let server: String
+
+    // Touched only on frameQueue.
+    private var startStamp: Double?
+    private var lastReading: Double = -10
+    private var lastKeyFrame: Double = -10
+    private var lastLive: Double = -10
+    private var lastGrid: [Float] = []
+    private var picker = CuePicker()
+    private var frames: [KeyFrame] = []
+    private var currentRoom: String
+    private var roomSince: Double = 0
+    private var manualRoom: String?
+    private var markRequested = false
+    private var damageUntil: Double = -10
+    private var liveBusy = false
+
+    private let lock = NSLock()
+    private var rotationRate: Double = 0
+    private var finish: (([KeyFrame], Double) -> Void)?
+
+    init(inspectionID: UUID, roomNames: [String], server: String) {
+        self.inspectionID = inspectionID
+        self.roomNames = roomNames
+        self.server = server
+        self.currentRoom = roomNames.first ?? "General"
+        super.init()
+        self.room = currentRoom
+    }
+
+    // MARK: Start and stop
+
+    func start() {
+        AVCaptureDevice.requestAccess(for: .video) { [weak self] granted in
+            guard let self else { return }
+            guard granted else {
+                DispatchQueue.main.async { self.denied = true }
+                return
+            }
+            self.sessionQueue.async { self.configureAndRun() }
+        }
+    }
+
+    private func configureAndRun() {
+        guard let camera = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back),
+              let input = try? AVCaptureDeviceInput(device: camera) else {
+            DispatchQueue.main.async { self.denied = true }
+            return
+        }
+        device = camera
+        session.beginConfiguration()
+        session.sessionPreset = .high
+        if session.canAddInput(input) { session.addInput(input) }
+        if session.canAddOutput(movieOutput) { session.addOutput(movieOutput) }
+        dataOutput.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarFullRange]
+        dataOutput.alwaysDiscardsLateVideoFrames = true
+        dataOutput.setSampleBufferDelegate(self, queue: frameQueue)
+        if session.canAddOutput(dataOutput) { session.addOutput(dataOutput) }
+        for output in [movieOutput, dataOutput] as [AVCaptureOutput] {
+            if let connection = output.connection(with: .video), connection.isVideoRotationAngleSupported(90) {
+                connection.videoRotationAngle = 90
+            }
+        }
+        session.commitConfiguration()
+        session.startRunning()
+
+        let url = InspectionStore.videoURL(inspectionID)
+        try? FileManager.default.removeItem(at: url)
+        movieOutput.startRecording(to: url, recordingDelegate: self)
+
+        if motion.isDeviceMotionAvailable {
+            motion.deviceMotionUpdateInterval = 0.1
+            motion.startDeviceMotionUpdates(to: OperationQueue()) { [weak self] data, _ in
+                guard let self, let r = data?.rotationRate else { return }
+                let magnitude = (r.x * r.x + r.y * r.y + r.z * r.z).squareRoot()
+                self.lock.lock()
+                self.rotationRate = magnitude
+                self.lock.unlock()
+            }
+        }
+        DispatchQueue.main.async { UIApplication.shared.isIdleTimerDisabled = true }
+    }
+
+    /// Stops filming. `done` gets the stills and the length of the video, on the main thread.
+    func stop(_ done: @escaping ([KeyFrame], Double) -> Void) {
+        sessionQueue.async {
+            self.finish = done
+            if self.movieOutput.isRecording {
+                self.movieOutput.stopRecording()
+            } else {
+                self.finished()
+            }
+        }
+    }
+
+    func cancel() {
+        sessionQueue.async {
+            self.finish = nil
+            if self.movieOutput.isRecording { self.movieOutput.stopRecording() }
+            self.shutDown()
+        }
+    }
+
+    private func shutDown() {
+        motion.stopDeviceMotionUpdates()
+        if session.isRunning { session.stopRunning() }
+        DispatchQueue.main.async { UIApplication.shared.isIdleTimerDisabled = false }
+    }
+
+    private func finished() {
+        shutDown()
+        let done = finish
+        finish = nil
+        frameQueue.async {
+            let frames = self.frames
+            let length = frames.last?.time ?? 0
+            DispatchQueue.main.async { done?(frames, max(length, self.elapsed)) }
+        }
+    }
+
+    func fileOutput(_ output: AVCaptureFileOutput, didFinishRecordingTo outputFileURL: URL,
+                    from connections: [AVCaptureConnection], error: Error?) {
+        sessionQueue.async { if self.finish != nil { self.finished() } }
+    }
+
+    // MARK: Controls
+
+    func toggleTorch() {
+        sessionQueue.async {
+            guard let device = self.device, device.hasTorch, (try? device.lockForConfiguration()) != nil else { return }
+            let on = device.torchMode != .on
+            device.torchMode = on ? .on : .off
+            device.unlockForConfiguration()
+            DispatchQueue.main.async { self.torchOn = on }
+        }
+    }
+
+    /// Keeps the next frame as a marked still.
+    func markThis() {
+        frameQueue.async { self.markRequested = true }
+        marks += 1
+    }
+
+    /// The agent says which room this is. `nil` goes back to working it out from the picture.
+    func setRoom(_ name: String?) {
+        roomIsManual = name != nil
+        if let name { room = name }
+        frameQueue.async {
+            self.manualRoom = name
+            if let name, name != self.currentRoom {
+                self.currentRoom = name
+                self.roomSince = self.lastReading
+            }
+        }
+    }
+
+    // MARK: Frames
+
+    func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
+        guard let buffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
+        let stamp = CMSampleBufferGetPresentationTimeStamp(sampleBuffer).seconds
+        if startStamp == nil { startStamp = stamp }
+        let t = stamp - (startStamp ?? stamp)
+
+        let wantsMark = markRequested
+        if wantsMark || t - lastKeyFrame >= 2 {
+            markRequested = false
+            if !wantsMark { lastKeyFrame = t }
+            saveKeyFrame(buffer, time: t, marked: wantsMark)
+        }
+
+        guard t - lastReading >= 0.5 else { return }
+        lastReading = t
+        guard let stats = Self.measure(buffer, previous: lastGrid) else { return }
+        lastGrid = stats.grid
+
+        if manualRoom == nil, Int(t * 2) % 4 == 0, let seen = classifyRoom(buffer), seen != currentRoom {
+            currentRoom = seen
+            roomSince = t
+        }
+        maybeAskServer(buffer, time: t)
+
+        lock.lock()
+        let rotation = rotationRate
+        lock.unlock()
+        let reading = FrameReading(brightness: stats.brightness, sharpness: stats.sharpness, contrast: stats.contrast,
+                                   rotation: rotation, change: stats.change, possibleDamage: t < damageUntil,
+                                   room: currentRoom, secondsInRoom: t - roomSince)
+        let next = picker.update(reading, time: t)
+        let roomNow = currentRoom
+        let showBox = t < damageUntil
+        DispatchQueue.main.async {
+            self.elapsed = t
+            if self.cue != next { self.cue = next }
+            if !self.roomIsManual, self.room != roomNow { self.room = roomNow }
+            if !showBox, self.damageBox != nil { self.damageBox = nil }
+        }
+    }
+
+    private func saveKeyFrame(_ buffer: CVPixelBuffer, time: Double, marked: Bool) {
+        let index = frames.count
+        let image = CIImage(cvPixelBuffer: buffer)
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let data = ciContext.jpegRepresentation(of: image, colorSpace: space, options: [:]) else { return }
+        try? data.write(to: InspectionStore.frameURL(inspectionID, index), options: .atomic)
+        frames.append(KeyFrame(index: index, time: time, room: currentRoom, marked: marked))
+    }
+
+    private func maybeAskServer(_ buffer: CVPixelBuffer, time: Double) {
+        guard !server.isEmpty, !liveBusy, time - lastLive >= 3, ServerAnalyzer.endpoint(server) != nil else { return }
+        lastLive = time
+        guard let cg = ciContext.createCGImage(CIImage(cvPixelBuffer: buffer), from: CIImage(cvPixelBuffer: buffer).extent),
+              let jpeg = ServerAnalyzer.smallJPEG(UIImage(cgImage: cg)) else { return }
+        liveBusy = true
+        let server = self.server, room = currentRoom
+        Task { [weak self] in
+            let reply = await ServerAnalyzer.liveCheck(server: server, room: room, jpeg: jpeg)
+            guard let self else { return }
+            self.frameQueue.async {
+                self.liveBusy = false
+                guard let reply, reply.damage else { return }
+                self.damageUntil = self.lastReading + 4
+                self.markRequested = true
+                let box = reply.box
+                DispatchQueue.main.async {
+                    if let b = box, b.count == 4 {
+                        self.damageBox = CGRect(x: b[0], y: b[1], width: b[2], height: b[3])
+                    } else {
+                        self.damageBox = nil
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: Which room
+
+    private func classifyRoom(_ buffer: CVPixelBuffer) -> String? {
+        let request = VNClassifyImageRequest()
+        guard (try? VNImageRequestHandler(cvPixelBuffer: buffer, options: [:]).perform([request])) != nil,
+              let results = request.results else { return nil }
+        for result in results.prefix(8) where result.confidence > 0.25 {
+            if let kind = Self.roomKind(result.identifier), let name = bestRoom(for: kind) { return name }
+        }
+        return nil
+    }
+
+    static func roomKind(_ identifier: String) -> String? {
+        let id = identifier.lowercased()
+        let table: [(String, [String])] = [
+            ("kitchen", ["kitchen", "oven", "stove", "refrigerator", "dishwasher"]),
+            ("bath", ["bathroom", "bathtub", "shower", "toilet"]),
+            ("laundry", ["laundry", "washing_machine", "dryer"]),
+            ("bed", ["bedroom", "bed"]),
+            ("dining", ["dining"]),
+            ("lounge", ["living_room", "sofa", "couch", "television", "fireplace"]),
+            ("entrance", ["hallway", "corridor", "entryway", "foyer", "door"]),
+            ("general", ["outdoor", "garden", "yard", "patio", "garage", "lawn", "grass", "fence", "driveway", "pool", "sky"]),
+        ]
+        return table.first { $0.1.contains { id.contains($0) } }?.0
+    }
+
+    /// The report's room for a kind of space. Stays in the current room if it already fits.
+    private func bestRoom(for kind: String) -> String? {
+        let matches = roomNames.filter { name in
+            let n = name.lowercased()
+            switch kind {
+            case "bath": return n.contains("bath") || n.contains("ensuite")
+            case "entrance": return n.contains("entrance") || n.contains("hall")
+            default: return n.contains(kind)
+            }
+        }
+        if matches.contains(currentRoom) { return currentRoom }
+        return matches.first
+    }
+
+    // MARK: Measuring a frame
+
+    struct Stats {
+        var brightness: Double
+        var contrast: Double
+        var change: Double
+        var sharpness: Double
+        var grid: [Float]
+    }
+
+    /// Reads the brightness plane only. Cheap enough to run twice a second.
+    static func measure(_ buffer: CVPixelBuffer, previous: [Float]) -> Stats? {
+        CVPixelBufferLockBaseAddress(buffer, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
+        guard let base = CVPixelBufferGetBaseAddressOfPlane(buffer, 0) else { return nil }
+        let width = CVPixelBufferGetWidthOfPlane(buffer, 0), height = CVPixelBufferGetHeightOfPlane(buffer, 0)
+        let stride = CVPixelBufferGetBytesPerRowOfPlane(buffer, 0)
+        guard width > 64, height > 64 else { return nil }
+        let pixels = base.assumingMemoryBound(to: UInt8.self)
+
+        // A coarse grid for brightness, contrast and how much the picture moved.
+        let gw = 32, gh = 32
+        var grid = [Float](repeating: 0, count: gw * gh)
+        var sum = 0.0, sumSquares = 0.0
+        for gy in 0..<gh {
+            for gx in 0..<gw {
+                let x = (gx * 2 + 1) * width / (gw * 2), y = (gy * 2 + 1) * height / (gh * 2)
+                let v = Float(pixels[y * stride + x]) / 255
+                grid[gy * gw + gx] = v
+                sum += Double(v)
+                sumSquares += Double(v) * Double(v)
+            }
+        }
+        let n = Double(gw * gh)
+        let mean = sum / n
+        let contrast = max(0, sumSquares / n - mean * mean).squareRoot()
+        var change = 0.0
+        if previous.count == grid.count {
+            for i in grid.indices { change += Double(abs(grid[i] - previous[i])) }
+            change /= n
+        }
+
+        // Sharpness: how much fine detail there is in the middle of the frame.
+        let sw = 120, sh = 120
+        let x0 = width / 2 - sw, y0 = height / 2 - sh
+        var lapSum = 0.0, lapSquares = 0.0, count = 0.0
+        var y = 1
+        while y < sh * 2 - 1 {
+            var x = 1
+            while x < sw * 2 - 1 {
+                let p = (y0 + y) * stride + (x0 + x)
+                let centre = Double(pixels[p]) * 4
+                let around = Double(pixels[p - 2]) + Double(pixels[p + 2]) + Double(pixels[p - 2 * stride]) + Double(pixels[p + 2 * stride])
+                let lap = (centre - around) / 255
+                lapSum += lap
+                lapSquares += lap * lap
+                count += 1
+                x += 2
+            }
+            y += 2
+        }
+        let lapMean = lapSum / max(count, 1)
+        let sharpness = max(0, lapSquares / max(count, 1) - lapMean * lapMean)
+        return Stats(brightness: mean, contrast: contrast, change: change, sharpness: sharpness, grid: grid)
+    }
+}
+
+// MARK: - Screen
+
+private struct CameraPreview: UIViewRepresentable {
+    let session: AVCaptureSession
+
+    final class PreviewView: UIView {
+        override class var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }
+    }
+
+    func makeUIView(context: Context) -> PreviewView {
+        let view = PreviewView()
+        view.backgroundColor = .black
+        if let layer = view.layer as? AVCaptureVideoPreviewLayer {
+            layer.session = session
+            layer.videoGravity = .resizeAspectFill
+        }
+        return view
+    }
+
+    func updateUIView(_ view: PreviewView, context: Context) {}
+}
+
+/// Films the home, then fills in the report. Calls `done` with the saved report, or nil if cancelled.
+struct InspectionRecordView: View {
+    let report: ConditionReport
+    var done: (ConditionReport?) -> Void
+    @EnvironmentObject private var store: InspectionStore
+    @StateObject private var recorder: InspectionRecorder
+    @State private var analysing = false
+    @State private var step = "Sorting the video into rooms…"
+    @State private var confirmCancel = false
+
+    init(report: ConditionReport, server: String, done: @escaping (ConditionReport?) -> Void) {
+        self.report = report
+        self.done = done
+        _recorder = StateObject(wrappedValue: InspectionRecorder(inspectionID: report.id, roomNames: report.rooms.map(\.name), server: server))
+    }
+
+    var body: some View {
+        ZStack {
+            if analysing {
+                analysingView
+            } else if recorder.denied {
+                deniedView
+            } else {
+                CameraPreview(session: recorder.session).ignoresSafeArea()
+                GeometryReader { geo in
+                    if let box = recorder.damageBox {
+                        RoundedRectangle(cornerRadius: 10)
+                            .stroke(Color.white, lineWidth: 2)
+                            .frame(width: box.width * geo.size.width, height: box.height * geo.size.height)
+                            .position(x: box.midX * geo.size.width, y: box.midY * geo.size.height)
+                    }
+                }
+                .ignoresSafeArea()
+                .allowsHitTesting(false)
+                chrome
+            }
+        }
+        .statusBarHidden(!analysing)
+        .onAppear { recorder.start() }
+        .confirmationDialog("Stop this inspection?", isPresented: $confirmCancel, titleVisibility: .visible) {
+            Button("Discard video", role: .destructive) {
+                recorder.cancel()
+                store.delete(report.id)
+                done(nil)
+            }
+            Button("Keep filming", role: .cancel) {}
+        }
+    }
+
+    private var chrome: some View {
+        VStack(spacing: 12) {
+            HStack {
+                FloatingIconButton(system: "xmark", label: "Stop") { confirmCancel = true }
+                Spacer()
+                HStack(spacing: 8) {
+                    Circle().fill(.white).frame(width: 8, height: 8)
+                    Text("\(timeText) · \(recorder.room)").monospacedDigit().lineLimit(1)
+                }
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 14)
+                .frame(height: 44)
+                .background(.black.opacity(0.55), in: Capsule())
+                Spacer()
+                FloatingIconButton(system: recorder.torchOn ? "flashlight.on.fill" : "flashlight.off.fill", label: "Torch") { recorder.toggleTorch() }
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 8)
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    roomChip("Auto", selected: !recorder.roomIsManual) { recorder.setRoom(nil) }
+                    ForEach(report.rooms) { room in
+                        roomChip(room.name, selected: recorder.roomIsManual && recorder.room == room.name) { recorder.setRoom(room.name) }
+                    }
+                }
+                .padding(.horizontal, 20)
+            }
+
+            Spacer()
+
+            if recorder.cue != .none {
+                let damage = recorder.cue == .damage
+                Text(recorder.cue.text)
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(damage ? Color.black : Color.white)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 12)
+                    .background(damage ? Color.white : Color.black.opacity(0.6), in: Capsule())
+            }
+            HStack(spacing: 10) {
+                Button { recorder.markThis() } label: {
+                    Label(recorder.marks == 0 ? "Mark this" : "Mark this (\(recorder.marks))", systemImage: "flag.fill")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity, minHeight: 54)
+                        .background(.black.opacity(0.6), in: Capsule())
+                }
+                Button("Finish inspection") { finish() }
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(.black)
+                    .frame(maxWidth: .infinity, minHeight: 54)
+                    .background(Color.white, in: Capsule())
+            }
+            .padding(.horizontal, 20)
+            .padding(.bottom, 12)
+        }
+    }
+
+    private func roomChip(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(selected ? Color.black : Color.white)
+                .padding(.horizontal, 12)
+                .frame(height: 32)
+                .background(selected ? Color.white : Color.black.opacity(0.55), in: Capsule())
+        }
+    }
+
+    private var timeText: String {
+        let s = Int(recorder.elapsed)
+        return String(format: "%d:%02d", s / 60, s % 60)
+    }
+
+    private var analysingView: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Filling in the report").font(Theme.title(26))
+            Text(step).foregroundStyle(Theme.muted)
+            ProgressView().tint(Theme.ink)
+        }
+        .padding(32)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .background(Theme.paper.ignoresSafeArea())
+    }
+
+    private var deniedView: some View {
+        VStack(spacing: 14) {
+            Text("The camera is switched off for this app").font(.headline)
+            Text("Turn it on in Settings, then start the inspection again.").foregroundStyle(Theme.muted).multilineTextAlignment(.center)
+            Button("Close") {
+                store.delete(report.id)
+                done(nil)
+            }
+            .buttonStyle(PrimaryButton())
+        }
+        .padding(32)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Theme.paper.ignoresSafeArea())
+    }
+
+    @MainActor private func finish() {
+        let server = store.analysisServer
+        if ServerAnalyzer.endpoint(server) != nil { step = "Checking walls, floors and fittings…" }
+        analysing = true
+        let base = report
+        let store = self.store
+        let done = self.done
+        recorder.stop { frames, seconds in
+            Task { @MainActor in
+                var started = base
+                started.hasVideo = true
+                started.videoSeconds = seconds
+                let (filled, note) = await InspectionAnalysis.run(report: started, frames: frames, server: server)
+                store.save(filled)
+                if let note { UserDefaults.standard.set(note, forKey: "inspectionNote-\(filled.id.uuidString)") }
+                done(filled)
+            }
+        }
+    }
+}

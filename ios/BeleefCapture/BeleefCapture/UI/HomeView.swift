@@ -44,6 +44,7 @@ struct HomeView: View {
             .background(Theme.paper.ignoresSafeArea())
             .navigationDestination(for: UUID.self) { id in
                 EditorScreen(projectID: id)
+                    .toolbar(.hidden, for: .tabBar)
             }
             .toolbar(.hidden, for: .navigationBar)
         }
