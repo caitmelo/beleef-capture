@@ -347,13 +347,7 @@ enum PlanRenderer {
 
     static func drawEditing(_ floor: Floor, layout: PlanLayout, ctx: CGContext, vp: PlanViewport, style: PlanStyle,
                             options: PlanDrawOptions) {
-        // Each wall's length, where the layout found room for it outside the building.
-        for label in layout.wallLabels {
-            let selected = options.selection == .wall(label.wallID)
-            drawLines([(label.text, label.font, selected ? style.accent : UIColor(white: 0.3, alpha: 1))],
-                      centeredAt: label.center, rotation: label.angle)
-        }
-        // Corners.
+        // Corners. Wall lengths are not printed outside the plan: sizes live inside the rooms.
         for v in floor.vertices {
             let p = vp.screen(v.position)
             let selected = options.selection == .vertex(v.id)

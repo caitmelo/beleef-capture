@@ -35,7 +35,6 @@ final class PlanCanvasView: UIView, UIGestureRecognizerDelegate {
         case icon(UUID, grab: Point2)
         case label(UUID, grab: Point2)
         case roomLabel(UUID, grab: Point2)
-        case wallLabel(UUID, grab: Point2)
         case opening(UUID)
         case draw(start: Point2)
     }
@@ -106,8 +105,9 @@ final class PlanCanvasView: UIView, UIGestureRecognizerDelegate {
             setNeedsDisplay()
             return
         }
-        // Leave room at the bottom for the hint, the internal size and the tool bar.
-        let rect = bounds.inset(by: UIEdgeInsets(top: 20, left: 10, bottom: 190, right: 10))
+        // Leave room above for a message, and below for the tallest state of the bottom stack:
+        // two rows of suggestions, the internal size line and the type bar.
+        let rect = bounds.inset(by: UIEdgeInsets(top: 52, left: 10, bottom: 236, right: 10))
         viewport = PlanViewport.fit(min: b.min, max: b.max, in: rect, margin: 30)
         setNeedsDisplay()
     }
@@ -215,13 +215,6 @@ final class PlanCanvasView: UIView, UIGestureRecognizerDelegate {
                     guard let i = f.rooms.firstIndex(where: { $0.id == id }) else { return }
                     f.rooms[i].labelOffset = p + grab - Geometry.centroid(f.polygon(of: f.rooms[i]))
                 }
-            case .wallLabel(let id, let grab):
-                model.dragEdit { f in
-                    guard let i = f.walls.firstIndex(where: { $0.id == id }), case let (a, b)? = f.ends(of: f.walls[i]) else { return }
-                    let offset = p + grab - (a + b) / 2
-                    // Never exactly zero, which means "place automatically".
-                    f.walls[i].labelOffset = offset == .zero ? Point2(0, 0.0001) : offset
-                }
             case .opening(let id):
                 model.dragEdit { f in
                     guard let i = f.openings.firstIndex(where: { $0.id == id }),
@@ -270,10 +263,6 @@ final class PlanCanvasView: UIView, UIGestureRecognizerDelegate {
             if let o = floor.nearestOpening(to: p, within: tol * 0.8) {
                 model.selection = .opening(o.id)
                 return .opening(o.id)
-            }
-            if case let (wall, centre)? = hitWallLabel(p, floor) {
-                model.selection = .wall(wall.id)
-                return .wallLabel(wall.id, grab: centre - p)
             }
             if let room = hitRoomLabel(p, floor) {
                 model.selection = .room(room.id)
@@ -406,28 +395,9 @@ final class PlanCanvasView: UIView, UIGestureRecognizerDelegate {
         }
     }
 
-    /// A wall's printed length, and its centre in plan metres.
-    private func hitWallLabel(_ p: Point2, _ floor: Floor) -> (Wall, Point2)? {
-        guard let layout else { return nil }
-        let sp = viewport.screen(p)
-        guard let hit = layout.wallLabels.first(where: { $0.rect.insetBy(dx: -6, dy: -6).contains(sp) }),
-              let wall = floor.wall(hit.wallID) else { return nil }
-        return (wall, viewport.plan(hit.center))
-    }
-
-    /// A wall, or the length printed beside it.
+    /// A wall near the tap.
     private func hitWallOrLength(_ p: Point2, _ floor: Floor) -> Wall? {
-        if let w = floor.nearestWall(to: p, within: tol) { return w }
-        if let layout {
-            let sp = viewport.screen(p)
-            guard let hit = layout.wallLabels.first(where: { $0.rect.insetBy(dx: -8, dy: -8).contains(sp) }) else { return nil }
-            return floor.wall(hit.wallID)
-        }
-        let reach = Double(30 / viewport.scale)
-        return floor.walls.first { w in
-            guard case let (a, b)? = floor.ends(of: w) else { return false }
-            return p.distance(to: (a + b) / 2) <= reach
-        }
+        floor.nearestWall(to: p, within: tol)
     }
 
     /// A fixture or piece of furniture that is showing. Ones hidden by the toggles can't be tapped.

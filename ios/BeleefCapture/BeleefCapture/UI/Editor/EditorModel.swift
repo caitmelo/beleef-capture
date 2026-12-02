@@ -300,6 +300,15 @@ final class EditorModel: ObservableObject {
         }
     }
 
+    /// Puts the plan back after an edit that failed halfway, and drops its undo step.
+    private func undoDiscardTo(_ before: Project) {
+        project = before
+        if undoStack.last == before {
+            undoStack.removeLast()
+            updateUndoFlags()
+        }
+    }
+
     /// Drops the undo step recorded for an edit that turned out to change nothing.
     private func undoDiscard() {
         if undoStack.last == project {
@@ -369,10 +378,38 @@ final class EditorModel: ObservableObject {
         return true
     }
 
-    /// Puts every dragged room name and wall length back in its automatic spot.
+    /// Sets a room's width (across the page) and depth (down it) in one undo step. The far walls move
+    /// out or in, taking everything beyond with them, like "make Living 5.2 x 4.5" in the type bar.
+    @discardableResult
+    func setRoomSize(_ id: UUID, width: Double, depth: Double) -> Bool {
+        guard let room = floor.rooms.first(where: { $0.id == id }) else { return false }
+        guard width >= 0.3, depth >= 0.3 else { show("Enter both sizes in metres."); return false }
+        let before = project
+        var ok = false
+        edit { f in ok = f.setRoomExtent(id, horizontal: true, to: width) && f.setRoomExtent(id, horizontal: false, to: depth) }
+        if !ok {
+            undoDiscardTo(before)
+            show("Couldn't resize \(room.name). Tap one of its walls and type the length instead.")
+            return false
+        }
+        if project == before { undoDiscard(); return true }
+        show("\(room.name) is now \(PlanText.size(width, depth)). Rooms beyond it moved.")
+        return true
+    }
+
+    /// Current width (across the page) and depth (down it) of a room, as the size fields show them.
+    func roomExtent(_ id: UUID) -> (width: Double, depth: Double)? {
+        guard let room = floor.rooms.first(where: { $0.id == id }) else { return nil }
+        let poly = floor.polygon(of: room)
+        guard poly.count >= 3 else { return nil }
+        let xs = poly.map(\.x), ys = poly.map(\.y)
+        return (xs.max()! - xs.min()!, ys.max()! - ys.min()!)
+    }
+
+    /// Puts every dragged room name back in its automatic spot.
     func resetLabelPositions() {
         editProject { p in for i in p.floors.indices { p.floors[i].resetLabelPositions() } }
-        show("Labels back in their best spots.")
+        show("Room names back in their best spots.")
     }
 
     func deleteSelection() {

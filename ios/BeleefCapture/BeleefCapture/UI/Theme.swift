@@ -65,6 +65,10 @@ struct MetresField: View {
     @Binding var value: Double
     /// Opens the keyboard straight away.
     var autofocus = false
+    /// Updates `value` on every keystroke, so a button next to the field reads what is typed.
+    var live = false
+    /// Smaller type and no unit, for two fields side by side.
+    var compact = false
     var onCommit: () -> Void = {}
     @State private var text = ""
     @FocusState private var focused: Bool
@@ -73,13 +77,13 @@ struct MetresField: View {
         HStack(spacing: 6) {
             TextField(title, text: $text)
                 .keyboardType(.decimalPad)
-                .font(.system(size: 20, weight: .semibold).monospacedDigit())
+                .font(.system(size: compact ? 17 : 20, weight: .semibold).monospacedDigit())
                 .focused($focused)
                 .onSubmit(commit)
-            Text("m").foregroundStyle(Theme.muted)
+            if !compact { Text("m").foregroundStyle(Theme.muted) }
         }
-        .padding(.horizontal, 14)
-        .frame(height: 48)
+        .padding(.horizontal, compact ? 10 : 14)
+        .frame(height: compact ? 42 : 48)
         .background(Theme.paper, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .onAppear {
             text = String(format: "%.3f", value)
@@ -91,6 +95,7 @@ struct MetresField: View {
             }
         }
         .onChange(of: value) { _, v in if !focused { text = String(format: "%.3f", v) } }
+        .onChange(of: text) { _, t in if live, focused, let v = Self.parse(t) { value = v } }
         .onChange(of: focused) { _, f in if !f { commit() } }
     }
 

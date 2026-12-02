@@ -12,21 +12,9 @@ struct PlanLayout {
         var lines: [(String, UIFont, UIColor)]
     }
 
-    struct WallLabel {
-        var wallID: UUID
-        var center: CGPoint
-        /// Bounding box of the (possibly rotated) text, in view points.
-        var rect: CGRect
-        var angle: CGFloat
-        var text: String
-        var font: UIFont
-    }
-
     var roomLabels: [RoomLabel] = []
-    var wallLabels: [WallLabel] = []
 
     func roomLabel(_ id: UUID) -> RoomLabel? { roomLabels.first { $0.roomID == id } }
-    func wallLabel(_ id: UUID) -> WallLabel? { wallLabels.first { $0.wallID == id } }
 
     /// The same layout after the view was panned.
     func shifted(by d: CGPoint) -> PlanLayout {
@@ -35,10 +23,6 @@ struct PlanLayout {
         for i in out.roomLabels.indices {
             out.roomLabels[i].center = out.roomLabels[i].center + d
             out.roomLabels[i].rect = out.roomLabels[i].rect.offsetBy(dx: d.x, dy: d.y)
-        }
-        for i in out.wallLabels.indices {
-            out.wallLabels[i].center = out.wallLabels[i].center + d
-            out.wallLabels[i].rect = out.wallLabels[i].rect.offsetBy(dx: d.x, dy: d.y)
         }
         return out
     }
@@ -133,7 +117,7 @@ enum LayoutGeometry {
 }
 
 extension PlanRenderer {
-    /// Places every room name and size, and in the editor every wall length, so nothing overlaps.
+    /// Places every room name and size so nothing overlaps. Measurements live inside rooms only.
     static func makeLayout(_ floor: Floor, vp: PlanViewport, style: PlanStyle, options: PlanDrawOptions) -> PlanLayout {
         var layout = PlanLayout()
         guard options.showText else { return layout }
@@ -155,49 +139,6 @@ extension PlanRenderer {
             obstacles.rects.append(placed.rect.insetBy(dx: -2, dy: -2))
         }
 
-        // In the editor, each wall's length sits outside the building, clear of everything else.
-        if options.editing {
-            let centre = floor.vertices.isEmpty ? Point2.zero
-                : floor.vertices.map(\.position).reduce(Point2.zero, +) / Double(floor.vertices.count)
-            let font = UIFont.monospacedDigitSystemFont(ofSize: max(9, min(13, vp.scale * 0.16)), weight: .semibold)
-            for wall in floor.walls {
-                guard case let (a, b)? = floor.ends(of: wall) else { continue }
-                let len = a.distance(to: b)
-                guard len * Double(vp.scale) > 34 else { continue }
-                let d = (b - a) / len
-                var n = d.perpendicular
-                if ((a + b) / 2 - centre).dot(n) < 0 { n = -n }
-                var angle = CGFloat(atan2(d.y, d.x))
-                if angle > .pi / 2 { angle -= .pi }
-                if angle < -.pi / 2 { angle += .pi }
-                let text = MeasureFormat.metres(len)
-                let size = NSAttributedString(string: text, attributes: [.font: font]).size()
-                let selected = options.selection == .wall(wall.id)
-                var chosen: (CGPoint, CGRect)?
-                if wall.labelOffset != .zero {
-                    // Dragged by the user: exactly where they put it.
-                    let c = vp.screen((a + b) / 2 + wall.labelOffset)
-                    chosen = (c, LayoutGeometry.rotatedBounds(center: c, size: size, angle: angle))
-                } else {
-                    // Slide along the wall first, then further out from it, before giving up.
-                    var first: (CGPoint, CGRect)?
-                    search: for out in [CGFloat(9), 22, 36] {
-                        for t in [0.5, 0.35, 0.65, 0.2, 0.8] {
-                            let along = a + d * (len * t)
-                            let c = vp.screen(along + n * (wall.thickness / 2)) + CGPoint(x: CGFloat(n.x) * out, y: CGFloat(n.y) * out)
-                            let r = LayoutGeometry.rotatedBounds(center: c, size: size, angle: angle)
-                            if first == nil { first = (c, r) }
-                            if obstacles.cost(r, ignoring: wall.id) < 0.5 { chosen = (c, r); break search }
-                        }
-                    }
-                    if chosen == nil && selected { chosen = first }
-                }
-                // A selected wall always shows its length; others are left out if there is no room.
-                guard case let (c, r)? = chosen else { continue }
-                layout.wallLabels.append(PlanLayout.WallLabel(wallID: wall.id, center: c, rect: r, angle: angle, text: text, font: font))
-                obstacles.rects.append(r.insetBy(dx: -2, dy: -2))
-            }
-        }
         return layout
     }
 
@@ -309,13 +250,10 @@ extension PlanRenderer {
 
         var useShort = false
         var dropSize = sizeText == nil
-        var fallback: PlanLayout.RoomLabel?
         while true {
             let l = lines(name: useShort ? shortName : fullName, withSize: !dropSize)
             if case let (c, r, overlap)? = search(l) {
-                let placed = PlanLayout.RoomLabel(roomID: room.id, center: c, rect: r, lines: l)
-                if overlap < 0.5 { return placed }
-                if fallback == nil { fallback = placed }
+                if overlap < 0.5 { return PlanLayout.RoomLabel(roomID: room.id, center: c, rect: r, lines: l) }
             }
             // Still crowded: smaller type, then no size line, then the short name.
             if nameSize - 1 >= floorSize {
@@ -329,13 +267,9 @@ extension PlanRenderer {
                 break
             }
         }
-        if let fallback { return fallback }
-        // Nowhere inside fits at all (a tiny room): centre it, smallest form.
-        let l = lines(name: shortName, withSize: false)
-        let size = LayoutGeometry.textSize(l)
-        return PlanLayout.RoomLabel(roomID: room.id, center: centroid,
-                                    rect: CGRect(x: centroid.x - size.width / 2, y: centroid.y - size.height / 2,
-                                                 width: size.width, height: size.height),
-                                    lines: l)
+        // No clear spot anywhere in the room (a tiny space full of doors): leave the name off, as listing
+        // plans do, rather than print it over a door, a fixture or outside the room. The room can still be
+        // tapped to rename it or set its size.
+        return nil
     }
 }

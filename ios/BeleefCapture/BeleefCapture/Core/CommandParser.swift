@@ -29,7 +29,6 @@ public enum CommandParser {
         "make Living 5.2 m wide",
         "hide furniture",
         "black and white",
-        "hide internal size",
     ]
 
     public static let help = "Try: rename Bed 3 to Study · make Living 5.2 m wide · hide furniture"

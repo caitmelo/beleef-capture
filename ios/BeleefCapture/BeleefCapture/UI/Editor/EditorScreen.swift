@@ -21,6 +21,8 @@ private struct EditorContent: View {
     @State private var confirmDeleteFloor = false
     @State private var renamingFloor = false
     @State private var floorName = ""
+    @State private var command = ""
+    @FocusState private var commandFocused: Bool
 
     enum Sheet: String, Identifiable {
         case details, site, model3D, export, icons
@@ -38,46 +40,61 @@ private struct EditorContent: View {
                 .ignoresSafeArea(edges: .bottom)
                 .overlay(alignment: .topLeading) { menuAnchors }
 
-            VStack(spacing: 10) {
-                if let toast = model.toast {
-                    Text(toast)
-                        .font(.footnote.weight(.medium))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 14).padding(.vertical, 9)
-                        .background(Theme.ink.opacity(0.9), in: Capsule())
-                        .transition(.opacity)
-                } else if model.tool != .select {
+            // One stack at the bottom, so its pieces can never sit on top of each other:
+            // hint or suggestions, then the internal size, then the type bar.
+            VStack(spacing: 8) {
+                if model.tool != .select {
                     // Drawing a wall or a measurement, from the More menu.
                     HStack(spacing: 10) {
-                        Text(model.tool.hint).font(.footnote)
+                        Text(model.tool.hint).font(.footnote).lineLimit(2)
                         Button("Done") { model.tool = .select }.font(.footnote.weight(.semibold))
                     }
-                    .padding(.horizontal, 14).padding(.vertical, 9)
+                    .padding(.horizontal, 14).padding(.vertical, 8)
                     .background(.regularMaterial, in: Capsule())
-                } else if !model.hasEdited {
+                } else if commandFocused && command.isEmpty {
+                    SuggestionChips(text: $command)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .transition(.opacity)
+                } else if !model.hasEdited && !commandFocused {
                     // How-to, until the first change.
-                    Text("Tap a name, measurement or door, or type a change below.")
+                    Text("Tap anything to edit it, or type below")
                         .font(.footnote)
-                        .padding(.horizontal, 14).padding(.vertical, 9)
-                        .background(.regularMaterial, in: Capsule())
+                        .lineLimit(1)
+                        .padding(.horizontal, 14).padding(.vertical, 7)
+                        .background(Theme.paper, in: Capsule())
+                        .overlay(Capsule().stroke(Theme.line))
                 }
                 if model.project.showInternalSize {
-                    HStack {
-                        Spacer()
-                        Text(model.project.internalSizeText)
-                            .font(.system(size: 13, weight: .semibold).monospacedDigit())
-                            .foregroundStyle(Theme.ink)
-                            .padding(.horizontal, 10).padding(.vertical, 6)
-                            .background(Color.white.opacity(0.92), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                            .accessibilityLabel(model.project.internalSizeText)
-                    }
+                    Text(model.project.internalSizeText)
+                        .font(.system(size: 13, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(Theme.ink)
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                        .padding(.trailing, 6)
+                        .accessibilityLabel(model.project.internalSizeText)
                 }
-                CommandBar(model: model)
+                CommandBar(model: model, text: $command, focused: $commandFocused)
             }
             .padding(.horizontal, 12)
             .padding(.bottom, 8)
-            .animation(.easeInOut(duration: 0.2), value: model.toast)
+            .animation(.easeInOut(duration: 0.15), value: commandFocused && command.isEmpty)
         }
+        // Messages sit at the top of the plan, never over the bottom stack.
+        .overlay(alignment: .top) {
+            if let toast = model.toast {
+                Text(toast)
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(.white)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 14).padding(.vertical, 9)
+                    .background(Theme.ink.opacity(0.92), in: Capsule())
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
+                    .transition(.opacity)
+                    .allowsHitTesting(false)
+            }
+        }
+        .animation(.easeInOut(duration: 0.2), value: model.toast)
         .safeAreaInset(edge: .top) { topBar }
         .background(Color.white)
         .toolbar(.hidden, for: .navigationBar)

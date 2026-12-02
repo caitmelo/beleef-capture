@@ -169,7 +169,6 @@ extension Floor {
     /// Puts every room name and wall length back where the app would place it.
     public mutating func resetLabelPositions() {
         for i in rooms.indices { rooms[i].labelOffset = .zero }
-        for i in walls.indices { walls[i].labelOffset = .zero }
     }
 
     /// Moves every vertex and annotation by the same amount.

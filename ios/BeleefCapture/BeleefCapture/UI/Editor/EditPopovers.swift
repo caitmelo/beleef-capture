@@ -64,6 +64,8 @@ private struct RoomMenu: View {
     @ObservedObject var model: EditorModel
     let id: UUID
     @State private var text = ""
+    @State private var width = 0.0
+    @State private var depth = 0.0
     @FocusState private var typing: Bool
 
     var body: some View {
@@ -82,8 +84,33 @@ private struct RoomMenu: View {
                 .padding(.horizontal, 12)
                 .frame(height: 44)
                 .background(Theme.paper, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .padding(.horizontal, 12)
+                .padding(.top, 12)
+
+                // Width and depth, measured inside the room.
+                HStack(alignment: .bottom, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Width (m)").font(.caption).foregroundStyle(Theme.muted)
+                        MetresField(title: "Width", value: $width, live: true, compact: true)
+                    }
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Depth (m)").font(.caption).foregroundStyle(Theme.muted)
+                        MetresField(title: "Depth", value: $depth, live: true, compact: true)
+                    }
+                    Button("Set") {
+                        hideKeyboard()
+                        model.setRoomSize(id, width: width, depth: depth)
+                        if let e = model.roomExtent(id) { width = e.width; depth = e.depth }
+                    }
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 14)
+                    .frame(height: 42)
+                    .background(Theme.ink, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                }
                 .padding(12)
 
+                Divider()
                 ScrollView {
                     LazyVStack(spacing: 0) {
                         let custom = text.trimmingCharacters(in: .whitespaces)
@@ -95,7 +122,7 @@ private struct RoomMenu: View {
                         }
                     }
                 }
-                .frame(height: 260)
+                .frame(height: 200)
 
                 Divider()
                 VStack(spacing: 10) {
@@ -111,8 +138,15 @@ private struct RoomMenu: View {
                 }
                 .padding(12)
             }
-            .onAppear { text = "" }
+            .onAppear {
+                text = ""
+                if let e = model.roomExtent(id) { width = e.width; depth = e.depth }
+            }
         }
+    }
+
+    private func hideKeyboard() {
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
     }
 
     private var matches: [(name: String, kind: RoomKind)] {
