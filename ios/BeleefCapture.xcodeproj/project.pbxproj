@@ -27,6 +27,7 @@
 		B1EEF1000000000000000124 /* InspectionRecorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF1000000000000000123 /* InspectionRecorder.swift */; };
 		B1EEF1000000000000000126 /* InspectionStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF1000000000000000125 /* InspectionStore.swift */; };
 		B1EEF1000000000000000128 /* InspectionsHome.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF1000000000000000127 /* InspectionsHome.swift */; };
+		B1EEF1000000000000009C02 /* CallAgent.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF1000000000000009C01 /* CallAgent.swift */; };
 		B1EEF100000000000000012A /* ReportWalkthrough.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF1000000000000000129 /* ReportWalkthrough.swift */; };
 		B1EEF1000000000000000311 /* SpokenNotes.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF1000000000000000310 /* SpokenNotes.swift */; };
 		B1EEF1000000000000000321 /* LotGeometry.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF1000000000000000320 /* LotGeometry.swift */; };
@@ -118,6 +119,7 @@
 		B1EEF1000000000000000123 /* InspectionRecorder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "InspectionRecorder.swift"; path = "Inspections/InspectionRecorder.swift"; sourceTree = "<group>"; };
 		B1EEF1000000000000000125 /* InspectionStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "InspectionStore.swift"; path = "Inspections/InspectionStore.swift"; sourceTree = "<group>"; };
 		B1EEF1000000000000000127 /* InspectionsHome.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "InspectionsHome.swift"; path = "Inspections/InspectionsHome.swift"; sourceTree = "<group>"; };
+		B1EEF1000000000000009C01 /* CallAgent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "CallAgent.swift"; path = "Inspections/CallAgent.swift"; sourceTree = "<group>"; };
 		B1EEF1000000000000000129 /* ReportWalkthrough.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ReportWalkthrough.swift"; path = "Inspections/ReportWalkthrough.swift"; sourceTree = "<group>"; };
 		B1EEF1000000000000000310 /* SpokenNotes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "SpokenNotes.swift"; path = "Inspections/SpokenNotes.swift"; sourceTree = "<group>"; };
 		B1EEF1000000000000000320 /* LotGeometry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "LotGeometry.swift"; path = "Core/LotGeometry.swift"; sourceTree = "<group>"; };
@@ -230,6 +232,7 @@
 				B1EEF1000000000000000123 /* InspectionRecorder.swift */,
 				B1EEF1000000000000000125 /* InspectionStore.swift */,
 				B1EEF1000000000000000127 /* InspectionsHome.swift */,
+				B1EEF1000000000000009C01 /* CallAgent.swift */,
 				B1EEF1000000000000000129 /* ReportWalkthrough.swift */,
 				B1EEF1000000000000000310 /* SpokenNotes.swift */,
 				B1EEF1000000000000000320 /* LotGeometry.swift */,
@@ -415,6 +418,7 @@
 				B1EEF1000000000000000124 /* InspectionRecorder.swift in Sources */,
 				B1EEF1000000000000000126 /* InspectionStore.swift in Sources */,
 				B1EEF1000000000000000128 /* InspectionsHome.swift in Sources */,
+				B1EEF1000000000000009C02 /* CallAgent.swift in Sources */,
 				B1EEF100000000000000012A /* ReportWalkthrough.swift in Sources */,
 				B1EEF1000000000000000311 /* SpokenNotes.swift in Sources */,
 				B1EEF1000000000000000321 /* LotGeometry.swift in Sources */,

@@ -31,6 +31,8 @@ struct InspectionsHome: View {
     @State private var askConsent = false
     @State private var compareWith: ConditionReport?
     @State private var consented: ConditionReport?
+    /// The agent being called, while the call screen is up.
+    @State private var calling: CallTarget?
     @EnvironmentObject private var projects: ProjectStore
 
     var body: some View {
@@ -42,6 +44,7 @@ struct InspectionsHome: View {
                         Text(subtitle).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
                     }
                     newCard
+                    CallAgentCard { target in calling = target }
                     if !store.reports.isEmpty {
                         sectionTitle("Reports").padding(.top, 6)
                         LazyVStack(spacing: 12) {
@@ -75,6 +78,9 @@ struct InspectionsHome: View {
                 if let saved { path = [saved.id] }
             }
             .environmentObject(store)
+        }
+        .fullScreenCover(item: $calling) { target in
+            CallAgentScreen(target: target) { calling = nil }
         }
         .confirmationDialog("Compare with the ingoing report?", isPresented: $askCompare, titleVisibility: .visible) {
             Button("Use the ingoing report for this address") { start(comparing: store.ingoing(for: address)) }

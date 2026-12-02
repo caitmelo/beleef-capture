@@ -256,3 +256,8 @@ The App Store Connect account currently lists Beleef and Snap & Ad. This build u
 - `web/` — Next.js review app
 - `ios/` — SwiftUI RoomPlan capture
 - `samples/` — Cremorne capture and nadir photo
+
+### Call agent (demo)
+
+The Inspections tab has a **Call agent** card: choose a contact or dial a number, then a call screen shows the camera, "Connected (demo)" and a timer. Nothing is sent anywhere yet.
+Real calling replaces `DemoCallService` behind the `CallService` protocol (`start(number:)`, `end()`) in `Inspections/CallAgent.swift`; set `CallAgent.isDemo` to false when it does.
