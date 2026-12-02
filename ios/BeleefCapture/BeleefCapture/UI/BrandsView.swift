@@ -59,6 +59,40 @@ struct BrandEditor: View {
     private var isDefault: Bool { brand.id == store.defaultBrand?.id }
 
     var body: some View {
+        formContent
+            .navigationTitle(brand.title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                if isNew {
+                    ToolbarItem(placement: .confirmationAction) { Button("Done") { save(); dismiss() } }
+                }
+            }
+            .onAppear {
+                // The list may hold newer details than the copy this screen was opened with.
+                if let current = store.brands.first(where: { $0.id == brand.id }) { brand = current }
+                accent = Color(uiColor: UIColor(hex: brand.accentHex) ?? .black)
+                corner = nearestCorner(brand.logoPlacement)
+                logo = store.brandLogo(brand.id)
+            }
+            .onDisappear { save() }
+            .onChange(of: corner) { _, c in brand.logoPlacement = .corner(c, width: brand.logoPlacement.width) }
+            .onChange(of: accent) { _, c in brand.accentHex = UIColor(c).hexString }
+            .onChange(of: logoItem) { _, item in applyPickedLogo(item) }
+            .confirmationDialog("Delete this brand?", isPresented: $confirmDelete, titleVisibility: .visible) {
+                Button("Delete brand", role: .destructive) {
+                    let id = brand.id
+                    deleted = true
+                    store.deleteBrand(id)
+                    dismiss()
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("Plans already made in this brand keep their details but lose its logo.")
+            }
+    }
+
+    @ViewBuilder
+    private var formContent: some View {
         Form {
             Section("Name") {
                 TextField("Brand name", text: $brand.name)
@@ -124,45 +158,18 @@ struct BrandEditor: View {
                 }
             }
         }
-        .navigationTitle(brand.title)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            if isNew {
-                ToolbarItem(placement: .confirmationAction) { Button("Done") { save(); dismiss() } }
-            }
-        }
-        .onAppear {
-            // The list may hold newer details than the copy this screen was opened with.
-            if let current = store.brands.first(where: { $0.id == brand.id }) { brand = current }
-            accent = Color(uiColor: UIColor(hex: brand.accentHex) ?? .black)
-            corner = nearestCorner(brand.logoPlacement)
-            logo = store.brandLogo(brand.id)
-        }
-        .onDisappear { save() }
-        .onChange(of: corner) { _, c in brand.logoPlacement = .corner(c, width: brand.logoPlacement.width) }
-        .onChange(of: accent) { _, c in brand.accentHex = UIColor(c).hexString }
-        .onChange(of: logoItem) { _, item in
-            guard let item else { return }
-            Task {
-                if let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data) {
-                    await MainActor.run {
-                        store.setBrandLogo(image, for: brand.id)
-                        logo = store.brandLogo(brand.id)
-                    }
+    }
+
+    private func applyPickedLogo(_ item: PhotosPickerItem?) {
+        guard let item else { return }
+        Task {
+            if let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data) {
+                await MainActor.run {
+                    store.setBrandLogo(image, for: brand.id)
+                    logo = store.brandLogo(brand.id)
                 }
-                await MainActor.run { logoItem = nil }
             }
-        }
-        .confirmationDialog("Delete this brand?", isPresented: $confirmDelete, titleVisibility: .visible) {
-            Button("Delete brand", role: .destructive) {
-                let id = brand.id
-                deleted = true
-                store.deleteBrand(id)
-                dismiss()
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Plans already made in this brand keep their details but lose its logo.")
+            await MainActor.run { logoItem = nil }
         }
     }
 
