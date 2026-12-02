@@ -65,10 +65,32 @@ struct EditPanel: View {
         case .opening(let id): openingChips(id)
         case .icon(let id): iconChips(id)
         case .label(let id): LabelPanel(model: model, id: id).id(id)
-        case .dimension, .vertex:
+        case .vertex(let id): vertexChips(id)
+        case .dimension:
             FlowLayout(spacing: 8) { PanelChip(title: "Delete", destructive: true) { model.deleteSelection() } }
         case .add: addChips
         case .more: moreChips
+        }
+    }
+
+    // MARK: Corner or loose end
+
+    @ViewBuilder private func vertexChips(_ id: UUID) -> some View {
+        let isGap = model.floor.openEnds.contains { $0.vertexID == id }
+        VStack(alignment: .leading, spacing: 10) {
+            if isGap {
+                Text("This wall end doesn't meet another wall. Tap another red dot to join the two.")
+                    .font(.footnote)
+                    .foregroundStyle(Theme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            FlowLayout(spacing: 8) {
+                if isGap {
+                    PanelChip(title: "Join to nearest end") { model.joinToNearest(id) }
+                    PanelChip(title: "Run on to next wall") { model.runOn(id) }
+                }
+                PanelChip(title: "Delete", destructive: true) { model.deleteSelection() }
+            }
         }
     }
 
@@ -286,12 +308,29 @@ private struct WallPanel: View {
                     PanelField(label: "Length m", text: $length, decimal: true).frame(width: 110)
                     Spacer(minLength: 0)
                     SaveButton {
-                        guard let l = MetresField.parse(length), abs(l - current) > 0.0005 else { model.closePanel(); return }
-                        model.edit { $0.setLength(ofWall: id, to: l, keep: .keepStart) }
+                        guard let l = MetresField.parse(length) else { model.closePanel(); return }
+                        if abs(l - current) > 0.0005 {
+                            model.edit { _ = $0.setLength(ofWall: id, to: l, keep: .keepStart) }
+                        } else if model.floor.wall(id)?.isAssumed == true {
+                            // Saving the length as it stands confirms a filled-in wall.
+                            model.edit { $0.confirmWall(id) }
+                        }
                         model.closePanel()
                     }
                 }
+                if model.floor.wall(id)?.isAssumed == true {
+                    Text("The app filled this wall in. Check it against the house, then confirm or type its length.")
+                        .font(.footnote)
+                        .foregroundStyle(Theme.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 FlowLayout(spacing: 8) {
+                    if model.floor.wall(id)?.isAssumed == true {
+                        PanelChip(title: "Confirm") {
+                            model.edit { $0.confirmWall(id) }
+                            model.closePanel()
+                        }
+                    }
                     PanelChip(title: "Laser-measured") { trueLength = MetresField.parse(length) ?? current; calibrating = true }
                     PanelChip(title: "Split") {
                         model.edit { _ = $0.splitWall(id, at: (a + b) / 2) }

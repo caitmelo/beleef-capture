@@ -124,6 +124,8 @@ final class PlanCanvasView: UIView, UIGestureRecognizerDelegate {
         drawGrid(ctx)
         var options = PlanDrawOptions.forProject(model.project)
         options.editing = true
+        options.markGaps = true
+        options.markAssumed = true
         options.selection = model.selection
         options.minimumFontSize = 9
         options.draft = draft
@@ -335,6 +337,16 @@ final class PlanCanvasView: UIView, UIGestureRecognizerDelegate {
         let wasOpen = model.panel != nil
         guard model.tool == .select else { return }
         let floor = model.floor
+        // A red dot is picked and another is tapped: join the two.
+        if case .vertex(let first)? = model.selection,
+           let v = floor.nearestVertex(to: p, within: tol), v.id != first {
+            let open = floor.openEnds
+            if open.contains(where: { $0.vertexID == first }), open.contains(where: { $0.vertexID == v.id }) {
+                model.joinGap(first, v.id)
+                setNeedsDisplay()
+                return
+            }
+        }
         let target: (PlanSelection, Point2)?
         if let v = floor.nearestVertex(to: p, within: tol * 0.7) {
             target = (.vertex(v.id), v.position)

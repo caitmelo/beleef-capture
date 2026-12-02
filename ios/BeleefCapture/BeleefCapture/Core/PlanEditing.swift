@@ -31,12 +31,6 @@ extension Floor {
     public var externalArea: Double { rooms.filter { $0.kind.isExternal && $0.kind != .garage }.reduce(0) { $0 + area(of: $1) } }
     public var garageArea: Double { rooms.filter { $0.kind == .garage }.reduce(0) { $0 + area(of: $1) } }
 
-    /// Wall ends that don't meet another wall. Usually a sign the scan missed something.
-    public var looseEnds: Int {
-        var degree: [UUID: Int] = [:]
-        for w in walls { degree[w.start, default: 0] += 1; degree[w.end, default: 0] += 1 }
-        return degree.values.filter { $0 == 1 }.count
-    }
 
     public func walls(touching vertexID: UUID) -> [Wall] {
         walls.filter { $0.start == vertexID || $0.end == vertexID }
@@ -128,6 +122,8 @@ extension Floor {
     @discardableResult
     public mutating func setLength(ofWall id: UUID, to newLength: Double, keep: StretchAnchor = .keepStart) -> Bool {
         guard newLength >= 0.05, let wall = self.wall(id), case let (a, b)? = ends(of: wall) else { return false }
+        // A typed length means the user has measured it.
+        if let i = walls.firstIndex(where: { $0.id == id }) { walls[i].isAssumed = false }
         let old = a.distance(to: b)
         guard old > 1e-6 else { return false }
         let dirAB = (b - a) / old
@@ -428,5 +424,269 @@ public enum PlanNames {
         default:
             return count > 1 ? "\(base) \(index)" : base
         }
+    }
+}
+
+// MARK: - Gaps in the walls
+
+/// The end of a wall that doesn't meet another wall.
+public struct LooseEnd: Hashable, Sendable {
+    public var vertexID: UUID
+    public var position: Point2
+    /// Unit vector pointing out of the end of its wall.
+    public var direction: Point2
+}
+
+extension Floor {
+    /// Every wall end that doesn't meet another wall.
+    public var looseEnds: [LooseEnd] {
+        var degree: [UUID: Int] = [:]
+        for w in walls { degree[w.start, default: 0] += 1; degree[w.end, default: 0] += 1 }
+        var out: [LooseEnd] = []
+        for w in walls {
+            guard case let (a, b)? = ends(of: w) else { continue }
+            if degree[w.start] == 1 { out.append(LooseEnd(vertexID: w.start, position: a, direction: (a - b).normalized)) }
+            if degree[w.end] == 1 { out.append(LooseEnd(vertexID: w.end, position: b, direction: (b - a).normalized)) }
+        }
+        return out
+    }
+
+    /// Loose ends that leave a gap: those not inside a closed room. A short wall that stops inside
+    /// a room (a nib wall or a kitchen bench return) is a real wall end, not a gap.
+    public var openEnds: [LooseEnd] {
+        let polys = rooms.map { polygon(of: $0) }
+        return looseEnds.filter { end in
+            // Test a point just back along the wall, so an end sitting on a room's edge counts as outside it.
+            let probe = end.position - end.direction * 0.05
+            return !polys.contains { Geometry.contains($0, end.position) && Geometry.contains($0, probe) }
+        }
+    }
+
+    /// The plan can be measured: it has rooms, each with a size, and no gaps in the walls.
+    public var isMeasured: Bool {
+        guard !rooms.isEmpty, openEnds.isEmpty else { return false }
+        return rooms.allSatisfy { room in
+            guard let s = size(of: room) else { return false }
+            return s.length > 0.05 && s.width > 0.05
+        }
+    }
+
+    /// Has walls but can't be measured yet.
+    public var needsClosing: Bool { !walls.isEmpty && !isMeasured }
+
+    /// Plain words for what is stopping the plan being measured, or nil if nothing is.
+    public var measureProblem: String? {
+        guard needsClosing else { return nil }
+        let gaps = (openEnds.count + 1) / 2
+        if gaps > 0 {
+            return "\(gaps) gap\(gaps == 1 ? "" : "s") in the walls. Rooms can't be measured until \(gaps == 1 ? "it's" : "they're") closed."
+        }
+        return "No closed rooms yet, so there is nothing to measure."
+    }
+
+    public var assumedWallCount: Int { walls.filter(\.isAssumed).count }
+
+    /// For each open end, the open end it would most likely join. Used to draw the gaps.
+    public var gapPairs: [(Point2, Point2)] {
+        let ends = openEnds
+        var out: [(Point2, Point2)] = []
+        var seen = Set<String>()
+        for e in ends {
+            guard let other = ends.filter({ $0.vertexID != e.vertexID })
+                .min(by: { $0.position.distance(to: e.position) < $1.position.distance(to: e.position) }) else { continue }
+            let key = e.vertexID.uuidString < other.vertexID.uuidString
+                ? "\(e.vertexID)|\(other.vertexID)" : "\(other.vertexID)|\(e.vertexID)"
+            if seen.insert(key).inserted { out.append((e.position, other.position)) }
+        }
+        return out
+    }
+
+    /// Folds one corner into another. Walls and rooms that used `from` now use `to`.
+    private mutating func mergeVertex(_ from: UUID, into to: UUID) {
+        guard from != to else { return }
+        for i in walls.indices {
+            if walls[i].start == from { walls[i].start = to }
+            if walls[i].end == from { walls[i].end = to }
+        }
+        var seen = Set<String>()
+        var kept: [Wall] = []
+        var removed = Set<UUID>()
+        for w in walls {
+            let key = w.start.uuidString < w.end.uuidString ? "\(w.start)|\(w.end)" : "\(w.end)|\(w.start)"
+            if w.start == w.end || seen.contains(key) {
+                removed.insert(w.id)
+            } else {
+                seen.insert(key)
+                kept.append(w)
+            }
+        }
+        walls = kept
+        openings.removeAll { removed.contains($0.wallID) }
+        for r in rooms.indices { rooms[r].vertexIDs = rooms[r].vertexIDs.map { $0 == from ? to : $0 } }
+        vertices.removeAll { $0.id == from }
+    }
+
+    /// Makes rooms from any newly enclosed areas, leaving existing rooms alone.
+    public mutating func adoptNewRooms() {
+        let existing = rooms.map { polygon(of: $0) }
+        var added = false
+        for ring in PlanTopology.faces(vertices: vertices, walls: walls) {
+            let key = Set(ring)
+            if rooms.contains(where: { Set($0.vertexIDs) == key }) { continue }
+            let poly = ring.compactMap { point($0) }
+            guard poly.count >= 3 else { continue }
+            // Skip an area that an existing room already covers.
+            let c = Geometry.centroid(poly)
+            if Geometry.contains(poly, c), existing.contains(where: { Geometry.contains($0, c) }) { continue }
+            var room = Room(name: "", kind: .other, vertexIDs: ring)
+            if let e = Geometry.orientedExtents(poly), e.width < 1.6, e.length > 2.5 * e.width { room.kind = .hallway }
+            room.showSize = Floor.showsSize(kind: room.kind, area: Geometry.area(poly))
+            rooms.append(room)
+            added = true
+        }
+        if added { renumberRooms() }
+    }
+
+    /// Whether a room of this kind and area prints its size unless the user says otherwise.
+    public static func showsSize(kind: RoomKind, area: Double) -> Bool {
+        kind.showsSizeByDefault && area >= 1.5
+    }
+
+    /// Closes the gap between two loose wall ends. Walls that would meet at a corner are both run on
+    /// until they do; otherwise a straight wall joins them. New walls are marked as assumed.
+    @discardableResult
+    public mutating func joinEnds(_ a: UUID, _ b: UUID) -> Bool {
+        let ends = looseEnds
+        guard a != b, let ea = ends.first(where: { $0.vertexID == a }),
+              let eb = ends.first(where: { $0.vertexID == b }) else { return false }
+        let before = self
+        let wallA = walls.first(where: { $0.start == a || $0.end == a })?.id
+        let wallB = walls.first(where: { $0.start == b || $0.end == b })?.id
+        let gap = eb.position - ea.position
+        let dist = gap.length
+        var joined = false
+        if dist < 0.02 {
+            mergeVertex(b, into: a)
+            joined = true
+        } else {
+            let cross = ea.direction.cross(eb.direction)
+            if abs(cross) > 0.3 {
+                // The two walls would meet at a corner: pu + du·t = pv + dv·s.
+                let t = gap.cross(eb.direction) / cross
+                let s = gap.cross(ea.direction) / cross
+                let limit = dist * 3 + 1
+                if t >= -0.5, s >= -0.5, t <= limit, s <= limit, let i = vertexIndex(a) {
+                    vertices[i].position = ea.position + ea.direction * t
+                    mergeVertex(b, into: a)
+                    // The two walls now carry a stretch nobody scanned.
+                    for w in walls.indices {
+                        if walls[w].id == wallA, t > 0.3 { walls[w].isAssumed = true }
+                        if walls[w].id == wallB, s > 0.3 { walls[w].isAssumed = true }
+                    }
+                    joined = true
+                }
+            }
+        }
+        if !joined {
+            let like = walls.first(where: { $0.start == a || $0.end == a })
+            walls.append(Wall(start: a, end: b, thickness: like?.thickness ?? 0.11, height: like?.height ?? 2.7, isAssumed: true))
+        }
+        reproject(openingsFrom: before, moving: { $0 })
+        adoptNewRooms()
+        return true
+    }
+
+    /// Runs a loose wall end on until it meets the wall in front of it, within `maxGap` metres.
+    @discardableResult
+    public mutating func extendEnd(_ id: UUID, maxGap: Double) -> Bool {
+        guard let hit = wallAhead(of: id, maxGap: maxGap) else { return false }
+        return applyExtension(id, hit: hit)
+    }
+
+    private func wallAhead(of id: UUID, maxGap: Double) -> (wall: UUID, point: Point2, distance: Double)? {
+        guard let e = looseEnds.first(where: { $0.vertexID == id }) else { return nil }
+        var best: (UUID, Point2, Double)?
+        for w in walls where w.start != id && w.end != id {
+            guard case let (a, b)? = ends(of: w) else { continue }
+            let seg = b - a
+            let denom = e.direction.cross(seg)
+            guard abs(denom) > 1e-6 else { continue }
+            let t = (a - e.position).cross(seg) / denom
+            let s = (a - e.position).cross(e.direction) / denom
+            guard t > 0.02, t <= maxGap, s >= -0.02, s <= 1.02 else { continue }
+            if best == nil || t < best!.2 { best = (w.id, e.position + e.direction * t, t) }
+        }
+        return best.map { (wall: $0.0, point: $0.1, distance: $0.2) }
+    }
+
+    private mutating func applyExtension(_ id: UUID, hit: (wall: UUID, point: Point2, distance: Double)) -> Bool {
+        guard let target = wall(hit.wall), case let (a, b)? = ends(of: target), let i = vertexIndex(id) else { return false }
+        let before = self
+        let runOn = walls.first(where: { $0.start == id || $0.end == id })?.id
+        if hit.point.distance(to: a) < 0.15 {
+            vertices[i].position = a
+            mergeVertex(id, into: target.start)
+        } else if hit.point.distance(to: b) < 0.15 {
+            vertices[i].position = b
+            mergeVertex(id, into: target.end)
+        } else {
+            guard let mid = splitWall(hit.wall, at: hit.point) else { return false }
+            mergeVertex(id, into: mid)
+        }
+        if hit.distance > 0.3, let runOn, let w = walls.firstIndex(where: { $0.id == runOn }) {
+            walls[w].isAssumed = true
+        }
+        reproject(openingsFrom: before, moving: { $0 })
+        return true
+    }
+
+    /// Closes gaps by itself: nearest first, each open end is either run on to the wall in front of it
+    /// or joined to another open end, as long as the gap is no wider than `maxGap` metres.
+    /// Returns how many gaps it closed. Everything it adds is marked as assumed.
+    @discardableResult
+    public mutating func autoClose(maxGap: Double = 6) -> Int {
+        enum Move {
+            case pair(UUID, UUID)
+            case extend(UUID)
+        }
+        var closed = 0
+        for _ in 0..<200 {
+            let ends = openEnds
+            guard !ends.isEmpty else { break }
+            var best: (Double, Move)?
+            for (i, e) in ends.enumerated() {
+                if let hit = wallAhead(of: e.vertexID, maxGap: maxGap) {
+                    // Slightly preferred: a wall that simply carries on is the likeliest truth.
+                    let cost = hit.distance * 0.9
+                    if best == nil || cost < best!.0 { best = (cost, .extend(e.vertexID)) }
+                }
+                for j in (i + 1)..<max(i + 1, ends.count) {
+                    let o = ends[j]
+                    let d = e.position.distance(to: o.position)
+                    guard d <= maxGap else { continue }
+                    // Ends that point away from each other are a worse match.
+                    let facing = (o.position - e.position).dot(e.direction) >= -0.2 * d
+                        && (e.position - o.position).dot(o.direction) >= -0.2 * d
+                    let cost = facing ? d : d * 1.6
+                    if best == nil || cost < best!.0 { best = (cost, .pair(e.vertexID, o.vertexID)) }
+                }
+            }
+            guard let move = best?.1 else { break }
+            let ok: Bool
+            switch move {
+            case .pair(let a, let b): ok = joinEnds(a, b)
+            case .extend(let id): ok = extendEnd(id, maxGap: maxGap)
+            }
+            guard ok else { break }
+            closed += 1
+            adoptNewRooms()
+        }
+        adoptNewRooms()
+        return closed
+    }
+
+    /// The user has checked this wall against the house.
+    public mutating func confirmWall(_ id: UUID) {
+        if let i = walls.firstIndex(where: { $0.id == id }) { walls[i].isAssumed = false }
     }
 }

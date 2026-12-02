@@ -57,6 +57,12 @@ struct PlanDrawOptions {
     var showBoundary = true
     /// A wall being drawn, shown with its live length.
     var draft: (Point2, Point2)?
+    /// Red dots on wall ends that leave a gap, and a red dashed line across each gap.
+    var markGaps = false
+    /// Walls the app filled in are drawn dashed until the user confirms them. Off on the printed sheet.
+    var markAssumed = false
+    /// A gap end the user has picked, waiting for the second one.
+    var pickedEnd: UUID?
 }
 
 /// Draws a floor into any CoreGraphics context. The editor and the exported sheets both use it.
@@ -82,6 +88,7 @@ enum PlanRenderer {
             drawDimensions(floor, ctx: ctx, vp: vp, style: style, options: options)
         }
         if options.editing { drawEditing(floor, layout: layout, ctx: ctx, vp: vp, style: style, options: options) }
+        if options.markGaps { drawGaps(floor, ctx: ctx, vp: vp, options: options) }
         return layout
     }
 
@@ -188,6 +195,16 @@ enum PlanRenderer {
             if cursor < len { solid.append((cursor, len)) }
 
             let selected = options.editing && options.selection == .wall(wall.id)
+            if options.markAssumed, wall.isAssumed {
+                // A wall the app filled in: dashed until it is checked against the house.
+                ctx.saveGState()
+                ctx.setStrokeColor((selected ? style.accent : style.wall).cgColor)
+                ctx.setLineWidth(max(1.5, CGFloat(wall.thickness) * vp.scale * 0.6))
+                ctx.setLineDash(phase: 0, lengths: [7, 5])
+                for (s, e) in solid { line(ctx, vp, a + d * s, a + d * e) }
+                ctx.restoreGState()
+                continue
+            }
             ctx.setFillColor((selected ? style.accent : style.wall).cgColor)
             for (s, e) in solid {
                 // Extend by half a thickness at real corners so joints close up.
@@ -360,6 +377,31 @@ enum PlanRenderer {
             ctx.setLineWidth(max(2, 0.11 * vp.scale))
             line(ctx, vp, p, q)
         }
+    }
+}
+
+extension PlanRenderer {
+    static let gapRed = UIColor(red: 0.84, green: 0.16, blue: 0.13, alpha: 1)
+
+    /// Where the walls don't close: a red dot on each open end and a dashed red line across each gap.
+    static func drawGaps(_ floor: Floor, ctx: CGContext, vp: PlanViewport, options: PlanDrawOptions) {
+        ctx.saveGState()
+        ctx.setStrokeColor(gapRed.cgColor)
+        ctx.setLineWidth(1.5)
+        ctx.setLineDash(phase: 0, lengths: [5, 4])
+        for (p, q) in floor.gapPairs { line(ctx, vp, p, q) }
+        ctx.setLineDash(phase: 0, lengths: [])
+        for end in floor.openEnds {
+            let p = vp.screen(end.position)
+            let picked = options.pickedEnd == end.vertexID || options.selection == .vertex(end.vertexID)
+            let r: CGFloat = picked ? 9 : 6
+            ctx.setFillColor(gapRed.cgColor)
+            ctx.fillEllipse(in: CGRect(x: p.x - r, y: p.y - r, width: 2 * r, height: 2 * r))
+            ctx.setStrokeColor(UIColor.white.cgColor)
+            ctx.setLineWidth(picked ? 2.5 : 1.5)
+            ctx.strokeEllipse(in: CGRect(x: p.x - r, y: p.y - r, width: 2 * r, height: 2 * r))
+        }
+        ctx.restoreGState()
     }
 }
 

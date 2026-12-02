@@ -67,6 +67,24 @@ struct ExportScreen: View {
     private var pageSize: CGSize { SheetRenderer.page(model.project) }
 
     var body: some View {
+        if let i = model.firstUnmeasuredFloor {
+            // A second lock on the door: no sheet, PDF, PNG or video without measurements.
+            let f = model.project.floors[i]
+            VStack(spacing: 14) {
+                Image(systemName: "ruler").font(.largeTitle)
+                Text("Can't export yet").font(.headline)
+                Text("\(f.name): \(f.measureProblem ?? "The walls don't close.")")
+                    .multilineTextAlignment(.center)
+                    .foregroundStyle(Theme.muted)
+                Button("Back to the plan") { dismiss() }.buttonStyle(PrimaryButton())
+            }
+            .padding(24)
+        } else {
+            exportBody
+        }
+    }
+
+    private var exportBody: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {

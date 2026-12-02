@@ -11,6 +11,7 @@ struct ScanFlowView: View {
     @State private var editor: EditorModel?
     @State private var siteChoice: SiteChoice?
     @State private var confirmCancel = false
+    @State private var confirmFinishWithGaps = false
     @State private var line1 = ""
     @State private var line2 = ""
     @State private var saveFailed = false
@@ -47,11 +48,19 @@ struct ScanFlowView: View {
         .confirmationDialog("Stop this scan?", isPresented: $confirmCancel, titleVisibility: .visible) {
             Button("Discard scan", role: .destructive) {
                 session.cancel()
+                // Only this explicit choice lets go of the saved scan.
+                ScanViewController.markPartialUsed()
                 done(nil)
             }
             Button("Keep scanning", role: .cancel) {}
         } message: {
             Text("What you've scanned so far will be lost.")
+        }
+        .alert(gapTitle, isPresented: $confirmFinishWithGaps) {
+            Button("Keep scanning", role: .cancel) {}
+            Button("Finish anyway and check") { session.complete() }
+        } message: {
+            Text("Close them before you leave the house. Point the phone at each wall that's missing, floor to ceiling, until its lines appear.")
         }
         .sheet(item: $siteChoice, onDismiss: { step = .options }) { choice in
             if let editor { SitePlanScreen(model: editor, initial: choice.source) }
@@ -77,6 +86,7 @@ struct ScanFlowView: View {
                         Text(elapsed(ctx.date)).monospacedDigit()
                     }
                     if session.wallCount > 0 { Text("· \(session.wallCount) walls") }
+                    if session.gapCount > 0 { Text("· \(session.gapCount) gap\(session.gapCount == 1 ? "" : "s")") }
                 }
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(.white)
@@ -103,7 +113,10 @@ struct ScanFlowView: View {
                 VStack(spacing: 14) {
                     if !session.coach.isEmpty { coachPill(session.coach) }
                     if let warning = session.warning, warning != session.coach { coachPill(warning) }
-                    Button("Finish scan") { session.complete() }
+                    Button("Finish scan") {
+                        // Tell the user about gaps while they are still at the house.
+                        if session.gapCount > 0 { confirmFinishWithGaps = true } else { session.complete() }
+                    }
                         .buttonStyle(SecondaryButton())
                         .padding(.horizontal, 20)
                 }
@@ -141,11 +154,15 @@ struct ScanFlowView: View {
             Image(systemName: "exclamationmark.triangle").font(.largeTitle)
             Text(message).multilineTextAlignment(.center)
             Button("Resume scanning") { session.resume() }.buttonStyle(PrimaryButton())
-            Button("Discard") { session.cancel(); done(nil) }.buttonStyle(SecondaryButton())
+            Button("Discard") { confirmCancel = true }.buttonStyle(SecondaryButton())
         }
         .padding(24)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
         .padding(20)
+    }
+
+    private var gapTitle: String {
+        "\(session.gapCount) gap\(session.gapCount == 1 ? "" : "s") still open"
     }
 
     private func approve() {
@@ -183,11 +200,14 @@ struct ScanFlowView: View {
         }
         guard let json = session.scanJSON,
               let project = store.createProject(scanJSON: json, usdz: session.usdz, mesh: session.meshData,
+                                                floors: session.preview,
                                                 addressLine1: line1.trimmingCharacters(in: .whitespaces),
                                                 addressLine2: line2.trimmingCharacters(in: .whitespaces)) else {
             saveFailed = true
             return
         }
+        // The scan is a home now; the safety copy is no longer needed.
+        ScanViewController.markPartialUsed()
         editor = EditorModel(project: project, store: store)
         step = .site
     }
@@ -235,24 +255,30 @@ struct ScanFlowView: View {
 
 // MARK: - 3D review
 
-/// The scan as captured, before anything else happens. Scan shows the raw LiDAR shape;
-/// Model shows RoomPlan's walls, doors, windows and furniture.
+/// The scan as captured, checked while the user is still at the house. Scan shows the raw LiDAR shape,
+/// Model shows RoomPlan's walls and furniture, Plan shows the floor plan and any gaps in it.
+/// The scan can't be approved until every level closes into rooms with sizes, and the user has
+/// confirmed that every room is there.
 private struct ScanReview: View {
     @ObservedObject var session: ScanSession
     var approve: () -> Void
     var keepScanning: () -> Void
     @State private var view = Mode.scan
+    @State private var allRoomsConfirmed = false
 
     enum Mode: String, CaseIterable, Identifiable {
         case scan = "Scan", model = "Model", plan = "Plan"
         var id: String { rawValue }
     }
 
+    private var measured: Bool { !session.preview.isEmpty && session.preview.allSatisfy { $0.isMeasured } }
+    private var assumed: Int { session.preview.reduce(0) { $0 + $1.assumedWallCount } }
+
     var body: some View {
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 6) {
-                Text("Check the scan").font(Theme.title(24))
-                Text(summary).foregroundStyle(Theme.muted)
+                Text(measured ? "Before you leave" : "The walls don't close yet").font(Theme.title(24))
+                Text(summary).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 20)
@@ -262,50 +288,165 @@ private struct ScanReview: View {
                 ForEach(Mode.allCases) { Text($0.rawValue).tag($0) }
             }
             .pickerStyle(.segmented)
-            .padding(20)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 12)
 
             Group {
                 switch view {
                 case .scan: ScanSceneView(content: .mesh(session.meshData))
                 case .model: ScanSceneView(content: .model(session.usdz))
-                case .plan: FloorPreview(floors: session.preview, template: .mono)
+                case .plan: GapPlanView(floors: $session.preview)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color.white)
 
-            VStack(spacing: 10) {
-                ForEach(warnings, id: \.self) { w in
-                    Label(w, systemImage: "exclamationmark.triangle")
+            VStack(alignment: .leading, spacing: 10) {
+                if measured {
+                    if assumed > 0 {
+                        Label("\(assumed) wall\(assumed == 1 ? " was" : "s were") filled in by the app (dashed). Check \(assumed == 1 ? "it" : "them") against the house now.",
+                              systemImage: "exclamationmark.triangle")
+                            .font(.footnote)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    ScrollView {
+                        Text(roomList).font(.footnote).frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .frame(maxHeight: 84)
+                    if allRoomsConfirmed {
+                        Button("Looks right") { approve() }.buttonStyle(PrimaryButton())
+                        Button("Keep scanning") { keepScanning() }.buttonStyle(SecondaryButton())
+                    } else {
+                        Text("Is every room here?").font(.headline)
+                        Button("Yes, all rooms") { allRoomsConfirmed = true }.buttonStyle(PrimaryButton())
+                        Button("I missed a room") { keepScanning() }.buttonStyle(SecondaryButton())
+                    }
+                } else {
+                    Label(problem, systemImage: "exclamationmark.triangle")
+                        .font(.footnote.weight(.medium))
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text("Keep scanning and point the phone at each red gap. Or tap two red dots on the plan to join them.")
                         .font(.footnote)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .foregroundStyle(Theme.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Button("Keep scanning") { keepScanning() }.buttonStyle(PrimaryButton())
+                    Button("Close gaps for me") { closeGaps() }.buttonStyle(SecondaryButton())
+                    // Shown, but locked: the plan has no measurements yet.
+                    Button("Looks right") {}.buttonStyle(SecondaryButton()).disabled(true).opacity(0.4)
                 }
-                Button("Looks right") { approve() }.buttonStyle(PrimaryButton())
-                Button("Keep scanning") { keepScanning() }.buttonStyle(SecondaryButton())
             }
             .padding(20)
         }
         .background(Theme.paper.ignoresSafeArea())
+        .onAppear { if !measured { view = .plan } }
+        .onChange(of: session.preview) { _, _ in
+            // Any change to the plan needs the room check again.
+            allRoomsConfirmed = false
+            if !measured { view = .plan }
+        }
     }
 
     private var summary: String {
         let rooms = session.preview.reduce(0) { $0 + $1.rooms.count }
         let area = session.preview.reduce(0) { $0 + $1.internalArea }
-        let levels = session.preview.count > 1 ? " on \(session.preview.count) levels" : ""
-        return "\(rooms) rooms\(levels), about \(MeasureFormat.area(area)) inside. Drag to turn it."
+        let levels = session.preview.count
+        if measured {
+            return "\(rooms) room\(rooms == 1 ? "" : "s") on \(levels) level\(levels == 1 ? "" : "s"), about \(MeasureFormat.area(area)) inside. Check it against the house."
+        }
+        return "Rooms can only be measured once their walls join up. Fix this now, while you're still here."
     }
 
-    private var warnings: [String] {
-        var out: [String] = []
-        let rooms = session.preview.reduce(0) { $0 + $1.rooms.count }
-        let loose = session.preview.reduce(0) { $0 + $1.looseEnds }
-        if rooms == 0 {
-            out.append("No rooms were found. Keep scanning and walk the edge of each room.")
+    /// What is stopping the plan being measured, across every level.
+    private var problem: String {
+        let gaps = session.preview.reduce(0) { $0 + ($1.openEnds.count + 1) / 2 }
+        if gaps > 0 {
+            return "\(gaps) gap\(gaps == 1 ? "" : "s") in the walls. Rooms can't be measured until \(gaps == 1 ? "it's" : "they're") closed."
         }
-        if loose > 0 {
-            out.append("\(loose) wall end\(loose == 1 ? "" : "s") didn't join up. Keep scanning there, or fix it in the plan.")
+        return "No closed rooms were found, so there is nothing to measure. Keep scanning and walk the edge of each room."
+    }
+
+    /// "Ground Floor, 9 rooms: Living 4.6 x 4.5m, …"
+    private var roomList: String {
+        session.preview.map { floor in
+            let rooms = floor.rooms.map { room -> String in
+                let name = room.name.isEmpty ? room.kind.title : room.name
+                guard let s = floor.size(of: room) else { return name }
+                return "\(name) \(PlanText.size(s.length, s.width))"
+            }
+            return "\(floor.name), \(rooms.count) room\(rooms.count == 1 ? "" : "s"): " + rooms.joined(separator: ", ")
         }
-        return out
+        .joined(separator: "\n")
+    }
+
+    private func closeGaps() {
+        var floors = session.preview
+        for i in floors.indices where floors[i].needsClosing { floors[i].autoClose(maxGap: 6) }
+        session.preview = floors
+        view = .plan
+    }
+}
+
+/// The floor plan on the review, with its gaps in red. Tap one red dot, then another, to join them.
+private struct GapPlanView: View {
+    @Binding var floors: [Floor]
+    @State private var picked: Pick?
+
+    struct Pick: Equatable {
+        var floor: Int
+        var end: UUID
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            Canvas { context, size in
+                for (i, floor) in floors.enumerated() {
+                    guard let vp = viewport(i, in: size) else { continue }
+                    context.withCGContext { cg in
+                        var options = PlanDrawOptions()
+                        options.minimumFontSize = 8
+                        options.markGaps = true
+                        options.markAssumed = true
+                        if let picked, picked.floor == i { options.pickedEnd = picked.end }
+                        PlanRenderer.draw(floor, in: cg, viewport: vp, style: .make(.mono, accent: .black), options: options)
+                    }
+                }
+            }
+            .contentShape(Rectangle())
+            .gesture(SpatialTapGesture().onEnded { tap in handle(tap.location, in: geo.size) })
+        }
+    }
+
+    private func viewport(_ i: Int, in size: CGSize) -> PlanViewport? {
+        guard floors.indices.contains(i), let b = floors[i].bounds, !floors.isEmpty else { return nil }
+        let gap: CGFloat = 16
+        let width = (size.width - gap * CGFloat(floors.count - 1)) / CGFloat(floors.count)
+        let rect = CGRect(x: CGFloat(i) * (width + gap), y: 0, width: width, height: size.height)
+        return PlanViewport.fit(min: b.min, max: b.max, in: rect, margin: 24)
+    }
+
+    private func handle(_ location: CGPoint, in size: CGSize) {
+        // The nearest red dot to the tap, on any level.
+        var hit: (Pick, CGFloat)?
+        for i in floors.indices {
+            guard let vp = viewport(i, in: size) else { continue }
+            for end in floors[i].openEnds {
+                let p = vp.screen(end.position)
+                let d = hypot(p.x - location.x, p.y - location.y)
+                if d <= 30, hit == nil || d < hit!.1 { hit = (Pick(floor: i, end: end.vertexID), d) }
+            }
+        }
+        guard let tapped = hit?.0 else {
+            picked = nil
+            return
+        }
+        if let first = picked, first.floor == tapped.floor, first.end != tapped.end {
+            var copy = floors
+            copy[first.floor].joinEnds(first.end, tapped.end)
+            floors = copy
+            picked = nil
+        } else {
+            picked = tapped
+        }
     }
 }
 

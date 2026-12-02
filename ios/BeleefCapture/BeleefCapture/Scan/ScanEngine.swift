@@ -21,6 +21,10 @@ final class ScanSession: ObservableObject {
     @Published var coach = CoachCopy.move
     @Published var warning: String?
     @Published var wallCount = 0
+    /// Wall ends the scan hasn't joined to anything yet, counted live while scanning.
+    @Published var looseEndCount = 0
+    /// Gaps in the walls, as the user would count them.
+    var gapCount: Int { (looseEndCount + 1) / 2 }
     @Published var startedAt = Date()
     /// Plan preview built from the scan so far.
     @Published var preview: [Floor] = []
@@ -44,6 +48,8 @@ final class ScanSession: ObservableObject {
     func finished(json: Data, usdz: Data?) {
         scanJSON = json
         self.usdz = usdz
+        // On disk straight away, so nothing is lost if the app closes before the home is saved.
+        ScanViewController.savePending(json: json, usdz: usdz)
         preview = ScanParser.parse(json).map { PlanBuilder.build($0).floors } ?? []
         phase = preview.isEmpty ? .failed("No walls were read. Resume and walk the edge of each room.") : .review
     }
@@ -86,6 +92,8 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate {
 
     private var rooms: [CapturedRoom] = []
     private var running = false
+    private var cancelled = false
+    private var lastGapCheck: CFTimeInterval = 0
     private var completing = false
     private var interrupted = false
     private var origin: SIMD3<Float>?
@@ -161,6 +169,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate {
     // MARK: Session control
 
     private func start() {
+        cancelled = false
         running = true
         interrupted = false
         completing = false
@@ -210,7 +219,36 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate {
         start()
     }
 
+    /// Wall ends that neither meet another wall's end nor stop against another wall's side.
+    nonisolated static func looseEnds(in walls: [CapturedRoom.Surface]) -> Int {
+        var segs: [(SIMD2<Float>, SIMD2<Float>)] = []
+        for w in walls {
+            let c = w.transform.columns.3, x = w.transform.columns.0
+            let centre = SIMD2<Float>(c.x, c.z)
+            let axis = SIMD2<Float>(x.x, x.z)
+            let len = simd_length(axis)
+            guard len > 0.0001, w.dimensions.x > 0.15 else { continue }
+            let half = axis / len * (w.dimensions.x / 2)
+            segs.append((centre - half, centre + half))
+        }
+        var loose = 0
+        for (i, s) in segs.enumerated() {
+            for p in [s.0, s.1] {
+                var joined = false
+                for (j, o) in segs.enumerated() where j != i {
+                    let d = o.1 - o.0
+                    let len2 = simd_dot(d, d)
+                    let t = len2 > 0 ? max(0, min(1, simd_dot(p - o.0, d) / len2)) : 0
+                    if simd_distance(p, o.0 + d * t) < 0.4 { joined = true; break }
+                }
+                if !joined { loose += 1 }
+            }
+        }
+        return loose
+    }
+
     private func cancel() {
+        cancelled = true
         running = false
         stopDisplayLink()
         clearMesh()
@@ -241,9 +279,18 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate {
     func captureSession(_ session: RoomCaptureSession, didUpdate room: CapturedRoom) {
         let frame = session.arSession.currentFrame
         let walls = room.walls.count
+        // Count loose wall ends at most once a second: cheap, and it tells the user about gaps while
+        // they are still standing in the house.
+        var loose: Int?
+        let now = CACurrentMediaTime()
+        if now - lastGapCheck >= 1 {
+            lastGapCheck = now
+            loose = Self.looseEnds(in: room.walls)
+        }
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             self.session.wallCount = walls
+            if let loose { self.session.looseEndCount = loose }
             if let frame {
                 self.noteHeading(frame)
                 self.trackSpeed(frame)
@@ -261,7 +308,8 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate {
     }
 
     func captureSession(_ session: RoomCaptureSession, didEndWith data: CapturedRoomData, error: Error?) {
-        Self.savePartial(data)
+        // After the scan was approved or discarded there is nothing left to protect.
+        if !cancelled { Self.savePartial(data) }
         Task {
             if let room = try? await RoomBuilder(options: [.beautifyObjects]).capturedRoom(from: data) {
                 await MainActor.run { self.rooms.append(room) }
@@ -295,8 +343,8 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate {
             let json = try ScanSession.wrap(structure: structure, heading: heading)
             await MainActor.run {
                 self.completing = false
+                // The scan stays marked as unsaved until a home is made from it or the user discards it.
                 self.session.finished(json: json, usdz: usdz)
-                Self.markPartialUsed()
             }
         } catch {
             await MainActor.run {
@@ -519,16 +567,42 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate {
         try? FileManager.default.removeItem(at: usedMark)
     }
 
+    nonisolated private static var pendingJSON: URL {
+        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("pending-scan.json")
+    }
+
+    nonisolated private static var pendingUSDZ: URL {
+        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("pending-scan.usdz")
+    }
+
+    /// The whole finished scan, kept until it becomes a home.
+    nonisolated static func savePending(json: Data, usdz: Data?) {
+        try? json.write(to: pendingJSON, options: .atomic)
+        if let usdz { try? usdz.write(to: pendingUSDZ, options: .atomic) }
+        try? FileManager.default.removeItem(at: usedMark)
+    }
+
+    /// Called once a home has been made from the scan, or the user chose to discard it.
     nonisolated static func markPartialUsed() {
         try? Data().write(to: usedMark)
+        try? FileManager.default.removeItem(at: pendingJSON)
+        try? FileManager.default.removeItem(at: pendingUSDZ)
     }
 
     nonisolated static var hasUnsavedPartial: Bool {
-        FileManager.default.fileExists(atPath: partialURL.path) && !FileManager.default.fileExists(atPath: usedMark.path)
+        let fm = FileManager.default
+        return (fm.fileExists(atPath: partialURL.path) || fm.fileExists(atPath: pendingJSON.path))
+            && !fm.fileExists(atPath: usedMark.path)
     }
 
     /// Rebuilds the last scan if the app closed before it was saved.
     nonisolated static func recoverPartial() async -> (json: Data, usdz: Data?)? {
+        // The whole finished scan, if the app closed after scanning but before the home was saved.
+        if let json = try? Data(contentsOf: pendingJSON) {
+            let usdz = try? Data(contentsOf: pendingUSDZ)
+            markPartialUsed()
+            return (json, usdz)
+        }
         guard let raw = try? Data(contentsOf: partialURL),
               // Same call the earlier app used to read this file back.
               let data = (try? NSKeyedUnarchiver.unarchiveTopLevelObjectWithData(raw)) as? CapturedRoomData,

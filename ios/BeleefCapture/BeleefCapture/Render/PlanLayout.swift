@@ -203,7 +203,8 @@ extension PlanRenderer {
         }()
         var nameSize = fontSize(0.24 * style.labelScale, vp: vp, options: options)
         var sizeSize = fontSize(0.2 * style.labelScale, vp: vp, options: options)
-        let floorSize: CGFloat = options.editing ? 8 : 6
+        // The sheet can go smaller than the screen: it is printed and zoomed.
+        let floorSize: CGFloat = options.editing ? 7 : 5
 
         func lines(name: String, withSize: Bool) -> [(String, UIFont, UIColor)] {
             var out: [(String, UIFont, UIColor)] = [(name, style.labelFont(nameSize), style.label)]
@@ -250,28 +251,38 @@ extension PlanRenderer {
             return best.map { ($0.0, $0.1, $0.2) }
         }
 
+        // A room's size is never dropped to make space: only the user hides it. The text shrinks, then
+        // the name shortens, and if it is still crowded the label goes in the least crowded spot.
         var useShort = false
-        var dropSize = sizeText == nil
+        let hasSize = sizeText != nil
+        var fallback: (CGPoint, CGRect, CGFloat, [(String, UIFont, UIColor)])?
         while true {
-            let l = lines(name: useShort ? shortName : fullName, withSize: !dropSize)
+            let l = lines(name: useShort ? shortName : fullName, withSize: hasSize)
             if case let (c, r, overlap)? = search(l) {
                 if overlap < 0.5 { return PlanLayout.RoomLabel(roomID: room.id, center: c, rect: r, lines: l) }
+                if fallback == nil || overlap <= fallback!.2 { fallback = (c, r, overlap, l) }
             }
-            // Still crowded: smaller type, then no size line, then the short name.
             if nameSize - 1 >= floorSize {
                 nameSize -= 1
                 sizeSize = max(floorSize - 1, sizeSize - 1)
-            } else if !dropSize {
-                dropSize = true
             } else if !useShort && shortName != fullName {
                 useShort = true
             } else {
                 break
             }
         }
-        // No clear spot anywhere in the room (a tiny space full of doors): leave the name off, as listing
-        // plans do, rather than print it over a door, a fixture or outside the room. The room can still be
-        // tapped to rename it or set its size.
-        return nil
+        // A passage or tiny room that prints no size and has no clear spot: leave the name off, as
+        // listing plans do. It can still be tapped.
+        guard hasSize else { return nil }
+        if let f = fallback {
+            return PlanLayout.RoomLabel(roomID: room.id, center: f.0, rect: f.1, lines: f.3)
+        }
+        // Too small for the text to fit inside at all: centre it at the smallest size so the measurement is still there.
+        let l = lines(name: useShort ? shortName : fullName, withSize: true)
+        let size = LayoutGeometry.textSize(l)
+        return PlanLayout.RoomLabel(roomID: room.id, center: centroid,
+                                    rect: CGRect(x: centroid.x - size.width / 2, y: centroid.y - size.height / 2,
+                                                 width: size.width, height: size.height),
+                                    lines: l)
     }
 }

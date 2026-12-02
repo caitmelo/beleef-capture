@@ -99,6 +99,15 @@ Everything happens on the phone. Nothing waits on the network.
 
 North comes from the compass on the first steady frame of the scan, corrected for which way the camera faced.
 
+**Always measured.** A plan is only useful with room sizes, so the app won't let one through without them:
+
+- While scanning, the status pill counts gaps in the walls, and Finish scan warns if any are still open, so problems are found at the house.
+- The review can't be approved until every level closes into rooms. Gaps show as red dots; keep scanning, tap two dots to join them, or use Close gaps for me. Walls the app fills in are dashed until confirmed.
+- Before approving, the user checks a list of every room and its size and confirms none is missing.
+- In the editor, an unclosed level shows a banner and red dots, and Export is blocked until it is fixed.
+- Every room prints its size unless the user hides it; text shrinks rather than dropping a size.
+- The finished scan is written to disk as soon as scanning stops and kept until a home is made from it or the user discards it.
+
 Code layout under `ios/BeleefCapture/BeleefCapture`:
 
 - `Core/` plan model, editing, scan import (no Apple-only frameworks)

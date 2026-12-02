@@ -25,6 +25,8 @@ public enum PlanCommand: Equatable, Sendable {
     /// "remove the cars", "take out the beds from Bed 2".
     case removeItems(item: String, room: String?)
     case walkthrough
+    /// "close gaps", "join walls": close the gaps the scan left in the walls.
+    case closeGaps
     case deleteDoor(room: String)
     /// "put a jacuzzi in the bathroom": an add command whose item isn't in the catalogue.
     case unknownItem(count: Int, word: String, room: String)
@@ -58,7 +60,7 @@ public enum CommandParser {
         "show furniture", "hide furniture", "show fixtures", "hide fixtures",
         "show internal size", "hide internal size", "show room sizes", "hide room sizes",
         "add site plan", "remove site plan",
-        "black and white", "colour", "3d", "undo", "export", "video",
+        "black and white", "colour", "3d", "undo", "export", "video", "close gaps",
     ]
 
     /// Things that can be added by typing. `symbol` is the plan symbol; sizes are in metres.
@@ -219,6 +221,7 @@ public enum CommandParser {
         if match(#"^colou?r"#, low) != nil { return .template(.colour) }
         if low.hasPrefix("3d") { return .template(.iso3D) }
         if low.hasPrefix("undo") { return .undo }
+        if match(#"^(?:close|join|fix|fill)\s+(?:up\s+)?(?:the\s+|all\s+)?(?:red\s+)?(?:gaps?|walls?|rooms?)$"#, low) != nil { return .closeGaps }
         if match(#"^(export|pdf|png|share)"#, low) != nil { return .export }
         if low.contains("site") { return .site }
         if match(#"(walk|video|tour)"#, low) != nil { return .walkthrough }

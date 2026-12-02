@@ -22,6 +22,7 @@ private struct EditorContent: View {
     @State private var renamingFloor = false
     @State private var floorName = ""
     @State private var command = ""
+    @State private var exportBlocked = false
     @FocusState private var commandFocused: Bool
 
     enum Sheet: String, Identifiable {
@@ -73,7 +74,24 @@ private struct EditorContent: View {
                         SuggestionChips(text: $command)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    if model.project.showInternalSize && model.help == nil {
+                    if model.floor.needsClosing && model.project.template != .iso3D && model.help == nil {
+                        // The plan can't be measured until its walls close.
+                        HStack(spacing: 10) {
+                            Circle().fill(Color(uiColor: PlanRenderer.gapRed)).frame(width: 9, height: 9)
+                            Text("Close the red gaps to get room sizes").font(.footnote.weight(.medium)).lineLimit(1)
+                                .minimumScaleFactor(0.8)
+                            Spacer(minLength: 0)
+                            Button("Close gaps for me") { model.closeGaps() }
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 12).frame(height: 30)
+                                .background(Theme.ink, in: Capsule())
+                        }
+                        .padding(.horizontal, 12).padding(.vertical, 8)
+                        .background(Color.white, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Theme.line))
+                    }
+                    if model.project.showInternalSize && model.help == nil && !model.floor.needsClosing {
                         Text(model.project.internalSizeText)
                             .font(.system(size: 13, weight: .semibold).monospacedDigit())
                             .foregroundStyle(Theme.ink)
@@ -148,7 +166,7 @@ private struct EditorContent: View {
             guard let request else { return }
             model.request = nil
             switch request {
-            case .export: sheet = .export
+            case .export: openExport()
             case .site: sheet = .site
             case .siteSatellite: sheet = .siteSatellite
             case .sitePhoto: sheet = .sitePhoto
@@ -156,6 +174,35 @@ private struct EditorContent: View {
             }
         }
         .onDisappear { model.saveNow() }
+        .alert("Can't export yet", isPresented: $exportBlocked) {
+            Button("Show me") { showUnmeasuredFloor() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(exportBlockMessage)
+        }
+    }
+
+    /// Nothing leaves the app without measurements: every level with walls must close into rooms first.
+    private func openExport() {
+        if model.firstUnmeasuredFloor != nil {
+            exportBlocked = true
+        } else {
+            sheet = .export
+        }
+    }
+
+    private var exportBlockMessage: String {
+        guard let i = model.firstUnmeasuredFloor else { return "" }
+        let f = model.project.floors[i]
+        return "\(f.name): \(f.measureProblem ?? "The walls don't close.") Close the red gaps, then export."
+    }
+
+    private func showUnmeasuredFloor() {
+        guard let i = model.firstUnmeasuredFloor else { return }
+        model.closePanel()
+        if model.project.template == .iso3D { model.editProject { $0.template = .colour } }
+        model.floorIndex = i
+        model.fitRequest += 1
     }
 
     private var scanFiles: [URL] {
@@ -235,7 +282,7 @@ private struct EditorContent: View {
             }
             .accessibilityLabel("More")
 
-            Button { sheet = .export } label: {
+            Button { openExport() } label: {
                 Text("Export").font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(.white)
                     .padding(.horizontal, 14).frame(height: 34)

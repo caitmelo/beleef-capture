@@ -168,6 +168,17 @@ public enum PlanBuilder {
         for story in stories {
             var floor = buildFloor(scan: scan, story: story, options: options)
             guard !floor.walls.isEmpty else { continue }
+            // Walls but no closed rooms: the scan left bigger gaps. Try reaching further, and keep
+            // whichever attempt closes the most rooms. A scan that already closes is left as it is.
+            if floor.rooms.isEmpty {
+                for reach in [2.0, 3.0] {
+                    var wider = options
+                    wider.gapReach = reach
+                    wider.doorwayBridge = max(options.doorwayBridge, reach)
+                    let attempt = buildFloor(scan: scan, story: story, options: wider)
+                    if attempt.rooms.count > floor.rooms.count { floor = attempt }
+                }
+            }
             if angle != 0 { floor.rotate(by: angle, about: pivot) }
             floors.append(floor)
         }
@@ -308,7 +319,9 @@ public enum PlanBuilder {
             if kind == .other, let e = Geometry.orientedExtents(poly), e.width < 1.6, e.length > 2.5 * e.width {
                 kind = .hallway
             }
-            floor.rooms.append(Room(name: "", kind: kind, vertexIDs: ring))
+            var room = Room(name: "", kind: kind, vertexIDs: ring)
+            room.showSize = Floor.showsSize(kind: kind, area: Geometry.area(poly))
+            floor.rooms.append(room)
         }
         floor.renumberRooms()
 

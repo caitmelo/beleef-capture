@@ -57,10 +57,10 @@ public enum RoomKind: String, Codable, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    /// Small rooms where printing the size clutters the plan.
+    /// Every room prints its size, except passages. Tiny rooms are decided by area when the plan is built.
     public var showsSizeByDefault: Bool {
         switch self {
-        case .wc, .wir, .hallway, .entry, .stairs, .storage, .laundry: return false
+        case .hallway, .stairs, .entry: return false
         default: return true
         }
     }
@@ -86,18 +86,21 @@ public struct Wall: Codable, Hashable, Identifiable, Sendable {
     /// Where the user dragged this wall's length label, from the wall's midpoint, in metres.
     /// Zero means "place it automatically".
     public var labelOffset: Point2
+    /// Filled in by the app to close a gap the scan left. A guess until the user confirms it.
+    public var isAssumed: Bool
 
     public init(id: UUID = UUID(), start: UUID, end: UUID, thickness: Double = 0.11, height: Double = 2.7,
-                labelOffset: Point2 = .zero) {
+                labelOffset: Point2 = .zero, isAssumed: Bool = false) {
         self.id = id
         self.start = start
         self.end = end
         self.thickness = thickness
         self.height = height
         self.labelOffset = labelOffset
+        self.isAssumed = isAssumed
     }
 
-    enum CodingKeys: String, CodingKey { case id, start, end, thickness, height, labelOffset }
+    enum CodingKeys: String, CodingKey { case id, start, end, thickness, height, labelOffset, isAssumed }
 
     // Homes saved before label dragging have no labelOffset.
     public init(from decoder: Decoder) throws {
@@ -108,6 +111,7 @@ public struct Wall: Codable, Hashable, Identifiable, Sendable {
         thickness = try c.decodeIfPresent(Double.self, forKey: .thickness) ?? 0.11
         height = try c.decodeIfPresent(Double.self, forKey: .height) ?? 2.7
         labelOffset = try c.decodeIfPresent(Point2.self, forKey: .labelOffset) ?? .zero
+        isAssumed = try c.decodeIfPresent(Bool.self, forKey: .isAssumed) ?? false
     }
 }
 

@@ -110,6 +110,67 @@ final class EditorModel: ObservableObject {
         PlanStyle.make(project.template == .mono ? .mono : .colour, accent: UIColor(white: 0.55, alpha: 1))
     }
 
+    // MARK: Gaps
+
+    /// The first level that has walls but can't be measured yet. Nothing is exported until there is none.
+    var firstUnmeasuredFloor: Int? { project.floors.firstIndex { $0.needsClosing } }
+
+    /// Joins two red dots.
+    func joinGap(_ a: UUID, _ b: UUID) {
+        var ok = false
+        edit { ok = $0.joinEnds(a, b) }
+        closePanel()
+        if ok {
+            show(floor.isMeasured ? "Gap closed. Check the dashed wall against the house." : "Joined. Close the other red gaps too.")
+        }
+    }
+
+    /// Joins a red dot to the closest other red dot.
+    func joinToNearest(_ id: UUID) {
+        let ends = floor.openEnds
+        guard let me = ends.first(where: { $0.vertexID == id }),
+              let other = ends.filter({ $0.vertexID != id })
+                .min(by: { $0.position.distance(to: me.position) < $1.position.distance(to: me.position) }) else {
+            show("There's no other loose end to join to. Run it on to the next wall, or draw the missing wall.")
+            return
+        }
+        joinGap(id, other.vertexID)
+    }
+
+    /// Runs a loose wall end on until it meets the wall in front of it.
+    func runOn(_ id: UUID) {
+        var ok = false
+        edit { f in
+            ok = f.extendEnd(id, maxGap: 8)
+            if ok { f.adoptNewRooms() }
+        }
+        closePanel()
+        if !ok { discardNoOp(); show("There's no wall in front of that end.") }
+    }
+
+    /// Closes every gap it can on this level. What it adds is a guess, drawn dashed.
+    func closeGaps() {
+        var closed = 0
+        edit { closed = $0.autoClose(maxGap: 6) }
+        closePanel()
+        if closed == 0 {
+            discardNoOp()
+            show(floor.needsClosing ? "Couldn't close the gaps. Tap two red dots to join them, or draw the missing wall."
+                                    : "There are no gaps to close.")
+        } else if floor.isMeasured {
+            show("Gaps closed. Dashed walls are the app's guess: check them against the house.")
+        } else {
+            show("Closed \(closed). Some gaps are left: tap two red dots to join them.")
+        }
+    }
+
+    private func discardNoOp() {
+        if undoStack.last == project {
+            undoStack.removeLast()
+            canUndo = !undoStack.isEmpty
+        }
+    }
+
     // MARK: Changes
 
     func edit(_ change: (inout Floor) -> Void) {
@@ -433,6 +494,8 @@ final class EditorModel: ObservableObject {
         case .template(let t):
             editProject { $0.template = t }
             show(t.title)
+        case .closeGaps:
+            closeGaps()
         case .undo:
             guard canUndo else { show("Nothing to undo."); return true }
             undo()

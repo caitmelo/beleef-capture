@@ -150,9 +150,12 @@ final class ProjectStore: ObservableObject {
 
     /// Builds a new editable plan from a finished scan. The raw scan and model are kept untouched,
     /// so the plan can always be rebuilt from them.
-    func createProject(scanJSON: Data, usdz: Data?, mesh: Data? = nil, addressLine1: String, addressLine2: String) -> Project? {
+    /// `floors` is the plan as checked on the review screen (gaps closed there), when there is one.
+    func createProject(scanJSON: Data, usdz: Data?, mesh: Data? = nil, floors: [Floor]? = nil,
+                       addressLine1: String, addressLine2: String) -> Project? {
         guard let scan = ScanParser.parse(scanJSON) else { return nil }
-        let built = PlanBuilder.build(scan)
+        var built = PlanBuilder.build(scan)
+        if let floors, !floors.isEmpty { built.floors = floors }
         guard !built.floors.isEmpty else { return nil }
         var project = Project(
             addressLine1: addressLine1,

@@ -272,4 +272,74 @@ final class CommandParserTests: XCTestCase {
         XCTAssertEqual(old.northStyle, .arrow)
         XCTAssertTrue(old.showDisclaimer)
     }
+
+    // MARK: Gaps
+
+    func testJoiningEndsOfAUShapeMakesAMeasuredRoom() {
+        var f = Floor(name: "Test")
+        f.addWall(from: Point2(0, 0), to: Point2(4, 0))
+        f.addWall(from: Point2(4, 0), to: Point2(4, 3))
+        f.addWall(from: Point2(0, 0), to: Point2(0, 3))
+        XCTAssertEqual(f.looseEnds.count, 2)
+        XCTAssertEqual(f.openEnds.count, 2)
+        XCTAssertFalse(f.isMeasured)
+        XCTAssertNotNil(f.measureProblem)
+        let ends = f.looseEnds
+        XCTAssertTrue(f.joinEnds(ends[0].vertexID, ends[1].vertexID))
+        XCTAssertEqual(f.rooms.count, 1)
+        XCTAssertEqual(f.area(of: f.rooms[0]), 12, accuracy: 1e-9)
+        let size = f.size(of: f.rooms[0])!
+        XCTAssertEqual(size.length, 4, accuracy: 1e-9)
+        XCTAssertEqual(size.width, 3, accuracy: 1e-9)
+        XCTAssertTrue(f.isMeasured)
+        XCTAssertEqual(f.assumedWallCount, 1)
+        // Typing its length confirms the filled-in wall.
+        let assumed = f.walls.first { $0.isAssumed }!
+        f.setLength(ofWall: assumed.id, to: 4)
+        XCTAssertEqual(f.assumedWallCount, 0)
+    }
+
+    func testJoiningEndsThatMeetAtACornerRunsBothWallsOn() {
+        var f = Floor(name: "Test")
+        f.addWall(from: Point2(0, 0), to: Point2(4, 0))
+        f.addWall(from: Point2(4, 0), to: Point2(4, 2))
+        f.addWall(from: Point2(0, 0), to: Point2(0, 3))
+        f.addWall(from: Point2(0, 3), to: Point2(3, 3))
+        let ends = f.looseEnds
+        XCTAssertEqual(ends.count, 2)
+        XCTAssertTrue(f.joinEnds(ends[0].vertexID, ends[1].vertexID))
+        XCTAssertEqual(f.walls.count, 4)
+        XCTAssertEqual(f.rooms.count, 1)
+        XCTAssertEqual(f.area(of: f.rooms[0]), 12, accuracy: 1e-9)
+        XCTAssertTrue(f.isMeasured)
+    }
+
+    func testAutoCloseRunsAWallOnToTheWallAhead() {
+        var f = Floor(name: "Test")
+        f.addWall(from: Point2(0, 0), to: Point2(6, 0))
+        f.addWall(from: Point2(6, 0), to: Point2(6, 3))
+        f.addWall(from: Point2(6, 3), to: Point2(0, 3))
+        f.addWall(from: Point2(0, 3), to: Point2(0, 0))
+        // A dividing wall that stops 1.5 m short of the far side.
+        f.addWall(from: Point2(3, 0), to: Point2(3, 1.5))
+        f.adoptNewRooms()
+        XCTAssertEqual(f.rooms.count, 1)
+        // The stub ends inside the room, so it is not a gap.
+        XCTAssertTrue(f.isMeasured)
+        XCTAssertTrue(f.extendEnd(f.looseEnds[0].vertexID, maxGap: 6))
+        f.adoptNewRooms()
+        XCTAssertTrue(f.looseEnds.isEmpty)
+    }
+
+    func testAutoCloseClosesAnOpenBox() {
+        var f = Floor(name: "Test")
+        f.addWall(from: Point2(0, 0), to: Point2(5, 0))
+        f.addWall(from: Point2(5, 0), to: Point2(5, 4))
+        f.addWall(from: Point2(0, 0), to: Point2(0, 4))
+        f.addWall(from: Point2(0, 4), to: Point2(2, 4))
+        XCTAssertGreaterThan(f.autoClose(maxGap: 6), 0)
+        XCTAssertTrue(f.isMeasured)
+        XCTAssertEqual(f.rooms.count, 1)
+        XCTAssertEqual(f.area(of: f.rooms[0]), 20, accuracy: 1e-6)
+    }
 }
