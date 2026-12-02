@@ -894,6 +894,9 @@ public enum FixtureSymbols {
         Item(symbol: "dryer.fill", title: "Dryer", width: 0.6, depth: 0.6),
         Item(symbol: "fireplace.fill", title: "Fireplace", width: 1.2, depth: 0.5),
         Item(symbol: "skylight", title: "Skylight", width: 0.8, depth: 1.2),
+        Item(symbol: "shape.rect", title: "Rectangle", width: 1.5, depth: 1.0),
+        Item(symbol: "shape.ellipse", title: "Circle", width: 1.0, depth: 1.0),
+        Item(symbol: "shape.line", title: "Line", width: 2.0, depth: 0.3),
         Item(symbol: "stairs", title: "Stairs", width: 1.0, depth: 3.0),
         Item(symbol: "stairs.down", title: "Stairs down", width: 1.0, depth: 3.0),
         Item(symbol: "bed.double.fill", title: "Bed", width: 1.53, depth: 2.03),
@@ -918,7 +921,7 @@ public enum FixtureSymbols {
     /// Built-in fittings. Everything else in the library is furniture.
     public static let fixtures: Set<String> = [
         "toilet.fill", "bathtub.fill", "shower.fill", "sink.fill", "stove.fill", "oven.fill", "refrigerator.fill",
-        "dishwasher.fill", "washer.fill", "dryer.fill", "fireplace.fill", "stairs", "stairs.down", "skylight", "air.conditioner.horizontal.fill",
+        "dishwasher.fill", "washer.fill", "dryer.fill", "fireplace.fill", "stairs", "stairs.down", "skylight", "shape.rect", "shape.ellipse", "shape.line", "air.conditioner.horizontal.fill",
         "fan.ceiling.fill", "cabinet.fill", "robe.builtin", "pantry.builtin", "store.builtin", "joinery.builtin",
     ]
 

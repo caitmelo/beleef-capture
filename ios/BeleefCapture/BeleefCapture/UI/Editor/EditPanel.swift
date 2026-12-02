@@ -25,6 +25,27 @@ struct EditPanel: View {
                 }
                 .font(.system(size: 15, weight: .semibold))
             }
+            if model.under.count > 1, model.selection != nil {
+                // Several things were under the finger: pick the one meant.
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(model.under) { item in
+                            Button {
+                                model.openPopover(for: item.selection, at: item.at)
+                            } label: {
+                                Text(item.title)
+                                    .font(.system(size: 13, weight: model.selection == item.selection ? .semibold : .regular))
+                                    .foregroundStyle(model.selection == item.selection ? Color.white : Theme.ink)
+                                    .padding(.horizontal, 12)
+                                    .frame(height: 30)
+                                    .background(model.selection == item.selection ? Theme.ink : Color.white, in: Capsule())
+                                    .overlay(Capsule().stroke(Color(white: 0.87)))
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+            }
             content
         }
         .padding(.horizontal, 14)
@@ -152,7 +173,34 @@ struct EditPanel: View {
                     model.edit { grew = $0.fillGap(withIcon: id) }
                     if !grew { model.show("There's no gap to fill either end. Drag a round grip to stretch it.") }
                 }
-                PanelChip(title: "Rotate") { updateIcon(id) { $0.rotation += .pi / 2 } }
+                PanelChip(title: "Rotate 90°") { updateIcon(id) { $0.rotation += .pi / 2 } }
+                PanelChip(title: "Rotate 45°") { updateIcon(id) { $0.rotation += .pi / 4 } }
+                if FixtureSymbols.isBuiltIn(icon.symbol) {
+                    // The printed name is upright by default; this turns it a quarter each tap, then back.
+                    PanelChip(title: "Turn name") {
+                        updateIcon(id) { item in
+                            switch item.nameTurn {
+                            case nil: item.nameTurn = -.pi / 2
+                            case .some(let t) where t < 0: item.nameTurn = .pi / 2
+                            default: item.nameTurn = nil
+                            }
+                        }
+                    }
+                }
+                if icon.isShape {
+                    if icon.symbol != "shape.line" {
+                        PanelChip(title: "Fill: \(icon.fill ?? "none")") {
+                            let order = ["none", "white", "light", "dark"]
+                            let now = order.firstIndex(of: icon.fill ?? "none") ?? 0
+                            updateIcon(id) { $0.fill = order[(now + 1) % order.count] }
+                        }
+                    }
+                    PanelChip(title: "Line: \(icon.outline ?? "thin")") {
+                        let order = ["thin", "thick", "dashed"]
+                        let now = order.firstIndex(of: icon.outline ?? "thin") ?? 0
+                        updateIcon(id) { $0.outline = order[(now + 1) % order.count] }
+                    }
+                }
                 PanelChip(title: "Bigger") { updateIcon(id) { $0.width *= 1.1; $0.depth *= 1.1 } }
                 PanelChip(title: "Smaller") { updateIcon(id) { $0.width *= 0.9; $0.depth *= 0.9 } }
                 PanelChip(title: "Duplicate") {
@@ -204,6 +252,10 @@ struct EditPanel: View {
                 model.add(.text, at: at, anchor: .zero)
             }
             PanelChip(title: "Section") { start(.section) }
+            PanelChip(title: "Shape") { addShape("shape.rect") }
+            PanelChip(title: "Circle") { addShape("shape.ellipse") }
+            PanelChip(title: "Line") { addShape("shape.line") }
+            PanelChip(title: "Skylight") { addShape("skylight") }
             PanelChip(title: "Outdoor area") {
                 // A balcony, deck or courtyard the scan missed: drag its outline, then name it.
                 model.sectionName = "Balcony"
@@ -223,6 +275,13 @@ struct EditPanel: View {
     private func start(_ tool: EditorTool) {
         model.closePanel()
         model.tool = tool
+    }
+
+    /// Puts a shape (or a skylight) in the middle of the plan, selected, ready to drag, stretch and turn.
+    private func addShape(_ symbol: String) {
+        let at = model.planCentre
+        model.closePanel()
+        model.add(.fixture(symbol), at: at, anchor: .zero)
     }
 
     private var moreChips: some View {
@@ -413,6 +472,22 @@ private struct RoomPanel: View {
                         }
                     }
                 }
+                if !room.isSection {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            // The room ran out through a glass door onto the balcony: cut it at the door.
+                            PanelChip(title: "Part of this is outside") {
+                                model.outsideSplit = true
+                                model.closePanel()
+                                model.tool = .divider
+                                model.show("Drag a line along the door, from wall to wall. The smaller side becomes the balcony.")
+                            }
+                            PanelChip(title: room.isVoid ? "Not a void" : "Void") {
+                                model.edit { $0.setVoid(id, !room.isVoid) }
+                            }
+                        }
+                    }
+                }
                 if ProjectStore.hasVideo(model.project.id) {
                     // The part of the scan video filmed in this room.
                     PanelChip(title: "Watch video") { model.watchingRoom = RoomVideoTarget(roomID: id) }
@@ -433,7 +508,7 @@ private struct RoomPanel: View {
                     }
                     if !room.isSection {
                         // Open plan: an unprinted line gives each part its own name and size.
-                        PanelChip(title: "Split room") { model.closePanel(); model.tool = .divider }
+                        PanelChip(title: "Split room") { model.outsideSplit = false; model.closePanel(); model.tool = .divider }
                     }
                     PanelChip(title: "Remove", destructive: true) { model.deleteSelection() }
                     Spacer(minLength: 0)
@@ -655,7 +730,10 @@ private struct LabelPanel: View {
             VStack(alignment: .leading, spacing: 10) {
                 PanelField(label: "Text", text: $text)
                 HStack(spacing: 8) {
-                    PanelChip(title: "Turn") { update { $0.rotation = $0.rotation == 0 ? -.pi / 2 : 0 } }
+                    PanelChip(title: "Turn 45°") { update { $0.rotation += .pi / 4; if $0.rotation >= 2 * .pi - 0.01 { $0.rotation = 0 } } }
+                    PanelChip(title: "S") { update { $0.size = 0.2 } }
+                    PanelChip(title: "M") { update { $0.size = 0.28 } }
+                    PanelChip(title: "L") { update { $0.size = 0.42 } }
                     PanelChip(title: "Delete", destructive: true) { model.deleteSelection() }
                     Spacer(minLength: 0)
                     SaveButton {

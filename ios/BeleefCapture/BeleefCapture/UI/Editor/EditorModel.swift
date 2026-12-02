@@ -97,6 +97,17 @@ final class EditorModel: ObservableObject {
     @Published var showTools = false
     /// The name the next section drawn will carry.
     var sectionName = "Garage"
+    /// The next line dragged with the Split room tool cuts off an outdoor part with a real wall.
+    var outsideSplit = false
+    /// One thing under the last tap, when several overlap.
+    struct Under: Identifiable {
+        let id = UUID()
+        var selection: PlanSelection
+        var title: String
+        var at: CGPoint
+    }
+    /// Everything under the last tap when more than one thing was there. Shown as a row in the panel.
+    @Published var under: [Under] = []
     /// The type bar's "did you mean" card.
     @Published var help: CommandHelp?
     @Published var toast: String?
@@ -474,6 +485,7 @@ final class EditorModel: ObservableObject {
     }
 
     func closePanel() {
+        if !under.isEmpty { under = [] }
         liningUp = nil
         showTools = false
         showMore = false
@@ -698,6 +710,17 @@ final class EditorModel: ObservableObject {
             closePanel()
             sectionName = name
             tool = .section
+        case .shape(let symbol):
+            closePanel()
+            add(.fixture(symbol), at: planCentre, anchor: .zero)
+            show("Added in the middle of the plan. Drag it into place; drag the round handle to turn it.")
+        case .text(let words):
+            closePanel()
+            let label = TextLabel(text: words, position: planCentre)
+            edit { $0.labels.append(label) }
+            selection = .label(label.id)
+            showPopover = true
+            show("Text added in the middle of the plan. Drag it into place.")
         case .split(let name, let parts, let names):
             guard let room = CommandParser.findRoom(name, in: floor) else { return noRoom(name) }
             var made: [UUID] = []
@@ -794,6 +817,21 @@ final class EditorModel: ObservableObject {
         guard let room = floor.room(containing: mid) ?? floor.room(containing: start) ?? floor.room(containing: end) else {
             show("Drag the line across a room, from one wall to the other.")
             return nil
+        }
+        if outsideSplit {
+            // "Part of this is outside": a real wall along the line, and the smaller part becomes a balcony.
+            outsideSplit = false
+            var outer: UUID?
+            edit { f in outer = f.splitOffOutdoor(room.id, from: start, to: end) }
+            guard let outer else {
+                undoDiscard()
+                show("Couldn't cut the room there. Drag the line from one wall right across to the other.")
+                return nil
+            }
+            show("The outside part is now a balcony and is left out of the internal size. Use + to put the door on the new wall.")
+            selection = .room(outer)
+            showPopover = true
+            return outer
         }
         var made: (divider: UUID, rooms: [UUID])?
         edit { f in made = f.splitRoom(room.id, from: start, to: end) }

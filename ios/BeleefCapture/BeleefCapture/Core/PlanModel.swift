@@ -260,10 +260,19 @@ public struct PlacedIcon: Codable, Hashable, Identifiable, Sendable {
     /// Added by hand while its kind was switched off, so it shows whatever the Fixtures and
     /// Furniture switches say. Optional so homes saved before this existed still load.
     public var pinned: Bool?
+    /// A drawn shape's fill: "none", "white", "light" or "dark". Only shapes use it.
+    public var fill: String?
+    /// A drawn shape's outline: "thin", "thick" or "dashed".
+    public var outline: String?
+    /// Turn of a built-in's printed name, in radians on the page, when the user has set it. Nil: upright.
+    public var nameTurn: Double?
+
+    /// A rectangle, ellipse or line drawn by hand, not a fixture.
+    public var isShape: Bool { symbol.hasPrefix("shape.") }
 
     /// Whether this icon is drawn under the plan's two switches.
     public func isShown(fixtures: Bool, furniture: Bool) -> Bool {
-        if pinned == true { return true }
+        if pinned == true || isShape { return true }
         return FixtureSymbols.isFurniture(symbol) ? furniture : fixtures
     }
 

@@ -33,6 +33,10 @@ public enum PlanCommand: Equatable, Sendable {
     case split(room: String, parts: Int, names: [String])
     /// "add a garage section under the stairs": start drawing a section with that name.
     case section(name: String)
+    /// A drawn shape or a skylight, by its symbol.
+    case shape(symbol: String)
+    /// Free text placed on the plan.
+    case text(String)
     /// "put a jacuzzi in the bathroom": an add command whose item isn't in the catalogue.
     case unknownItem(count: Int, word: String, room: String)
     case unknown
@@ -202,6 +206,18 @@ public enum CommandParser {
         guard !text.isEmpty else { return .unknown }
         let low = normalise(text)
 
+        if let g = match(#"^(?:add|draw|make)\s+(?:a\s+|an\s+)?(rectangle|box|square|shape|circle|ellipse|oval|line|skylight)$"#, low) {
+            switch g[0] {
+            case "circle", "ellipse", "oval": return .shape(symbol: "shape.ellipse")
+            case "line": return .shape(symbol: "shape.line")
+            case "skylight": return .shape(symbol: "skylight")
+            default: return .shape(symbol: "shape.rect")
+            }
+        }
+        if let g = match(#"^(?:add|write|put)\s+(?:the\s+)?(?:text|label|words?)\s+(.+)$"#, text) {
+            let words = g[0].trimmingCharacters(in: CharacterSet(charactersIn: " \"'“”"))
+            if !words.isEmpty { return .text(words) }
+        }
         if let g = match(#"^(?:add|draw|make|mark)\s+(?:a\s+|an\s+|the\s+)?(?:(\w+)\s+)?section\b.*$"#, low) {
             let word = g[0].isEmpty || ["new", "a", "an"].contains(g[0]) ? "Garage" : splitName(g[0])
             return .section(name: Floor.sectionNames.first { $0.name.lowercased() == word.lowercased() }?.name ?? word)

@@ -41,6 +41,9 @@ final class PlanCanvasView: UIView, UIGestureRecognizerDelegate {
         case wall(UUID, base: Floor, from: Point2)
         /// One side of a fixture or built-in, stretched.
         case iconSide(UUID, alongWidth: Bool, positive: Bool)
+        /// The round handle above a fixture, shape or text: dragged round to turn it.
+        case iconTurn(UUID)
+        case labelTurn(UUID)
     }
     private var drag: Drag?
     private var draft: (Point2, Point2)?
@@ -180,12 +183,56 @@ final class PlanCanvasView: UIView, UIGestureRecognizerDelegate {
         case .icon(let id)?:
             guard let icon = model.floor.icons.first(where: { $0.id == id }) else { return }
             for h in model.floor.iconHandles(icon) { grip(h.point) }
+            turnGrip(at: turnHandle(for: icon), from: icon.position, ctx: ctx)
+        case .label(let id)?:
+            guard let label = model.floor.labels.first(where: { $0.id == id }) else { return }
+            turnGrip(at: turnHandle(for: label), from: label.position, ctx: ctx)
         case .wall(let id)?:
             guard let w = model.floor.wall(id), !w.isDivider, case let (a, b)? = model.floor.ends(of: w) else { return }
             grip((a + b) / 2)
         default:
             break
         }
+    }
+
+    /// Where the turn handle sits: a little beyond the top of the thing, along its own "up".
+    private func turnHandle(for icon: PlacedIcon) -> Point2 {
+        let up = Point2(sin(icon.rotation), -cos(icon.rotation))
+        return icon.position + up * (icon.depth / 2 + Double(30 / viewport.scale))
+    }
+
+    private func turnHandle(for label: TextLabel) -> Point2 {
+        let up = Point2(sin(label.rotation), -cos(label.rotation))
+        return label.position + up * (label.size + Double(30 / viewport.scale))
+    }
+
+    /// A round handle on a short stalk, with a curved arrow in it.
+    private func turnGrip(at p: Point2, from centre: Point2, ctx: CGContext) {
+        let s = viewport.screen(p), c = viewport.screen(centre)
+        ctx.saveGState()
+        ctx.setStrokeColor(UIColor.black.withAlphaComponent(0.35).cgColor)
+        ctx.setLineWidth(1)
+        ctx.move(to: c)
+        ctx.addLine(to: s)
+        ctx.strokePath()
+        let r = CGRect(x: s.x - 11, y: s.y - 11, width: 22, height: 22)
+        ctx.setFillColor(UIColor.white.cgColor)
+        ctx.fillEllipse(in: r)
+        ctx.setStrokeColor(UIColor.black.cgColor)
+        ctx.setLineWidth(1.5)
+        ctx.strokeEllipse(in: r)
+        ctx.addArc(center: s, radius: 5, startAngle: -.pi * 0.9, endAngle: .pi * 0.4, clockwise: false)
+        ctx.strokePath()
+        ctx.restoreGState()
+    }
+
+    /// The angle a thing takes when its turn handle is dragged to `p`: snapped to 15° steps.
+    private func turnAngle(centre: Point2, to p: Point2) -> Double {
+        let d = p - centre
+        guard d.length > 0.01 else { return 0 }
+        let raw = atan2(d.x, -d.y)
+        let step = Double.pi / 12
+        return (raw / step).rounded() * step
     }
 
     /// Faint one-metre grid.
@@ -268,6 +315,16 @@ final class PlanCanvasView: UIView, UIGestureRecognizerDelegate {
                 model.dragEdit { f in
                     guard let i = f.openings.firstIndex(where: { $0.id == id }),
                           let w = f.wall(f.openings[i].wallID), case let (a, b)? = f.ends(of: w) else { return }
+                    // Dragged well clear of its wall and onto another: it moves to that wall.
+                    if Geometry.distance(from: p, toSegment: a, b) > 0.6,
+                       let other = f.nearestWall(to: p, within: 0.45), other.id != w.id, !other.isDivider,
+                       case let (c, d)? = f.ends(of: other), c.distance(to: d) >= f.openings[i].width + 0.1 {
+                        let length = c.distance(to: d)
+                        let half = f.openings[i].width / 2
+                        f.openings[i].wallID = other.id
+                        f.openings[i].offset = min(max(Geometry.projectedOffset(of: p, onto: c, d), half), length - half)
+                        return
+                    }
                     let len = a.distance(to: b)
                     let half = min(f.openings[i].width / 2, len / 2)
                     f.openings[i].offset = min(max(Geometry.projectedOffset(of: p, onto: a, b), half), len - half)
@@ -289,6 +346,16 @@ final class PlanCanvasView: UIView, UIGestureRecognizerDelegate {
                 model.dragEdit { f in
                     f = base
                     f.moveWall(id, by: offset)
+                }
+            case .iconTurn(let id):
+                model.dragEdit { f in
+                    guard let i = f.icons.firstIndex(where: { $0.id == id }) else { return }
+                    f.icons[i].rotation = self.turnAngle(centre: f.icons[i].position, to: p)
+                }
+            case .labelTurn(let id):
+                model.dragEdit { f in
+                    guard let i = f.labels.firstIndex(where: { $0.id == id }) else { return }
+                    f.labels[i].rotation = self.turnAngle(centre: f.labels[i].position, to: p)
                 }
             case .iconSide(let id, let alongWidth, let positive):
                 var snapped = false
@@ -326,7 +393,15 @@ final class PlanCanvasView: UIView, UIGestureRecognizerDelegate {
         case .door, .window:
             return .pan(start: viewport.screen(p))
         case .select:
-            // The grips of whatever is selected come first: a fixture's sides, then a wall's body.
+            // The grips of whatever is selected come first: the turn handle, a fixture's sides, then a wall's body.
+            if case .icon(let id)? = model.selection, let icon = floor.icons.first(where: { $0.id == id }),
+               turnHandle(for: icon).distance(to: p) <= tol * 0.9 {
+                return .iconTurn(id)
+            }
+            if case .label(let id)? = model.selection, let label = floor.labels.first(where: { $0.id == id }),
+               turnHandle(for: label).distance(to: p) <= tol * 0.9 {
+                return .labelTurn(id)
+            }
             if case .icon(let id)? = model.selection, let icon = floor.icons.first(where: { $0.id == id }),
                let h = floor.iconHandles(icon).min(by: { $0.point.distance(to: p) < $1.point.distance(to: p) }),
                h.point.distance(to: p) <= tol * 0.9 {
@@ -351,7 +426,7 @@ final class PlanCanvasView: UIView, UIGestureRecognizerDelegate {
                 model.selection = .label(label.id)
                 return .label(label.id, grab: label.position - p)
             }
-            if let o = floor.nearestOpening(to: p, within: tol * 0.8) {
+            if let o = floor.nearestOpening(to: p, within: tol * 1.2) {
                 model.selection = .opening(o.id)
                 return .opening(o.id)
             }
@@ -503,7 +578,7 @@ final class PlanCanvasView: UIView, UIGestureRecognizerDelegate {
         } else if let dim = hitDimension(p, floor) {
             let n = (dim.end - dim.start).normalized.perpendicular * dim.offset
             target = (.dimension(dim.id), (dim.start + dim.end) / 2 + n)
-        } else if let o = floor.nearestOpening(to: p, within: tol * 0.8), let c = floor.center(of: o) {
+        } else if let o = floor.nearestOpening(to: p, within: tol * 1.2), let c = floor.center(of: o) {
             target = (.opening(o.id), c)
         } else if let w = hitWallOrLength(p, floor), case let (a, b)? = floor.ends(of: w) {
             target = (.wall(w.id), (a + b) / 2)
@@ -518,6 +593,22 @@ final class PlanCanvasView: UIView, UIGestureRecognizerDelegate {
         } else {
             target = nil
         }
+        // Everything under the finger, so the panel can offer the others when things overlap.
+        var under: [EditorModel.Under] = []
+        if let icon = hitIcon(p, floor) {
+            under.append(.init(selection: .icon(icon.id), title: FixtureSymbols.item(icon.symbol)?.title ?? "Fixture", at: viewport.screen(icon.position)))
+        }
+        if let label = hitLabel(p, floor) { under.append(.init(selection: .label(label.id), title: "Text", at: viewport.screen(label.position))) }
+        if let o = floor.nearestOpening(to: p, within: tol * 1.2), let c = floor.center(of: o) {
+            under.append(.init(selection: .opening(o.id), title: o.kind.title, at: viewport.screen(c)))
+        }
+        if let w = hitWallOrLength(p, floor), case let (a, b)? = floor.ends(of: w) {
+            under.append(.init(selection: .wall(w.id), title: w.isDivider ? "Divider" : "Wall", at: viewport.screen((a + b) / 2)))
+        }
+        if let r = floor.room(containing: p) {
+            under.append(.init(selection: .room(r.id), title: r.name.isEmpty ? r.kind.title : r.name, at: viewport.screen(roomLabelPoint(r, floor))))
+        }
+        model.under = under.count > 1 ? under : []
         if case let (sel, at)? = target, !(wasOpen && isRoomBackground(sel, p, floor)) {
             model.openPopover(for: sel, at: viewport.screen(at))
         } else {

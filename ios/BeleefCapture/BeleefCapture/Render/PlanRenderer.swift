@@ -283,6 +283,15 @@ enum PlanRenderer {
                 ctx.restoreGState()
                 continue
             }
+            if wall.isLow {
+                // A balustrade or half-height wall: a fine line, so a balcony doesn't read as a room.
+                ctx.saveGState()
+                ctx.setStrokeColor(style.wall.cgColor)
+                ctx.setLineWidth(max(1, CGFloat(thickness) * style.wallScale * vp.scale * 0.3))
+                for (s, e) in solid { line(ctx, vp, a + d * s, a + d * e) }
+                ctx.restoreGState()
+                continue
+            }
             // A selected wall keeps its full weight and colour, with a dashed outline round it.
             ctx.setFillColor(style.wall.cgColor)
             for (s, e) in solid {
@@ -390,8 +399,12 @@ enum PlanRenderer {
             ctx.rotate(by: CGFloat(icon.rotation))
             let rect = CGRect(x: -w / 2, y: -h / 2, width: w, height: h)
             let selected = options.editing && options.selection == .icon(icon.id)
-            FixtureDrawing.draw(icon.symbol, in: rect, ctx: ctx, color: selected ? style.accent : style.fixture,
-                                lineWidth: max(0.5, vp.scale * 0.012))
+            if icon.isShape {
+                drawShape(icon, in: rect, ctx: ctx, color: selected ? style.accent : style.wall, scale: vp.scale)
+            } else {
+                FixtureDrawing.draw(icon.symbol, in: rect, ctx: ctx, color: selected ? style.accent : style.fixture,
+                                    lineWidth: max(0.5, vp.scale * 0.012))
+            }
             if selected {
                 ctx.setStrokeColor(style.accent.cgColor)
                 ctx.setLineWidth(1)
@@ -402,19 +415,79 @@ enum PlanRenderer {
             // A built-in's name, along its long side and never upside down, only when it fits.
             if options.showText, let word = FixtureSymbols.builtInLabel(icon.symbol) {
                 let long = max(w, h), short = min(w, h)
-                let size = min(short * 0.42, 0.17 * vp.scale)
-                if size >= 3.5 {
-                    let font = style.sizeFont(size)
-                    let width = NSAttributedString(string: word, attributes: [.font: font]).size().width
-                    if width <= long * 0.92 {
-                        var angle = CGFloat(icon.rotation) + (w >= h ? 0 : .pi / 2)
-                        while angle > .pi / 2 { angle -= .pi }
-                        while angle <= -.pi / 2 { angle += .pi }
-                        drawLines([(word, font, selected ? style.accent : style.fixture)], centeredAt: c, rotation: angle)
+                // The angle the box's long side makes with the page.
+                var along = CGFloat(icon.rotation) + (w >= h ? 0 : .pi / 2)
+                while along > .pi / 2 { along -= .pi }
+                while along <= -.pi / 2 { along += .pi }
+                let colour = selected ? style.accent : style.fixture
+                func width(_ size: CGFloat) -> CGFloat {
+                    NSAttributedString(string: word, attributes: [.font: style.sizeFont(size)]).size().width
+                }
+                let lying = abs(along) < .pi / 4   // the long side runs across the page
+                if let turn = icon.nameTurn {
+                    // Set by hand: as large as fits the box's long side.
+                    var size = min(short * 0.42, 0.17 * vp.scale)
+                    while size > 4, width(size) > long * 0.92 { size -= 0.5 }
+                    drawLines([(word, style.sizeFont(size), colour)], centeredAt: c, rotation: CGFloat(turn))
+                } else if lying {
+                    let size = min(short * 0.42, 0.17 * vp.scale)
+                    if size >= 3.5, width(size) <= long * 0.92 {
+                        drawLines([(word, style.sizeFont(size), colour)], centeredAt: c, rotation: along)
+                    }
+                } else {
+                    // A tall, narrow box: the name stays upright and shrinks to fit across it. Only when
+                    // it can't be read at that size does it run up the box instead.
+                    var size = min(short * 0.6, 0.17 * vp.scale)
+                    while size > 5, width(size) > short * 0.94 { size -= 0.5 }
+                    if width(size) <= short * 0.94 {
+                        drawLines([(word, style.sizeFont(size), colour)], centeredAt: c, rotation: 0)
+                    } else {
+                        let tall = min(short * 0.42, 0.17 * vp.scale)
+                        if tall >= 3.5, width(tall) <= long * 0.92 {
+                            drawLines([(word, style.sizeFont(tall), colour)], centeredAt: c, rotation: along)
+                        }
                     }
                 }
             }
         }
+    }
+
+    /// A hand-drawn rectangle, ellipse or line, in the box `r` (already turned to the shape's angle).
+    static func drawShape(_ icon: PlacedIcon, in r: CGRect, ctx: CGContext, color: UIColor, scale: CGFloat) {
+        ctx.saveGState()
+        let path = CGMutablePath()
+        switch icon.symbol {
+        case "shape.ellipse": path.addEllipse(in: r)
+        case "shape.line":
+            path.move(to: CGPoint(x: r.minX, y: r.midY))
+            path.addLine(to: CGPoint(x: r.maxX, y: r.midY))
+        default: path.addRect(r)
+        }
+        if icon.symbol != "shape.line" {
+            let fill: UIColor?
+            switch icon.fill ?? "none" {
+            case "white": fill = .white
+            case "light": fill = UIColor(white: 0.88, alpha: 1)
+            case "dark": fill = UIColor(white: 0.35, alpha: 1)
+            default: fill = nil
+            }
+            if let fill {
+                ctx.addPath(path)
+                ctx.setFillColor(fill.cgColor)
+                ctx.fillPath()
+            }
+        }
+        ctx.addPath(path)
+        ctx.setStrokeColor(color.cgColor)
+        switch icon.outline ?? "thin" {
+        case "thick": ctx.setLineWidth(max(2, scale * 0.06))
+        case "dashed":
+            ctx.setLineWidth(max(0.8, scale * 0.015))
+            ctx.setLineDash(phase: 0, lengths: [5, 4])
+        default: ctx.setLineWidth(max(0.8, scale * 0.015))
+        }
+        ctx.strokePath()
+        ctx.restoreGState()
     }
 
     static func drawTextLabels(_ floor: Floor, ctx: CGContext, vp: PlanViewport, style: PlanStyle, options: PlanDrawOptions) {

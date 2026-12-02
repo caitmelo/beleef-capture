@@ -158,6 +158,7 @@ enum PlanScene {
 
         // Fixtures and furniture.
         for icon in floor.icons {
+            if icon.isShape || icon.symbol == "skylight" { continue }
             guard icon.isShown(fixtures: options.showFixtures, furniture: options.showFurniture) else { continue }
             if let node = furnitureNode(icon, elevation: elevation) { root.addChildNode(node) }
         }
