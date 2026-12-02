@@ -49,9 +49,12 @@ enum SheetRenderer {
         return r
     }
 
-    static func internalSizeAttributes(_ ink: UIColor) -> [NSAttributedString.Key: Any] {
-        [.font: UIFont.systemFont(ofSize: 18, weight: .bold), .foregroundColor: ink]
+    static func internalSizeAttributes(_ ink: UIColor, family: String? = nil) -> [NSAttributedString.Key: Any] {
+        [.font: FontLibrary.font(family: family, weight: .bold, size: 18), .foregroundColor: ink]
     }
+
+    /// The typeface of the brand template this plan is drawn in, if any.
+    static func family(_ p: Project) -> String? { p.brandTemplate(for: p.template)?.fontFamily }
 
     /// Everything stacked in the bottom right corner, from the bottom up: the internal size, the land
     /// size, then the areas table. Each sits clear above the one below, so none can overlap.
@@ -82,13 +85,13 @@ enum SheetRenderer {
         var y = pageSize.height - disclaimerHeight(p) - 12
         var stack = SizeStack()
         if p.showInternalSize {
-            let size = NSAttributedString(string: p.internalSizeText, attributes: internalSizeAttributes(.black)).size()
+            let size = NSAttributedString(string: p.internalSizeText, attributes: internalSizeAttributes(.black, family: family(p))).size()
             y -= size.height
             stack.internalSize = CGRect(x: right - size.width, y: y, width: size.width, height: size.height)
             y -= 4
         }
         if p.showLandSize, let text = p.landSizeText {
-            let size = NSAttributedString(string: text, attributes: internalSizeAttributes(.black)).size()
+            let size = NSAttributedString(string: text, attributes: internalSizeAttributes(.black, family: family(p))).size()
             y -= size.height
             stack.landSize = CGRect(x: right - size.width, y: y, width: size.width, height: size.height)
             y -= 4
@@ -183,25 +186,59 @@ enum SheetRenderer {
         let B = H - strip
         let accent = UIColor(hex: p.accentHex) ?? .systemTeal
         let mono = input.template == .mono
-        let style = PlanStyle.make(input.template, accent: accent)
+        // A brand template lays its own look over the standard one. Nil draws exactly as before.
+        let tpl = p.brandTemplate(for: input.template)
+        let style = PlanStyle.make(input.template, accent: accent, overrides: tpl)
+        let family = tpl?.fontFamily
         let ink = UIColor(white: 0.12, alpha: 1)
+        // The black and white plan puts the address along the bottom; a template can choose either.
+        let addressSpot: String? = tpl?.addressPlacement
+        let addressBottom = addressSpot == nil ? mono : addressSpot == "bottom"
+        let addressHex: String? = tpl?.addressHex
+        let addressInk = addressHex.flatMap { UIColor(hex: $0) } ?? ink
+        let addressScale = CGFloat(min(max(tpl?.addressScale ?? 1, 0.6), 1.6))
+        let addressCaps = tpl?.addressUppercase ?? false
         UIGraphicsPushContext(ctx)
         defer { UIGraphicsPopContext() }
 
-        ctx.setFillColor(UIColor.white.cgColor)
+        ctx.setFillColor(style.paper.cgColor)
         ctx.fill(CGRect(origin: .zero, size: pageSize))
 
-        // Header. The black and white plan puts the address along the bottom instead.
-        if !mono {
-            let line1 = p.addressLine1.isEmpty ? "Floor plan" : p.addressLine1 + (p.addressLine2.isEmpty ? "" : ",")
+        let logoBox: CGRect? = input.logo.map { logoRect($0, input.logoPlacement, for: p) }
+        // Header.
+        if !addressBottom {
+            var line1 = p.addressLine1.isEmpty ? "Floor plan" : p.addressLine1 + (p.addressLine2.isEmpty ? "" : ",")
+            var line2 = p.addressLine2
+            if addressCaps {
+                line1 = line1.uppercased()
+                line2 = line2.uppercased()
+            }
             // About 20% smaller than before, so it sits well clear of the plan.
-            text(line1, at: CGPoint(x: m, y: 40), font: .systemFont(ofSize: 24, weight: .regular), color: ink)
-            if !p.addressLine2.isEmpty {
-                text(p.addressLine2, at: CGPoint(x: m, y: 69), font: .systemFont(ofSize: 24, weight: .bold), color: accent)
+            let font1 = FontLibrary.font(family: family, weight: .regular, size: 24 * addressScale)
+            let font2 = FontLibrary.font(family: family, weight: .bold, size: 24 * addressScale)
+            let w1 = NSAttributedString(string: line1, attributes: [.font: font1]).size().width
+            let w2 = line2.isEmpty ? 0 : NSAttributedString(string: line2, attributes: [.font: font2]).size().width
+            let blockW = max(w1, w2)
+            // Left unless the template says otherwise and that spot is clear of the logo or agency name.
+            var x1 = m, x2 = m
+            let wantedAlign: String? = tpl?.addressAlign
+            if let align = wantedAlign, align != "left" {
+                let left = align == "center" ? (W - blockW) / 2 : W - m - blockW
+                let block = CGRect(x: left, y: 36, width: blockW, height: 70 * addressScale)
+                let taken: CGRect? = logoBox ?? (p.agencyName.isEmpty ? nil : CGRect(x: W - m - 340, y: 30, width: 340, height: 80))
+                if taken.map({ !$0.insetBy(dx: -12, dy: -8).intersects(block) }) ?? true {
+                    x1 = align == "center" ? (W - w1) / 2 : W - m - w1
+                    x2 = align == "center" ? (W - w2) / 2 : W - m - w2
+                }
+            }
+            text(line1, at: CGPoint(x: x1, y: 40), font: font1, color: addressInk)
+            if !line2.isEmpty {
+                text(line2, at: CGPoint(x: x2, y: 40 + 29 * addressScale), font: font2,
+                     color: addressHex == nil ? accent : addressInk)
             }
         }
-        if let logo = input.logo {
-            logo.draw(in: logoRect(logo, input.logoPlacement, for: p))
+        if let logo = input.logo, let box = logoBox {
+            logo.draw(in: box)
         } else if !p.agencyName.isEmpty {
             wordmark(p.agencyName, rightEdge: W - m, top: 40, mono: mono, ctx: ctx)
         }
@@ -210,7 +247,7 @@ enum SheetRenderer {
         // The site is a drawing made from the photo. The photo itself never goes on the sheet.
         let showSite = input.includeSite && p.site.source != .none
         // The address ends near y 98 (two 29 pt lines from 40). The plan starts two line heights below.
-        let top: CGFloat = mono ? 56 : 160
+        let top: CGFloat = addressBottom ? 56 : 160
         let footer = footerHeight(p)
         let north = northRect(p)
         let contentH = B - top - footer
@@ -236,26 +273,27 @@ enum SheetRenderer {
         if showSite { drawSite(p, template: input.template, in: siteRect, ctx: ctx) }
 
         // Footer: address (black and white plan), internal size, scale, north, disclaimer.
-        if mono, !p.addressLine1.isEmpty {
-            let address = [p.addressLine1, p.addressLine2].filter { !$0.isEmpty }.joined(separator: ", ")
+        if addressBottom, !p.addressLine1.isEmpty {
+            var address = [p.addressLine1, p.addressLine2].filter { !$0.isEmpty }.joined(separator: ", ")
+            if addressCaps { address = address.uppercased() }
             // Moves right of the north symbol when that sits bottom left.
             let addressX = (p.northSide == .left && north != nil) ? m + 2 * northRadius + 16 : m
-            text(address, at: CGPoint(x: addressX, y: B - 44), font: .systemFont(ofSize: 21, weight: .regular), color: ink)
+            text(address, at: CGPoint(x: addressX, y: B - 44), font: FontLibrary.font(family: family, weight: .regular, size: 21 * min(addressScale, 1.2)), color: addressInk)
         }
         let stack = sizeStack(p)
         if let r = stack.internalSize {
             // Bottom right, always worded the same: "Internal Size : 112 m² (approx.)".
-            NSAttributedString(string: p.internalSizeText, attributes: internalSizeAttributes(ink)).draw(at: r.origin)
+            NSAttributedString(string: p.internalSizeText, attributes: internalSizeAttributes(ink, family: family)).draw(at: r.origin)
         }
         if let r = stack.landSize, let landText = p.landSizeText {
             // Same lettering, directly above.
-            NSAttributedString(string: landText, attributes: internalSizeAttributes(ink)).draw(at: r.origin)
+            NSAttributedString(string: landText, attributes: internalSizeAttributes(ink, family: family)).draw(at: r.origin)
         }
         if let r = stack.table { drawAreaTable(p.areaRows, in: r, ink: ink, ctx: ctx) }
         // On the black and white plan the address runs along the bottom, so the scale bar sits above it.
         // It stays left of whatever is stacked in the bottom right corner.
         let barX = max(m, min(W * 0.4, (stack.bounds?.minX ?? W) - 200))
-        if drawnScale > 0 { scaleBar(pointsPerMetre: drawnScale, at: CGPoint(x: barX, y: mono ? B - 76 : B - 48), ink: ink, ctx: ctx) }
+        if drawnScale > 0 { scaleBar(pointsPerMetre: drawnScale, at: CGPoint(x: barX, y: addressBottom ? B - 76 : B - 48), ink: ink, ctx: ctx) }
         if let up = p.planUpBearing, let north {
             // A bottom corner only, in space the plan and site blocks leave clear.
             northArrow(at: CGPoint(x: north.midX, y: north.midY), bearingOfPageUp: up, style: p.northStyle,
@@ -269,7 +307,7 @@ enum SheetRenderer {
             ctx.addLine(to: CGPoint(x: W - m, y: H - strip))
             ctx.strokePath()
             let disclaimer = NSAttributedString(string: p.disclaimer, attributes: [
-                .font: UIFont.systemFont(ofSize: 10.5, weight: .regular), .foregroundColor: UIColor(white: 0.25, alpha: 1),
+                .font: FontLibrary.font(family: family, weight: .regular, size: 10.5), .foregroundColor: UIColor(white: 0.25, alpha: 1),
             ])
             disclaimer.draw(with: CGRect(x: m, y: H - strip + 6, width: W - 2 * m, height: strip - 12),
                             options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], context: nil)
@@ -295,7 +333,7 @@ enum SheetRenderer {
         let usedW = CGFloat(totalW) * scale + gap * CGFloat(boxes.count - 1)
         var x = rect.minX + (rect.width - usedW) / 2
         // Same lettering in every 2D template.
-        let captionFont = UIFont.systemFont(ofSize: 13, weight: .medium)
+        let captionFont = FontLibrary.font(family: style.fontFamily, weight: .medium, size: 13)
         for (floor, lo, hi) in boxes {
             let w = CGFloat(hi.x - lo.x + 1) * scale
             let h = CGFloat(hi.y - lo.y) * scale

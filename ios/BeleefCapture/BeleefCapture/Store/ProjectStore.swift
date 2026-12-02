@@ -106,6 +106,8 @@ final class ProjectStore: ObservableObject {
         var b = brand
         // Whether it has a logo is decided by `setBrandLogo`, not by the caller's copy.
         b.hasLogo = FileManager.default.fileExists(atPath: Self.brandLogoURL(b.id).path)
+        // Templates are changed only by `setTemplate`, so an older copy of the brand can't wipe them.
+        if let i = brands.firstIndex(where: { $0.id == b.id }) { b.templates = brands[i].templates }
         if let i = brands.firstIndex(where: { $0.id == b.id }) { brands[i] = b } else { brands.append(b) }
         if defaultBrandID == nil { defaultBrandID = b.id }
         persistBrands()
@@ -123,6 +125,31 @@ final class ProjectStore: ObservableObject {
         brands[i].hasLogo = FileManager.default.fileExists(atPath: url.path)
         persistBrands()
         if id == defaultBrand?.id { useAsCurrent(brands[i]) }
+    }
+
+    // MARK: Plan styles (templates)
+
+    /// True once any brand has a look matched for any plan style.
+    var hasAnyTemplate: Bool { brands.contains { $0.hasTemplate } }
+
+    /// The brand a plan is drawn in: the one it was dressed in, otherwise the default.
+    func brand(for project: Project) -> Brand? {
+        if let id = project.brandID, let b = brands.first(where: { $0.id == id }) { return b }
+        return defaultBrand
+    }
+
+    /// Saves (or, with nil, removes) a brand's look for one plan style.
+    func setTemplate(_ template: BrandTemplate?, for style: PlanTemplate, brand id: UUID) {
+        guard let i = brands.firstIndex(where: { $0.id == id }) else { return }
+        brands[i].setTemplate(template, for: style)
+        persistBrands()
+    }
+
+    /// Gives a plan its brand's templates, so it draws in the brand's look. Returns true if anything changed.
+    @discardableResult
+    func dress(_ project: inout Project) -> Bool {
+        guard let b = brand(for: project) else { return false }
+        return project.adopt(templates: b.templates, currentLogo: project.logo ?? logoPlacement)
     }
 
     func addBrand() -> Brand {
@@ -171,6 +198,8 @@ final class ProjectStore: ObservableObject {
         project.accentHex = b.accentHex
         project.disclaimer = b.disclaimer
         project.logo = b.logoPlacement
+        project.styleOverrides = nil
+        project.adopt(templates: b.templates, currentLogo: b.logoPlacement)
         // A logo kept with this home alone would hide the brand's.
         setHomeLogo(nil, for: project.id)
     }
@@ -434,6 +463,8 @@ final class ProjectStore: ObservableObject {
         )
         project.showDisclaimer = defaultShowDisclaimer
         applyRememberedChoices(to: &project)
+        // A matched plan style wins over remembered choices: the sheet comes out in the brand's look.
+        dress(&project)
         project.filmingConsent = consent
         project.createdAt = Date()
         try? scanJSON.write(to: Self.scanURL(project.id), options: .atomic)
@@ -455,6 +486,7 @@ final class ProjectStore: ObservableObject {
             disclaimer: defaultDisclaimer
         )
         project.showDisclaimer = defaultShowDisclaimer
+        dress(&project)
         save(project)
         return project
     }

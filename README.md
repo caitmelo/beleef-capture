@@ -140,6 +140,16 @@ cd ios && swift test
 - **More formats.** Export shares PDF as before, plus PNG and JPEG at Web (2000 px), A3 print or A4 print (300 dpi), an SVG of the walls and lettering only, and "Share all".
 - **Report a problem with this scan.** In a home's menu: shares `summary.txt`, `scan.json` and `project.json`. The video is only added if "Include video" is switched on.
 
+### Plan styles matched to a reference plan
+
+Each brand can carry its own look for 2D colour, 2D black & white and 3D (`BrandTemplate`, saved in `Brand.templates` and copied into each home as `Project.styleOverrides`, so every value is optional and older homes and brands load unchanged).
+
+- **Where.** Before the first scan the app asks once: "Upload my plan style" or "Use the standard style". Afterwards it is under Settings → Branding → Change style, and in each brand's editor.
+- **Matching.** Pick a photo, image file or PDF (first page). The image goes to Claude with the built-in key and comes back as JSON; `TemplateParser` (Core, tested) clamps every number and drops anything odd. Without the key the same fields are set by hand. A review screen shows the reference, the sample home drawn in the style, and the fields.
+- **What is honoured.** Wall colour and thickness, page and room fills, line and label colours, capitals, weight, size, the size-line format, font, orientation, north style and corner, logo position and size, address top or bottom with alignment, capitals, colour and size, internal size, disclaimer; for 3D wall height, wall colour, a flat floor colour and camera pitch. The boxes Claude reports for the plan, size line, disclaimer and site plan are stored but the sheet keeps its own no-overlap layout for those.
+- **Fonts.** `FontLibrary` uses a family iOS already has, otherwise fetches it from Google Fonts (`fonts.googleapis.com/css2` with a plain User-Agent, files from `fonts.gstatic.com` only) into Application Support/Fonts and registers it at launch. If it isn't there: upload a .ttf/.otf (with a licence tick) or use the closest free match. Any failure falls back to the system font.
+- **Export.** A home in a brand with a template is drawn in it automatically; Export shows "Template: <brand>" with a switch to turn it off for that home.
+
 ## Inspections
 
 The app's second tab. A rental agent films the home for an ingoing or outgoing inspection, and the NSW condition report (Residential Tenancies Regulation 2019, Schedule 2) is laid out ready to check, sign and export.

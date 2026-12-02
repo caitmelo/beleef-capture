@@ -151,7 +151,10 @@ struct ExportScreen: View {
                     .disabled(working)
 
                     formatsCard
-                    brandCard
+                    Group {
+                        brandCard
+                        templateCard
+                    }
 
                     card("Orientation") {
                         Picker("Orientation", selection: Binding(get: { model.project.orientation }, set: { o in
@@ -312,11 +315,21 @@ struct ExportScreen: View {
                 disclaimerText = model.project.disclaimer
                 if let typed = model.project.landSize, typed > 0 { landText = String(Int(typed.rounded())) }
                 model.store.refreshDefaultBrand()
+                syncTemplate()
                 render()
                 drawSiteIfNeeded()
             }
             .onChange(of: template) { _, t in
-                if model.project.template != t { model.editProject { $0.template = t } }
+                if model.project.template != t {
+                    let current = model.project.logo ?? model.store.logoPlacement
+                    model.editProject { p in
+                        p.template = t
+                        // Each style has its own layout in the brand's template.
+                        p.applyTemplateLayout(currentLogo: current)
+                    }
+                    placement = model.project.logo ?? model.store.logoPlacement
+                    disclaimerText = model.project.disclaimer
+                }
                 render()
             }
             .onChange(of: includeSite) { _, _ in render() }
@@ -397,6 +410,56 @@ struct ExportScreen: View {
                     .font(.caption).foregroundStyle(Theme.muted)
             }
         }
+    }
+
+    /// The brand whose look this plan is drawn in, when it has one for the chosen style.
+    private var templateBrand: Brand? {
+        guard let b = model.store.brand(for: model.project), b.template(for: template) != nil else { return nil }
+        return b
+    }
+
+    @ViewBuilder private var templateCard: some View {
+        if let brand = templateBrand {
+            card("Template") {
+                Toggle("Template: \(brand.title)", isOn: Binding(get: { model.project.templateOff != true }, set: { on in
+                    let store = model.store
+                    model.editProject { p in
+                        if on {
+                            p.templateOff = nil
+                            store.dress(&p)
+                        } else {
+                            p.templateOff = true
+                            p.styleOverrides = nil
+                        }
+                    }
+                    placement = model.project.logo ?? model.store.logoPlacement
+                    disclaimerText = model.project.disclaimer
+                    render()
+                }))
+                .tint(Theme.ink)
+                Text("Colours, lettering and layout come from the plan style saved with this brand. Switch it off to use the standard style for this home.")
+                    .font(.caption).foregroundStyle(Theme.muted)
+            }
+        }
+    }
+
+    /// Picks up the brand's plan style if it has changed since this home was last drawn.
+    private func syncTemplate() {
+        var copy = model.project
+        guard model.store.dress(&copy) else { return }
+        let dressed = copy
+        model.editProject { p in
+            p.styleOverrides = dressed.styleOverrides
+            p.orientation = dressed.orientation
+            p.northStyle = dressed.northStyle
+            p.northSide = dressed.northSide
+            p.showInternalSize = dressed.showInternalSize
+            p.disclaimer = dressed.disclaimer
+            p.showDisclaimer = dressed.showDisclaimer
+            p.logo = dressed.logo
+        }
+        placement = model.project.logo ?? model.store.logoPlacement
+        disclaimerText = model.project.disclaimer
     }
 
     private var landCard: some View {
@@ -502,6 +565,12 @@ struct ExportScreen: View {
             p.accentHex = dressed.accentHex
             p.disclaimer = dressed.disclaimer
             p.logo = dressed.logo
+            p.styleOverrides = dressed.styleOverrides
+            p.orientation = dressed.orientation
+            p.northStyle = dressed.northStyle
+            p.northSide = dressed.northSide
+            p.showInternalSize = dressed.showInternalSize
+            p.showDisclaimer = dressed.showDisclaimer
         }
         homeLogo = nil
         saveLogoForFuture = true

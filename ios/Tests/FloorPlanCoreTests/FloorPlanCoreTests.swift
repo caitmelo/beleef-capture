@@ -1037,4 +1037,123 @@ final class CommandParserTests: XCTestCase {
         project.floors = []
         XCTAssertTrue(project.areaRows.isEmpty)
     }
+
+    // MARK: Brand templates
+
+    func testTemplateParserReadsAndClamps() {
+        let reply = """
+        Here you go:
+        ```json
+        {"wall": "#1a1a1a", "wallThickness": 9, "background": "fff", "roomFill": "not a colour",
+         "fills": {"wet": "#CCE8EB", "attic": "#000000"}, "uppercase": true, "labelWeight": "Bold",
+         "labelSize": 1, "sizeFormat": "eachUnit", "font": "Montserrat", "similarFonts": ["Poppins", "", "Inter", "Lato", "Roboto"],
+         "orientation": "portrait", "northStyle": "circle", "northSide": "right", "logoCorner": "topLeft",
+         "addressPlacement": "bottom", "addressAlign": "center", "internalSize": false,
+         "disclaimer": "short",
+         "layout": {"logo": [0.05, 0.04, 0.2, 0.08], "plan": [0.1, 0.2, 2, 0.5], "site": "right"},
+         "wallHeight": 12, "cameraPitch": 10}
+        ```
+        """
+        let t = TemplateParser.parse(reply)!
+        XCTAssertEqual(t.wallHex, "#1A1A1A")
+        XCTAssertEqual(t.wallScale, 2)                 // clamped
+        XCTAssertEqual(t.paperHex, "#FFFFFF")          // short form widened
+        XCTAssertNil(t.fillHex)                        // bad colour dropped
+        XCTAssertEqual(t.fills, ["wet": "#CCE8EB"])    // unknown group dropped
+        XCTAssertEqual(t.uppercase, true)
+        XCTAssertEqual(t.labelWeight, "bold")
+        XCTAssertEqual(t.labelScale, 1)                // a plain 1 is a number, not a yes
+        XCTAssertEqual(t.sizeFormat, .eachUnit)
+        XCTAssertEqual(t.fontFamily, "Montserrat")
+        XCTAssertEqual(t.similarFonts, ["Poppins", "Inter", "Lato"])
+        XCTAssertEqual(t.orientation, .portrait)
+        XCTAssertEqual(t.northStyle, .circle)
+        XCTAssertEqual(t.northSide, .right)
+        XCTAssertEqual(t.logoCorner, .topLeft)
+        XCTAssertEqual(t.addressPlacement, "bottom")
+        XCTAssertEqual(t.addressAlign, "center")
+        XCTAssertEqual(t.showInternalSize, false)
+        XCTAssertNil(t.disclaimer)                     // too short to be a real disclaimer
+        XCTAssertEqual(t.layout?.keys.sorted(), ["logo"]) // the plan box ran off the page
+        XCTAssertEqual(t.logoX ?? 0, 0.15, accuracy: 1e-9)
+        XCTAssertEqual(t.logoWidth ?? 0, 0.2, accuracy: 1e-9)
+        XCTAssertEqual(t.wallHeight, 3)
+        XCTAssertEqual(t.cameraPitch, 25)
+        XCTAssertNil(TemplateParser.parse("I can't tell."))
+        XCTAssertNil(TemplateParser.parse("{}"))
+    }
+
+    func testTemplateFillsAndSizeText() {
+        var t = BrandTemplate()
+        t.fillHex = "#FAFAFA"
+        t.fills = ["wet": "#CCE8EB"]
+        XCTAssertEqual(t.fill(for: .bathroom), "#CCE8EB")
+        XCTAssertEqual(t.fill(for: .living), "#FAFAFA")
+        XCTAssertNil(t.fill(for: .deck))               // outdoor areas keep their own tint unless given one
+        XCTAssertEqual(TemplateText.size(4.4, 3.5, format: .plain), "4.4 x 3.5m")
+        XCTAssertEqual(TemplateText.size(4.0, 3.5, format: .eachUnit), "4m x 3.5m")
+        XCTAssertEqual(TemplateText.size(4.4, 3.5, format: .noUnit), "4.4 x 3.5")
+    }
+
+    func testGoogleFontsAddressAndStylesheet() {
+        XCTAssertEqual(GoogleFonts.cssURL(family: " Open  Sans ")?.absoluteString,
+                       "https://fonts.googleapis.com/css2?family=Open+Sans:wght@400;600;700&display=swap")
+        XCTAssertNil(GoogleFonts.cssURL(family: "Bad&family=x"))
+        XCTAssertNil(GoogleFonts.cssURL(family: "  "))
+        let css = """
+        @font-face {
+          font-family: 'Open Sans';
+          font-weight: 400;
+          src: url(https://fonts.gstatic.com/s/opensans/v40/regular.ttf) format('truetype');
+        }
+        @font-face {
+          font-family: 'Open Sans';
+          font-weight: 700;
+          src: url('https://fonts.gstatic.com/s/opensans/v40/bold.ttf') format('truetype');
+        }
+        @font-face { font-weight: 600; src: url(https://example.com/evil.ttf); }
+        @font-face { font-weight: 600; src: url(https://fonts.gstatic.com/s/opensans/v40/semi.woff2); }
+        """
+        let files = GoogleFonts.fontFiles(inCSS: css)
+        XCTAssertEqual(files.map(\.weight), [400, 700])
+        XCTAssertEqual(files.last?.url.lastPathComponent, "bold.ttf")
+        XCTAssertEqual(GoogleFonts.folderName("Open Sans!"), "open-sans")
+    }
+
+    func testProjectAdoptsBrandTemplates() {
+        var t = BrandTemplate()
+        t.orientation = .portrait
+        t.northSide = .right
+        t.showInternalSize = false
+        t.logoCorner = .bottomLeft
+        t.disclaimer = "Plans are a guide only and should not be relied on."
+        var brand = Brand(name: "Sales")
+        XCTAssertFalse(brand.hasTemplate)
+        brand.setTemplate(t, for: .colour)
+        XCTAssertTrue(brand.hasTemplate)
+
+        var p = Project(addressLine1: "1 Test St")
+        let standard = LogoPlacement.corner(.topRight)
+        XCTAssertTrue(p.adopt(templates: brand.templates, currentLogo: standard))
+        XCTAssertEqual(p.orientation, .portrait)
+        XCTAssertEqual(p.northSide, .right)
+        XCTAssertFalse(p.showInternalSize)
+        XCTAssertEqual(p.logo, LogoPlacement.corner(.bottomLeft, width: standard.width))
+        XCTAssertTrue(p.showDisclaimer)
+        XCTAssertNotNil(p.brandTemplate(for: .colour))
+        XCTAssertNil(p.brandTemplate(for: .mono))
+        // The same templates again change nothing, so a home's own later choices are kept.
+        p.orientation = .landscape
+        XCTAssertFalse(p.adopt(templates: brand.templates, currentLogo: standard))
+        XCTAssertEqual(p.orientation, .landscape)
+        // Switched off for this home: drawn the standard way and left alone.
+        p.templateOff = true
+        XCTAssertNil(p.brandTemplate(for: .colour))
+        XCTAssertFalse(p.adopt(templates: nil, currentLogo: standard))
+        // Homes saved with a template load it back; removing the last template clears the brand.
+        let data = try! JSONEncoder().encode(p)
+        XCTAssertEqual(try! JSONDecoder().decode(Project.self, from: data).styleOverrides, p.styleOverrides)
+        brand.setTemplate(nil, for: .colour)
+        XCTAssertNil(brand.templates)
+    }
 }

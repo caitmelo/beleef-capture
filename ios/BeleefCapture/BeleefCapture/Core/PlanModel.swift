@@ -620,6 +620,11 @@ public struct Project: Codable, Hashable, Identifiable, Sendable {
     public var areaTableShown: Bool?
     /// The saved brand this plan was last dressed in.
     public var brandID: UUID?
+    /// The brand's look for each plan style (keyed by the style's raw value), copied here so the plan
+    /// draws the same wherever it is opened. Optional so homes saved before this existed still load.
+    public var styleOverrides: [String: BrandTemplate]?
+    /// True when the brand's template is switched off for this home.
+    public var templateOff: Bool?
 
     public var showLandSize: Bool {
         get { landSizeShown ?? false }
@@ -664,7 +669,7 @@ public struct Project: Codable, Hashable, Identifiable, Sendable {
         case id, addressLine1, addressLine2, createdAt, updatedAt, floors, site, planUpBearing, template
         case agencyName, accentHex, disclaimer, calibrationScale, showFixtures, showFurniture, logo, showInternalSize
         case orientation, northStyle, northSide, showDisclaimer, sample, filmingConsent
-        case landSizeShown, landSize, areaTableShown, brandID
+        case landSizeShown, landSize, areaTableShown, brandID, styleOverrides, templateOff
     }
 
     /// Reads homes saved by earlier versions, which lack the newer settings.
@@ -697,6 +702,8 @@ public struct Project: Codable, Hashable, Identifiable, Sendable {
         landSize = try c.decodeIfPresent(Double.self, forKey: .landSize)
         areaTableShown = try c.decodeIfPresent(Bool.self, forKey: .areaTableShown)
         brandID = try c.decodeIfPresent(UUID.self, forKey: .brandID)
+        styleOverrides = try? c.decodeIfPresent([String: BrandTemplate].self, forKey: .styleOverrides)
+        templateOff = try c.decodeIfPresent(Bool.self, forKey: .templateOff)
     }
 
     /// The land's area: what the user typed, otherwise the area inside the lot boundary.

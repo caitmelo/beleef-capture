@@ -12,9 +12,63 @@ struct PlanStyle {
     var uppercaseLabels: Bool
     /// Room names are this much bigger than the base size. 1 for both 2D templates, so they match.
     var labelScale: CGFloat = 1
+    /// How room sizes are written, and how heavy walls are drawn against the standard.
+    var sizeFormat: SizeFormat = .plain
+    var wallScale: CGFloat = 1
+    /// The brand's typeface, when it has one. Nil is the system font.
+    var fontFamily: String?
     var labelFont: (CGFloat) -> UIFont
     var sizeFont: (CGFloat) -> UIFont
     var fill: (RoomKind) -> UIColor?
+
+    /// The standard look for a style, with a brand's template laid over it when there is one.
+    static func make(_ template: PlanTemplate, accent: UIColor, overrides: BrandTemplate?) -> PlanStyle {
+        var style = make(template, accent: accent)
+        guard let t = overrides else { return style }
+        if let hex = t.paperHex, let c = UIColor(hex: hex) { style.paper = c }
+        if let hex = t.wallHex, let c = UIColor(hex: hex) { style.wall = c }
+        if let hex = t.lineHex, let c = UIColor(hex: hex) {
+            style.thinLine = c
+            style.fixture = c
+        }
+        if let hex = t.labelHex, let c = UIColor(hex: hex) {
+            style.label = c
+            style.sizeText = c
+        }
+        if let u = t.uppercase { style.uppercaseLabels = u }
+        if let s = t.labelScale { style.labelScale = CGFloat(min(max(s, 0.6), 1.8)) }
+        if let f = t.sizeFormat { style.sizeFormat = f }
+        if let w = t.wallScale { style.wallScale = CGFloat(min(max(w, 0.5), 2)) }
+        let weight = PlanStyle.weight(t.labelWeight)
+        let family = t.fontFamily
+        style.fontFamily = family
+        if family != nil || t.labelWeight != nil {
+            style.labelFont = { size in
+                FontLibrary.font(family: family, weight: weight ?? .medium, size: size)
+            }
+            style.sizeFont = { size in
+                FontLibrary.font(family: family, weight: .regular, size: size)
+            }
+        }
+        if t.fillHex != nil || !(t.fills ?? [:]).isEmpty {
+            let standard = style.fill
+            style.fill = { kind in
+                if let hex = t.fill(for: kind), let c = UIColor(hex: hex) { return c }
+                return standard(kind)
+            }
+        }
+        return style
+    }
+
+    static func weight(_ name: String?) -> UIFont.Weight? {
+        switch name {
+        case "regular": return .regular
+        case "medium": return .medium
+        case "semibold": return .semibold
+        case "bold": return .bold
+        default: return nil
+        }
+    }
 
     static func make(_ template: PlanTemplate, accent: UIColor) -> PlanStyle {
         switch template {

@@ -10,6 +10,9 @@ public struct Brand: Codable, Hashable, Identifiable, Sendable {
     public var accentHex: String
     public var logoPlacement: LogoPlacement
     public var hasLogo: Bool
+    /// The brand's look for each plan style, keyed by the style's raw value ("colour", "mono", "iso3D").
+    /// Optional so brands saved before templates still load.
+    public var templates: [String: BrandTemplate]?
 
     public init(id: UUID = UUID(), name: String, agencyName: String = "", disclaimer: String = Project.defaultDisclaimer,
                 accentHex: String = "#14B3B8", logoPlacement: LogoPlacement = .corner(.topRight), hasLogo: Bool = false) {
@@ -21,6 +24,16 @@ public struct Brand: Codable, Hashable, Identifiable, Sendable {
         self.logoPlacement = logoPlacement
         self.hasLogo = hasLogo
     }
+
+    public func template(for style: PlanTemplate) -> BrandTemplate? { templates?[style.rawValue] }
+
+    public mutating func setTemplate(_ t: BrandTemplate?, for style: PlanTemplate) {
+        var all = templates ?? [:]
+        if let t, !t.isEmpty { all[style.rawValue] = t } else { all[style.rawValue] = nil }
+        templates = all.isEmpty ? nil : all
+    }
+
+    public var hasTemplate: Bool { !(templates ?? [:]).isEmpty }
 
     /// Never blank in a list.
     public var title: String {

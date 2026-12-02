@@ -8,6 +8,17 @@ struct BrandsSection: View {
 
     var body: some View {
         Section {
+            if let main = store.defaultBrand {
+                NavigationLink {
+                    PlanStyleHub(brandID: main.id)
+                } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Change style")
+                        Text(main.hasTemplate ? "Plans are drawn in your own style" : "Plans are drawn in the standard style")
+                            .font(.footnote).foregroundStyle(Theme.muted)
+                    }
+                }
+            }
             ForEach(store.brands) { brand in
                 NavigationLink {
                     BrandEditor(brand: brand)
@@ -129,6 +140,20 @@ struct BrandEditor: View {
                 Text("A PNG with a transparent background looks best. Without a logo, the agency name is printed instead.")
             }
 
+            Section {
+                NavigationLink {
+                    PlanStyleHub(brandID: brand.id)
+                } label: {
+                    HStack {
+                        Text("Plan style")
+                        Spacer()
+                        Text(styleSummary).foregroundStyle(Theme.muted)
+                    }
+                }
+            } footer: {
+                Text("Match this brand's plans to a floor plan you already use: colours, lettering, font and layout.")
+            }
+
             Section("Agency") {
                 TextField("Agency name", text: $brand.agencyName)
                 ColorPicker("Accent colour", selection: $accent, supportsOpacity: false)
@@ -158,6 +183,14 @@ struct BrandEditor: View {
                 }
             }
         }
+    }
+
+    /// "Standard", or which styles have been matched.
+    private var styleSummary: String {
+        let current = store.brands.first { $0.id == brand.id }
+        let matched = PlanTemplate.allCases.filter { current?.template(for: $0) != nil }
+        if matched.isEmpty { return "Standard" }
+        return matched.count == PlanTemplate.allCases.count ? "Your style" : "Your style (\(matched.count) of 3)"
     }
 
     private func applyPickedLogo(_ item: PhotosPickerItem?) {

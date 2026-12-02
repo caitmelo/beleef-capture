@@ -133,7 +133,8 @@ final class EditorModel: ObservableObject {
     }
 
     var style: PlanStyle {
-        PlanStyle.make(project.template == .mono ? .mono : .colour, accent: UIColor(white: 0.55, alpha: 1))
+        PlanStyle.make(project.template == .mono ? .mono : .colour, accent: UIColor(white: 0.55, alpha: 1),
+                       overrides: project.brandTemplate(for: project.template == .mono ? .mono : .colour))
     }
 
     // MARK: Gaps

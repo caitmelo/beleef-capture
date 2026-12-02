@@ -195,7 +195,7 @@ enum PlanRenderer {
             guard len > 1e-4 else { continue }
             let d = (b - a) / len
             let n = d.perpendicular
-            let half = wall.thickness / 2
+            let half = wall.thickness / 2 * Double(style.wallScale)
 
             // Intervals along the wall that are solid.
             let gaps = floor.openings.filter { $0.wallID == wall.id }
@@ -214,7 +214,7 @@ enum PlanRenderer {
                 // A wall the app filled in: dashed until it is checked against the house.
                 ctx.saveGState()
                 ctx.setStrokeColor((selected ? style.accent : style.wall).cgColor)
-                ctx.setLineWidth(max(1.5, CGFloat(wall.thickness) * vp.scale * 0.6))
+                ctx.setLineWidth(max(1.5, CGFloat(wall.thickness) * style.wallScale * vp.scale * 0.6))
                 ctx.setLineDash(phase: 0, lengths: [7, 5])
                 for (s, e) in solid { line(ctx, vp, a + d * s, a + d * e) }
                 ctx.restoreGState()

@@ -201,7 +201,7 @@ extension PlanRenderer {
         let shortName = style.uppercaseLabels ? shortRaw.uppercased() : shortRaw
         let sizeText: String? = {
             guard options.showRoomSizes, room.showSize, let s = floor.size(of: room) else { return nil }
-            return PlanText.size(s.length, s.width)
+            return TemplateText.size(s.length, s.width, format: style.sizeFormat)
         }()
         var nameSize = fontSize(0.24 * style.labelScale, vp: vp, options: options)
         var sizeSize = fontSize(0.2 * style.labelScale, vp: vp, options: options)

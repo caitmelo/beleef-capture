@@ -49,7 +49,7 @@ enum SheetSVG {
         let B = H - SheetRenderer.disclaimerHeight(p)
         let mono = input.template == .mono
         let accent = UIColor(hex: p.accentHex) ?? UIColor.black
-        let style = PlanStyle.make(mono ? .mono : .colour, accent: accent)
+        let style = PlanStyle.make(mono ? .mono : .colour, accent: accent, overrides: p.brandTemplate(for: mono ? .mono : .colour))
         let ink = "#1F1F1F"
 
         var out: [String] = []

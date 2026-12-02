@@ -22,6 +22,9 @@ struct HomeView: View {
     @State private var consent: FilmingConsent?
     @State private var reporting: Project?
     @AppStorage("scanGuideSeen") private var guideSeen = false
+    /// The "Your plan style" screen, shown once before the first scan while no style has been matched.
+    @AppStorage("planStyleAsked") private var styleAsked = false
+    @State private var askStyle = false
 
     struct ReportRef: Identifiable {
         var id: UUID
@@ -126,6 +129,13 @@ struct HomeView: View {
             }
         }
         .sheet(item: $reporting) { project in ProblemReportSheet(project: project) }
+        // Asked once. Whatever is chosen, the scan carries on afterwards.
+        .sheet(isPresented: $askStyle, onDismiss: {
+            styleAsked = true
+            beforeFilming = true
+        }) {
+            PlanStyleDoor().environmentObject(store)
+        }
         .alert("This device can't scan", isPresented: $showNoLidar) {
             Button("Start a blank plan") {
                 let p = store.createBlank(addressLine1: "", addressLine2: "")
@@ -177,7 +187,11 @@ struct HomeView: View {
             Button("Start scanning") {
                 if Device.canScan {
                     consent = nil
-                    beforeFilming = true
+                    if !styleAsked && !store.hasAnyTemplate {
+                        askStyle = true
+                    } else {
+                        beforeFilming = true
+                    }
                 } else {
                     showNoLidar = true
                 }
@@ -289,8 +303,9 @@ struct PlanThumbnail: View {
         Canvas { context, size in
             guard let floor = project.floors.first, let b = floor.bounds else { return }
             let vp = PlanViewport.fit(min: b.min, max: b.max, in: CGRect(origin: .zero, size: size), margin: 8)
-            let style = PlanStyle.make(project.template == .mono ? .mono : .colour,
-                                       accent: UIColor(hex: project.accentHex) ?? .systemTeal)
+            let shown: PlanTemplate = project.template == .mono ? .mono : .colour
+            let style = PlanStyle.make(shown, accent: UIColor(hex: project.accentHex) ?? .systemTeal,
+                                       overrides: project.brandTemplate(for: shown))
             context.withCGContext { cg in
                 var options = PlanDrawOptions()
                 options.showText = false

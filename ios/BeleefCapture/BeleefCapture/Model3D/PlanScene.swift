@@ -21,6 +21,10 @@ enum PlanScene {
         /// Cut walls down to this height (the 3D listing look). Nil keeps each wall's real height,
         /// as the walk-through needs.
         var wallHeight: Double? = nil
+        /// The brand's 3D look: wall colour, one flat floor colour, and how steeply the view looks down.
+        var wallHex: String? = nil
+        var floorHex: String? = nil
+        var pitchDegrees: Double? = nil
 
         static func forProject(_ p: Project, template: PlanTemplate? = nil) -> Options {
             Options(template: template ?? p.template, showFixtures: p.showFixtures, showFurniture: p.showFurniture)
@@ -30,6 +34,12 @@ enum PlanScene {
         static func cutaway(_ p: Project) -> Options {
             var o = forProject(p, template: .iso3D)
             o.wallHeight = 2.2
+            if let t = p.brandTemplate(for: .iso3D) {
+                if let h = t.wallHeight { o.wallHeight = min(max(h, 0.3), 3) }
+                o.wallHex = t.wall3DHex
+                o.floorHex = t.floor3DHex
+                o.pitchDegrees = t.cameraPitch
+            }
             return o
         }
     }
@@ -54,7 +64,8 @@ enum PlanScene {
         let root = scene.rootNode
         var solids: [(Point2, Point2)] = []
 
-        let wallMat = material(UIColor(white: 0.97, alpha: 1))
+        let wallMat = material(options.wallHex.flatMap { UIColor(hex: $0) } ?? UIColor(white: 0.97, alpha: 1))
+        let flatFloor: UIColor? = options.floorHex.flatMap { UIColor(hex: $0) }
         let capMat = material(UIColor(white: 0.06, alpha: 1))
         let timber = material(UIColor(red: 0.66, green: 0.49, blue: 0.32, alpha: 1))
         let glass = material(UIColor(red: 0.72, green: 0.88, blue: 0.95, alpha: 0.45))
@@ -71,7 +82,11 @@ enum PlanScene {
             let shape = SCNShape(path: path, extrusionDepth: 0.02)
             let xs = poly.map(\.x), ys = poly.map(\.y)
             let size = CGSize(width: (xs.max()! - xs.min()!), height: (ys.max()! - ys.min()!))
-            shape.materials = [floorMaterial(room.kind, template: options.template, size: size)]
+            if let flat = flatFloor {
+                shape.materials = [material(flat)]
+            } else {
+                shape.materials = [floorMaterial(room.kind, template: options.template, size: size)]
+            }
             let node = SCNNode(geometry: shape)
             // So a tap on the floor can say which room it is.
             node.name = roomPrefix + room.id.uuidString
@@ -372,7 +387,7 @@ enum PlanScene {
 
     /// The 3D listing camera: orthographic, looking down at about 55°, turned by `yaw` around the home.
     /// The editor's 3D view and the exported 3D sheet both use it, so they match.
-    static func isoCamera(for built: Built, yaw: Float = defaultYaw) -> SCNNode {
+    static func isoCamera(for built: Built, yaw: Float = defaultYaw, pitchDegrees: Double? = nil) -> SCNNode {
         let camera = SCNCamera()
         camera.usesOrthographicProjection = true
         camera.orthographicScale = Double(built.radius) * 1.2
@@ -380,13 +395,14 @@ enum PlanScene {
         camera.zFar = 500
         let node = SCNNode()
         node.camera = camera
-        place(node, around: built, yaw: yaw)
+        place(node, around: built, yaw: yaw, pitchDegrees: pitchDegrees)
         return node
     }
 
     /// Moves a camera to look at the home from `yaw`, 55° down.
-    static func place(_ node: SCNNode, around built: Built, yaw: Float) {
-        let pitch: Float = 55 * .pi / 180
+    static func place(_ node: SCNNode, around built: Built, yaw: Float, pitchDegrees: Double? = nil) {
+        let degrees = Float(min(max(pitchDegrees ?? 55, 25), 85))
+        let pitch: Float = degrees * .pi / 180
         let dist = max(built.radius, 2) * 4
         let horizontal = dist * cos(pitch)
         node.position = SCNVector3(built.center.x + horizontal * sin(yaw),
@@ -400,7 +416,7 @@ enum PlanScene {
         let built = build(floor, options: options)
         let renderer = SCNRenderer(device: MTLCreateSystemDefaultDevice(), options: nil)
         renderer.scene = built.scene
-        let cam = isoCamera(for: built)
+        let cam = isoCamera(for: built, pitchDegrees: options.pitchDegrees)
         built.scene.rootNode.addChildNode(cam)
         renderer.pointOfView = cam
         return renderer.snapshot(atTime: 0, with: size, antialiasingMode: .multisampling4X)
