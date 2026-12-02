@@ -13,6 +13,12 @@ final class ScanVideoRecorder {
         var poses: [RoomLocator.Pose] = []
         var marks: [Double] = []
         var duration: Double = 0
+        /// The camera's full position and direction, ten times a second, so bubbles on the video can
+        /// follow what they were put on. Optional so videos recorded before this existed still load.
+        var cameras: [CameraSample]?
+        var intrinsics: CameraIntrinsics?
+        /// Height of each level's floor in the same coordinates, filled in when the scan is saved.
+        var floors: [Double]?
     }
 
     private let queue = DispatchQueue(label: "scan.video")
@@ -28,6 +34,7 @@ final class ScanVideoRecorder {
     private var offset: TimeInterval = 0
     private var videoTime: Double = 0
     private var lastPose: Double = -10
+    private var lastCamera: Double = -10
     private var sidecar = Sidecar()
     private var markRequested = false
 
@@ -164,6 +171,21 @@ final class ScanVideoRecorder {
             // Forward is the camera's −Z axis. Heading is clockwise from the scan's −Z, seen from above.
             let fx = -Double(m.columns.2.x), fz = -Double(m.columns.2.z)
             sidecar.poses.append(RoomLocator.Pose(time: t, x: Double(m.columns.3.x), y: Double(m.columns.3.z), heading: atan2(fx, -fz)))
+        }
+        if t - lastCamera >= 0.1 {
+            lastCamera = t
+            let m = frame.camera.transform
+            func v(_ c: SIMD4<Float>) -> Vec3 { Vec3(Double(c.x), Double(c.y), Double(c.z)) }
+            var cameras = sidecar.cameras ?? []
+            cameras.append(CameraSample(time: t, position: v(m.columns.3), right: v(m.columns.0), up: v(m.columns.1), back: v(m.columns.2)))
+            sidecar.cameras = cameras
+            if sidecar.intrinsics == nil {
+                let k = frame.camera.intrinsics
+                let size = frame.camera.imageResolution
+                sidecar.intrinsics = CameraIntrinsics(fx: Double(k.columns.0.x), fy: Double(k.columns.1.y),
+                                                      cx: Double(k.columns.2.x), cy: Double(k.columns.2.y),
+                                                      width: Double(size.width), height: Double(size.height))
+            }
         }
         if markRequested {
             markRequested = false

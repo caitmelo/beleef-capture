@@ -39,7 +39,8 @@ private struct EditorContent: View {
             Group {
                 if model.project.template == .iso3D {
                     // The 3D template is a real model you can turn, not a tilted drawing.
-                    Editor3DView(floor: model.floor, options: .cutaway(model.project))
+                    Editor3DView(floor: model.floor, options: .cutaway(model.project),
+                                 onRoomTap: { model.watchingRoom = RoomVideoTarget(roomID: $0) })
                 } else {
                     PlanCanvas(model: model)
                 }
@@ -127,6 +128,9 @@ private struct EditorContent: View {
                     }
                 }
             }
+        }
+        .fullScreenCover(item: $model.watchingRoom) { target in
+            RoomVideoScreen(project: model.project, floor: model.floor, roomID: target.roomID)
         }
         .confirmationDialog("Rebuild from the scan?", isPresented: $confirmRebuild, titleVisibility: .visible) {
             Button("Rebuild plan", role: .destructive) { model.rebuildFromScan() }

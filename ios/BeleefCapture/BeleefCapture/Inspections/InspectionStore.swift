@@ -5,6 +5,7 @@ import UIKit
 ///
 ///     Documents/Inspections/<id>/report.json    the condition report
 ///     Documents/Inspections/<id>/video.mov      the walk-through
+///     Documents/Inspections/<id>/track.json     where the camera was, when the video came from a scan
 ///     Documents/Inspections/<id>/photos/        stills from the video, and photos added later
 ///     Documents/Inspections/<id>/frames/        key frames kept for analysis
 @MainActor
@@ -64,6 +65,13 @@ final class InspectionStore: ObservableObject {
 
     nonisolated static func reportURL(_ id: UUID) -> URL { folder(id).appendingPathComponent("report.json") }
     nonisolated static func videoURL(_ id: UUID) -> URL { folder(id).appendingPathComponent("video.mov") }
+    /// Where the camera was through the video, when it came from a scan. Lets bubbles follow the picture.
+    nonisolated static func trackURL(_ id: UUID) -> URL { folder(id).appendingPathComponent("track.json") }
+
+    nonisolated static func track(_ id: UUID) -> WalkTrack? {
+        guard let data = try? Data(contentsOf: trackURL(id)) else { return nil }
+        return try? JSONDecoder().decode(WalkTrack.self, from: data)
+    }
     nonisolated static func photoURL(_ id: UUID, _ fileName: String) -> URL { subfolder(id, "photos").appendingPathComponent(fileName) }
     nonisolated static func frameURL(_ id: UUID, _ index: Int) -> URL { subfolder(id, "frames").appendingPathComponent("frame-\(index).jpg") }
     nonisolated static func signatureURL(_ id: UUID, _ fileName: String) -> URL { folder(id).appendingPathComponent(fileName) }

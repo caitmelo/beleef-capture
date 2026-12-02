@@ -1,0 +1,555 @@
+import AVFoundation
+import PencilKit
+import SwiftUI
+import UIKit
+
+// MARK: - Video player shared by the walk-through and the room videos
+
+/// Plays one video and publishes where it is up to.
+@MainActor
+final class WalkPlayer: ObservableObject {
+    let player = AVPlayer()
+    @Published var time = 0.0
+    @Published var duration = 1.0
+    @Published var playing = false
+    /// Width over height of the picture as shown.
+    @Published var aspect: CGFloat = 0.75
+    /// False until the video's real length has been read.
+    private var lengthKnown = false
+
+    private var observer: Any?
+    private var loaded: URL?
+
+    func load(_ url: URL) {
+        if observer == nil {
+            observer = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 30), queue: .main) { [weak self] t in
+                let seconds = t.seconds
+                Task { @MainActor [weak self] in self?.tick(seconds) }
+            }
+        }
+        guard loaded != url else { return }
+        loaded = url
+        let asset = AVURLAsset(url: url)
+        player.replaceCurrentItem(with: AVPlayerItem(asset: asset))
+        player.actionAtItemEnd = .pause
+        Task { [weak self] in
+            var shape: CGFloat?
+            if let track = try? await asset.loadTracks(withMediaType: .video).first,
+               let size = try? await track.load(.naturalSize),
+               let turn = try? await track.load(.preferredTransform) {
+                let box = CGRect(origin: .zero, size: size).applying(turn)
+                if box.height != 0 { shape = abs(box.width / box.height) }
+            }
+            let length = try? await asset.load(.duration)
+            guard let self else { return }
+            if let shape, shape > 0 { self.aspect = shape }
+            if let length, length.seconds.isFinite, length.seconds > 0 {
+                self.duration = length.seconds
+                self.lengthKnown = true
+            }
+        }
+    }
+
+    private func tick(_ seconds: Double) {
+        guard seconds.isFinite else { return }
+        time = seconds
+        let running = player.rate != 0
+        if playing != running { playing = running }
+    }
+
+    func seek(_ seconds: Double) {
+        let t = lengthKnown ? min(max(seconds, 0), duration) : max(seconds, 0)
+        time = t
+        player.seek(to: CMTime(seconds: t, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+    }
+
+    /// Starts again from the beginning when the video has run out, unless told not to.
+    func play(rewindAtEnd: Bool = true) {
+        if rewindAtEnd, lengthKnown, time >= duration - 0.1 { seek(0) }
+        player.play()
+        playing = true
+    }
+
+    func pause() {
+        player.pause()
+        playing = false
+    }
+
+    func toggle() {
+        if playing { pause() } else { play() }
+    }
+
+    /// Call when the screen goes away.
+    func close() {
+        player.pause()
+        playing = false
+        if let observer { player.removeTimeObserver(observer) }
+        observer = nil
+    }
+
+    static func clock(_ seconds: Double) -> String {
+        let s = Int(max(0, seconds).rounded(.down))
+        return String(format: "%d:%02d", s / 60, s % 60)
+    }
+}
+
+final class PlayerLayerView: UIView {
+    override class var layerClass: AnyClass { AVPlayerLayer.self }
+    var playerLayer: AVPlayerLayer? { layer as? AVPlayerLayer }
+}
+
+struct PlayerSurface: UIViewRepresentable {
+    let player: AVPlayer
+
+    func makeUIView(context: Context) -> PlayerLayerView {
+        let view = PlayerLayerView()
+        view.backgroundColor = .black
+        view.playerLayer?.videoGravity = .resizeAspect
+        view.playerLayer?.player = player
+        return view
+    }
+
+    func updateUIView(_ view: PlayerLayerView, context: Context) {
+        if view.playerLayer?.player !== player { view.playerLayer?.player = player }
+    }
+}
+
+// MARK: - The walk-through tab
+
+/// A bubble as drawn at this moment.
+private struct ShownPin: Identifiable {
+    var pin: ReportPin
+    var at: Point2
+    var id: UUID { pin.id }
+}
+
+/// A tap on the video that hasn't been told what it is yet.
+private struct PendingTap {
+    var screen: Point2
+    var time: Double
+    var room: String
+}
+
+/// The condition report as a video: tap a bubble to edit its line of the form, or tap the video to add one.
+struct ReportWalkthrough: View {
+    @ObservedObject var model: ReportModel
+    @StateObject private var walk = WalkPlayer()
+    @State private var track: WalkTrack?
+    @State private var selected: UUID?
+    @State private var asking: PendingTap?
+    @State private var marking: ReportPin?
+
+    private var hasVideo: Bool {
+        model.report.hasVideo && FileManager.default.fileExists(atPath: InspectionStore.videoURL(model.id).path)
+    }
+
+    var body: some View {
+        Group {
+            if hasVideo {
+                VStack(spacing: 0) {
+                    video
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 12) {
+                            controls
+                            roomChips
+                            panel
+                        }
+                        .padding(14)
+                        .padding(.bottom, 30)
+                    }
+                    .scrollDismissesKeyboard(.interactively)
+                }
+            } else {
+                VStack(spacing: 8) {
+                    Text("No video with this report").font(.system(size: 17, weight: .semibold))
+                    Text("Record the inspection as a video, or make the report from a scan, to walk through it here.")
+                        .font(.footnote).foregroundStyle(Theme.muted).multilineTextAlignment(.center)
+                }
+                .padding(30)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .onAppear {
+            guard hasVideo else { return }
+            walk.load(InspectionStore.videoURL(model.id))
+            if track == nil { track = InspectionStore.track(model.id) }
+        }
+        .onDisappear { walk.close() }
+        .sheet(item: $marking) { pin in
+            PinMarkupSheet(reportID: model.id, time: pin.time, label: model.report.label(of: pin)) { image in
+                savePhoto(image, for: pin.id)
+            }
+        }
+    }
+
+    // MARK: Video
+
+    private var shown: [ShownPin] {
+        model.report.visiblePins(at: walk.time, track: track).map { ShownPin(pin: $0.pin, at: $0.at) }
+    }
+
+    private var currentRoom: String? { model.report.room(at: walk.time) }
+
+    private var video: some View {
+        ZStack {
+            Color.black
+            PlayerSurface(player: walk.player)
+                .aspectRatio(walk.aspect, contentMode: .fit)
+                .overlay {
+                    GeometryReader { geo in
+                        pinLayer(geo.size)
+                    }
+                }
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: min(UIScreen.main.bounds.height * 0.44, 420))
+        .overlay(alignment: .topLeading) {
+            Text([currentRoom, WalkPlayer.clock(walk.time)].compactMap { $0 }.joined(separator: " · "))
+                .font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
+                .padding(.horizontal, 10).frame(height: 26)
+                .background(.black.opacity(0.55), in: Capsule())
+                .padding(10)
+                .allowsHitTesting(false)
+        }
+    }
+
+    private func pinLayer(_ size: CGSize) -> some View {
+        ZStack(alignment: .topLeading) {
+            Color.clear
+                .contentShape(Rectangle())
+                .gesture(SpatialTapGesture().onEnded { value in
+                    guard size.width > 0, size.height > 0 else { return }
+                    tapVideo(Point2(Double(value.location.x / size.width), Double(value.location.y / size.height)))
+                })
+            ForEach(shown) { entry in
+                Button { select(entry.pin.id) } label: {
+                    PinBubble(label: model.report.label(of: entry.pin), red: model.report.needsAttention(entry.pin),
+                              chosen: selected == entry.pin.id)
+                }
+                .buttonStyle(.plain)
+                // The dot at the foot of the bubble sits on the point.
+                .position(x: CGFloat(entry.at.x) * size.width, y: CGFloat(entry.at.y) * size.height - PinBubble.height / 2)
+            }
+            if let asking {
+                Circle().stroke(Color.white, lineWidth: 2).frame(width: 22, height: 22)
+                    .position(x: CGFloat(asking.screen.x) * size.width, y: CGFloat(asking.screen.y) * size.height)
+                    .allowsHitTesting(false)
+            }
+        }
+        .frame(width: size.width, height: size.height)
+        .clipped()
+    }
+
+    private var controls: some View {
+        HStack(spacing: 10) {
+            Button { walk.toggle() } label: {
+                Image(systemName: walk.playing ? "pause.fill" : "play.fill").font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(.white).frame(width: 40, height: 40).background(Theme.ink, in: Circle())
+            }
+            .accessibilityLabel(walk.playing ? "Pause" : "Play")
+            Slider(value: Binding(get: { min(walk.time, walk.duration) }, set: { walk.seek($0) }), in: 0...max(walk.duration, 1))
+                .tint(Theme.ink)
+            Text(WalkPlayer.clock(walk.duration)).font(.footnote).monospacedDigit().foregroundStyle(Theme.muted)
+        }
+    }
+
+    private var roomChips: some View {
+        let rooms = model.report.filmedRooms
+        return FlowLayout(spacing: 6) {
+            ForEach(rooms, id: \.self) { name in
+                let on = currentRoom == name
+                Button {
+                    selected = nil
+                    asking = nil
+                    if let t = model.report.firstTime(in: name) { walk.seek(t) }
+                } label: {
+                    Text(name).font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                        .foregroundStyle(on ? Color.white : Theme.ink)
+                        .padding(.horizontal, 11).frame(height: 30)
+                        .background(on ? Theme.ink : Color.white, in: Capsule())
+                        .overlay(Capsule().stroke(Color(white: 0.87)))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    // MARK: Panel under the video
+
+    @ViewBuilder
+    private var panel: some View {
+        if let id = selected, let pin = model.report.pinList.first(where: { $0.id == id }) {
+            pinPanel(pin)
+        } else if let asking {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    sectionTitle("What is this?")
+                    Spacer()
+                    Menu(asking.room) {
+                        ForEach(model.report.rooms) { room in
+                            Button(room.name) { self.asking?.room = room.name }
+                        }
+                    }
+                    .font(.system(size: 13, weight: .semibold))
+                    Button("Cancel") { self.asking = nil }.font(.system(size: 14, weight: .semibold)).foregroundStyle(Color(red: 0.70, green: 0.15, blue: 0.12))
+                }
+                itemChips(room: asking.room) { item in
+                    let pin = model.report.addPin(room: asking.room, itemKey: item.id.uuidString, time: asking.time,
+                                                  screen: asking.screen, track: track)
+                    self.asking = nil
+                    selected = pin.id
+                }
+            }
+            .padding(14)
+            .cardStyle()
+        } else {
+            Text("Tap a bubble to edit it, or tap anywhere in the video to add one. Everything here fills the form.")
+                .font(.footnote).foregroundStyle(Theme.muted).multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity).padding(.vertical, 6)
+        }
+    }
+
+    private func itemChips(room: String, pick: @escaping (ReportItem) -> Void) -> some View {
+        let items = model.report.roomIndex(named: room).map { model.report.rooms[$0].items } ?? []
+        return FlowLayout(spacing: 6) {
+            ForEach(items) { item in
+                PanelChip(title: item.title.replacingOccurrences(of: "/", with: " / ")) { pick(item) }
+            }
+        }
+    }
+
+    private func state(of pin: ReportPin) -> Binding<ItemState> {
+        Binding(get: { model.report.item(of: pin)?.state(model.phase) ?? ItemState() },
+                set: { new in
+                    guard let path = model.report.itemPath(of: pin) else { return }
+                    model.report.rooms[path.room].items[path.item].setState(new, model.phase)
+                })
+    }
+
+    private func pinPanel(_ pin: ReportPin) -> some View {
+        let item = model.report.item(of: pin)
+        let state = self.state(of: pin)
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(item?.title ?? "Marked moment").font(.system(size: 15, weight: .semibold))
+                    Text("\(pin.room) · \(pin.timeLabel)").font(.caption).foregroundStyle(Theme.muted)
+                }
+                Spacer()
+                Button("Done") { selected = nil }.font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.ink)
+            }
+            if item != nil {
+                HStack(spacing: 6) {
+                    TriPill(value: state.clean, yes: "Clean", no: "Not clean", unset: "Clean?", fills: true)
+                    TriPill(value: state.undamaged, yes: "Undamaged", no: "Damaged", unset: "Damage?", fills: true)
+                    TriPill(value: state.working, yes: "Working", no: "Not working", unset: "Working?", fills: true)
+                }
+                TextField("Add a comment", text: state.comment, axis: .vertical)
+                    .font(.system(size: 14)).lineLimit(1...4)
+                    .padding(.horizontal, 10).padding(.vertical, 9)
+                    .background(Theme.paper, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            } else {
+                sectionTitle("What is this?")
+                itemChips(room: pin.room) { chosen in
+                    update(pin.id) { $0.itemKey = chosen.id.uuidString }
+                }
+            }
+            FlowLayout(spacing: 8) {
+                PanelChip(title: pin.isMaintenance ? "Maintenance requested" : "Request maintenance") {
+                    update(pin.id) { $0.isMaintenance.toggle() }
+                }
+                PanelChip(title: pin.photoFile == nil ? "Draw on photo" : "Redo photo") {
+                    walk.pause()
+                    marking = pin
+                }
+                PanelChip(title: "Remove", destructive: true) {
+                    model.report.removePin(pin.id)
+                    selected = nil
+                }
+            }
+        }
+        .padding(14)
+        .cardStyle()
+    }
+
+    // MARK: Actions
+
+    private func select(_ id: UUID) {
+        walk.pause()
+        asking = nil
+        selected = id
+    }
+
+    private func tapVideo(_ screen: Point2) {
+        walk.pause()
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        if selected != nil {
+            // A tap away from the bubble closes its panel first.
+            selected = nil
+            return
+        }
+        let room = currentRoom ?? model.report.rooms.first?.name ?? "General"
+        asking = PendingTap(screen: screen, time: walk.time, room: room)
+    }
+
+    private func update(_ id: UUID, _ change: (inout ReportPin) -> Void) {
+        var list = model.report.pinList
+        guard let i = list.firstIndex(where: { $0.id == id }) else { return }
+        change(&list[i])
+        model.report.pins = list
+    }
+
+    /// Keeps the marked-up frame as the item's photo, replacing the one this pin saved before.
+    private func savePhoto(_ image: UIImage, for id: UUID) {
+        guard let pin = model.report.pinList.first(where: { $0.id == id }),
+              let photo = InspectionStore.addPhoto(image, to: model.id, time: pin.time, phase: model.phase) else { return }
+        let old = pin.photoFile
+        if let path = model.report.itemPath(of: pin) {
+            model.report.rooms[path.room].items[path.item].photos.removeAll { $0.fileName == old }
+            model.report.rooms[path.room].items[path.item].photos.append(photo)
+        } else if let r = model.report.roomIndex(named: pin.room) {
+            model.report.rooms[r].loosePhotos.removeAll { $0.fileName == old }
+            model.report.rooms[r].loosePhotos.append(photo)
+        }
+        update(id) { $0.photoFile = photo.fileName }
+    }
+}
+
+/// A label with a stem and a dot at its foot, as on the mockup.
+struct PinBubble: View {
+    var label: String
+    var red: Bool
+    var chosen: Bool
+    static let height: CGFloat = 46
+
+    var body: some View {
+        let fill: Color = red ? Color(red: 0.70, green: 0.15, blue: 0.12) : (chosen ? Theme.ink : Color.white)
+        let text: Color = red || chosen ? .white : Theme.ink
+        return VStack(spacing: 0) {
+            Text(label).font(.system(size: 11, weight: .semibold)).lineLimit(1).foregroundStyle(text)
+                .padding(.horizontal, 10).frame(height: 26)
+                .background(fill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Color.white, lineWidth: chosen ? 2 : 0))
+                .shadow(color: .black.opacity(0.3), radius: 4, y: 2)
+            Rectangle().fill(fill).frame(width: 2, height: 10)
+            Circle().fill(fill).frame(width: 10, height: 10).overlay(Circle().stroke(Color.white, lineWidth: 2))
+        }
+        .frame(height: PinBubble.height)
+        .fixedSize()
+        .accessibilityLabel(label)
+    }
+}
+
+// MARK: - Draw on the photo
+
+/// The frame at a pin's moment, to draw on with a finger. Saves the picture with the drawing on it.
+@MainActor
+struct PinMarkupSheet: View {
+    var reportID: UUID
+    var time: Double
+    var label: String
+    var save: (UIImage) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var frame: UIImage?
+    @State private var failed = false
+    @State private var canvas = PKCanvasView()
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 12) {
+                Text("Draw on the photo to show what you mean.").font(.footnote).foregroundStyle(Theme.muted)
+                ZStack {
+                    Color.black
+                    if let frame {
+                        Image(uiImage: frame).resizable()
+                            .aspectRatio(frame.size.width / max(frame.size.height, 1), contentMode: .fit)
+                            .overlay { MarkupCanvas(canvas: canvas) }
+                    } else if failed {
+                        Text("This moment of the video couldn't be read.").font(.footnote).foregroundStyle(.white)
+                    } else {
+                        ProgressView().tint(.white)
+                    }
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                HStack(spacing: 10) {
+                    Button("Clear") { canvas.drawing = PKDrawing() }.buttonStyle(SecondaryButton())
+                    Button("Save photo") {
+                        if let frame { save(PinMarkupSheet.flatten(frame, canvas: canvas)) }
+                        dismiss()
+                    }
+                    .buttonStyle(PrimaryButton())
+                    .disabled(frame == nil)
+                }
+            }
+            .padding(20)
+            .background(Theme.paper.ignoresSafeArea())
+            .navigationTitle(label)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+            .task {
+                let image = await PinFrames.frame(InspectionStore.videoURL(reportID), at: time)
+                frame = image
+                failed = image == nil
+            }
+        }
+    }
+
+    /// The photo with the drawing on top, at the photo's own size.
+    static func flatten(_ image: UIImage, canvas: PKCanvasView) -> UIImage {
+        let bounds = canvas.bounds
+        guard bounds.width > 0, bounds.height > 0, !canvas.drawing.strokes.isEmpty else { return image }
+        let ink = canvas.drawing.image(from: bounds, scale: max(1, image.size.width / bounds.width))
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        return UIGraphicsImageRenderer(size: image.size, format: format).image { _ in
+            let whole = CGRect(origin: .zero, size: image.size)
+            image.draw(in: whole)
+            ink.draw(in: whole)
+        }
+    }
+}
+
+private struct MarkupCanvas: UIViewRepresentable {
+    let canvas: PKCanvasView
+
+    func makeUIView(context: Context) -> PKCanvasView {
+        canvas.drawingPolicy = .anyInput
+        canvas.tool = PKInkingTool(.pen, color: .red, width: 6)
+        canvas.backgroundColor = .clear
+        canvas.isOpaque = false
+        canvas.isScrollEnabled = false
+        canvas.overrideUserInterfaceStyle = .light
+        return canvas
+    }
+
+    func updateUIView(_ view: PKCanvasView, context: Context) {}
+}
+
+/// Stills from the walk-through video.
+enum PinFrames {
+    /// The upright frame at a moment of the video.
+    static func frame(_ url: URL, at time: Double, maxSide: CGFloat = 1600) async -> UIImage? {
+        let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+        generator.appliesPreferredTrackTransform = true
+        generator.maximumSize = CGSize(width: maxSide, height: maxSide)
+        generator.requestedTimeToleranceBefore = CMTime(seconds: 0.1, preferredTimescale: 600)
+        generator.requestedTimeToleranceAfter = CMTime(seconds: 0.1, preferredTimescale: 600)
+        guard let result = try? await generator.image(at: CMTime(seconds: max(0, time), preferredTimescale: 600)) else { return nil }
+        return UIImage(cgImage: result.image)
+    }
+
+    /// The same, without waiting: for printing the report.
+    static func frameNow(_ generator: AVAssetImageGenerator, at time: Double) -> UIImage? {
+        guard let cg = try? generator.copyCGImage(at: CMTime(seconds: max(0, time), preferredTimescale: 600), actualTime: nil) else { return nil }
+        return UIImage(cgImage: cg)
+    }
+
+    static func generator(_ url: URL, maxSide: CGFloat = 1000) -> AVAssetImageGenerator {
+        let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+        generator.appliesPreferredTrackTransform = true
+        generator.maximumSize = CGSize(width: maxSide, height: maxSide)
+        generator.requestedTimeToleranceBefore = CMTime(seconds: 0.2, preferredTimescale: 600)
+        generator.requestedTimeToleranceAfter = CMTime(seconds: 0.2, preferredTimescale: 600)
+        return generator
+    }
+}

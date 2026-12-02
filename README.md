@@ -171,6 +171,19 @@ Every LiDAR scan now also saves its camera video to the home's folder (`video.mo
 
 Scans made before this version have no video. Duplicating a home does not copy its video.
 
+### Walk-through tab and room videos
+
+A condition report has two tabs, **Form** and **Walk-through**. The walk-through plays the inspection's video with bubbles ("pins") on it; each pin belongs to a line of the form.
+
+- **Tap a bubble** to edit its line under the video: Clean / Undamaged / Working, the comment, Request maintenance, Draw on photo (the frame at that moment, marked up with a finger and saved as the item's photo), Remove.
+- **Tap the video** to pause and add one: "What is this?" lists that room's items.
+- **Room chips** jump to the first moment the camera was in each room.
+- Rows the AI flags get a pin at the frame it pointed to (the middle of its box). Every "Mark this" moment becomes a pin waiting to be named.
+- **Tracking.** A video recorded during a LiDAR scan saves the camera's full position, direction and lens ten times a second in `frames.json` (`cameras`, `intrinsics`, `floors`; older files still load). A report made from that scan copies it, with the plan's walls, to `Documents/Inspections/<id>/track.json`. A tap is then cast as a ray onto the nearest wall or the floor (or 2 m out if nothing is within 8 m), and the pin is redrawn on every frame from where the camera is. Videos without that record (plain inspection recordings, scans made before this version) show each pin for three seconds either side of its moment, where it was tapped. The maths is in `Core/PinGeometry.swift` and `Core/ReportPins.swift`, with tests.
+- **PDF.** The export ends with a "Maintenance requests" page and a "Walk-through pins" appendix: each pin's frame with its bubble, room, item, time and comment.
+
+**Room videos.** In the editor's 3D view and on the 3D screen, tap a room to watch the part of the scan video filmed inside it (visits less than 1.5 s apart are joined; the longest plays first), with Previous room / Next room and Back to plan. A room's panel in the 2D editor has **Watch video** when the home has one. A home scanned without video says "Scan this home again to get room videos".
+
 ### Inspection analysis server
 
 `web/src/app/api/inspections/analyse/route.ts` in the Next.js app. It needs a vision-capable model: set `BELEEF_LLM_API_KEY`, and `BELEEF_LLM_VISION_MODEL` (or `BELEEF_LLM_MODEL`) and `BELEEF_LLM_BASE_URL` if not the defaults. Without a key it answers 501 and the app falls back to filling in by hand. The key is never in the iPhone app.

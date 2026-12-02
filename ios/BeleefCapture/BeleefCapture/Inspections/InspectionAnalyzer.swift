@@ -164,9 +164,12 @@ enum InspectionAnalysis {
     /// Fills the report from the walk-through. Marked moments always become photos in their room.
     /// Returns the updated report and a note for the agent if the server could not be used.
     /// `positions` gives where the camera stood on the plan for a key frame, when the video came from a scan of `homeID`.
+    /// `track` is the camera's path through that scan, so bubbles on the video can be placed in the home.
     static func run(report: ConditionReport, frames: [KeyFrame], server: String,
-                    positions: [Int: Point2] = [:], homeID: UUID? = nil) async -> (ConditionReport, String?) {
+                    positions: [Int: Point2] = [:], homeID: UUID? = nil, track: WalkTrack? = nil) async -> (ConditionReport, String?) {
         var report = report
+        report.roomSpans = ConditionReport.spans(from: frames.map { (time: $0.time, room: $0.room) })
+        func frameTime(_ index: Int) -> Double? { frames.first { $0.index == index }?.time }
         let id = report.id
         let phase = report.phase
         var note: String?
@@ -196,6 +199,7 @@ enum InspectionAnalysis {
                 if p != nil { used.insert(index) }
                 return p
             }
+            report.addPins(for: findings, track: track, time: frameTime)
             report.analysis = findings.isEmpty ? "none" : "claude"
             note = problem
         } else if ServerAnalyzer.endpoint(server) != nil {
@@ -209,6 +213,7 @@ enum InspectionAnalysis {
                     if p != nil { used.insert(index) }
                     return p
                 }
+                report.addPins(for: findings, track: track, time: frameTime)
                 report.analysis = "server"
             } catch {
                 note = (error as? LocalizedError)?.errorDescription ?? "The video couldn't be analysed."
@@ -223,6 +228,12 @@ enum InspectionAnalysis {
         for frame in frames where frame.marked && !used.contains(frame.index) {
             guard let r = report.roomIndex(named: frame.room) ?? report.rooms.indices.first, let p = photo(frame.index) else { continue }
             report.rooms[r].loosePhotos.append(p)
+        }
+        // Every marked moment is a bubble on the video, waiting to be told what it is.
+        for frame in frames where frame.marked {
+            let room = report.roomIndex(named: frame.room).map { report.rooms[$0].name } ?? frame.room
+            guard !report.pinList.contains(where: { abs($0.time - frame.time) < 0.5 }) else { continue }
+            report.addPin(room: room, itemKey: nil, time: frame.time, screen: Point2(0.5, 0.5), track: track)
         }
         return (report, note)
     }

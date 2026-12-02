@@ -34,6 +34,20 @@ enum PlanScene {
         }
     }
 
+    static let roomPrefix = "room:"
+
+    /// The room whose floor is under a point of the view, looking through any wall in the way.
+    @MainActor
+    static func roomID(at point: CGPoint, in view: SCNView) -> UUID? {
+        let hits = view.hitTest(point, options: [SCNHitTestOption.searchMode: SCNHitTestSearchMode.all.rawValue])
+        for hit in hits {
+            if let name = hit.node.name, name.hasPrefix(roomPrefix) {
+                return UUID(uuidString: String(name.dropFirst(roomPrefix.count)))
+            }
+        }
+        return nil
+    }
+
     static func build(_ floor: Floor, options: Options = Options(), elevation: Double = 0) -> Built {
         let scene = SCNScene()
         scene.background.contents = UIColor.white
@@ -59,6 +73,8 @@ enum PlanScene {
             let size = CGSize(width: (xs.max()! - xs.min()!), height: (ys.max()! - ys.min()!))
             shape.materials = [floorMaterial(room.kind, template: options.template, size: size)]
             let node = SCNNode(geometry: shape)
+            // So a tap on the floor can say which room it is.
+            node.name = roomPrefix + room.id.uuidString
             // Path (x, y) → scene (x, 0, y).
             node.eulerAngles.x = .pi / 2
             node.position = SCNVector3(0, Float(elevation), 0)

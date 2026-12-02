@@ -265,6 +265,10 @@ private struct RoomPanel: View {
                     PanelField(label: "Width m", text: $width, decimal: true).frame(width: 78)
                     PanelField(label: "Depth m", text: $depth, decimal: true).frame(width: 78)
                 }
+                if ProjectStore.hasVideo(model.project.id) {
+                    // The part of the scan video filmed in this room.
+                    PanelChip(title: "Watch video") { model.watchingRoom = RoomVideoTarget(roomID: id) }
+                }
                 HStack(spacing: 8) {
                     PanelChip(title: room.showSize ? "Hide size" : "Show size") {
                         model.edit { f in if let i = f.rooms.firstIndex(where: { $0.id == id }) { f.rooms[i].showSize.toggle() } }

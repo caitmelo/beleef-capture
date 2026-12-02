@@ -66,6 +66,8 @@ final class EditorModel: ObservableObject {
         didSet { selection = nil }
     }
     @Published var selection: PlanSelection?
+    /// The room whose part of the scan video is being watched.
+    @Published var watchingRoom: RoomVideoTarget?
     @Published var tool: EditorTool = .select {
         didSet { if tool != .select { selection = nil } }
     }

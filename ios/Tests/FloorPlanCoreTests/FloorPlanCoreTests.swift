@@ -617,4 +617,158 @@ final class CommandParserTests: XCTestCase {
         report.ensureRoom(named: "Kitchen", like: "Kitchen")
         XCTAssertEqual(report.rooms.count, before + 1)
     }
+
+    // MARK: Walk-through pins
+
+    /// A phone held upright at chest height, looking along +x. The sensor's right points at the floor
+    /// and its up points to the viewer's right (+z).
+    private func uprightCamera(time: Double = 0, at p: Vec3 = Vec3(2, 1.5, 1.5)) -> CameraSample {
+        CameraSample(time: time, position: p, right: Vec3(0, -1, 0), up: Vec3(0, 0, 1), back: Vec3(-1, 0, 0))
+    }
+
+    private let lens = CameraIntrinsics(fx: 1500, fy: 1500, cx: 960, cy: 720, width: 1920, height: 1440)
+
+    func testTapLandsOnTheWallAndComesBackToTheSameSpot() {
+        let cam = uprightCamera()
+        let wall = TrackWall(ax: 4, az: 0, bx: 4, bz: 3, bottom: 0, top: 2.7)
+        let centre = PinGeometry.ray(through: Point2(0.5, 0.5), camera: cam, intrinsics: lens)
+        XCTAssertEqual(centre.direction.x, 1, accuracy: 1e-9)
+        let hit = PinGeometry.hit(origin: centre.origin, direction: centre.direction, walls: [wall], floors: [0])
+        XCTAssertEqual(hit.x, 4, accuracy: 1e-9)
+        XCTAssertEqual(hit.y, 1.5, accuracy: 1e-9)
+        XCTAssertEqual(hit.z, 1.5, accuracy: 1e-9)
+
+        // A tap towards the right of the screen lands further along +z, and projects back where it was tapped.
+        let tap = Point2(0.9, 0.3)
+        let r = PinGeometry.ray(through: tap, camera: cam, intrinsics: lens)
+        let spot = PinGeometry.hit(origin: r.origin, direction: r.direction, walls: [wall], floors: [0])
+        XCTAssertEqual(spot.x, 4, accuracy: 1e-9)
+        XCTAssertGreaterThan(spot.z, 1.5)
+        XCTAssertGreaterThan(spot.y, 1.5)
+        let back = PinGeometry.project(spot, camera: cam, intrinsics: lens)!
+        XCTAssertEqual(back.x, tap.x, accuracy: 1e-9)
+        XCTAssertEqual(back.y, tap.y, accuracy: 1e-9)
+
+        // From a step to the side the same spot shows somewhere else, and not at all from behind.
+        let moved = PinGeometry.project(spot, camera: uprightCamera(at: Vec3(2, 1.5, 2.2)), intrinsics: lens)!
+        XCTAssertLessThan(moved.x, tap.x)
+        XCTAssertNil(PinGeometry.project(spot, camera: uprightCamera(at: Vec3(5, 1.5, 1.5)), intrinsics: lens))
+    }
+
+    func testTapOnTheFloorAndIntoTheOpen() {
+        let cam = uprightCamera()
+        // Low on the screen with no wall in the way: the floor.
+        let down = PinGeometry.ray(through: Point2(0.5, 0.9), camera: cam, intrinsics: lens)
+        let floor = PinGeometry.hit(origin: down.origin, direction: down.direction, walls: [], floors: [0])
+        XCTAssertEqual(floor.y, 0, accuracy: 1e-9)
+        XCTAssertEqual(floor.x, 2 + 1.5 / 0.512, accuracy: 1e-6)
+        // Straight ahead with nothing there: two metres out.
+        let ahead = PinGeometry.ray(through: Point2(0.5, 0.5), camera: cam, intrinsics: lens)
+        let open = PinGeometry.hit(origin: ahead.origin, direction: ahead.direction, walls: [], floors: [0])
+        XCTAssertEqual(open.x, 4, accuracy: 1e-9)
+        // A wall further than eight metres away counts as nothing there.
+        let far = TrackWall(ax: 20, az: 0, bx: 20, bz: 3, bottom: 0, top: 2.7)
+        XCTAssertEqual(PinGeometry.hit(origin: ahead.origin, direction: ahead.direction, walls: [far], floors: [0]).x, 4, accuracy: 1e-9)
+        // The floor under the camera is the highest one below it.
+        XCTAssertEqual(PinGeometry.floor(below: 4.4, floors: [0, 2.9]), 2.9)
+        XCTAssertEqual(PinGeometry.floor(below: 1.4, floors: [0, 2.9]), 0)
+    }
+
+    func testCameraIsBlendedBetweenRecordedMoments() {
+        let a = uprightCamera(time: 0, at: Vec3(0, 1.5, 0))
+        // A quarter turn to the right by one second later.
+        let b = CameraSample(time: 1, position: Vec3(2, 1.5, 0), right: Vec3(0, -1, 0), up: Vec3(-1, 0, 0), back: Vec3(0, 0, -1))
+        let mid = PinGeometry.camera(at: 0.5, in: [a, b])!
+        XCTAssertEqual(mid.position.x, 1, accuracy: 1e-9)
+        XCTAssertEqual(mid.back.length, 1, accuracy: 1e-9)
+        XCTAssertEqual(mid.back.dot(mid.right), 0, accuracy: 1e-9)
+        XCTAssertEqual(mid.back.dot(mid.up), 0, accuracy: 1e-9)
+        XCTAssertEqual(mid.right.cross(mid.up).dot(mid.back), 1, accuracy: 1e-9)
+        XCTAssertNotNil(PinGeometry.camera(at: 1.5, in: [a, b]))
+        XCTAssertNil(PinGeometry.camera(at: 3, in: [a, b]))
+        XCTAssertNil(PinGeometry.camera(at: 0, in: []))
+    }
+
+    func testRoomVisitsMergeShortGapsAndPutTheLongestFirst() {
+        let times = stride(from: 0.0, to: 10.0, by: 0.5).map { $0 }
+        // In the room 0–1 s, out for one sample, in again 2–3 s, then a long absence, then 6–9.5 s.
+        let inside = times.map { ($0 < 1.5 && $0 != 1.0) || ($0 >= 2 && $0 < 3) || $0 >= 6 }
+        let visits = RoomLocator.visits(times: times, inRoom: inside)
+        XCTAssertEqual(visits.count, 2)
+        XCTAssertEqual(visits[0].start, 6, accuracy: 1e-9)
+        XCTAssertEqual(visits[1].start, 0, accuracy: 1e-9)
+        XCTAssertEqual(visits[1].end, 3, accuracy: 1e-9)
+
+        let f = twoRooms()
+        let bed = f.rooms.first { $0.kind == .bedroom }!
+        let poses = [0.0, 0.5, 1.0, 1.5].map { RoomLocator.Pose(time: $0, x: $0 < 1 ? 2 : 4.5, y: 1.5, heading: 0) }
+        let seen = RoomLocator.visits(to: bed.id, poses: poses, floors: [f])
+        XCTAssertEqual(seen.count, 1)
+        XCTAssertEqual(seen[0].start, 0, accuracy: 1e-9)
+        XCTAssertEqual(seen[0].end, 1, accuracy: 1e-9)
+    }
+
+    func testPinsBelongToTheFormAndFollowTheCamera() throws {
+        var report = ConditionReport(kind: .ingoing, address: "1 Test St")
+        // A report saved before pins existed still loads.
+        let old = try JSONDecoder().decode(ConditionReport.self, from: JSONEncoder().encode(report))
+        XCTAssertTrue(old.pinList.isEmpty)
+
+        report.roomSpans = ConditionReport.spans(from: [(time: 12, room: "Kitchen"), (time: 0, room: "Lounge room"), (time: 2, room: "Lounge room")])
+        XCTAssertEqual(report.roomSpans?.count, 2)
+        XCTAssertEqual(report.room(at: 5), "Lounge room")
+        XCTAssertEqual(report.firstTime(in: "Kitchen"), 12)
+        XCTAssertEqual(report.filmedRooms, ["Lounge room", "Kitchen"])
+
+        let lounge = report.roomIndex(named: "Lounge room")!
+        let walls = report.rooms[lounge].items[0]
+        // Without a camera record the pin keeps its place on the screen for three seconds either side.
+        let plain = report.addPin(room: "Lounge room", itemKey: walls.id.uuidString, time: 4, screen: Point2(0.3, 0.6), track: nil)
+        XCTAssertNil(plain.world)
+        XCTAssertEqual(report.label(of: plain), "Walls")
+        XCTAssertEqual(report.visiblePins(at: 6, track: nil).count, 1)
+        XCTAssertEqual(report.visiblePins(at: 8, track: nil).count, 0)
+        XCTAssertFalse(report.needsAttention(plain))
+        report.rooms[lounge].items[0].start.undamaged = .no
+        XCTAssertTrue(report.needsAttention(plain))
+
+        // With one, it sits in the home and moves across the picture as the camera does.
+        let track = WalkTrack(cameras: [uprightCamera(time: 0), uprightCamera(time: 10, at: Vec3(2, 1.5, 2.2)), uprightCamera(time: 12.5)], intrinsics: lens,
+                              walls: [TrackWall(ax: 4, az: 0, bx: 4, bz: 3, bottom: 0, top: 2.7)], floors: [0])
+        let held = report.addPin(room: "Lounge room", itemKey: nil, time: 0, screen: Point2(0.5, 0.5), track: track)
+        XCTAssertEqual(held.world?.x ?? 0, 4, accuracy: 1e-9)
+        XCTAssertEqual(report.label(of: held), "Marked")
+        let later = report.visiblePins(at: 10, track: track).first(where: { $0.pin.id == held.id })
+        XCTAssertNotNil(later)
+        XCTAssertLessThan(later?.at.x ?? 1, 0.5)
+        // Not while the camera is in another room.
+        let elsewhere = report.visiblePins(at: 12.5, track: track).contains { $0.pin.id == held.id }
+        XCTAssertFalse(elsewhere)
+
+        // What the analysis flags gets a bubble in the middle of its box; what it passes doesn't.
+        let found = [InspectionFinding(room: "Kitchen", item: "oven/griller", clean: false, comment: "Grease", frameIndex: 3, box: [0.2, 0.4, 0.2, 0.2]),
+                     InspectionFinding(room: "Kitchen", item: "dishwasher", clean: true, frameIndex: 3)]
+        let added = report.addPins(for: found, track: nil, time: { $0 == 3 ? 14 : nil })
+        XCTAssertEqual(added, 1)
+        let oven = report.pinList.last!
+        XCTAssertEqual(oven.time, 14)
+        XCTAssertEqual(oven.screenX, 0.3, accuracy: 1e-9)
+        XCTAssertEqual(oven.screenY, 0.5, accuracy: 1e-9)
+        let addedAgain = report.addPins(for: found, track: nil, time: { _ in 14 })
+        XCTAssertEqual(addedAgain, 0)
+
+        var flagged = report.pinList
+        flagged[flagged.count - 1].isMaintenance = true
+        report.pins = flagged
+        XCTAssertEqual(report.maintenancePins.count, 1)
+        XCTAssertEqual(report.label(of: report.maintenancePins[0]), "Maintenance: Oven")
+
+        let again = try JSONDecoder().decode(ConditionReport.self, from: JSONEncoder().encode(report))
+        XCTAssertEqual(again.pinList, report.pinList)
+        report.renamePins(from: "Kitchen", to: "Galley")
+        XCTAssertEqual(report.pinList.last?.room, "Galley")
+        report.removePin(oven.id)
+        XCTAssertEqual(report.pinList.count, 2)
+        XCTAssertTrue(ConditionReport.outgoing(from: report).pinList.isEmpty)
+    }
 }

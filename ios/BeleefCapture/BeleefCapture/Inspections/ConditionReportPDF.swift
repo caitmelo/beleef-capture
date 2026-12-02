@@ -1,7 +1,7 @@
 import UIKit
 
 /// Prints the condition report in the Schedule 2 layout: landscape A4 tables room by room,
-/// the standards pages, signatures, then the photos.
+/// the standards pages, signatures, the photos, then the bubbles from the walk-through video.
 enum ConditionReportPDF {
     static let page = CGRect(x: 0, y: 0, width: 841.89, height: 595.28)
     static let margin: CGFloat = 28
@@ -17,6 +17,7 @@ enum ConditionReportPDF {
             printer.details()
             printer.signatures()
             printer.photos()
+            printer.pins()
         }
         do { try data.write(to: url, options: .atomic) } catch { return nil }
         return url
@@ -280,6 +281,86 @@ enum ConditionReportPDF {
                 let stamp = entry.0.timeLabel.isEmpty ? when : "\(when) · video \(entry.0.timeLabel)"
                 draw(entry.1, in: CGRect(x: x, y: frame.maxY + 4, width: cellW, height: 20), font: font(7.5, .semibold))
                 draw(stamp, in: CGRect(x: x, y: frame.maxY + 23, width: cellW, height: 10), font: font(7), color: grey)
+            }
+        }
+
+        // MARK: Walk-through pins
+
+        /// Maintenance requests on a page of their own, then every bubble on the frame it was put on.
+        mutating func pins() {
+            let requests = report.maintenancePins
+            let rest = report.pinList.filter { !$0.isMaintenance }.sorted { $0.time < $1.time }
+            let all = requests + rest
+            guard !all.isEmpty else { return }
+            let m = ConditionReportPDF.margin, w = ConditionReportPDF.page.width - 2 * m
+            let red = UIColor(red: 0.70, green: 0.15, blue: 0.12, alpha: 1)
+
+            if !requests.isEmpty {
+                newPage("Maintenance requests")
+                draw("MAINTENANCE REQUESTS", in: CGRect(x: m, y: y, width: w, height: 14), font: font(11, .bold))
+                y += 20
+                for pin in requests {
+                    let what = report.item(of: pin)?.title ?? "Marked moment"
+                    let comment = report.comment(of: pin)
+                    let h = max(16, height(comment, width: w - 370, font: font(8.5)) + 6)
+                    if y + h > bottom { newPage("Maintenance requests") }
+                    draw(pin.room, in: CGRect(x: m, y: y + 2, width: 130, height: h), font: font(8.5, .semibold))
+                    draw(what, in: CGRect(x: m + 135, y: y + 2, width: 165, height: h), font: font(8.5))
+                    draw("Video \(pin.timeLabel)", in: CGRect(x: m + 305, y: y + 2, width: 60, height: h), font: font(8.5), color: grey)
+                    draw(comment, in: CGRect(x: m + 370, y: y + 2, width: w - 370, height: h), font: font(8.5))
+                    y += h
+                    line(m, y, m + w, y)
+                }
+            }
+
+            let video = InspectionStore.videoURL(report.id)
+            let generator = FileManager.default.fileExists(atPath: video.path) ? PinFrames.generator(video) : nil
+            let cols = 5, rows = 2
+            let cellW = (w - CGFloat(cols - 1) * 12) / CGFloat(cols)
+            let cellH: CGFloat = 245
+            let c = ctx.cgContext
+            for (n, pin) in all.enumerated() {
+                let slot = n % (cols * rows)
+                if slot == 0 { newPage("Walk-through pins") }
+                let x = m + CGFloat(slot % cols) * (cellW + 12)
+                let top = 62 + CGFloat(slot / cols) * (cellH + 8)
+                let frame = CGRect(x: x, y: top, width: cellW, height: cellH - 50)
+                c.setFillColor(UIColor(white: 0.95, alpha: 1).cgColor)
+                c.fill(frame)
+                // The picture, and where on the page it landed.
+                var shownIn = frame
+                if let generator, let image = PinFrames.frameNow(generator, at: pin.time), image.size.width > 0, image.size.height > 0 {
+                    let s = min(frame.width / image.size.width, frame.height / image.size.height)
+                    let size = CGSize(width: image.size.width * s, height: image.size.height * s)
+                    shownIn = CGRect(x: frame.midX - size.width / 2, y: frame.midY - size.height / 2, width: size.width, height: size.height)
+                    image.draw(in: shownIn)
+                }
+                // The bubble, where it was put.
+                let colour = report.needsAttention(pin) ? red : ink
+                let point = CGPoint(x: shownIn.minX + CGFloat(pin.screenX) * shownIn.width, y: shownIn.minY + CGFloat(pin.screenY) * shownIn.height)
+                let label = NSAttributedString(string: report.label(of: pin), attributes: [.font: font(6.5, .semibold), .foregroundColor: UIColor.white])
+                let textSize = label.size()
+                var box = CGRect(x: point.x - textSize.width / 2 - 5, y: point.y - 12 - textSize.height - 4, width: textSize.width + 10, height: textSize.height + 4)
+                box.origin.x = max(frame.minX + 1, min(box.minX, frame.maxX - box.width - 1))
+                box.origin.y = max(box.minY, frame.minY + 1)
+                c.setFillColor(colour.cgColor)
+                c.addPath(UIBezierPath(roundedRect: box, cornerRadius: 5).cgPath)
+                c.fillPath()
+                label.draw(at: CGPoint(x: box.minX + 5, y: box.minY + 2))
+                line(point.x, box.maxY, point.x, point.y, width: 1, color: colour)
+                let dot = CGRect(x: point.x - 3, y: point.y - 3, width: 6, height: 6)
+                c.setFillColor(colour.cgColor)
+                c.fillEllipse(in: dot)
+                c.setStrokeColor(UIColor.white.cgColor)
+                c.setLineWidth(1)
+                c.strokeEllipse(in: dot)
+
+                let what = report.item(of: pin)?.title ?? "Marked moment"
+                let heading = "\(pin.room) · \(what)"
+                draw(heading, in: CGRect(x: x, y: frame.maxY + 4, width: cellW, height: 18), font: font(7, .semibold))
+                let stamp = pin.isMaintenance ? "Video \(pin.timeLabel) · maintenance requested" : "Video \(pin.timeLabel)"
+                draw(stamp, in: CGRect(x: x, y: frame.maxY + 22, width: cellW, height: 9), font: font(6.5), color: pin.isMaintenance ? red : grey)
+                draw(report.comment(of: pin), in: CGRect(x: x, y: frame.maxY + 31, width: cellW, height: 18), font: font(6.5))
             }
         }
     }

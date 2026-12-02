@@ -43,11 +43,37 @@ enum ScanInspection {
         report.hasVideo = FileManager.default.fileExists(atPath: to.path)
         report.videoSeconds = extracted.seconds
 
+        // Where the camera was, with the plan's walls, so bubbles on the video stay on what they point at.
+        let track = walkTrack(for: project)
+        if let track, let data = try? JSONEncoder().encode(track) { try? data.write(to: InspectionStore.trackURL(id), options: .atomic) }
+
         let (filled, note) = await InspectionAnalysis.run(report: report, frames: extracted.frames, server: inspections.analysisServer,
-                                                          positions: extracted.positions, homeID: project.id)
+                                                          positions: extracted.positions, homeID: project.id, track: track)
         inspections.save(filled)
         if let note { UserDefaults.standard.set(note, forKey: "inspectionNote-\(filled.id.uuidString)") }
         return filled
+    }
+
+    /// The camera's path through the scan, with the home's walls and floors in the same coordinates.
+    /// Nil when the scan's video was recorded before the camera's full position was kept.
+    static func walkTrack(for home: Project) -> WalkTrack? {
+        guard let data = try? Data(contentsOf: ProjectStore.framesURL(home.id)),
+              let sidecar = try? JSONDecoder().decode(ScanVideoRecorder.Sidecar.self, from: data),
+              let cameras = sidecar.cameras, cameras.count >= 2, let intrinsics = sidecar.intrinsics else { return nil }
+        // The camera was recorded as scanned; the plan may have been scaled since by a laser measurement.
+        let scale = home.calibrationScale > 0 ? home.calibrationScale : 1
+        let heights = (sidecar.floors ?? []).sorted()
+        var walls: [TrackWall] = []
+        for (n, floor) in home.floors.sorted(by: { $0.level < $1.level }).enumerated() {
+            // Without a recorded floor height, take the floor to be 1.4 m under where the camera started.
+            let bottom = n < heights.count ? heights[n] : (heights.last ?? (cameras[0].position.y - 1.4))
+            for wall in floor.walls {
+                guard case let (a, b)? = floor.ends(of: wall) else { continue }
+                walls.append(TrackWall(ax: a.x / scale, az: a.y / scale, bx: b.x / scale, bz: b.y / scale,
+                                       bottom: bottom, top: bottom + max(wall.height, 2.4)))
+            }
+        }
+        return WalkTrack(cameras: cameras, intrinsics: intrinsics, walls: walls, floors: heights)
     }
 
     /// A still every two seconds, plus every marked moment.

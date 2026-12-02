@@ -65,6 +65,7 @@ private struct ConditionReportContent: View {
     @State private var renaming: UUID?
     @State private var newName = ""
     @State private var note: String?
+    @State private var tab = ReportTab.form
 
     init(report: ConditionReport, store: InspectionStore) {
         _model = StateObject(wrappedValue: ReportModel(report: report, store: store))
@@ -73,48 +74,12 @@ private struct ConditionReportContent: View {
     var body: some View {
         VStack(spacing: 0) {
             topBar
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 10) {
-                    summaryCard
-                    ForEach($model.report.rooms) { $room in
-                        roomHeader(room)
-                        if openRoom == room.id {
-                            if !room.loosePhotos.isEmpty { looseRow($room) }
-                            ForEach($room.items) { $item in
-                                ItemRow(item: $item, phase: model.phase, showTenant: showTenant, reportID: model.id,
-                                        view: { viewing = PhotoRef(room: room.id, item: item.id, photo: $0) },
-                                        add: { adding = AddTarget(room: room.id, item: item.id, source: $0) })
-                            }
-                            Button {
-                                room.items.append(ReportItem(name: "other"))
-                            } label: {
-                                Label("Add an item", systemImage: "plus").font(.system(size: 14, weight: .medium))
-                            }
-                            .padding(.leading, 12)
-                            .padding(.vertical, 4)
-                        }
-                    }
-                    Button {
-                        let room = ReportRoom(name: "New room", items: ConditionReport.templateRooms[1].1.map { ReportItem(name: $0) })
-                        model.report.rooms.append(room)
-                        openRoom = room.id
-                        newName = ""
-                        renaming = room.id
-                    } label: {
-                        Label("Add a room", systemImage: "plus").font(.system(size: 15, weight: .semibold))
-                            .frame(maxWidth: .infinity, minHeight: 46)
-                    }
-                    .cardStyle()
-
-                    ReportQuestionsView(model: model)
-                    ReportDetailsView(model: model)
-                    signatures
-                    Button("Export report (PDF)") { export() }.buttonStyle(PrimaryButton()).padding(.top, 6)
-                }
-                .padding(14)
-                .padding(.bottom, 30)
+            tabs
+            if tab == .form {
+                form
+            } else {
+                ReportWalkthrough(model: model)
             }
-            .scrollDismissesKeyboard(.interactively)
         }
         .background(Theme.paper.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
@@ -148,6 +113,7 @@ private struct ConditionReportContent: View {
             Button("Save") {
                 let name = newName.trimmingCharacters(in: .whitespaces)
                 if let id = renaming, !name.isEmpty, let i = model.report.rooms.firstIndex(where: { $0.id == id }) {
+                    model.report.renamePins(from: model.report.rooms[i].name, to: name)
                     model.report.rooms[i].name = name
                 }
                 renaming = nil
@@ -162,6 +128,62 @@ private struct ConditionReportContent: View {
     }
 
     // MARK: Pieces
+
+    /// The form and the video are two views of the same report.
+    private var tabs: some View {
+        Picker("View", selection: $tab) {
+            ForEach(ReportTab.allCases) { Text($0.rawValue).tag($0) }
+        }
+        .pickerStyle(.segmented)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .background(Color.white)
+    }
+
+    private var form: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 10) {
+                summaryCard
+                ForEach($model.report.rooms) { $room in
+                    roomHeader(room)
+                    if openRoom == room.id {
+                        if !room.loosePhotos.isEmpty { looseRow($room) }
+                        ForEach($room.items) { $item in
+                            ItemRow(item: $item, phase: model.phase, showTenant: showTenant, reportID: model.id,
+                                    view: { viewing = PhotoRef(room: room.id, item: item.id, photo: $0) },
+                                    add: { adding = AddTarget(room: room.id, item: item.id, source: $0) })
+                        }
+                        Button {
+                            room.items.append(ReportItem(name: "other"))
+                        } label: {
+                            Label("Add an item", systemImage: "plus").font(.system(size: 14, weight: .medium))
+                        }
+                        .padding(.leading, 12)
+                        .padding(.vertical, 4)
+                    }
+                }
+                Button {
+                    let room = ReportRoom(name: "New room", items: ConditionReport.templateRooms[1].1.map { ReportItem(name: $0) })
+                    model.report.rooms.append(room)
+                    openRoom = room.id
+                    newName = ""
+                    renaming = room.id
+                } label: {
+                    Label("Add a room", systemImage: "plus").font(.system(size: 15, weight: .semibold))
+                        .frame(maxWidth: .infinity, minHeight: 46)
+                }
+                .cardStyle()
+
+                ReportQuestionsView(model: model)
+                ReportDetailsView(model: model)
+                signatures
+                Button("Export report (PDF)") { export() }.buttonStyle(PrimaryButton()).padding(.top, 6)
+            }
+            .padding(14)
+            .padding(.bottom, 30)
+        }
+        .scrollDismissesKeyboard(.interactively)
+    }
 
     private var topBar: some View {
         HStack(spacing: 6) {
@@ -317,6 +339,12 @@ private struct ConditionReportContent: View {
         model.saveNow()
         shareFile = ConditionReportPDF.write(model.report).map { ShareFile(url: $0) }
     }
+}
+
+enum ReportTab: String, CaseIterable, Identifiable {
+    case form = "Form"
+    case walk = "Walk-through"
+    var id: String { rawValue }
 }
 
 func sectionTitle(_ text: String) -> some View {

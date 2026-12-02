@@ -6,6 +6,7 @@ struct ModelScreen: View {
     @Environment(\.dismiss) private var dismiss
     @State private var mode = Mode.overview
     @State private var showVideo = false
+    @State private var watching: RoomVideoTarget?
 
     enum Mode: String, CaseIterable, Identifiable {
         case overview = "3D view"
@@ -18,15 +19,19 @@ struct ModelScreen: View {
             ZStack(alignment: .bottom) {
                 switch mode {
                 case .overview:
-                    OverviewView(floor: model.floor, options: .forProject(model.project, template: .iso3D))
+                    OverviewView(floor: model.floor, options: .forProject(model.project, template: .iso3D),
+                                 onRoomTap: { watching = RoomVideoTarget(roomID: $0) })
                         .ignoresSafeArea(edges: .bottom)
                 case .walk:
-                    WalkView(floor: model.floor, options: .forProject(model.project, template: .iso3D))
+                    WalkView(floor: model.floor, options: .forProject(model.project, template: .iso3D),
+                             onRoomTap: { watching = RoomVideoTarget(roomID: $0) })
                         .ignoresSafeArea(edges: .bottom)
                 }
                 Text(mode == .overview
-                     ? "Drag to turn the model. Pinch to zoom."
-                     : "Left thumb to walk. Drag anywhere else to look around.")
+                     ? "Drag to turn, pinch to zoom, tap a room for its video."
+                     : "Left thumb walks. Drag to look. Tap a room for its video.")
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
                     .font(.footnote)
                     .padding(.horizontal, 14).padding(.vertical, 8)
                     .background(.regularMaterial, in: Capsule())
@@ -56,6 +61,9 @@ struct ModelScreen: View {
                 }
             }
             .navigationBarTitleDisplayMode(.inline)
+            .fullScreenCover(item: $watching) { target in
+                RoomVideoScreen(project: model.project, floor: model.floor, roomID: target.roomID)
+            }
             .sheet(isPresented: $showVideo) {
                 ScrollView { WalkthroughVideoSection(model: model).padding(20) }
                     .background(Theme.paper)
@@ -70,9 +78,12 @@ struct ModelScreen: View {
 private struct OverviewView: UIViewRepresentable {
     var floor: Floor
     var options: PlanScene.Options
+    var onRoomTap: (UUID) -> Void = { _ in }
 
     func makeUIView(context: Context) -> SCNView {
         let view = SCNView()
+        context.coordinator.onRoomTap = onRoomTap
+        view.addGestureRecognizer(UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.tapped(_:))))
         view.backgroundColor = .white
         view.antialiasingMode = .multisampling4X
         view.allowsCameraControl = true
@@ -86,12 +97,20 @@ private struct OverviewView: UIViewRepresentable {
         if context.coordinator.floor != floor || context.coordinator.key != key { configure(view) }
         context.coordinator.floor = floor
         context.coordinator.key = key
+        context.coordinator.onRoomTap = onRoomTap
     }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
-    final class Coordinator {
+    final class Coordinator: NSObject {
         var floor: Floor?
         var key = ""
+        var onRoomTap: ((UUID) -> Void)?
+
+        @MainActor
+        @objc func tapped(_ g: UITapGestureRecognizer) {
+            guard let view = g.view as? SCNView, let id = PlanScene.roomID(at: g.location(in: view), in: view) else { return }
+            onRoomTap?(id)
+        }
     }
 
     private func configure(_ view: SCNView) {
@@ -110,14 +129,17 @@ private struct OverviewView: UIViewRepresentable {
 private struct WalkView: UIViewRepresentable {
     var floor: Floor
     var options: PlanScene.Options
+    var onRoomTap: (UUID) -> Void = { _ in }
 
     func makeUIView(context: Context) -> WalkSceneView {
         let view = WalkSceneView()
+        view.onRoomTap = onRoomTap
         view.load(floor, options: options)
         return view
     }
 
     func updateUIView(_ view: WalkSceneView, context: Context) {
+        view.onRoomTap = onRoomTap
         if view.floor != floor { view.load(floor, options: options) }
     }
 }
@@ -128,6 +150,7 @@ final class WalkSceneView: UIView {
     private let stickBase = UIView()
     private let stickKnob = UIView()
     private(set) var floor: Floor?
+    var onRoomTap: ((UUID) -> Void)?
     private var solids: [(Point2, Point2)] = []
     private var position = Point2.zero
     private var yaw: Double = 0      // radians; 0 looks up the page (−z)
@@ -158,6 +181,7 @@ final class WalkSceneView: UIView {
 
         let look = UIPanGestureRecognizer(target: self, action: #selector(onLook(_:)))
         scnView.addGestureRecognizer(look)
+        scnView.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(onTap(_:))))
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
@@ -220,6 +244,11 @@ final class WalkSceneView: UIView {
             move = .zero
             UIView.animate(withDuration: 0.15) { self.stickKnob.frame = CGRect(x: 32, y: 32, width: 56, height: 56) }
         }
+    }
+
+    @objc private func onTap(_ g: UITapGestureRecognizer) {
+        guard let id = PlanScene.roomID(at: g.location(in: scnView), in: scnView) else { return }
+        onRoomTap?(id)
     }
 
     @objc private func onLook(_ g: UIPanGestureRecognizer) {

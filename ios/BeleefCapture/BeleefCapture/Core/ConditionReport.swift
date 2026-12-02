@@ -209,6 +209,10 @@ public struct ConditionReport: Codable, Equatable, Identifiable, Sendable {
     public var analysis: String
     /// The ingoing report this outgoing inspection was started from.
     public var comparedWith: UUID?
+    /// Bubbles on the walk-through video. Optional so reports saved before this existed still load.
+    public var pins: [ReportPin]?
+    /// Which room the camera was in from each moment of the video, in time order.
+    public var roomSpans: [RoomSpan]?
 
     public var phase: ReportPhase { kind.phase }
 
@@ -273,6 +277,8 @@ public struct ConditionReport: Codable, Equatable, Identifiable, Sendable {
         r.hasVideo = false
         r.videoSeconds = 0
         r.analysis = "none"
+        r.pins = nil
+        r.roomSpans = nil
         r.endAgent = ReportSignature()
         r.endTenant = ReportSignature()
         for i in r.rooms.indices {

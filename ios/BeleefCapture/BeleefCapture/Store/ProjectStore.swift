@@ -192,6 +192,21 @@ final class ProjectStore: ObservableObject {
                 let p = transform.apply(pose.point)
                 return RoomLocator.Pose(time: pose.time, x: p.x, y: p.y, heading: pose.heading + transform.angle)
             }
+            // The full camera record turns with the plan; heights stay as scanned.
+            let cs = cos(transform.angle), sn = sin(transform.angle)
+            func turn(_ d: Vec3) -> Vec3 { Vec3(d.x * cs - d.z * sn, d.y, d.x * sn + d.z * cs) }
+            sidecar.cameras = sidecar.cameras?.map { c in
+                let p = transform.apply(Point2(c.position.x, c.position.z))
+                return CameraSample(time: c.time, position: Vec3(p.x, c.position.y, p.y),
+                                    right: turn(c.right), up: turn(c.up), back: turn(c.back))
+            }
+            // Each level's floor is where its walls start.
+            var floors: [Double] = []
+            for story in scan.stories {
+                let bottoms = scan.surfaces.filter { $0.kind == .wall && $0.story == story }.map { $0.centerY - $0.height / 2 }.sorted()
+                if !bottoms.isEmpty { floors.append(bottoms[bottoms.count / 2]) }
+            }
+            sidecar.floors = floors
         }
         if let data = try? JSONEncoder().encode(sidecar) { try? data.write(to: framesURL(id), options: .atomic) }
         try? fm.removeItem(at: side)
