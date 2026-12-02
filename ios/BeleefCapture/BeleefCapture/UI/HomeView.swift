@@ -1,0 +1,208 @@
+import SwiftUI
+
+struct HomeView: View {
+    @EnvironmentObject private var store: ProjectStore
+    @State private var scanning = false
+    @State private var path: [UUID] = []
+    @State private var showSettings = false
+    @State private var showNoLidar = false
+    @State private var recovering = false
+    @State private var canRecover = ScanViewController.hasUnsavedPartial
+    @State private var confirmDelete: Project?
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    header
+                    scanCard
+                    if canRecover { recoverCard }
+                    if store.projects.isEmpty {
+                        emptyState
+                    } else {
+                        Text("Homes")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(Theme.muted)
+                            .textCase(.uppercase)
+                            .padding(.top, 8)
+                        LazyVStack(spacing: 12) {
+                            ForEach(store.projects) { project in
+                                Button { path.append(project.id) } label: { ProjectRow(project: project) }
+                                    .buttonStyle(.plain)
+                                    .contextMenu {
+                                        Button("Duplicate", systemImage: "plus.square.on.square") {
+                                            if let copy = store.duplicate(project.id) { path.append(copy.id) }
+                                        }
+                                        Button("Delete", systemImage: "trash", role: .destructive) { confirmDelete = project }
+                                    }
+                            }
+                        }
+                    }
+                }
+                .padding(20)
+            }
+            .background(Theme.paper.ignoresSafeArea())
+            .navigationDestination(for: UUID.self) { id in
+                EditorScreen(projectID: id)
+            }
+            .toolbar(.hidden, for: .navigationBar)
+        }
+        .fullScreenCover(isPresented: $scanning) {
+            ScanFlowView { project in
+                scanning = false
+                if let project { path = [project.id] }
+            }
+            .environmentObject(store)
+        }
+        .sheet(isPresented: $showSettings) { SettingsView().environmentObject(store) }
+        .alert("This device can't scan", isPresented: $showNoLidar) {
+            Button("Start a blank plan") {
+                let p = store.createBlank(addressLine1: "", addressLine2: "")
+                path.append(p.id)
+            }
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Scanning needs the LiDAR sensor on an iPhone 12 Pro or newer, or an iPad Pro. You can still open, edit and export homes here, or draw a plan by hand.")
+        }
+        .confirmationDialog("Delete this home?", isPresented: Binding(get: { confirmDelete != nil }, set: { if !$0 { confirmDelete = nil } }),
+                            titleVisibility: .visible) {
+            Button("Delete", role: .destructive) {
+                if let p = confirmDelete { store.delete(p.id) }
+            }
+        } message: {
+            Text("The scan, plan and exports for \(confirmDelete?.title ?? "this home") will be removed from this iPhone.")
+        }
+    }
+
+    private var header: some View {
+        HStack(alignment: .firstTextBaseline) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Beleef").font(Theme.title(34))
+                Text("Floor plans from a LiDAR scan").foregroundStyle(Theme.muted)
+            }
+            Spacer()
+            Button { showSettings = true } label: {
+                Image(systemName: "gearshape")
+                    .font(.system(size: 19, weight: .medium))
+                    .frame(width: 44, height: 44)
+                    .background(Color.white, in: Circle())
+                    .overlay(Circle().stroke(Theme.line))
+            }
+            .accessibilityLabel("Settings")
+        }
+    }
+
+    private var scanCard: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Image(systemName: "viewfinder")
+                .font(.system(size: 28, weight: .medium))
+            Text("Scan a home").font(Theme.title(22))
+            Text("Walk the whole home in one go, room to room and up the stairs. The plan is ready to edit when you finish.")
+                .foregroundStyle(Theme.muted)
+                .fixedSize(horizontal: false, vertical: true)
+            Button("Start scanning") {
+                if Device.canScan { scanning = true } else { showNoLidar = true }
+            }
+            .buttonStyle(PrimaryButton())
+            Button("Draw a plan by hand") {
+                let p = store.createBlank(addressLine1: "", addressLine2: "")
+                path.append(p.id)
+            }
+            .font(.system(size: 15, weight: .medium))
+            .frame(maxWidth: .infinity)
+        }
+        .padding(20)
+        .cardStyle()
+    }
+
+    private var recoverCard: some View {
+        HStack(spacing: 14) {
+            Image(systemName: "arrow.counterclockwise.circle.fill").font(.title2).foregroundStyle(Theme.accent)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("An unsaved scan is on this iPhone").font(.system(size: 15, weight: .semibold))
+                Text("The app closed before it was saved.").font(.footnote).foregroundStyle(Theme.muted)
+            }
+            Spacer()
+            if recovering {
+                ProgressView()
+            } else {
+                Button("Open") { recover() }.font(.system(size: 15, weight: .semibold))
+            }
+        }
+        .padding(16)
+        .cardStyle()
+    }
+
+    private var emptyState: some View {
+        VStack(spacing: 8) {
+            Image(systemName: "square.dashed").font(.largeTitle).foregroundStyle(Theme.muted)
+            Text("No homes yet").font(.headline)
+            Text("Your scanned homes will appear here.").foregroundStyle(Theme.muted)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 40)
+    }
+
+    private func recover() {
+        recovering = true
+        Task {
+            let result = await ScanViewController.recoverPartial()
+            await MainActor.run {
+                recovering = false
+                canRecover = ScanViewController.hasUnsavedPartial
+                if let result, let p = store.createProject(scanJSON: result.json, usdz: result.usdz, addressLine1: "", addressLine2: "") {
+                    path.append(p.id)
+                }
+            }
+        }
+    }
+}
+
+struct ProjectRow: View {
+    var project: Project
+
+    var body: some View {
+        HStack(spacing: 14) {
+            PlanThumbnail(project: project)
+                .frame(width: 84, height: 84)
+                .background(Theme.paper, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            VStack(alignment: .leading, spacing: 4) {
+                Text(project.title).font(.system(size: 17, weight: .semibold)).lineLimit(1)
+                if !project.addressLine2.isEmpty {
+                    Text(project.addressLine2).foregroundStyle(Theme.muted).lineLimit(1)
+                }
+                Text(summary).font(.footnote).foregroundStyle(Theme.muted)
+            }
+            Spacer()
+            Image(systemName: "chevron.right").foregroundStyle(Theme.muted)
+        }
+        .padding(12)
+        .cardStyle()
+    }
+
+    private var summary: String {
+        let rooms = project.floors.reduce(0) { $0 + $1.rooms.count }
+        let area = MeasureFormat.area(project.internalArea)
+        let date = project.updatedAt.formatted(date: .abbreviated, time: .omitted)
+        return "\(rooms) rooms · \(area) · \(date)"
+    }
+}
+
+/// Small static drawing of the first floor.
+struct PlanThumbnail: View {
+    var project: Project
+
+    var body: some View {
+        Canvas { context, size in
+            guard let floor = project.floors.first, let b = floor.bounds else { return }
+            let vp = PlanViewport.fit(min: b.min, max: b.max, in: CGRect(origin: .zero, size: size), margin: 8)
+            let style = PlanStyle.make(project.template == .mono ? .mono : .colour,
+                                       accent: UIColor(hex: project.accentHex) ?? .systemTeal)
+            context.withCGContext { cg in
+                var options = PlanDrawOptions()
+                options.showText = false
+                PlanRenderer.draw(floor, in: cg, viewport: vp, style: style, options: options)
+            }
+        }
+    }
+}

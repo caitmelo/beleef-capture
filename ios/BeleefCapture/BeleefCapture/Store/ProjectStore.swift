@@ -13,9 +13,15 @@ final class ProjectStore: ObservableObject {
     @Published private(set) var projects: [Project] = []
 
     /// Agency details reused on every new plan.
-    @AppStorage("agencyName") var agencyName = ""
-    @AppStorage("accentHex") var accentHex = "#14B3B8"
-    @AppStorage("defaultTemplate") var defaultTemplateRaw = PlanTemplate.colour.rawValue
+    @Published var agencyName = UserDefaults.standard.string(forKey: "agencyName") ?? "" {
+        didSet { UserDefaults.standard.set(agencyName, forKey: "agencyName") }
+    }
+    @Published var accentHex = UserDefaults.standard.string(forKey: "accentHex") ?? "#14B3B8" {
+        didSet { UserDefaults.standard.set(accentHex, forKey: "accentHex") }
+    }
+    @Published var defaultTemplateRaw = UserDefaults.standard.string(forKey: "defaultTemplate") ?? PlanTemplate.colour.rawValue {
+        didSet { UserDefaults.standard.set(defaultTemplateRaw, forKey: "defaultTemplate") }
+    }
 
     init() {
         migrateOldScans()
@@ -24,23 +30,23 @@ final class ProjectStore: ObservableObject {
 
     // MARK: Files
 
-    static var root: URL {
+    nonisolated static var root: URL {
         let url = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Homes", isDirectory: true)
         try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
         return url
     }
 
-    static func folder(_ id: UUID) -> URL {
+    nonisolated static func folder(_ id: UUID) -> URL {
         let url = root.appendingPathComponent(id.uuidString, isDirectory: true)
         try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
         return url
     }
 
-    static func projectURL(_ id: UUID) -> URL { folder(id).appendingPathComponent("project.json") }
-    static func scanURL(_ id: UUID) -> URL { folder(id).appendingPathComponent("scan.json") }
-    static func modelURL(_ id: UUID) -> URL { folder(id).appendingPathComponent("model.usdz") }
-    static func siteURL(_ id: UUID) -> URL { folder(id).appendingPathComponent("site.jpg") }
+    nonisolated static func projectURL(_ id: UUID) -> URL { folder(id).appendingPathComponent("project.json") }
+    nonisolated static func scanURL(_ id: UUID) -> URL { folder(id).appendingPathComponent("scan.json") }
+    nonisolated static func modelURL(_ id: UUID) -> URL { folder(id).appendingPathComponent("model.usdz") }
+    nonisolated static func siteURL(_ id: UUID) -> URL { folder(id).appendingPathComponent("site.jpg") }
 
     private static let encoder: JSONEncoder = {
         let e = JSONEncoder()

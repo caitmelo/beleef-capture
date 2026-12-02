@@ -82,25 +82,38 @@ The sample photo is a synthetic nadir of the Cremorne lot, with EXIF and DJI XMP
 
 The drawing is the Beleef site-plan template: lot, house, dashed eaves, granny flat, driveway, pool, alfresco, garden, trees, fences, setbacks, site coverage, north arrow, scale bar, and the agency slot.
 
-## iOS capture app
+## iOS app
 
-Open `ios/BeleefCapture.xcodeproj` in Xcode 15 or 16 on a Mac only if you want a local run. The shared scheme is `BeleefCapture`. Bundle id `com.beleef.floorplans.capture`. Deployment target iOS 17. A LiDAR iPhone or iPad is required. `FallbackView` stops phones without LiDAR.
+Open `ios/BeleefCapture.xcodeproj` in Xcode 15 or 16. Scheme `BeleefCapture`, bundle id `com.beleef.floorplans.capture`, iOS 17. Scanning needs a LiDAR iPhone or iPad. On other devices the app still opens, edits and exports homes, and can draw a plan by hand.
 
-The scan is one continuous `RoomCaptureSession` for the whole home, including stairs and the next level. There is no per-room stop.
+Everything happens on the phone. Nothing waits on the network.
 
-1. Home opens with a greeting and Home, Scan, and Account tabs. Scan starts the walk. Account holds the optional upload address.
-2. The camera stays clear. A fine white LiDAR wireframe is the scan. A faint blue tint sits on the surfaces in view. There is no strong purple wash, and no object boxes, wall outlines, or grid. The controls are a dark **Scanning...** pill with a red dot, a separate dark circular close button, and a dark purple **Complete scan** pill.
-3. The first line is “Move iPhone to start”. After the phone moves, one short tip appears, then coaching stays quiet unless tracking, light, heat, or battery needs it. The screen stays awake. Locking the phone pauses the scan and offers Resume.
-4. Complete scan opens a review with a 3D model and a top-down map toggle. **Resume scanning** continues the same walk. **Complete scan** goes to the address.
-5. The address screen is a map with a pin, one field filled from GPS, and **Save my scan**. Nothing else sits under the field. The scan is written on this iPhone and does not wait on the network.
-6. Save my scan opens the site plan (satellite, a photo or PDF, or skip), then one plan style. Test mode, on by default in this build and switched under Account → Developer, can make Ausrealty, Stone, and Stone 3D together. Submit draws the sheets on the phone, shows Processing, then Ready, and lists the job. Share, PDF, and PNG are on the finished plan.
+1. **Scan.** One continuous RoomPlan walk for the whole home, stairs and upper levels included. A fine white LiDAR wireframe shows what has been seen. Finish shows the plan; Keep scanning adds to the same walk.
+2. **Plan.** The scan becomes walls that share corners, with doors and windows on them and rooms traced from the enclosed areas. Rooms are named from RoomPlan's room types and what is inside (Bed 1, Bath, Kitchen…). Each storey is its own level.
+3. **Edit.** Everything is editable: type an exact wall length (the far side moves with it so corners stay square), drag corners, add or split walls, add and move doors and windows, make rooms from closed walls, rename and retype rooms, place fixtures, add text and measurements. Undo and redo cover every change.
+4. **Calibrate.** Enter one laser-measured wall and the whole home is scaled to match.
+5. **Site plan.** Apple Maps satellite imagery for the address, placed to scale and turned to the plan's north, or a drone photo scaled with two taps. Trace the lot boundary for the lot area.
+6. **3D.** A model built from the edited plan, with an orbit view and a first-person walk-through (thumbstick to walk, drag to look, walls stop you).
+7. **Export.** A3 landscape sheet in 2D colour, 2D black and white, or 3D, with areas, north arrow, scale bar and disclaimer, as PDF or PNG.
 
-`Info.plist` key `BeleefUploadURL` is the public HTTPS review app, not `127.0.0.1`. Account can still edit it when the tunnel changes. The same screens are rehearsed in the browser at `/capture`, because this environment cannot launch the iOS simulator.
+North comes from the compass on the first steady frame of the scan, corrected for which way the camera faced.
 
-This environment cannot compile the iOS target. On a Mac:
+Code layout under `ios/BeleefCapture/BeleefCapture`:
+
+- `Core/` plan model, editing, scan import (no Apple-only frameworks)
+- `Scan/` RoomPlan capture, LiDAR wireframe, coaching
+- `Store/` homes saved in Documents/Homes
+- `UI/` home, scan flow, editor
+- `Render/` plan drawing, listing sheet, export
+- `Model3D/` SceneKit model and walk-through
+- `Site/` satellite and drone site plan
+
+Scans saved by the previous version of the app are imported as editable homes on first launch.
+
+Tests for `Core/` (including every Cremorne room within 2%) run on a Mac:
 
 ```bash
-xcodebuild -project ios/BeleefCapture.xcodeproj -scheme BeleefCapture -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
+cd ios && swift test
 ```
 
 ## TestFlight

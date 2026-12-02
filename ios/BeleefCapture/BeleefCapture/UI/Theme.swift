@@ -1,0 +1,101 @@
+import SwiftUI
+
+enum Theme {
+    static let paper = Color(red: 0.965, green: 0.957, blue: 0.941)
+    static let card = Color.white
+    static let ink = Color(red: 0.07, green: 0.07, blue: 0.08)
+    static let muted = Color(red: 0.45, green: 0.45, blue: 0.47)
+    static let line = Color.black.opacity(0.08)
+    static let accent = Color(red: 0.08, green: 0.70, blue: 0.72)
+
+    static func title(_ size: CGFloat = 28) -> Font { .system(size: size, weight: .semibold, design: .default) }
+}
+
+struct PrimaryButton: ButtonStyle {
+    var tint: Color = Theme.ink
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 17, weight: .semibold))
+            .foregroundStyle(.white)
+            .frame(maxWidth: .infinity, minHeight: 54)
+            .background(tint.opacity(configuration.isPressed ? 0.8 : 1), in: Capsule())
+            .scaleEffect(configuration.isPressed ? 0.98 : 1)
+    }
+}
+
+struct SecondaryButton: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 17, weight: .semibold))
+            .foregroundStyle(Theme.ink)
+            .frame(maxWidth: .infinity, minHeight: 54)
+            .background(Color.white.opacity(configuration.isPressed ? 0.7 : 1), in: Capsule())
+            .overlay(Capsule().stroke(Theme.line))
+    }
+}
+
+/// Round dark button that sits over the camera or the plan.
+struct FloatingIconButton: View {
+    var system: String
+    var label: String
+    var action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: system)
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 44, height: 44)
+                .background(.black.opacity(0.55), in: Circle())
+        }
+        .accessibilityLabel(label)
+    }
+}
+
+extension View {
+    func cardStyle() -> some View {
+        self.background(Theme.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Theme.line))
+    }
+}
+
+/// Decimal text field for metres that accepts "3.42", "3,42" or "3420" (millimetres).
+struct MetresField: View {
+    var title: String
+    @Binding var value: Double
+    var onCommit: () -> Void = {}
+    @State private var text = ""
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        HStack(spacing: 6) {
+            TextField(title, text: $text)
+                .keyboardType(.decimalPad)
+                .font(.system(size: 20, weight: .semibold).monospacedDigit())
+                .focused($focused)
+                .onSubmit(commit)
+            Text("m").foregroundStyle(Theme.muted)
+        }
+        .padding(.horizontal, 14)
+        .frame(height: 48)
+        .background(Theme.paper, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .onAppear { text = String(format: "%.3f", value) }
+        .onChange(of: value) { _, v in if !focused { text = String(format: "%.3f", v) } }
+        .onChange(of: focused) { _, f in if !f { commit() } }
+    }
+
+    private func commit() {
+        if let v = Self.parse(text) {
+            value = v
+            onCommit()
+        }
+        text = String(format: "%.3f", value)
+    }
+
+    /// Whole numbers of 100 or more are read as millimetres.
+    static func parse(_ s: String) -> Double? {
+        let cleaned = s.replacingOccurrences(of: ",", with: ".").trimmingCharacters(in: .whitespaces)
+        guard let v = Double(cleaned), v > 0 else { return nil }
+        if !cleaned.contains("."), v >= 100 { return v / 1000 }
+        return v
+    }
+}

@@ -1,0 +1,380 @@
+import UIKit
+
+/// Maps plan metres to points on screen or on a page.
+struct PlanViewport: Equatable {
+    /// Points per metre.
+    var scale: CGFloat
+    /// Where plan (0, 0) lands.
+    var offset: CGPoint
+
+    func screen(_ p: Point2) -> CGPoint { CGPoint(x: CGFloat(p.x) * scale + offset.x, y: CGFloat(p.y) * scale + offset.y) }
+    func plan(_ p: CGPoint) -> Point2 { Point2(Double((p.x - offset.x) / scale), Double((p.y - offset.y) / scale)) }
+
+    /// Fits plan bounds into a rectangle with a margin.
+    static func fit(min lo: Point2, max hi: Point2, in rect: CGRect, margin: CGFloat = 24) -> PlanViewport {
+        let w = max(hi.x - lo.x, 1), h = max(hi.y - lo.y, 1)
+        let s = min((rect.width - 2 * margin) / CGFloat(w), (rect.height - 2 * margin) / CGFloat(h))
+        let scale = max(s, 1)
+        let cx = CGFloat(lo.x + hi.x) / 2, cy = CGFloat(lo.y + hi.y) / 2
+        return PlanViewport(scale: scale, offset: CGPoint(x: rect.midX - cx * scale, y: rect.midY - cy * scale))
+    }
+}
+
+/// What is selected in the editor.
+enum PlanSelection: Equatable {
+    case wall(UUID)
+    case vertex(UUID)
+    case opening(UUID)
+    case room(UUID)
+    case icon(UUID)
+    case label(UUID)
+    case dimension(UUID)
+}
+
+struct PlanDrawOptions {
+    /// Editor extras: every wall's length, corner dots, selection.
+    var editing = false
+    var selection: PlanSelection?
+    var showRoomSizes = true
+    /// Room names, text labels and measurements. Off for thumbnails.
+    var showText = true
+    /// Smallest text size in points, so labels stay readable when zoomed out on screen.
+    var minimumFontSize: CGFloat = 0
+    /// Text size scales with the drawing: this many points per metre of plan gives 1 pt of type.
+    var typeScale: CGFloat = 1
+    /// Draw a dashed line around the lot boundary.
+    var showBoundary = true
+    /// A wall being drawn, shown with its live length.
+    var draft: (Point2, Point2)?
+}
+
+/// Draws a floor into any CoreGraphics context. The editor and the exported sheets both use it.
+enum PlanRenderer {
+    static func draw(_ floor: Floor, in ctx: CGContext, viewport vp: PlanViewport, style: PlanStyle,
+                     options: PlanDrawOptions = PlanDrawOptions(), site: SitePlan? = nil, siteImage: UIImage? = nil) {
+        UIGraphicsPushContext(ctx)
+        defer { UIGraphicsPopContext() }
+
+        if let site, let siteImage, site.showOnPlan { drawSite(site, image: siteImage, ctx: ctx, vp: vp, options: options) }
+        drawRoomFills(floor, ctx: ctx, vp: vp, style: style, options: options)
+        drawIcons(floor, ctx: ctx, vp: vp, style: style, options: options)
+        drawWalls(floor, ctx: ctx, vp: vp, style: style, options: options)
+        drawOpenings(floor, ctx: ctx, vp: vp, style: style, options: options)
+        if options.showText {
+            drawRoomLabels(floor, ctx: ctx, vp: vp, style: style, options: options)
+            drawTextLabels(floor, ctx: ctx, vp: vp, style: style, options: options)
+            drawDimensions(floor, ctx: ctx, vp: vp, style: style, options: options)
+        }
+        if options.editing { drawEditing(floor, ctx: ctx, vp: vp, style: style, options: options) }
+    }
+
+    // MARK: Site
+
+    static func drawSite(_ site: SitePlan, image: UIImage, ctx: CGContext, vp: PlanViewport, options: PlanDrawOptions) {
+        guard let cg = image.cgImage else { return }
+        let w = CGFloat(cg.width) * CGFloat(site.metresPerPixel) * vp.scale
+        let h = CGFloat(cg.height) * CGFloat(site.metresPerPixel) * vp.scale
+        let c = vp.screen(site.center)
+        ctx.saveGState()
+        ctx.translateBy(x: c.x, y: c.y)
+        ctx.rotate(by: CGFloat(site.rotation))
+        image.draw(in: CGRect(x: -w / 2, y: -h / 2, width: w, height: h))
+        ctx.restoreGState()
+        if options.showBoundary, site.boundary.count >= 3 {
+            let path = polygonPath(site.boundary, vp)
+            ctx.saveGState()
+            ctx.addPath(path)
+            ctx.setStrokeColor(UIColor.white.cgColor)
+            ctx.setLineWidth(max(1.5, vp.scale * 0.08))
+            ctx.setLineDash(phase: 0, lengths: [6, 4])
+            ctx.strokePath()
+            ctx.restoreGState()
+        }
+    }
+
+    // MARK: Rooms
+
+    static func polygonPath(_ pts: [Point2], _ vp: PlanViewport) -> CGPath {
+        let path = CGMutablePath()
+        guard let first = pts.first else { return path }
+        path.move(to: vp.screen(first))
+        for p in pts.dropFirst() { path.addLine(to: vp.screen(p)) }
+        path.closeSubpath()
+        return path
+    }
+
+    static func drawRoomFills(_ floor: Floor, ctx: CGContext, vp: PlanViewport, style: PlanStyle, options: PlanDrawOptions) {
+        for room in floor.rooms {
+            let poly = floor.polygon(of: room)
+            guard poly.count >= 3 else { continue }
+            let path = polygonPath(poly, vp)
+            if let fill = style.fill(room.kind) {
+                ctx.addPath(path)
+                ctx.setFillColor(fill.cgColor)
+                ctx.fillPath()
+            }
+            if options.editing, options.selection == .room(room.id) {
+                ctx.addPath(path)
+                ctx.setFillColor(style.accent.withAlphaComponent(0.18).cgColor)
+                ctx.fillPath()
+            }
+        }
+    }
+
+    static func fontSize(_ metres: CGFloat, vp: PlanViewport, options: PlanDrawOptions) -> CGFloat {
+        max(metres * vp.scale * options.typeScale, options.minimumFontSize)
+    }
+
+    static func drawRoomLabels(_ floor: Floor, ctx: CGContext, vp: PlanViewport, style: PlanStyle, options: PlanDrawOptions) {
+        for room in floor.rooms {
+            let poly = floor.polygon(of: room)
+            guard poly.count >= 3 else { continue }
+            let c = vp.screen(Geometry.centroid(poly) + room.labelOffset)
+            let name = style.uppercaseLabels ? room.name.uppercased() : room.name
+            let nameSize = fontSize(0.24, vp: vp, options: options)
+            var lines: [(String, UIFont, UIColor)] = [(name, style.labelFont(nameSize), style.label)]
+            if options.showRoomSizes, room.showSize, let s = floor.size(of: room) {
+                let text = String(format: "%.1f x %.1f m", s.length, s.width)
+                lines.append((text, style.sizeFont(fontSize(0.2, vp: vp, options: options)), style.sizeText))
+            }
+            drawLines(lines, centeredAt: c)
+        }
+    }
+
+    static func drawLines(_ lines: [(String, UIFont, UIColor)], centeredAt c: CGPoint, rotation: CGFloat = 0) {
+        let attributed = lines.map { NSAttributedString(string: $0.0, attributes: [.font: $0.1, .foregroundColor: $0.2]) }
+        let sizes = attributed.map { $0.size() }
+        let total = sizes.reduce(0) { $0 + $1.height }
+        guard let ctx = UIGraphicsGetCurrentContext() else { return }
+        ctx.saveGState()
+        ctx.translateBy(x: c.x, y: c.y)
+        if rotation != 0 { ctx.rotate(by: rotation) }
+        var y = -total / 2
+        for (a, s) in zip(attributed, sizes) {
+            a.draw(at: CGPoint(x: -s.width / 2, y: y))
+            y += s.height
+        }
+        ctx.restoreGState()
+    }
+
+    // MARK: Walls
+
+    /// Each wall is filled as a band, broken where doors and windows sit.
+    static func drawWalls(_ floor: Floor, ctx: CGContext, vp: PlanViewport, style: PlanStyle, options: PlanDrawOptions) {
+        for wall in floor.walls {
+            guard case let (a, b)? = floor.ends(of: wall) else { continue }
+            let len = a.distance(to: b)
+            guard len > 1e-4 else { continue }
+            let d = (b - a) / len
+            let n = d.perpendicular
+            let half = wall.thickness / 2
+
+            // Intervals along the wall that are solid.
+            let gaps = floor.openings.filter { $0.wallID == wall.id }
+                .map { (max(0, $0.offset - $0.width / 2), min(len, $0.offset + $0.width / 2)) }
+                .sorted { $0.0 < $1.0 }
+            var solid: [(Double, Double)] = []
+            var cursor = 0.0
+            for g in gaps {
+                if g.0 > cursor { solid.append((cursor, g.0)) }
+                cursor = max(cursor, g.1)
+            }
+            if cursor < len { solid.append((cursor, len)) }
+
+            let selected = options.editing && options.selection == .wall(wall.id)
+            ctx.setFillColor((selected ? style.accent : style.wall).cgColor)
+            for (s, e) in solid {
+                // Extend by half a thickness at real corners so joints close up.
+                let s2 = s == 0 ? -half : s
+                let e2 = e == len ? len + half : e
+                let p0 = a + d * s2 - n * half, p1 = a + d * e2 - n * half
+                let p2 = a + d * e2 + n * half, p3 = a + d * s2 + n * half
+                ctx.addPath(polygonPath([p0, p1, p2, p3], vp))
+                ctx.fillPath()
+            }
+        }
+    }
+
+    static func drawOpenings(_ floor: Floor, ctx: CGContext, vp: PlanViewport, style: PlanStyle, options: PlanDrawOptions) {
+        let thin = max(0.6, vp.scale * 0.012)
+        for o in floor.openings {
+            guard let wall = floor.wall(o.wallID), case let (a, b)? = floor.ends(of: wall) else { continue }
+            let d = (b - a).normalized
+            var n = d.perpendicular
+            if o.flipSide { n = -n }
+            let half = wall.thickness / 2
+            let c = a + d * o.offset
+            let s = c - d * (o.width / 2), e = c + d * (o.width / 2)
+            let selected = options.editing && options.selection == .opening(o.id)
+            let color = selected ? style.accent : style.thinLine
+            ctx.setStrokeColor(color.cgColor)
+            ctx.setLineWidth(selected ? thin * 2 : thin)
+
+            switch o.kind {
+            case .window:
+                for k in [-half, 0, half] {
+                    line(ctx, vp, s + d.perpendicular * k, e + d.perpendicular * k)
+                }
+                line(ctx, vp, s - d.perpendicular * half, s + d.perpendicular * half)
+                line(ctx, vp, e - d.perpendicular * half, e + d.perpendicular * half)
+            case .door:
+                let hinge = o.hingeAtEnd ? e : s
+                let free = o.hingeAtEnd ? s : e
+                doorLeaf(ctx, vp, hinge: hinge, closed: free, normal: n, wallHalf: half)
+            case .doubleDoor:
+                doorLeaf(ctx, vp, hinge: s, closed: c, normal: n, wallHalf: half)
+                doorLeaf(ctx, vp, hinge: e, closed: c, normal: n, wallHalf: half)
+            case .slidingDoor:
+                let q = half * 0.5
+                line(ctx, vp, s + n * q, c + d * (o.width * 0.1) + n * q)
+                line(ctx, vp, c - d * (o.width * 0.1) - n * q, e - n * q)
+                line(ctx, vp, s - d.perpendicular * half, s + d.perpendicular * half)
+                line(ctx, vp, e - d.perpendicular * half, e + d.perpendicular * half)
+            case .opening:
+                if options.editing {
+                    ctx.saveGState()
+                    ctx.setLineDash(phase: 0, lengths: [3, 3])
+                    line(ctx, vp, s, e)
+                    ctx.restoreGState()
+                }
+            }
+        }
+    }
+
+    static func doorLeaf(_ ctx: CGContext, _ vp: PlanViewport, hinge: Point2, closed: Point2, normal n: Point2, wallHalf: Double) {
+        let r = hinge.distance(to: closed)
+        let h = hinge + n * wallHalf
+        let open = h + n * r
+        line(ctx, vp, h, open)
+        // Quarter arc from the open leaf back to the closed position.
+        let centre = vp.screen(h)
+        let start = atan2(CGFloat(n.y), CGFloat(n.x))
+        let toClosed = (closed + n * wallHalf) - h
+        let end = atan2(CGFloat(toClosed.y), CGFloat(toClosed.x))
+        var sweep = end - start
+        while sweep > .pi { sweep -= 2 * .pi }
+        while sweep < -.pi { sweep += 2 * .pi }
+        ctx.addArc(center: centre, radius: CGFloat(r) * vp.scale, startAngle: start, endAngle: start + sweep, clockwise: sweep < 0)
+        ctx.strokePath()
+    }
+
+    static func line(_ ctx: CGContext, _ vp: PlanViewport, _ p: Point2, _ q: Point2) {
+        ctx.move(to: vp.screen(p))
+        ctx.addLine(to: vp.screen(q))
+        ctx.strokePath()
+    }
+
+    // MARK: Icons, labels, dimensions
+
+    static func drawIcons(_ floor: Floor, ctx: CGContext, vp: PlanViewport, style: PlanStyle, options: PlanDrawOptions) {
+        for icon in floor.icons {
+            let c = vp.screen(icon.position)
+            let w = CGFloat(icon.width) * vp.scale, h = CGFloat(icon.depth) * vp.scale
+            ctx.saveGState()
+            ctx.translateBy(x: c.x, y: c.y)
+            ctx.rotate(by: CGFloat(icon.rotation))
+            let rect = CGRect(x: -w / 2, y: -h / 2, width: w, height: h)
+            let selected = options.editing && options.selection == .icon(icon.id)
+            FixtureDrawing.draw(icon.symbol, in: rect, ctx: ctx, color: selected ? style.accent : style.fixture,
+                                lineWidth: max(0.5, vp.scale * 0.012))
+            if selected {
+                ctx.setStrokeColor(style.accent.cgColor)
+                ctx.setLineWidth(1)
+                ctx.setLineDash(phase: 0, lengths: [4, 3])
+                ctx.stroke(rect.insetBy(dx: -4, dy: -4))
+            }
+            ctx.restoreGState()
+        }
+    }
+
+    static func drawTextLabels(_ floor: Floor, ctx: CGContext, vp: PlanViewport, style: PlanStyle, options: PlanDrawOptions) {
+        for label in floor.labels {
+            let text = style.uppercaseLabels ? label.text.uppercased() : label.text
+            let size = fontSize(CGFloat(label.size), vp: vp, options: options)
+            let selected = options.editing && options.selection == .label(label.id)
+            drawLines([(text, style.labelFont(size), selected ? style.accent : style.label)],
+                      centeredAt: vp.screen(label.position), rotation: CGFloat(label.rotation))
+        }
+    }
+
+    static func drawDimensions(_ floor: Floor, ctx: CGContext, vp: PlanViewport, style: PlanStyle, options: PlanDrawOptions) {
+        for dim in floor.dimensions {
+            let selected = options.editing && options.selection == .dimension(dim.id)
+            dimensionLine(dim.start, dim.end, offset: dim.offset, text: String(format: "%.2f m", dim.length),
+                          ctx: ctx, vp: vp, color: selected ? style.accent : style.thinLine, style: style, options: options)
+        }
+        if case let (p, q)? = options.draft {
+            dimensionLine(p, q, offset: 0, text: String(format: "%.2f m", p.distance(to: q)),
+                          ctx: ctx, vp: vp, color: style.accent, style: style, options: options)
+        }
+    }
+
+    static func dimensionLine(_ p: Point2, _ q: Point2, offset: Double, text: String, ctx: CGContext, vp: PlanViewport,
+                              color: UIColor, style: PlanStyle, options: PlanDrawOptions) {
+        let d = (q - p).normalized
+        let n = d.perpendicular
+        let a = p + n * offset, b = q + n * offset
+        let tick = 0.08
+        ctx.setStrokeColor(color.cgColor)
+        ctx.setLineWidth(max(0.6, vp.scale * 0.01))
+        line(ctx, vp, a, b)
+        line(ctx, vp, a - n * tick - d * tick, a + n * tick + d * tick)
+        line(ctx, vp, b - n * tick - d * tick, b + n * tick + d * tick)
+        if offset != 0 {
+            ctx.saveGState()
+            ctx.setLineDash(phase: 0, lengths: [2, 2])
+            line(ctx, vp, p, a)
+            line(ctx, vp, q, b)
+            ctx.restoreGState()
+        }
+        var angle = CGFloat(atan2(d.y, d.x))
+        if angle > .pi / 2 { angle -= .pi }
+        if angle < -.pi / 2 { angle += .pi }
+        let mid = (a + b) / 2 + n * 0.14
+        let size = fontSize(0.18, vp: vp, options: options)
+        let font = UIFont.monospacedDigitSystemFont(ofSize: size, weight: .medium)
+        drawLines([(text, font, color)], centeredAt: vp.screen(mid), rotation: angle)
+    }
+
+    // MARK: Editor overlay
+
+    static func drawEditing(_ floor: Floor, ctx: CGContext, vp: PlanViewport, style: PlanStyle, options: PlanDrawOptions) {
+        // Every wall's length, outside the building where possible.
+        let centre = floor.vertices.isEmpty ? Point2.zero
+            : floor.vertices.map(\.position).reduce(Point2.zero, +) / Double(floor.vertices.count)
+        let font = UIFont.monospacedDigitSystemFont(ofSize: max(9, min(13, vp.scale * 0.16)), weight: .semibold)
+        for wall in floor.walls {
+            guard case let (a, b)? = floor.ends(of: wall) else { continue }
+            let len = a.distance(to: b)
+            guard len * Double(vp.scale) > 34 else { continue }
+            let d = (b - a) / len
+            var n = d.perpendicular
+            let mid = (a + b) / 2
+            if (mid - centre).dot(n) < 0 { n = -n }
+            var angle = CGFloat(atan2(d.y, d.x))
+            if angle > .pi / 2 { angle -= .pi }
+            if angle < -.pi / 2 { angle += .pi }
+            let pos = vp.screen(mid + n * (wall.thickness / 2)) + CGPoint(x: CGFloat(n.x) * 9, y: CGFloat(n.y) * 9)
+            let selected = options.selection == .wall(wall.id)
+            drawLines([(MeasureFormat.metres(len), font, selected ? style.accent : UIColor.systemBlue)], centeredAt: pos, rotation: angle)
+        }
+        // Corners.
+        for v in floor.vertices {
+            let p = vp.screen(v.position)
+            let selected = options.selection == .vertex(v.id)
+            let r: CGFloat = selected ? 6 : 3.5
+            ctx.setFillColor((selected ? style.accent : UIColor.systemBlue).cgColor)
+            ctx.fillEllipse(in: CGRect(x: p.x - r, y: p.y - r, width: 2 * r, height: 2 * r))
+        }
+        if case let (p, q)? = options.draft {
+            ctx.setStrokeColor(style.accent.cgColor)
+            ctx.setLineWidth(max(2, 0.11 * vp.scale))
+            line(ctx, vp, p, q)
+        }
+    }
+}
+
+extension CGPoint {
+    static func + (a: CGPoint, b: CGPoint) -> CGPoint { CGPoint(x: a.x + b.x, y: a.y + b.y) }
+    static func - (a: CGPoint, b: CGPoint) -> CGPoint { CGPoint(x: a.x - b.x, y: a.y - b.y) }
+}

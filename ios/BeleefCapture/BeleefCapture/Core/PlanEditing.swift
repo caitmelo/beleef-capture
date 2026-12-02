@@ -15,7 +15,7 @@ extension Floor {
     }
 
     public func length(of wall: Wall) -> Double {
-        guard let (a, b) = ends(of: wall) else { return 0 }
+        guard case let (a, b)? = ends(of: wall) else { return 0 }
         return a.distance(to: b)
     }
 
@@ -35,13 +35,13 @@ extension Floor {
 
     /// Centre of an opening on the plan.
     public func center(of opening: Opening) -> Point2? {
-        guard let wall = wall(opening.wallID), let (a, b) = ends(of: wall) else { return nil }
+        guard let wall = self.wall(opening.wallID), case let (a, b)? = ends(of: wall) else { return nil }
         return a + (b - a).normalized * opening.offset
     }
 
     /// The two ends of an opening on the plan.
     public func span(of opening: Opening) -> (Point2, Point2)? {
-        guard let wall = wall(opening.wallID), let (a, b) = ends(of: wall) else { return nil }
+        guard let wall = self.wall(opening.wallID), case let (a, b)? = ends(of: wall) else { return nil }
         let d = (b - a).normalized
         let c = a + d * opening.offset
         return (c - d * (opening.width / 2), c + d * (opening.width / 2))
@@ -76,7 +76,7 @@ extension Floor {
     public func nearestWall(to p: Point2, within tol: Double) -> Wall? {
         walls
             .compactMap { w -> (Wall, Double)? in
-                guard let (a, b) = ends(of: w) else { return nil }
+                guard case let (a, b)? = ends(of: w) else { return nil }
                 return (w, Geometry.distance(from: p, toSegment: a, b))
             }
             .filter { $0.1 <= tol }
@@ -86,7 +86,7 @@ extension Floor {
     public func nearestOpening(to p: Point2, within tol: Double) -> Opening? {
         openings
             .compactMap { o -> (Opening, Double)? in
-                guard let (a, b) = span(of: o) else { return nil }
+                guard case let (a, b)? = span(of: o) else { return nil }
                 return (o, Geometry.distance(from: p, toSegment: a, b))
             }
             .filter { $0.1 <= tol }
@@ -118,7 +118,7 @@ extension Floor {
     /// the wall is missing or the length is not usable.
     @discardableResult
     public mutating func setLength(ofWall id: UUID, to newLength: Double, keep: StretchAnchor = .keepStart) -> Bool {
-        guard newLength >= 0.05, let wall = wall(id), let (a, b) = ends(of: wall) else { return false }
+        guard newLength >= 0.05, let wall = self.wall(id), case let (a, b)? = ends(of: wall) else { return false }
         let old = a.distance(to: b)
         guard old > 1e-6 else { return false }
         let dirAB = (b - a) / old
@@ -208,7 +208,7 @@ extension Floor {
         for i in openings.indices {
             let o = openings[i]
             guard let oldCenter = before.center(of: o),
-                  let wall = wall(o.wallID), let (a, b) = ends(of: wall) else { continue }
+                  let wall = self.wall(o.wallID), case let (a, b)? = ends(of: wall) else { continue }
             let len = a.distance(to: b)
             let target = moving(oldCenter)
             let t = Geometry.projectedOffset(of: target, onto: a, b)
@@ -229,7 +229,7 @@ extension Floor {
     /// Finds a corner near `p`, or splits a wall that passes near it, or makes a new corner.
     public mutating func vertex(at p: Point2, snap tol: Double) -> UUID {
         if let v = nearestVertex(to: p, within: tol) { return v.id }
-        if let w = nearestWall(to: p, within: tol), let (a, b) = ends(of: w) {
+        if let w = nearestWall(to: p, within: tol), case let (a, b)? = ends(of: w) {
             let t = Geometry.projectedOffset(of: p, onto: a, b)
             let onWall = a + (b - a).normalized * t
             if let id = splitWall(w.id, at: onWall) { return id }
@@ -242,7 +242,7 @@ extension Floor {
     /// Splits a wall in two at a point along it. Doors and windows stay on the right half.
     @discardableResult
     public mutating func splitWall(_ id: UUID, at p: Point2) -> UUID? {
-        guard let wi = walls.firstIndex(where: { $0.id == id }), let (a, b) = ends(of: walls[wi]) else { return nil }
+        guard let wi = walls.firstIndex(where: { $0.id == id }), case let (a, b)? = ends(of: walls[wi]) else { return nil }
         let len = a.distance(to: b)
         let t = Geometry.projectedOffset(of: p, onto: a, b)
         guard t > 0.01, t < len - 0.01 else { return nil }
@@ -304,7 +304,7 @@ extension Floor {
     /// Puts a door or window on the wall nearest `p`.
     @discardableResult
     public mutating func addOpening(_ kind: OpeningKind, near p: Point2, within tol: Double = 0.6) -> UUID? {
-        guard let w = nearestWall(to: p, within: tol), let (a, b) = ends(of: w) else { return nil }
+        guard let w = nearestWall(to: p, within: tol), case let (a, b)? = ends(of: w) else { return nil }
         let len = a.distance(to: b)
         let width = min(kind.defaultWidth, max(0.3, len - 0.1))
         let t = min(max(Geometry.projectedOffset(of: p, onto: a, b), width / 2), len - width / 2)

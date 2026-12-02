@@ -166,9 +166,12 @@ public enum PlanBuilder {
             floors.append(floor)
         }
         // Start the drawing near the origin, keeping floors registered to each other.
-        if let lo = floors.compactMap({ $0.bounds?.min }).reduce(nil, { (acc: Point2?, p) in
-            acc.map { Point2(min($0.x, p.x), min($0.y, p.y)) } ?? p
-        }) {
+        var lo: Point2?
+        for f in floors {
+            guard let m = f.bounds?.min else { continue }
+            lo = lo.map { Point2(min($0.x, m.x), min($0.y, m.y)) } ?? m
+        }
+        if let lo {
             for i in floors.indices { floors[i].translate(by: -lo) }
         }
 
@@ -234,7 +237,7 @@ public enum PlanBuilder {
                     guard c.position.distance(to: onLine) <= options.junctionTolerance else { continue }
                     if best == nil || t < best!.1 { best = (k, t) }
                 }
-                if let (k, t) = best {
+                if case let (k, t)? = best {
                     // Seat the junction exactly on the wall it meets.
                     corners[k].position = pa + (pb - pa).normalized * t
                     out.append((a, k))
@@ -266,7 +269,7 @@ public enum PlanBuilder {
             case .window: kind = .window
             default: kind = .opening
             }
-            guard let w = bestWall(for: s, in: floor), let (a, b) = floor.ends(of: w) else { continue }
+            guard let w = bestWall(for: s, in: floor), case let (a, b)? = floor.ends(of: w) else { continue }
             let len = a.distance(to: b)
             let width = min(s.width, len)
             let t = min(max(Geometry.projectedOffset(of: s.center, onto: a, b), width / 2), len - width / 2)
@@ -303,7 +306,7 @@ public enum PlanBuilder {
     static func bestWall(for s: ScanSurface, in floor: Floor) -> Wall? {
         var best: (Wall, Double)?
         for w in floor.walls {
-            guard let (a, b) = floor.ends(of: w) else { continue }
+            guard case let (a, b)? = floor.ends(of: w) else { continue }
             let dir = (b - a).normalized
             guard abs(dir.dot(s.axis)) > 0.85 else { continue }
             let d = Geometry.distance(from: s.center, toSegment: a, b)

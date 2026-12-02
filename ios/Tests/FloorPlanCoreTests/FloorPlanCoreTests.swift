@@ -1,0 +1,145 @@
+import Foundation
+import XCTest
+@testable import FloorPlanCore
+
+final class FloorPlanCoreTests: XCTestCase {
+    /// A 4 × 3 m room with a 1 m deep room beside it, sharing the right-hand wall.
+    private func twoRooms() -> Floor {
+        var f = Floor(name: "Test")
+        f.addWall(from: Point2(0, 0), to: Point2(4, 0))
+        f.addWall(from: Point2(4, 0), to: Point2(4, 3))
+        f.addWall(from: Point2(4, 3), to: Point2(0, 3))
+        f.addWall(from: Point2(0, 3), to: Point2(0, 0))
+        f.addWall(from: Point2(4, 0), to: Point2(5, 0))
+        f.addWall(from: Point2(5, 0), to: Point2(5, 3))
+        f.addWall(from: Point2(5, 3), to: Point2(4, 3))
+        f.addRoom(at: Point2(2, 1.5), kind: .bedroom)
+        f.addRoom(at: Point2(4.5, 1.5), kind: .wir)
+        return f
+    }
+
+    func testAreasAndSizes() {
+        let f = twoRooms()
+        XCTAssertEqual(f.rooms.count, 2)
+        let bed = f.rooms.first { $0.kind == .bedroom }!
+        XCTAssertEqual(f.area(of: bed), 12, accuracy: 1e-9)
+        let size = f.size(of: bed)!
+        XCTAssertEqual(size.length, 4, accuracy: 1e-9)
+        XCTAssertEqual(size.width, 3, accuracy: 1e-9)
+    }
+
+    func testSetLengthStretchesAndStaysSquare() {
+        var f = twoRooms()
+        let top = f.walls.first { w in
+            let (a, b) = f.ends(of: w)!
+            return a.y == 0 && b.y == 0 && min(a.x, b.x) == 0
+        }!
+        XCTAssertTrue(f.setLength(ofWall: top.id, to: 4.5, keep: .keepStart))
+        XCTAssertEqual(f.length(of: f.wall(top.id)!), 4.5, accuracy: 1e-9)
+        // The bedroom grew by 0.5 m and is still a rectangle.
+        let bed = f.rooms.first { $0.kind == .bedroom }!
+        XCTAssertEqual(f.area(of: bed), 13.5, accuracy: 1e-9)
+        // The room beyond moved along with it, unchanged in size.
+        let wir = f.rooms.first { $0.kind == .wir }!
+        XCTAssertEqual(f.area(of: wir), 3, accuracy: 1e-9)
+        // Every wall is still horizontal or vertical.
+        for w in f.walls {
+            let (a, b) = f.ends(of: w)!
+            XCTAssertTrue(abs(a.x - b.x) < 1e-9 || abs(a.y - b.y) < 1e-9)
+        }
+    }
+
+    func testDoorStaysOnItsSideWhenWallStretches() {
+        var f = twoRooms()
+        let top = f.walls.first { w in
+            let (a, b) = f.ends(of: w)!
+            return a.y == 0 && b.y == 0 && min(a.x, b.x) == 0
+        }!
+        let doorID = f.addOpening(.door, near: Point2(1, 0))!
+        let before = f.center(of: f.openings.first { $0.id == doorID }!)!
+        f.setLength(ofWall: top.id, to: 5, keep: .keepStart)
+        let after = f.center(of: f.openings.first { $0.id == doorID }!)!
+        XCTAssertEqual(before.x, after.x, accuracy: 1e-9)
+    }
+
+    func testCalibrationScalesEverything() {
+        var p = Project(floors: [twoRooms()])
+        let floor = p.floors[0]
+        let top = floor.walls.first { w in
+            let (a, b) = floor.ends(of: w)!
+            return a.y == 0 && b.y == 0 && min(a.x, b.x) == 0
+        }!
+        let s = p.calibrate(wall: top.id, on: floor.id, trueLength: 4.08)
+        XCTAssertNotNil(s)
+        XCTAssertEqual(p.floors[0].length(of: p.floors[0].wall(top.id)!), 4.08, accuracy: 1e-9)
+        XCTAssertEqual(p.internalArea, 15 * 1.02 * 1.02, accuracy: 1e-9)
+        // A typo is refused.
+        XCTAssertNil(p.calibrate(wall: top.id, on: floor.id, trueLength: 40.8))
+    }
+
+    func testSplitAndDeleteWall() {
+        var f = twoRooms()
+        let w = f.walls[0]
+        let (a, b) = f.ends(of: w)!
+        let mid = f.splitWall(w.id, at: (a + b) / 2)
+        XCTAssertNotNil(mid)
+        XCTAssertEqual(f.walls.count, 8)
+        // The room passing along the split wall now includes the new corner.
+        XCTAssertTrue(f.rooms.contains { $0.vertexIDs.contains(mid!) })
+        let countBefore = f.walls.count
+        f.deleteWall(f.walls.last!.id)
+        XCTAssertEqual(f.walls.count, countBefore - 1)
+    }
+
+    func testMillimetreParsing() {
+        // Mirrors MetresField.parse in the app.
+        func parse(_ s: String) -> Double? {
+            let c = s.replacingOccurrences(of: ",", with: ".")
+            guard let v = Double(c), v > 0 else { return nil }
+            if !c.contains("."), v >= 100 { return v / 1000 }
+            return v
+        }
+        XCTAssertEqual(parse("3420"), 3.42)
+        XCTAssertEqual(parse("3,42"), 3.42)
+        XCTAssertEqual(parse("3.42"), 3.42)
+    }
+
+    /// The Cremorne sample scan in samples/: every room within 2% of the measured truth.
+    func testSampleScanRoomsWithinTwoPercent() throws {
+        let here = URL(fileURLWithPath: #filePath)
+        let samples = here.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("samples")
+        let scanData = try Data(contentsOf: samples.appendingPathComponent("cremorne-roomplan.json"))
+        let truthData = try Data(contentsOf: samples.appendingPathComponent("cremorne-truth.json"))
+        let scan = try XCTUnwrap(ScanParser.parse(scanData))
+        let floors = PlanBuilder.build(scan).floors
+        XCTAssertEqual(floors.count, 1)
+        let floor = floors[0]
+
+        struct Truth: Decodable {
+            struct R: Decodable { var id: String; var width: Double; var depth: Double; var area: Double }
+            var rooms: [R]
+            var totalArea: Double
+        }
+        let truth = try JSONDecoder().decode(Truth.self, from: truthData)
+        XCTAssertEqual(floor.rooms.count, truth.rooms.count)
+
+        var total = 0.0
+        var unmatched = truth.rooms
+        for room in floor.rooms {
+            let size = try XCTUnwrap(floor.size(of: room))
+            let area = floor.area(of: room)
+            total += area
+            // Match by area, the most distinctive single number here.
+            let i = try XCTUnwrap(unmatched.indices.min { abs(unmatched[$0].area - area) < abs(unmatched[$1].area - area) })
+            let t = unmatched.remove(at: i)
+            let tl = max(t.width, t.depth), tw = min(t.width, t.depth)
+            XCTAssertLessThan(abs(size.length - tl) / tl, 0.02, "\(t.id) length")
+            XCTAssertLessThan(abs(size.width - tw) / tw, 0.02, "\(t.id) width")
+        }
+        XCTAssertEqual(total, truth.totalArea, accuracy: truth.totalArea * 0.01)
+        // Rooms are named from the scan.
+        XCTAssertEqual(floor.rooms.filter { $0.kind == .bedroom }.count, 3)
+        XCTAssertTrue(floor.rooms.contains { $0.name == "Bed 1" })
+    }
+}

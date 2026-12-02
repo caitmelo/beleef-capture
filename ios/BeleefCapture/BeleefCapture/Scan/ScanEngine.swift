@@ -47,7 +47,7 @@ final class ScanSession: ObservableObject {
     }
 
     /// RoomPlan's structure, wrapped with what we know about the capture.
-    static func wrap(structure: CapturedStructure, heading: Double?) throws -> Data {
+    nonisolated static func wrap(structure: CapturedStructure, heading: Double?) throws -> Data {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         let body = try JSONSerialization.jsonObject(with: try encoder.encode(structure))
@@ -165,7 +165,6 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate {
         meshAttempts = 0
         UIApplication.shared.isIdleTimerDisabled = true
         UIDevice.current.isBatteryMonitoringEnabled = true
-        if heading == nil { heading = session.place.headingDegrees }
         let world = ARWorldTrackingConfiguration()
         world.planeDetection = [.horizontal, .vertical]
         if ARWorldTrackingConfiguration.supportsSceneReconstruction(.mesh) {
@@ -240,6 +239,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate {
             guard let self else { return }
             self.session.wallCount = walls
             if let frame {
+                self.noteHeading(frame)
                 self.trackSpeed(frame)
                 self.noteTracking(frame)
                 self.noteConditions(frame)
@@ -285,7 +285,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate {
             try structure.export(to: tmp)
             let usdz = try? Data(contentsOf: tmp)
             try? FileManager.default.removeItem(at: tmp)
-            let heading = await MainActor.run { self.heading ?? self.session.place.headingDegrees }
+            let heading = await MainActor.run { self.heading }
             let json = try ScanSession.wrap(structure: structure, heading: heading)
             await MainActor.run {
                 self.completing = false
@@ -298,6 +298,23 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate {
                 self.session.phase = .failed("The scan is saved on this iPhone but couldn't be joined up. Resume and scan a little more.")
             }
         }
+    }
+
+    // MARK: North
+
+    /// Records which compass bearing RoomPlan's −Z points at, from the first steady frame
+    /// where the compass has a reading. The phone's heading is the way the camera faces, so the
+    /// camera's own angle from −Z is taken off.
+    private func noteHeading(_ frame: ARFrame) {
+        guard heading == nil, case .normal = frame.camera.trackingState,
+              let compass = session.place.headingDegrees else { return }
+        let back = frame.camera.transform.columns.2
+        let fx = -Double(back.x), fz = -Double(back.z)
+        guard (fx * fx + fz * fz) > 0.25 else { return } // phone pointing at floor or ceiling
+        let cameraFromMinusZ = atan2(fx, -fz) * 180 / .pi  // clockwise, seen from above
+        var h = compass - cameraFromMinusZ
+        h = h.truncatingRemainder(dividingBy: 360)
+        heading = h < 0 ? h + 360 : h
     }
 
     // MARK: Coaching
@@ -482,30 +499,30 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate {
 
     // MARK: Crash safety
 
-    static var partialURL: URL {
+    nonisolated static var partialURL: URL {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("partial-scan.room")
     }
 
-    private static var usedMark: URL {
+    nonisolated private static var usedMark: URL {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("partial-scan.recovered")
     }
 
-    static func savePartial(_ data: CapturedRoomData) {
+    nonisolated static func savePartial(_ data: CapturedRoomData) {
         guard let archived = try? NSKeyedArchiver.archivedData(withRootObject: data, requiringSecureCoding: true) else { return }
         try? archived.write(to: partialURL, options: .atomic)
         try? FileManager.default.removeItem(at: usedMark)
     }
 
-    static func markPartialUsed() {
+    nonisolated static func markPartialUsed() {
         try? Data().write(to: usedMark)
     }
 
-    static var hasUnsavedPartial: Bool {
+    nonisolated static var hasUnsavedPartial: Bool {
         FileManager.default.fileExists(atPath: partialURL.path) && !FileManager.default.fileExists(atPath: usedMark.path)
     }
 
     /// Rebuilds the last scan if the app closed before it was saved.
-    static func recoverPartial() async -> (json: Data, usdz: Data?)? {
+    nonisolated static func recoverPartial() async -> (json: Data, usdz: Data?)? {
         guard let raw = try? Data(contentsOf: partialURL),
               // Same call the earlier app used to read this file back.
               let data = (try? NSKeyedUnarchiver.unarchiveTopLevelObjectWithData(raw)) as? CapturedRoomData,
