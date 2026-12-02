@@ -288,8 +288,8 @@ public enum CommandParser {
 }
 
 extension Floor {
-    /// Makes a room a set size across the page (`horizontal`) or down it, by stretching one of its own
-    /// walls that runs that way. Like dragging its far wall: everything beyond moves too.
+    /// Makes a room a set size across the page (`horizontal`) or down it by sliding its far side.
+    /// Like dragging its far wall: everything beyond moves too, and the room keeps its shape.
     @discardableResult
     public mutating func setRoomExtent(_ roomID: UUID, horizontal: Bool, to target: Double) -> Bool {
         guard target >= 0.3, let room = rooms.first(where: { $0.id == roomID }) else { return false }
@@ -300,25 +300,24 @@ extension Floor {
         let delta = target - current
         if abs(delta) < 0.0005 { return true }
 
-        // The room's own wall pieces that run the requested way.
-        let ids = room.vertexIDs
-        var best: (wall: Wall, along: Double)?
-        for i in ids.indices {
-            let u = ids[i], v = ids[(i + 1) % ids.count]
-            guard let w = walls.first(where: { ($0.start == u && $0.end == v) || ($0.start == v && $0.end == u) }),
-                  case let (a, b)? = ends(of: w) else { continue }
-            let d = (b - a).normalized
-            let along = abs(horizontal ? d.x : d.y)
-            if best == nil || along > best!.along + 1e-6 { best = (w, along) }
+        // The far side of the room slides in or out and the near side stays where it is. Walls
+        // keep their angles, so the room keeps its shape whatever shape it is.
+        let axis = horizontal ? Point2(1, 0) : Point2(0, 1)
+        let lo = values.min()!, hi = values.max()!
+        var far = Set<UUID>(), near = Set<UUID>()
+        for id in room.vertexIDs {
+            guard let p = point(id) else { continue }
+            let c = horizontal ? p.x : p.y
+            if c >= hi - 0.05 { far.insert(id) }
+            if c <= lo + 0.05 { near.insert(id) }
         }
-        guard let pick = best, pick.along > 0.7, case let (a, b)? = ends(of: pick.wall) else { return false }
-        let wall = pick.wall, along = pick.along
-        let len = a.distance(to: b)
-        let newLength = len + delta / along
-        guard newLength >= 0.05 else { return false }
-        // Keep the end nearer the room's left (or top) side, so the far side moves out.
-        let startIsNear = horizontal ? a.x <= b.x : a.y <= b.y
-        return setLength(ofWall: wall.id, to: newLength, keep: startIsNear ? .keepStart : .keepEnd)
+        guard !far.isEmpty, let any = far.first.flatMap({ point($0) }) else { return false }
+        let pivot = horizontal ? Point2(hi, any.y) : Point2(any.x, hi)
+        slide(from: far, holding: near, pivot: pivot, outward: axis, by: delta)
+        // Check it landed: if the far side could not move cleanly, say so and let the caller undo.
+        let after = polygon(of: room).map { horizontal ? $0.x : $0.y }
+        guard let newLo = after.min(), let newHi = after.max() else { return false }
+        return abs((newHi - newLo) - target) < 0.02
     }
 
     /// Adds `count` of a catalogue item inside a room, in rows from its top-left inside corner.

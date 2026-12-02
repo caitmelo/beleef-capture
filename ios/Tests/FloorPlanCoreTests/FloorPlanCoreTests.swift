@@ -28,6 +28,34 @@ final class FloorPlanCoreTests: XCTestCase {
         XCTAssertEqual(size.width, 3, accuracy: 1e-9)
     }
 
+    /// The room from a real scan: an L with a slightly tilted top wall. Resizing must not skew it.
+    private func tiltedL() -> Floor {
+        var f = Floor(name: "Ground")
+        let pts = [Point2(0, 0.1), Point2(3.48, 0), Point2(3.48, 4.44), Point2(1.1, 4.44), Point2(1.1, 1.0), Point2(0, 1.0)]
+        for i in pts.indices { _ = f.addWall(from: pts[i], to: pts[(i + 1) % pts.count], snap: 0.01) }
+        _ = f.addRoom(at: Point2(2, 2), kind: .living)
+        return f
+    }
+
+    func testRoomWidthOnAnLShapeKeepsItsShape() {
+        var f = tiltedL()
+        let room = f.rooms[0]
+        XCTAssertTrue(f.setRoomExtent(room.id, horizontal: true, to: 2.4))
+        let xs = f.polygon(of: f.rooms[0]).map(\.x)
+        XCTAssertEqual(xs.max()! - xs.min()!, 2.4, accuracy: 1e-6)
+        // The right-hand wall is still upright: both its corners moved together.
+        XCTAssertEqual(xs.filter { abs($0 - 2.4) < 1e-6 }.count, 2)
+    }
+
+    func testWallLengthOnATiltedWallKeepsTheFarWallUpright() {
+        var f = tiltedL()
+        let top = f.walls.max { f.length(of: $0) < f.length(of: $1) && f.ends(of: $1)!.0.y < 0.2 && f.ends(of: $1)!.1.y < 0.2 }!
+        let wasUpright = f.walls.filter { w in abs(f.ends(of: w)!.0.x - f.ends(of: w)!.1.x) < 1e-6 }.count
+        XCTAssertTrue(f.setLength(ofWall: top.id, to: 2.4, keep: .keepStart))
+        let stillUpright = f.walls.filter { w in abs(f.ends(of: w)!.0.x - f.ends(of: w)!.1.x) < 1e-6 }.count
+        XCTAssertEqual(stillUpright, wasUpright)
+    }
+
     func testSetLengthStretchesAndStaysSquare() {
         var f = twoRooms()
         let top = f.walls.first { w in

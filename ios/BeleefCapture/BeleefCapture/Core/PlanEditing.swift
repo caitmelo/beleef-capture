@@ -131,28 +131,57 @@ extension Floor {
         let delta = newLength - old
         if abs(delta) < 1e-9 { return true }
 
-        // Cut plane through the moving end, at right angles to the wall.
         let pivot = keep == .keepStart ? b : a
         let outward = keep == .keepStart ? dirAB : -dirAB
         let fixedID = keep == .keepStart ? wall.start : wall.end
         let movingID = keep == .keepStart ? wall.end : wall.start
-        let shift = outward * delta
-        let tol = 0.02
+        slide(from: [movingID], holding: [fixedID], pivot: pivot, outward: outward, by: delta)
+        return true
+    }
 
-        func beyond(_ p: Point2) -> Bool { (p - pivot).dot(outward) >= -tol }
+    /// Slides part of the plan by `distance` along `outward`, keeping every room's shape.
+    ///
+    /// The corners in `seeds` move. A wall that crosses the direction of travel moves whole, so it
+    /// keeps its angle and takes its other corner with it; a wall that runs along the direction of
+    /// travel gets longer or shorter instead. Everything clearly past the moving side shifts too,
+    /// so the rest of the house stays joined. Corners in `fixed` never move.
+    mutating func slide(from seeds: Set<UUID>, holding fixed: Set<UUID>, pivot: Point2, outward: Point2, by distance: Double) {
+        let shift = outward * distance
+        var moving = seeds.subtracting(fixed)
+        var queue = Array(moving)
+        while let v = queue.popLast() {
+            for w in walls where w.start == v || w.end == v {
+                let other = w.start == v ? w.end : w.start
+                if moving.contains(other) || fixed.contains(other) { continue }
+                guard let p = point(v), let q = point(other) else { continue }
+                let d = q - p
+                let len = d.length
+                if len < 1e-6 { moving.insert(other); queue.append(other); continue }
+                // Within about 20 degrees of the direction of travel: this wall stretches.
+                if abs(d.dot(outward)) / len > 0.94 { continue }
+                moving.insert(other)
+                queue.append(other)
+            }
+        }
+        func beyond(_ p: Point2) -> Bool { (p - pivot).dot(outward) >= 0.10 }
 
         let before = self
+        let movedPositions = vertices.filter { moving.contains($0.id) }.map(\.position)
         for i in vertices.indices {
             let v = vertices[i]
-            if v.id == fixedID { continue }
-            if v.id == movingID || beyond(v.position) {
+            if fixed.contains(v.id) { continue }
+            if moving.contains(v.id) || beyond(v.position) {
                 vertices[i].position = v.position + shift
             }
         }
-        let move: (Point2) -> Point2 = { beyond($0) ? $0 + shift : $0 }
+        // Doors, fixtures and notes follow the part of the plan they sit in.
+        let move: (Point2) -> Point2 = { p in
+            if beyond(p) { return p + shift }
+            if movedPositions.contains(where: { $0.distance(to: p) < 0.02 }) { return p + shift }
+            return p
+        }
         reproject(openingsFrom: before, moving: move)
         shiftAnnotations(move)
-        return true
     }
 
     /// Moves one corner. Walls and rooms that use it follow.
