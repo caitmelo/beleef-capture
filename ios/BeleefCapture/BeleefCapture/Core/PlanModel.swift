@@ -88,6 +88,14 @@ public struct Wall: Codable, Hashable, Identifiable, Sendable {
     public var labelOffset: Point2
     /// Filled in by the app to close a gap the scan left. A guess until the user confirms it.
     public var isAssumed: Bool
+    /// An invisible line that splits an open-plan space into rooms for names and sizes. It is never
+    /// drawn on a finished plan. Optional so homes saved before this existed still load.
+    public var divider: Bool?
+
+    public var isDivider: Bool {
+        get { divider ?? false }
+        set { divider = newValue ? true : nil }
+    }
 
     public init(id: UUID = UUID(), start: UUID, end: UUID, thickness: Double = 0.11, height: Double = 2.7,
                 labelOffset: Point2 = .zero, isAssumed: Bool = false) {
@@ -100,7 +108,7 @@ public struct Wall: Codable, Hashable, Identifiable, Sendable {
         self.isAssumed = isAssumed
     }
 
-    enum CodingKeys: String, CodingKey { case id, start, end, thickness, height, labelOffset, isAssumed }
+    enum CodingKeys: String, CodingKey { case id, start, end, thickness, height, labelOffset, isAssumed, divider }
 
     // Homes saved before label dragging have no labelOffset.
     public init(from decoder: Decoder) throws {
@@ -112,6 +120,7 @@ public struct Wall: Codable, Hashable, Identifiable, Sendable {
         height = try c.decodeIfPresent(Double.self, forKey: .height) ?? 2.7
         labelOffset = try c.decodeIfPresent(Point2.self, forKey: .labelOffset) ?? .zero
         isAssumed = try c.decodeIfPresent(Bool.self, forKey: .isAssumed) ?? false
+        divider = try c.decodeIfPresent(Bool.self, forKey: .divider)
     }
 }
 
@@ -169,6 +178,18 @@ public struct Opening: Codable, Hashable, Identifiable, Sendable {
         self.sill = sill ?? kind.defaultSill
         self.flipSide = flipSide
         self.hingeAtEnd = hingeAtEnd
+    }
+
+    /// How the opening is drawn. A hinged door can't be wider than about 1.1 m: a wider one is a pair
+    /// of doors, and wider again is a sliding door, so no arc sweeps half way across a room.
+    public var drawnKind: OpeningKind { Opening.sensibleKind(kind, width: width) }
+
+    public static func sensibleKind(_ kind: OpeningKind, width: Double) -> OpeningKind {
+        switch kind {
+        case .door: return width > 1.9 ? .slidingDoor : (width > 1.1 ? .doubleDoor : .door)
+        case .doubleDoor: return width > 2.2 ? .slidingDoor : .doubleDoor
+        default: return kind
+        }
     }
 }
 
@@ -635,6 +656,8 @@ public struct Project: Codable, Hashable, Identifiable, Sendable {
     public var sheetSiteScale: Double?
     /// A site plan source chosen with no connection ("satellite" or "lot"), still to be fetched.
     public var pendingSite: String?
+    /// One line to show in the editor after a scan split an open-plan space by itself. Cleared when dismissed.
+    public var openPlanNote: String?
 
     public var showLandSize: Bool {
         get { landSizeShown ?? false }
@@ -680,7 +703,7 @@ public struct Project: Codable, Hashable, Identifiable, Sendable {
         case agencyName, accentHex, disclaimer, calibrationScale, showFixtures, showFurniture, logo, showInternalSize
         case orientation, northStyle, northSide, showDisclaimer, sample, filmingConsent
         case landSizeShown, landSize, areaTableShown, brandID, styleOverrides, templateOff
-        case orientationFixed, sheetPlanOffset, sheetSiteOffset, sheetSiteScale, pendingSite
+        case orientationFixed, sheetPlanOffset, sheetSiteOffset, sheetSiteScale, pendingSite, openPlanNote
     }
 
     /// Reads homes saved by earlier versions, which lack the newer settings.
@@ -720,6 +743,7 @@ public struct Project: Codable, Hashable, Identifiable, Sendable {
         sheetSiteOffset = try? c.decodeIfPresent(Point2.self, forKey: .sheetSiteOffset)
         sheetSiteScale = try? c.decodeIfPresent(Double.self, forKey: .sheetSiteScale)
         pendingSite = try? c.decodeIfPresent(String.self, forKey: .pendingSite)
+        openPlanNote = try? c.decodeIfPresent(String.self, forKey: .openPlanNote)
     }
 
     /// The land's area: what the user typed, otherwise the area inside the lot boundary.

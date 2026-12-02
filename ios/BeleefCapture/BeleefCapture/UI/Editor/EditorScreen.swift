@@ -72,6 +72,23 @@ private struct EditorContent: View {
                     .buttonStyle(.plain)
                     .disabled(net.state == .offline)
                 }
+                if let note = model.project.openPlanNote, model.tool == .select, model.panel == nil {
+                    // Said once after a scan split an open-plan space by itself.
+                    HStack(alignment: .top, spacing: 8) {
+                        Text(note).font(.footnote).foregroundStyle(Theme.ink)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 0)
+                        Button { model.dismissOpenPlanNote() } label: {
+                            Image(systemName: "xmark").font(.caption.weight(.semibold)).foregroundStyle(Theme.muted)
+                                .frame(width: 28, height: 28)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Dismiss")
+                    }
+                    .padding(.leading, 14).padding(.trailing, 6).padding(.vertical, 6)
+                    .background(Color.white, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Theme.line))
+                }
                 if model.tool != .select {
                     // Drawing a wall or a measurement.
                     HStack(spacing: 10) {

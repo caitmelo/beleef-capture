@@ -96,7 +96,7 @@ enum SheetSVG {
                 let vp = PlanViewport(scale: scale, offset: CGPoint(x: x + 0.5 * scale - CGFloat(box.lo.x) * scale,
                                                                     y: y - CGFloat(box.lo.y) * scale))
                 out.append("<g>")
-                for wall in floor.walls {
+                for wall in floor.walls where !wall.isDivider {
                     guard case let (a, b)? = floor.ends(of: wall) else { continue }
                     let s = vp.screen(a), e = vp.screen(b)
                     let width = max(1, CGFloat(wall.thickness) * scale)

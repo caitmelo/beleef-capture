@@ -189,13 +189,27 @@ enum PlanRenderer {
 
     /// Each wall is filled as a band, broken where doors and windows sit.
     static func drawWalls(_ floor: Floor, ctx: CGContext, vp: PlanViewport, style: PlanStyle, options: PlanDrawOptions) {
+        // Every wall is drawn at one thickness, so an edited or re-joined wall never looks thinner.
+        let thickness = floor.walls.filter { !$0.isDivider }.map(\.thickness).max() ?? 0.11
         for wall in floor.walls {
             guard case let (a, b)? = floor.ends(of: wall) else { continue }
             let len = a.distance(to: b)
             guard len > 1e-4 else { continue }
             let d = (b - a) / len
             let n = d.perpendicular
-            let half = wall.thickness / 2 * Double(style.wallScale)
+            if wall.isDivider {
+                // An open-plan divider: a thin dashed line in the editor, nothing at all on a finished plan.
+                guard options.editing else { continue }
+                let picked = options.selection == .wall(wall.id)
+                ctx.saveGState()
+                ctx.setStrokeColor(UIColor(white: picked ? 0.15 : 0.55, alpha: 1).cgColor)
+                ctx.setLineWidth(picked ? 2.5 : 1.5)
+                ctx.setLineDash(phase: 0, lengths: [6, 5])
+                line(ctx, vp, a, b)
+                ctx.restoreGState()
+                continue
+            }
+            let half = thickness / 2 * Double(style.wallScale)
 
             // Intervals along the wall that are solid.
             let gaps = floor.openings.filter { $0.wallID == wall.id }
@@ -213,14 +227,15 @@ enum PlanRenderer {
             if options.markAssumed, wall.isAssumed {
                 // A wall the app filled in: dashed until it is checked against the house.
                 ctx.saveGState()
-                ctx.setStrokeColor((selected ? style.accent : style.wall).cgColor)
-                ctx.setLineWidth(max(1.5, CGFloat(wall.thickness) * style.wallScale * vp.scale * 0.6))
+                ctx.setStrokeColor(style.wall.cgColor)
+                ctx.setLineWidth(max(1.5, CGFloat(thickness) * style.wallScale * vp.scale * 0.6))
                 ctx.setLineDash(phase: 0, lengths: [7, 5])
                 for (s, e) in solid { line(ctx, vp, a + d * s, a + d * e) }
                 ctx.restoreGState()
                 continue
             }
-            ctx.setFillColor((selected ? style.accent : style.wall).cgColor)
+            // A selected wall keeps its full weight and colour, with a dashed outline round it.
+            ctx.setFillColor(style.wall.cgColor)
             for (s, e) in solid {
                 // Extend by half a thickness at real corners so joints close up.
                 let s2 = s == 0 ? -half : s
@@ -229,6 +244,18 @@ enum PlanRenderer {
                 let p2 = a + d * e2 + n * half, p3 = a + d * s2 + n * half
                 ctx.addPath(polygonPath([p0, p1, p2, p3], vp))
                 ctx.fillPath()
+            }
+            if selected {
+                let pad = half + 5 / Double(max(vp.scale, 1))
+                let q0 = a - d * pad - n * pad, q1 = b + d * pad - n * pad
+                let q2 = b + d * pad + n * pad, q3 = a - d * pad + n * pad
+                ctx.saveGState()
+                ctx.addPath(polygonPath([q0, q1, q2, q3], vp))
+                ctx.setStrokeColor(UIColor(white: 0.35, alpha: 1).cgColor)
+                ctx.setLineWidth(1.5)
+                ctx.setLineDash(phase: 0, lengths: [4, 3])
+                ctx.strokePath()
+                ctx.restoreGState()
             }
         }
     }
@@ -248,7 +275,7 @@ enum PlanRenderer {
             ctx.setStrokeColor(color.cgColor)
             ctx.setLineWidth(selected ? thin * 2 : thin)
 
-            switch o.kind {
+            switch o.drawnKind {
             case .window:
                 for k in [-half, 0, half] {
                     line(ctx, vp, s + d.perpendicular * k, e + d.perpendicular * k)
@@ -404,7 +431,15 @@ extension PlanRenderer {
         ctx.setStrokeColor(gapRed.cgColor)
         ctx.setLineWidth(1.5)
         ctx.setLineDash(phase: 0, lengths: [5, 4])
-        for (p, q) in floor.gapPairs { line(ctx, vp, p, q) }
+        // The suggested join shows only for an end the user has tapped, never across the room unasked.
+        let pickedID: UUID? = {
+            if let id = options.pickedEnd { return id }
+            if case .vertex(let id)? = options.selection { return id }
+            return nil
+        }()
+        if let id = pickedID, let at = floor.point(id) {
+            for (p, q) in floor.gapPairs where p.distance(to: at) < 0.01 || q.distance(to: at) < 0.01 { line(ctx, vp, p, q) }
+        }
         ctx.setLineDash(phase: 0, lengths: [])
         for end in floor.openEnds {
             let p = vp.screen(end.position)

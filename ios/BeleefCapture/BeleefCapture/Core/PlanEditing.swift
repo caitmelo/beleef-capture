@@ -303,8 +303,9 @@ extension Floor {
         let mid = Vertex(position: a + (b - a).normalized * t)
         vertices.append(mid)
         let old = walls[wi]
-        var second = Wall(start: mid.id, end: old.end, thickness: old.thickness, height: old.height)
+        var second = Wall(start: mid.id, end: old.end, thickness: old.thickness, height: old.height, isAssumed: old.isAssumed)
         second.id = UUID()
+        second.divider = old.divider
         walls[wi].end = mid.id
         walls.append(second)
         for i in openings.indices where openings[i].wallID == old.id && openings[i].offset > t {
@@ -342,6 +343,8 @@ extension Floor {
     }
 
     public mutating func deleteWall(_ id: UUID) {
+        // Taking a divider away puts the two rooms back together.
+        if wall(id)?.isDivider == true { removeDivider(id); return }
         walls.removeAll { $0.id == id }
         openings.removeAll { $0.wallID == id }
         pruneVertices()
@@ -358,7 +361,7 @@ extension Floor {
     /// Puts a door or window on the wall nearest `p`.
     @discardableResult
     public mutating func addOpening(_ kind: OpeningKind, near p: Point2, within tol: Double = 0.6) -> UUID? {
-        guard let w = nearestWall(to: p, within: tol), case let (a, b)? = ends(of: w) else { return nil }
+        guard let w = nearestWall(to: p, within: tol), !w.isDivider, case let (a, b)? = ends(of: w) else { return nil }
         let len = a.distance(to: b)
         let width = min(kind.defaultWidth, max(0.3, len - 0.1))
         let t = min(max(Geometry.projectedOffset(of: p, onto: a, b), width / 2), len - width / 2)
@@ -483,7 +486,7 @@ extension Floor {
         var degree: [UUID: Int] = [:]
         for w in walls { degree[w.start, default: 0] += 1; degree[w.end, default: 0] += 1 }
         var out: [LooseEnd] = []
-        for w in walls {
+        for w in walls where !w.isDivider {
             guard case let (a, b)? = ends(of: w) else { continue }
             if degree[w.start] == 1 { out.append(LooseEnd(vertexID: w.start, position: a, direction: (a - b).normalized)) }
             if degree[w.end] == 1 { out.append(LooseEnd(vertexID: w.end, position: b, direction: (b - a).normalized)) }
@@ -524,7 +527,7 @@ extension Floor {
         return "No closed rooms yet, so there is nothing to measure."
     }
 
-    public var assumedWallCount: Int { walls.filter(\.isAssumed).count }
+    public var assumedWallCount: Int { walls.filter { $0.isAssumed && !$0.isDivider }.count }
 
     /// For each open end, the open end it would most likely join. Used to draw the gaps.
     public var gapPairs: [(Point2, Point2)] {
@@ -646,7 +649,7 @@ extension Floor {
     private func wallAhead(of id: UUID, maxGap: Double) -> (wall: UUID, point: Point2, distance: Double)? {
         guard let e = looseEnds.first(where: { $0.vertexID == id }) else { return nil }
         var best: (UUID, Point2, Double)?
-        for w in walls where w.start != id && w.end != id {
+        for w in walls where w.start != id && w.end != id && !w.isDivider {
             guard case let (a, b)? = ends(of: w) else { continue }
             let seg = b - a
             let denom = e.direction.cross(seg)
@@ -750,7 +753,7 @@ extension Floor {
     /// A room is approximate while any of its walls was filled in by the app.
     public mutating func refreshApproximate() {
         for i in rooms.indices {
-            rooms[i].isApproximate = walls(of: rooms[i]).contains { $0.isAssumed }
+            rooms[i].isApproximate = walls(of: rooms[i]).contains { $0.isAssumed && !$0.isDivider }
         }
     }
 
@@ -784,7 +787,7 @@ extension Floor {
             }
             var found: (index: Int, free: UUID, length: Double)?
             for (i, w) in walls.enumerated() {
-                if roomWalls.contains(w.id) { continue }
+                if roomWalls.contains(w.id) || w.isDivider { continue }
                 let startFree = (degree[w.start] ?? 0) == 1, endFree = (degree[w.end] ?? 0) == 1
                 if startFree == endFree { continue }   // joined at both ends, or at neither
                 guard let a = point(w.start), let b = point(w.end) else { continue }

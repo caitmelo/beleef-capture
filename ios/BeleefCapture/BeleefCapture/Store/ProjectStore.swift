@@ -479,7 +479,12 @@ final class ProjectStore: ObservableObject {
         if let floors, !floors.isEmpty { built.floors = floors }
         guard !built.floors.isEmpty else { return nil }
         // Every room gets a size: the app closes what the scanner left open and marks those rooms.
-        for i in built.floors.indices { built.floors[i].completePlan() }
+        var openPlan: [String] = []
+        for i in built.floors.indices {
+            built.floors[i].completePlan()
+            // A big kitchen, dining and living space gets its own names and sizes, with no wall drawn.
+            openPlan += built.floors[i].splitOpenPlan()
+        }
         var project = Project(
             addressLine1: addressLine1,
             addressLine2: addressLine2,
@@ -495,6 +500,7 @@ final class ProjectStore: ObservableObject {
         // A matched plan style wins over remembered choices: the sheet comes out in the brand's look.
         dress(&project)
         project.filmingConsent = consent
+        project.openPlanNote = OpenPlanText.note(openPlan)
         project.createdAt = Date()
         try? scanJSON.write(to: Self.scanURL(project.id), options: .atomic)
         if let usdz { try? usdz.write(to: Self.modelURL(project.id), options: .atomic) }

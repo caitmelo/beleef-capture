@@ -202,7 +202,9 @@ final class PlanCanvasView: UIView, UIGestureRecognizerDelegate {
                 viewport.offset = viewport.offset + g.translation(in: self)
                 g.setTranslation(.zero, in: self)
             case .vertex(let id, let grab):
-                let target = snapVertex(id, to: p + grab, floor: model.floor)
+                // The end of a divider slides along the wall it sits on, so the wall stays straight.
+                let target = model.floor.slidePoint(forDividerEnd: id, toward: p + grab)
+                    ?? snapVertex(id, to: p + grab, floor: model.floor)
                 model.dragEdit { $0.moveVertex(id, to: target) }
             case .icon(let id, let grab):
                 model.dragEdit { f in
@@ -246,7 +248,7 @@ final class PlanCanvasView: UIView, UIGestureRecognizerDelegate {
     private func beginDrag(at p: Point2, model: EditorModel) -> Drag {
         let floor = model.floor
         switch model.tool {
-        case .wall, .measure:
+        case .wall, .measure, .divider:
             return .draw(start: snapPoint(p, floor: floor))
         case .select:
             model.showPopover = false
@@ -276,6 +278,15 @@ final class PlanCanvasView: UIView, UIGestureRecognizerDelegate {
 
     private func commitDraw(from start: Point2, to end: Point2, model: EditorModel) {
         guard start.distance(to: end) >= 0.1 else { return }
+        if model.tool == .divider {
+            if let newRoom = model.splitRoom(from: start, to: end) {
+                // Straight to naming the new part.
+                model.tool = .select
+                model.sizeTapped = false
+                model.openPopover(for: .room(newRoom), at: viewport.screen((start + end) / 2))
+            }
+            return
+        }
         if model.tool == .wall {
             var newID: UUID?
             model.edit { newID = $0.addWall(from: start, to: end, snap: self.tol * 0.6) }

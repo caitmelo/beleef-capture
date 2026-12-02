@@ -44,7 +44,7 @@ struct EditPanel: View {
     private var title: String {
         switch panel {
         case .room: return "Room"
-        case .wall: return "Wall"
+        case .wall(let id): return model.floor.wall(id)?.isDivider == true ? "Divider" : "Wall"
         case .opening(let id):
             return model.floor.openings.first { $0.id == id }?.kind.title ?? "Door"
         case .icon(let id):
@@ -167,6 +167,7 @@ struct EditPanel: View {
             PanelChip(title: "Logo") { model.closePanel(); open(.logo) }
             PanelChip(title: "3D walk-through") { model.closePanel(); open(.model3D) }
             PanelChip(title: "Draw wall") { model.closePanel(); model.tool = .wall }
+            PanelChip(title: "Add divider") { model.closePanel(); model.tool = .divider }
             PanelChip(title: "Measure") { model.closePanel(); model.tool = .measure }
             PanelChip(title: "Reset labels") { model.closePanel(); model.resetLabelPositions() }
         }
@@ -321,6 +322,8 @@ private struct RoomPanel: View {
                     PanelChip(title: room.showSize ? "Hide size" : "Show size") {
                         model.edit { f in if let i = f.rooms.firstIndex(where: { $0.id == id }) { f.rooms[i].showSize.toggle() } }
                     }
+                    // Open plan: an unprinted line gives each part its own name and size.
+                    PanelChip(title: "Split room") { model.closePanel(); model.tool = .divider }
                     PanelChip(title: "Remove", destructive: true) { model.deleteSelection() }
                     Spacer(minLength: 0)
                     SaveButton(action: save)
@@ -365,7 +368,18 @@ private struct WallPanel: View {
     }
 
     var body: some View {
-        if let ends = wallEnds {
+        if model.floor.wall(id)?.isDivider == true {
+            // An open-plan divider: nothing to measure, only keep or remove.
+            VStack(alignment: .leading, spacing: 10) {
+                Text("This dashed line splits an open-plan space so each part has its own name and size. It is never printed. Drag its ends to move it.")
+                    .font(.footnote).foregroundStyle(Theme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                FlowLayout(spacing: 8) {
+                    PanelChip(title: "Join the rooms", destructive: true) { model.deleteSelection() }
+                    PanelChip(title: "Done") { model.closePanel() }
+                }
+            }
+        } else if let ends = wallEnds {
             let a = ends.0, b = ends.1
             let current = a.distance(to: b)
             VStack(alignment: .leading, spacing: 10) {

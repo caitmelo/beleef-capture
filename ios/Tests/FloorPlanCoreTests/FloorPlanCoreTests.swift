@@ -103,6 +103,78 @@ final class FloorPlanCoreTests: XCTestCase {
         XCTAssertEqual(shift.y, 110 - 200, accuracy: 1e-9)
     }
 
+    /// One 10 x 5 m open-plan room with a cooktop at one end, a table in the middle and a sofa at the other.
+    private func openPlan() -> Floor {
+        var f = Floor(name: "Ground")
+        let pts = [Point2(0, 0), Point2(10, 0), Point2(10, 5), Point2(0, 5)]
+        for i in pts.indices { _ = f.addWall(from: pts[i], to: pts[(i + 1) % pts.count], snap: 0.01) }
+        _ = f.addRoom(at: Point2(5, 2.5), kind: .living)
+        f.icons.append(PlacedIcon(symbol: "stove.fill", position: Point2(1, 1), width: 0.6, depth: 0.6))
+        f.icons.append(PlacedIcon(symbol: "table.furniture.fill", position: Point2(5, 2.5), width: 1.8, depth: 0.9))
+        f.icons.append(PlacedIcon(symbol: "sofa.fill", position: Point2(9, 2.5), width: 2.1, depth: 0.9))
+        return f
+    }
+
+    func testDividerSplitsARoomWithoutChangingTheArea() {
+        var f = openPlan()
+        let before = f.internalArea
+        let room = f.rooms[0]
+        let made = f.splitRoom(room.id, from: Point2(3, 0.1), to: Point2(3, 4.9))
+        XCTAssertNotNil(made)
+        XCTAssertEqual(f.rooms.count, 2)
+        XCTAssertEqual(f.dividers.count, 1)
+        XCTAssertEqual(f.internalArea, before, accuracy: 1e-6)
+        let areas = f.rooms.map { f.area(of: $0) }.sorted()
+        XCTAssertEqual(areas[0], 15, accuracy: 1e-6)
+        XCTAssertEqual(areas[1], 35, accuracy: 1e-6)
+        // A divider is never a gap, never a guess and never a stub.
+        XCTAssertTrue(f.openEnds.isEmpty)
+        XCTAssertTrue(f.approximateRooms.isEmpty)
+        XCTAssertEqual(f.removeStubs(), 0)
+        XCTAssertEqual(f.dividers.count, 1)
+        // The part with the cooktop is the kitchen.
+        let kitchen = f.rooms.first { Geometry.contains(f.polygon(of: $0), Point2(1, 1)) }
+        XCTAssertEqual(kitchen?.kind, .kitchen)
+    }
+
+    func testRemovingADividerJoinsTheRoomsAndKeepsTheBiggerName() {
+        var f = openPlan()
+        let room = f.rooms[0]
+        let made = f.splitRoom(room.id, from: Point2(3, 0), to: Point2(3, 5))!
+        let bigName = f.rooms.max { f.area(of: $0) < f.area(of: $1) }!.name
+        XCTAssertTrue(f.removeDivider(made.divider))
+        XCTAssertEqual(f.rooms.count, 1)
+        XCTAssertTrue(f.dividers.isEmpty)
+        XCTAssertEqual(f.area(of: f.rooms[0]), 50, accuracy: 1e-6)
+        XCTAssertEqual(f.rooms[0].name, bigName)
+    }
+
+    func testOpenPlanIsSplitByItsFixtures() {
+        var f = openPlan()
+        let names = f.splitOpenPlan()
+        XCTAssertEqual(names, ["Kitchen", "Dining", "Living"])
+        XCTAssertEqual(f.rooms.count, 3)
+        XCTAssertEqual(f.dividers.count, 2)
+        XCTAssertEqual(f.internalArea, 50, accuracy: 1e-6)
+        XCTAssertEqual(Set(f.rooms.map(\.kind)), [.kitchen, .dining, .living])
+        // A small room is left alone.
+        var small = twoRooms()
+        XCTAssertTrue(small.splitOpenPlan().isEmpty)
+    }
+
+    func testSplitCommandIsRead() {
+        XCTAssertEqual(CommandParser.parse("split living into kitchen and dining"),
+                       .split(room: "living", parts: 2, names: ["Kitchen", "Dining"]))
+        XCTAssertEqual(CommandParser.parse("divide the living room in two"), .split(room: "living", parts: 2, names: []))
+    }
+
+    func testWideDoorsAreNotHinged() {
+        XCTAssertEqual(Opening.sensibleKind(.door, width: 0.82), .door)
+        XCTAssertEqual(Opening.sensibleKind(.door, width: 1.5), .doubleDoor)
+        XCTAssertEqual(Opening.sensibleKind(.door, width: 2.8), .slidingDoor)
+        XCTAssertEqual(Opening.sensibleKind(.window, width: 2.8), .window)
+    }
+
     func testSetLengthStretchesAndStaysSquare() {
         var f = twoRooms()
         let top = f.walls.first { w in

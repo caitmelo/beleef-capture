@@ -100,7 +100,7 @@ enum PlanScene {
         }
 
         // Walls, broken around doors and windows.
-        for wall in floor.walls {
+        for wall in floor.walls where !wall.isDivider {
             guard case let (a, b)? = floor.ends(of: wall) else { continue }
             let len = a.distance(to: b)
             guard len > 0.02 else { continue }
@@ -134,7 +134,7 @@ enum PlanScene {
                 }
                 let head = min(height, o.sill + o.height)
                 piece(from: s, to: e, bottom: head, top: height)
-                switch o.kind {
+                switch o.drawnKind {
                 case .window:
                     piece(from: s, to: e, bottom: 0, top: o.sill)
                     piece(from: s, to: e, bottom: o.sill, top: head, mat: glass)
@@ -368,7 +368,7 @@ enum PlanScene {
         var n = d.perpendicular
         if o.flipSide { n = -n }
         let s = a + d * (o.offset - o.width / 2), e = a + d * (o.offset + o.width / 2)
-        let leaves: [(hinge: Point2, width: Double)] = o.kind == .doubleDoor
+        let leaves: [(hinge: Point2, width: Double)] = o.drawnKind == .doubleDoor
             ? [(hinge: s, width: o.width / 2), (hinge: e, width: o.width / 2)]
             : [(hinge: o.hingeAtEnd ? e : s, width: o.width)]
         for leaf in leaves {

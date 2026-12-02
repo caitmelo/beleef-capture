@@ -69,7 +69,7 @@ enum ScanInspection {
         for (n, floor) in home.floors.sorted(by: { $0.level < $1.level }).enumerated() {
             // Without a recorded floor height, take the floor to be 1.4 m under where the camera started.
             let bottom = n < heights.count ? heights[n] : (heights.last ?? (cameras[0].position.y - 1.4))
-            for wall in floor.walls {
+            for wall in floor.walls where !wall.isDivider {
                 guard case let (a, b)? = floor.ends(of: wall) else { continue }
                 walls.append(TrackWall(ax: a.x / scale, az: a.y / scale, bx: b.x / scale, bz: b.y / scale,
                                        bottom: bottom, top: bottom + max(wall.height, 2.4)))

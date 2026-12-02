@@ -299,7 +299,7 @@ public enum PlanBuilder {
         for s in scan.surfaces where s.kind != .wall && s.story == story {
             let kind: OpeningKind
             switch s.kind {
-            case .door: kind = s.width > 1.3 ? .doubleDoor : .door
+            case .door: kind = Opening.sensibleKind(.door, width: s.width)
             case .window: kind = .window
             default: kind = .opening
             }

@@ -28,6 +28,9 @@ public enum PlanCommand: Equatable, Sendable {
     /// "close gaps", "join walls": close the gaps the scan left in the walls.
     case closeGaps
     case deleteDoor(room: String)
+    /// "split living into kitchen and dining", "divide the living room in two": an open-plan space
+    /// gets dividers that are never printed. `names` may be empty.
+    case split(room: String, parts: Int, names: [String])
     /// "put a jacuzzi in the bathroom": an add command whose item isn't in the catalogue.
     case unknownItem(count: Int, word: String, room: String)
     case unknown
@@ -57,6 +60,7 @@ public enum CommandParser {
         "remove <item>",
         "remove <item> from <room>",
         "delete <room> door",
+        "split <room> into <name> and <name>", "split <room> in two",
         "show furniture", "hide furniture", "show fixtures", "hide fixtures",
         "show internal size", "hide internal size", "show room sizes", "hide room sizes",
         "add site plan", "remove site plan",
@@ -182,6 +186,21 @@ public enum CommandParser {
         guard !text.isEmpty else { return .unknown }
         let low = normalise(text)
 
+        if let g = match(#"^(?:split|divide|separate)\s+(?:up\s+)?(?:the\s+)?(.+?)\s+(?:in|into)\s+(.+)$"#, low) {
+            let counts = ["two": 2, "2": 2, "half": 2, "halves": 2, "three": 3, "3": 3, "thirds": 3, "four": 4, "4": 4]
+            let what = g[1].trimmingCharacters(in: .whitespaces)
+            if let n = counts[what] ?? counts[what.replacingOccurrences(of: " parts", with: "").replacingOccurrences(of: " rooms", with: "")] {
+                return .split(room: g[0], parts: n, names: [])
+            }
+            let names = what.replacingOccurrences(of: " and ", with: ",").replacingOccurrences(of: "&", with: ",")
+                .split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
+                .map { $0.hasPrefix("a ") ? String($0.dropFirst(2)) : $0 }
+                .filter { !$0.isEmpty }.map { splitName($0) }
+            if names.count >= 2, names.count <= 4 { return .split(room: g[0], parts: names.count, names: names) }
+        }
+        if let g = match(#"^(?:split|divide)\s+(?:up\s+)?(?:the\s+)?(.+)$"#, low) {
+            return .split(room: g[0], parts: 2, names: [])
+        }
         if let g = match(#"^(?:rename|call|change|name)\s+(.+?)\s+(?:to|as)\s+(.+)$"#, text) {
             return .rename(room: g[0], to: g[1].trimmingCharacters(in: .whitespaces))
         }
@@ -272,6 +291,12 @@ public enum CommandParser {
             }
         }
         return best?.room
+    }
+
+    /// "kitchen" → "Kitchen", "bath" → "Bath": a typed part name as it is printed.
+    static func splitName(_ word: String) -> String {
+        if let hit = PlanNames.common.first(where: { $0.name.lowercased() == word }) { return hit.name }
+        return word.prefix(1).uppercased() + word.dropFirst()
     }
 
     private static func match(_ pattern: String, _ text: String) -> [String]? {

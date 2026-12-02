@@ -51,6 +51,16 @@ enum WalkthroughVideo {
             links[r2, default: []].append((r1, c))
         }
 
+        // An open-plan divider is no barrier: the rooms either side of it are joined through its middle.
+        for w in floor.walls where w.isDivider {
+            guard case let (a, b)? = floor.ends(of: w) else { continue }
+            let c = (a + b) / 2
+            let n = (b - a).normalized.perpendicular * 0.45
+            guard let r1 = roomIndex(at: c + n), let r2 = roomIndex(at: c - n), r1 != r2 else { continue }
+            links[r1, default: []].append((r2, c))
+            links[r2, default: []].append((r1, c))
+        }
+
         // Start in the biggest living space.
         let start = rooms.indices.max { score(rooms[$0], floor) < score(rooms[$1], floor) } ?? 0
 

@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum EditorTool: String, CaseIterable, Identifiable {
-    case select, wall, measure
+    case select, wall, measure, divider
 
     var id: String { rawValue }
 
@@ -10,6 +10,7 @@ enum EditorTool: String, CaseIterable, Identifiable {
         case .select: return "Edit"
         case .wall: return "Draw wall"
         case .measure: return "Measure"
+        case .divider: return "Split room"
         }
     }
 
@@ -18,6 +19,7 @@ enum EditorTool: String, CaseIterable, Identifiable {
         case .select: return "hand.point.up.left"
         case .wall: return "line.diagonal"
         case .measure: return "ruler"
+        case .divider: return "square.split.2x1"
         }
     }
 
@@ -26,6 +28,7 @@ enum EditorTool: String, CaseIterable, Identifiable {
         case .select: return "Tap anything to change it. Hold an empty spot to add."
         case .wall: return "Drag to draw a wall. It snaps to corners and keeps square."
         case .measure: return "Drag between two points to add a measurement."
+        case .divider: return "Drag a line across the room, wall to wall. It splits the room for names and sizes and is never printed."
         }
     }
 }
@@ -491,6 +494,8 @@ final class EditorModel: ObservableObject {
         case .addItems(let count, let key, _): remake = { "add \(count) \(key) in \($0)" }
         case .removeItems(let key, _): remake = { "remove \(key) from \($0)" }
         case .deleteDoor: remake = { "delete \($0) door" }
+        case .split(_, let parts, let names):
+            remake = { names.isEmpty ? "split \($0) in \(parts == 3 ? "three" : "two")" : "split \($0) into \(names.joined(separator: " and "))" }
         default: break
         }
         switch command {
@@ -576,6 +581,13 @@ final class EditorModel: ObservableObject {
             edit { ok = $0.deleteDoor(in: room.id) }
             if !ok { undoDiscard(); show("\(room.name) has no door on its walls."); return false }
             show("\(room.name) door deleted.")
+        case .split(let name, let parts, let names):
+            guard let room = CommandParser.findRoom(name, in: floor) else { return noRoom(name) }
+            var made: [UUID] = []
+            edit { made = $0.splitRoom(room.id, into: parts, names: names) }
+            if made.count < 2 { undoDiscard(); show("Couldn't split \(room.name). Tap it, then Split room, and drag the line yourself."); return false }
+            let labels = made.compactMap { id in floor.rooms.first { $0.id == id }?.name }
+            show("Split into \(labels.joined(separator: ", ")). The dashed lines aren't printed.")
         case .unknownItem(let count, let word, let room):
             let near = CommandParser.nearestItems(word)
             help = CommandHelp(text: "I don't know \"\(word)\". Did you mean:", options: near.compactMap { key in
@@ -656,6 +668,40 @@ final class EditorModel: ObservableObject {
             f.rooms[i].showSize = kind.showsSizeByDefault
             f.renumberRooms()
         }
+    }
+
+    /// Splits a room along a line the user dragged. The line is a divider: it never prints.
+    @discardableResult
+    func splitRoom(from start: Point2, to end: Point2) -> UUID? {
+        let mid = (start + end) / 2
+        guard let room = floor.room(containing: mid) ?? floor.room(containing: start) ?? floor.room(containing: end) else {
+            show("Drag the line across a room, from one wall to the other.")
+            return nil
+        }
+        var made: (divider: UUID, rooms: [UUID])?
+        edit { f in made = f.splitRoom(room.id, from: start, to: end) }
+        guard let made else {
+            undoDiscard()
+            show("Couldn't split \(room.name) there. Drag from one wall right across to another.")
+            return nil
+        }
+        let names = made.rooms.compactMap { id in floor.rooms.first { $0.id == id }?.name }
+        show("Split into \(names.joined(separator: " and ")). The dashed line isn't printed.")
+        return made.rooms.last
+    }
+
+    /// Splits a room straight across its middle, from the room panel.
+    func splitRoomAcross(_ id: UUID) {
+        var made: (divider: UUID, rooms: [UUID])?
+        edit { f in made = f.splitRoomAcross(id) }
+        guard let made else { undoDiscard(); show("Couldn't split that room. Use Split room and drag the line yourself."); return }
+        let names = made.rooms.compactMap { id in floor.rooms.first { $0.id == id }?.name }
+        show("Split into \(names.joined(separator: " and ")). Drag the dashed line's ends to move it.")
+        if let new = made.rooms.last { selection = .room(new); showPopover = true }
+    }
+
+    func dismissOpenPlanNote() {
+        setQuietly { $0.openPlanNote = nil }
     }
 
     /// Saves a room's name and size together, as one undo step.

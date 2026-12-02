@@ -145,7 +145,7 @@ extension PlanRenderer {
     private static func baseObstacles(_ floor: Floor, vp: PlanViewport, style: PlanStyle, options: PlanDrawOptions) -> Obstacles {
         var o = Obstacles()
         // Walls.
-        for wall in floor.walls {
+        for wall in floor.walls where !wall.isDivider {
             guard case let (a, b)? = floor.ends(of: wall) else { continue }
             o.segments.append(Obstacles.Segment(a: vp.screen(a), b: vp.screen(b), half: CGFloat(wall.thickness / 2) * vp.scale, owner: wall.id))
         }
@@ -164,7 +164,7 @@ extension PlanRenderer {
             let s = c - d * (op.width / 2), e = c + d * (op.width / 2)
             let half = wall.thickness / 2
             var pts: [Point2]
-            switch op.kind {
+            switch op.drawnKind {
             case .door: pts = [s, e, s + n * (half + op.width), e + n * (half + op.width)]
             case .doubleDoor: pts = [s, e, s + n * (half + op.width / 2), e + n * (half + op.width / 2)]
             default: pts = [s - d.perpendicular * half, e - d.perpendicular * half, s + d.perpendicular * half, e + d.perpendicular * half]
@@ -229,7 +229,7 @@ extension PlanRenderer {
         }
 
         // Keep clear of the wall lines: the full drawn wall thickness plus a little air.
-        let wallThickness = floor.walls.map(\.thickness).max() ?? 0.11
+        let wallThickness = floor.walls.filter { !$0.isDivider }.map(\.thickness).max() ?? 0.11
         let inset = CGFloat(wallThickness) * vp.scale + 2
         let xs = screenPoly.map(\.x), ys = screenPoly.map(\.y)
         let box = CGRect(x: xs.min()!, y: ys.min()!, width: xs.max()! - xs.min()!, height: ys.max()! - ys.min()!)
