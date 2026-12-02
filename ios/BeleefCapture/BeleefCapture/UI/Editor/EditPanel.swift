@@ -293,6 +293,26 @@ private struct RoomPanel: View {
                     Text("×").font(.system(size: 16, weight: .semibold)).foregroundStyle(Theme.muted).padding(.bottom, 10)
                     SizeField(label: " ", text: $depth, autofocus: false).frame(width: 78)
                 }
+                // One tap sets what kind of room this is, and names and numbers it.
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(RoomPanel.quickKinds) { kind in
+                            Button {
+                                model.setRoomKind(id, kind)
+                                name = model.floor.rooms.first(where: { $0.id == id })?.name ?? name
+                            } label: {
+                                Text(kind.planLabel)
+                                    .font(.system(size: 13, weight: room.kind == kind ? .semibold : .regular))
+                                    .foregroundStyle(room.kind == kind ? Color.white : Theme.ink)
+                                    .padding(.horizontal, 12)
+                                    .frame(height: 32)
+                                    .background(room.kind == kind ? Theme.ink : Color.white, in: Capsule())
+                                    .overlay(Capsule().stroke(Color(white: 0.87)))
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
                 if ProjectStore.hasVideo(model.project.id) {
                     // The part of the scan video filmed in this room.
                     PanelChip(title: "Watch video") { model.watchingRoom = RoomVideoTarget(roomID: id) }
@@ -317,6 +337,9 @@ private struct RoomPanel: View {
             }
         }
     }
+
+    static let quickKinds: [RoomKind] = [.bedroom, .bathroom, .ensuite, .living, .dining, .kitchen, .family, .laundry, .study,
+                                         .hallway, .entry, .wir, .wc, .garage, .storage, .balcony, .deck, .alfresco, .patio, .stairs]
 
     private func save() {
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
@@ -373,13 +396,16 @@ private struct WallPanel: View {
                             model.closePanel()
                         }
                     }
-                    PanelChip(title: "Laser-measured") { trueLength = MetresField.parse(length) ?? current; calibrating = true }
+                    PanelChip(title: "This is exact") { trueLength = MetresField.parse(length) ?? current; calibrating = true }
                     PanelChip(title: "Split") {
                         model.edit { _ = $0.splitWall(id, at: (a + b) / 2) }
                         model.closePanel()
                     }
                     PanelChip(title: "Delete", destructive: true) { model.deleteSelection() }
                 }
+                Text("Measured this wall with a laser or tape? Tap This is exact and the whole plan is scaled to match it.")
+                    .font(.caption).foregroundStyle(Theme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             .onAppear { length = String(format: "%.2f", current) }
             .sheet(isPresented: $calibrating) {

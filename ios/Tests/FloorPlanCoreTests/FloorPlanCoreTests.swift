@@ -1203,4 +1203,73 @@ final class CommandParserTests: XCTestCase {
         brand.setTemplate(nil, for: .colour)
         XCTAssertNil(brand.templates)
     }
+
+    // MARK: Adding a scanned room, checks, tenant sign-off, changes, guided filming
+
+    private func box(_ x: Double, _ y: Double, _ w: Double, _ h: Double) -> Floor {
+        var f = Floor(name: "Ground")
+        let pts = [Point2(x, y), Point2(x + w, y), Point2(x + w, y + h), Point2(x, y + h)]
+        for i in pts.indices { _ = f.addWall(from: pts[i], to: pts[(i + 1) % pts.count], snap: 0.01) }
+        _ = f.addRoom(at: Point2(x + w / 2, y + h / 2), kind: .bedroom)
+        return f
+    }
+
+    func testMergingAScannedRoomKeepsThePlanAndAddsARoom() {
+        var plan = box(0, 0, 4, 3)
+        plan.rooms[0].name = "Guest suite"
+        // The new room was scanned somewhere else; it belongs against the plan's right-hand wall.
+        var piece = box(10, 10, 3, 3)
+        piece.rooms[0].kind = .study
+        let rough = Point2(4.1 - 10, 0.1 - 10)
+        let offset = plan.snap(for: piece, angle: 0, offset: rough)
+        XCTAssertEqual(offset.x, -6, accuracy: 1e-6)
+        XCTAssertEqual(offset.y, -10, accuracy: 1e-6)
+        plan.merge(piece, angle: 0, offset: offset)
+        XCTAssertEqual(plan.rooms.count, 2)
+        XCTAssertTrue(plan.rooms.contains { $0.name == "Guest suite" })
+        XCTAssertTrue(plan.rooms.contains { $0.kind == .study })
+        // The shared wall is not drawn twice: 4 walls plus 3 new ones.
+        XCTAssertEqual(plan.walls.count, 7)
+    }
+
+    func testChecksAreNeededBeforeFinalising() {
+        var r = ConditionReport(kind: .ingoing, address: "1 Test St")
+        XCTAssertEqual(r.missingChecks.count, 4)
+        r.checkList.alarms[0].present = .yes
+        r.checkList.alarms[0].working = .yes
+        r.waterReading = "123"
+        XCTAssertEqual(r.meterStart, "123")
+        r.checkList.electricity.reading = "456"
+        r.checkList.gas.notApplicable = true
+        XCTAssertTrue(r.missingChecks.isEmpty)
+    }
+
+    func testTenantSignOffNeedsEveryRoomAnswered() {
+        var record = TenantSignOffRecord(name: "Sam")
+        XCTAssertFalse(record.isComplete(for: ["Kitchen", "Bedroom 1"]))
+        record.set(TenantRoomAnswer(room: "Kitchen", agrees: .yes))
+        record.set(TenantRoomAnswer(room: "Bedroom 1", agrees: .no, comment: "Mark on the wall"))
+        XCTAssertTrue(record.isComplete(for: ["Kitchen", "Bedroom 1"]))
+        XCTAssertEqual(record.answer(for: "Bedroom 1")?.comment, "Mark on the wall")
+    }
+
+    func testChangesSinceTheLastReport() {
+        var before = ConditionReport(kind: .periodic, address: "1 Test St")
+        before.rooms[0].items[0].start = ItemState(clean: .yes, undamaged: .yes, working: .yes)
+        before.rooms[0].items[1].start = ItemState(clean: .no, undamaged: .yes, working: .yes)
+        var now = ConditionReport(kind: .periodic, address: "1 Test St")
+        now.rooms[0].items[0].start = ItemState(clean: .yes, undamaged: .no, working: .yes)
+        now.rooms[0].items[1].start = ItemState(clean: .yes, undamaged: .yes, working: .yes)
+        let changes = now.changes(since: before)
+        XCTAssertEqual(changes.filter { $0.kind == .worse }.count, 1)
+        XCTAssertEqual(changes.filter { $0.kind == .better }.count, 1)
+        XCTAssertTrue(now.changes(since: nil).isEmpty)
+    }
+
+    func testGuidedStepsFollowTheForm() {
+        let r = ConditionReport(kind: .ingoing, address: "1 Test St")
+        let steps = r.guidedSteps
+        XCTAssertEqual(steps.count, r.rooms.count)
+        XCTAssertTrue(steps[0].prompt.hasPrefix("Now film the \(r.rooms[0].name.lowercased()): "))
+    }
 }

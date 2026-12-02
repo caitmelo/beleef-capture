@@ -1,0 +1,136 @@
+import PhotosUI
+import SwiftUI
+
+/// Smoke alarms and meter readings, at the top of every report. Needed before the report is finalised.
+struct ReportChecksCard: View {
+    @ObservedObject var model: ReportModel
+    @State private var open = false
+
+    private var missing: [String] { model.report.missingChecks }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Button { withAnimation(.snappy(duration: 0.2)) { open.toggle() } } label: {
+                HStack {
+                    Text("Checks").font(.system(size: 17, weight: .semibold))
+                    Spacer()
+                    Text(missing.isEmpty ? "Done" : "\(missing.count) to do")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(missing.isEmpty ? Theme.muted : Color.red)
+                    Image(systemName: open ? "chevron.up" : "chevron.down").font(.system(size: 13, weight: .semibold))
+                }
+                .foregroundStyle(Theme.ink)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if open {
+                alarms
+                Divider()
+                meter("Water meter", reading: $model.report.waterReading, check: $model.report.checkList.water, unit: "kL")
+                meter("Electricity meter", reading: $model.report.checkList.electricity.reading, check: $model.report.checkList.electricity, unit: "kWh")
+                meter("Gas meter", reading: $model.report.checkList.gas.reading, check: $model.report.checkList.gas, unit: "MJ or m³")
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .cardStyle()
+        .onAppear { open = !missing.isEmpty }
+    }
+
+    private var alarms: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Smoke alarms").font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.ink)
+                Spacer()
+                Toggle("Not applicable", isOn: $model.report.checkList.alarmsNotApplicable)
+                    .font(.system(size: 13)).tint(Theme.ink).fixedSize()
+            }
+            if !model.report.checkList.alarmsNotApplicable {
+                ForEach($model.report.checkList.alarms) { $alarm in
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(spacing: 8) {
+                            TextField("Where (e.g. hallway)", text: $alarm.location)
+                                .font(.system(size: 14))
+                                .padding(.horizontal, 10).frame(height: 34)
+                                .background(Theme.paper, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                            Button {
+                                let id = alarm.id
+                                model.report.checkList.alarms.removeAll { $0.id == id }
+                            } label: {
+                                Image(systemName: "trash").font(.system(size: 13)).foregroundStyle(Theme.ink).frame(width: 34, height: 34)
+                            }
+                            .accessibilityLabel("Remove this alarm")
+                        }
+                        HStack(spacing: 6) {
+                            TriPill(value: $alarm.present, yes: "Present", no: "Missing", unset: "Present?", fills: true)
+                            TriPill(value: $alarm.working, yes: "Working", no: "Not working", unset: "Working?", fills: true)
+                        }
+                        TextField("Date tested, dd/mm/yyyy", text: $alarm.tested)
+                            .font(.system(size: 14))
+                            .padding(.horizontal, 10).frame(height: 34)
+                            .background(Theme.paper, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    }
+                }
+                Button {
+                    model.report.checkList.alarms.append(SmokeAlarmCheck())
+                } label: {
+                    Label("Add another alarm", systemImage: "plus").font(.system(size: 14, weight: .medium)).foregroundStyle(Theme.ink)
+                }
+            }
+        }
+    }
+
+    private func meter(_ title: String, reading: Binding<String>, check: Binding<MeterCheck>, unit: String) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(title).font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.ink)
+                Spacer()
+                Toggle("Not applicable", isOn: check.notApplicable)
+                    .font(.system(size: 13)).tint(Theme.ink).fixedSize()
+            }
+            if !check.wrappedValue.notApplicable {
+                HStack(spacing: 8) {
+                    TextField("Reading, \(unit)", text: reading)
+                        .font(.system(size: 14))
+                        .keyboardType(.numbersAndPunctuation)
+                        .padding(.horizontal, 10).frame(height: 34)
+                        .background(Theme.paper, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    MeterPhotoButton(reportID: model.id, fileName: check.photo, prefix: title)
+                }
+            }
+        }
+    }
+}
+
+/// Adds or shows the photo of a meter.
+private struct MeterPhotoButton: View {
+    var reportID: UUID
+    @Binding var fileName: String?
+    var prefix: String
+    @State private var item: PhotosPickerItem?
+
+    var body: some View {
+        PhotosPicker(selection: $item, matching: .images) {
+            if let fileName, let image = UIImage(contentsOfFile: InspectionStore.photoURL(reportID, fileName).path) {
+                Image(uiImage: image).resizable().scaledToFill().frame(width: 34, height: 34)
+                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            } else {
+                Image(systemName: "camera").font(.system(size: 15)).foregroundStyle(Theme.ink).frame(width: 34, height: 34)
+                    .background(Theme.paper, in: Circle())
+            }
+        }
+        .accessibilityLabel("Photo of the \(prefix.lowercased())")
+        .onChange(of: item) { _, picked in
+            guard let picked else { return }
+            Task {
+                guard let data = try? await picked.loadTransferable(type: Data.self), let image = UIImage(data: data),
+                      let jpeg = image.jpegData(compressionQuality: 0.8) else { return }
+                let name = "meter-\(prefix.lowercased().replacingOccurrences(of: " ", with: "-"))-\(Int(Date().timeIntervalSince1970)).jpg"
+                let url = InspectionStore.photoURL(reportID, name)
+                try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+                guard (try? jpeg.write(to: url, options: .atomic)) != nil else { return }
+                await MainActor.run { fileName = name }
+            }
+        }
+    }
+}

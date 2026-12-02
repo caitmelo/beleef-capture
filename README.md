@@ -275,3 +275,13 @@ Real calling replaces `DemoCallService` behind the `CallService` protocol (`star
 ### Sheet layout
 
 The sheet picks landscape or portrait by itself (Export → Orientation → Auto), whichever draws the plan larger; choosing Landscape or Portrait fixes it. The plan fills its share of the page and the site plan sits beside a tall plan or under a wide one (`SheetFit` in `Core/Geometry.swift`, tested). On the Export preview the plan and the site plan can be dragged, the site plan resized with a slider, and "Reset layout" puts them back; nothing can leave the page or enter the footer. After a scan is completed, short wall stubs that stick out past the rooms and enclose nothing are removed (`Floor.removeStubs`).
+
+## Flow, roles and what was removed (2 Dec 2026)
+
+- **Inspection chosen before the scan.** The filming-permission step has "Also make an inspection report from this scan" (None / Ingoing / Outgoing / Periodic, remembered). The report is made in the background from the scan video and opens after the floor plan is finished. The old question between the scan and the plan is gone.
+- **Floorplanner.** Editor "…" → *Scan another room* scans one room and lines it up over the plan (`Core/PlanMerge.swift`, `UI/AddRoomScan.swift`). The wall panel's *This is exact* scales the whole plan from one measured wall. The room panel has one-tap room-type chips.
+- **Property manager.** A *Checks* card (smoke alarms, water/electricity/gas meters, each with Not applicable) is required before Finalise. *Hand to tenant to sign* locks the report into a tenant view on this phone. Rows that got worse show the ingoing and outgoing photos side by side, on screen and in the PDF.
+- **Tenant.** *Tenant mode* (Settings, or "I'm a tenant" on first run) shows only the inspection. Filming is guided room by room; agents can switch the guide on from the start card.
+- **Landlord.** *Landlord summary (PDF)* on a report: what changed since the last report for the address, the checks and the next inspection date.
+- **Needs a server, not built.** Sending the tenant or landlord a link: `TenantSignOff.isRemoteAvailable` is false and `TenantSignOff.link` returns nil. No button is shown for it.
+- **Removed or hidden.** Settings: Analysis server field and New plans → Template. Brand editor: Accent colour. Export: SVG. Home: "Draw a plan by hand" is under "…". Inspections: Call agent is hidden while `CallAgent.isDemo` is true. Stored values are kept.

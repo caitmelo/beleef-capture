@@ -235,6 +235,10 @@ public struct ConditionReport: Codable, Equatable, Identifiable, Sendable {
     public var finalisedAt: Date?
     /// SHA-256 of the report's contents when it was finalised, in hex.
     public var finalHash: String?
+    /// Smoke alarms and meter readings. Optional so reports saved before this existed still load.
+    public var checks: ReportChecks?
+    /// The tenant's answers and name from "Hand to tenant to sign".
+    public var tenantSign: TenantSignOffRecord?
 
     public var phase: ReportPhase { kind.phase }
 
@@ -307,6 +311,8 @@ public struct ConditionReport: Codable, Equatable, Identifiable, Sendable {
         r.reminderOn = nil
         r.finalisedAt = nil
         r.finalHash = nil
+        r.tenantSign = nil
+        r.checks = nil
         r.endAgent = ReportSignature()
         r.endTenant = ReportSignature()
         for i in r.rooms.indices {

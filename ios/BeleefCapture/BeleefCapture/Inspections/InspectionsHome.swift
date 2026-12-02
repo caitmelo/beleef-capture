@@ -5,12 +5,21 @@ struct RootTabView: View {
     @EnvironmentObject private var store: ProjectStore
     @StateObject private var inspections = InspectionStore()
 
+    /// A tenant doing their own inspection sees only that.
+    @AppStorage("tenantMode") private var tenantMode = false
+
     var body: some View {
-        TabView {
-            HomeView()
-                .tabItem { Label("Floor plans", systemImage: "square.split.bottomrightquarter") }
-            InspectionsHome()
-                .tabItem { Label("Inspections", systemImage: "checklist") }
+        Group {
+            if tenantMode {
+                TenantHome()
+            } else {
+                TabView {
+                    HomeView()
+                        .tabItem { Label("Floor plans", systemImage: "square.split.bottomrightquarter") }
+                    InspectionsHome()
+                        .tabItem { Label("Inspections", systemImage: "checklist") }
+                }
+            }
         }
         .environmentObject(inspections)
     }
@@ -24,6 +33,7 @@ struct InspectionsHome: View {
     @State private var recording: ConditionReport?
     @State private var confirmDelete: ConditionReport?
     @State private var askCompare = false
+    @AppStorage("guidedFilming") private var guided = false
     @State private var showServer = false
     @State private var pickScan = false
     @State private var making = false
@@ -74,7 +84,7 @@ struct InspectionsHome: View {
             .toolbar(.hidden, for: .navigationBar)
         }
         .fullScreenCover(item: $recording) { report in
-            InspectionRecordView(report: report, server: store.analysisServer) { saved in
+            InspectionRecordView(report: report, server: store.analysisServer, guided: guided) { saved in
                 recording = nil
                 if let saved { path = [saved.id] }
             }
@@ -140,6 +150,8 @@ struct InspectionsHome: View {
                 kindButton(.periodic, "Routine visit during a tenancy. A stand-alone record of the home's condition.")
             }
             LabeledField(title: "Address", text: $address, placeholder: "Street address", plain: true)
+            Toggle("Guide me room by room", isOn: $guided)
+                .font(.system(size: 15)).foregroundStyle(Theme.ink).tint(Theme.ink)
             Button("Start video walk-through") {
                 if kind == .outgoing, store.ingoing(for: address) != nil { askCompare = true } else { start(comparing: nil) }
             }

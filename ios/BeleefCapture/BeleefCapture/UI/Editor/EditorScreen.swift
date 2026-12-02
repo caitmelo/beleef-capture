@@ -18,6 +18,7 @@ private struct EditorContent: View {
     @Environment(\.dismiss) private var dismiss
     @State private var sheet: Sheet?
     @State private var confirmRebuild = false
+    @State private var addingRoom = false
     @State private var confirmDeleteFloor = false
     @State private var renamingFloor = false
     @State private var floorName = ""
@@ -140,6 +141,9 @@ private struct EditorContent: View {
                 }
             }
         }
+        .fullScreenCover(isPresented: $addingRoom) {
+            AddRoomScan(model: model) { addingRoom = false }
+        }
         .fullScreenCover(item: $model.watchingRoom) { target in
             RoomVideoScreen(project: model.project, floor: model.floor, roomID: target.roomID)
         }
@@ -225,6 +229,13 @@ private struct EditorContent: View {
                     Label("Furniture", systemImage: "bed.double")
                 }
                 Button("Fit plan to screen", systemImage: "arrow.up.left.and.arrow.down.right") { model.fitRequest += 1 }
+                if Device.canScan {
+                    // A missed room is added to this plan; nothing is scanned again.
+                    Button("Scan another room", systemImage: "viewfinder") {
+                        model.saveNow()
+                        addingRoom = true
+                    }
+                }
                 if model.store.hasScan(model.project.id) {
                     ShareLink(items: scanFiles) { Label("Share scan file", systemImage: "square.and.arrow.up.on.square") }
                     Button("Rebuild from scan", systemImage: "arrow.clockwise") { confirmRebuild = true }

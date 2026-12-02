@@ -27,6 +27,9 @@ struct HomeView: View {
     /// The "Your plan style" screen, shown once before the first scan while no style has been matched.
     @AppStorage("planStyleAsked") private var styleAsked = false
     @State private var askStyle = false
+    @AppStorage("tenantMode") private var tenantMode = false
+    /// The "I'm a tenant" row goes once either answer is known: it was tapped, or a scan was started.
+    @AppStorage("tenantAsked") private var tenantAsked = false
 
     struct ReportRef: Identifiable {
         var id: UUID
@@ -40,6 +43,15 @@ struct HomeView: View {
                     header
                     scanCard
                     if wantsReport && preparingReport { preparingCard }
+                    if !tenantAsked {
+                        // Asked once, on first run: a tenant gets the simple inspection-only app.
+                        Button("I'm a tenant doing my own inspection") {
+                            tenantAsked = true
+                            tenantMode = true
+                        }
+                        .font(.system(size: 15, weight: .medium)).foregroundStyle(Theme.ink)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                    }
                     if canRecover { recoverCard }
                     if store.projects.isEmpty {
                         emptyState
@@ -176,6 +188,7 @@ struct HomeView: View {
                 .foregroundStyle(Theme.muted)
                 .fixedSize(horizontal: false, vertical: true)
             Button("Start scanning") {
+                tenantAsked = true
                 if Device.canScan {
                     consent = nil
                     if !styleAsked && !store.hasAnyTemplate {

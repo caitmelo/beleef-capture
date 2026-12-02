@@ -79,6 +79,8 @@ private struct ConditionReportContent: View {
     @State private var tab = ReportTab.form
     @State private var attentionOnly = false
     @State private var changesOnly = false
+    /// The phone has been handed to the tenant to read and sign.
+    @State private var withTenant = false
     var openCopy: (UUID) -> Void
 
     init(report: ConditionReport, store: InspectionStore, openCopy: @escaping (UUID) -> Void) {
@@ -126,6 +128,9 @@ private struct ConditionReportContent: View {
         }
         .onDisappear { model.saveNow() }
         .sheet(item: $shareFile) { file in ShareSheet(items: [file.url]) }
+        .fullScreenCover(isPresented: $withTenant) {
+            TenantSignOffView(model: model) { withTenant = false }
+        }
         .sheet(item: $signing) { slot in
             SignatureSheet(title: slot.title) { image in sign(slot, image) }
         }
@@ -250,6 +255,7 @@ private struct ConditionReportContent: View {
             if openRoom == value.id || filtering {
                 if !value.loosePhotos.isEmpty, !filtering { looseRow(room).disabled(locked) }
                 if !filtering { roomNotes(value) }
+                if !filtering, let said = model.report.tenantSign?.answer(for: value.name) { TenantRoomNote(answer: said) }
                 ForEach(room.items) { $item in
                     if shows(item) {
                         row($item, in: value)
@@ -265,6 +271,7 @@ private struct ConditionReportContent: View {
         return ItemRow(item: item, phase: model.phase, showTenant: showTenant, reportID: model.id,
                        uncertain: model.report.isUncertain(value),
                        compare: model.report.hasComparison,
+                       pair: model.report.hasComparison && value.gotWorse ? model.report.comparisonPhotos(room: room, item: value) : (nil, nil),
                        clearUncertain: { model.report.setUncertain(false, item: value.id) },
                        view: { viewing = PhotoRef(room: room.id, item: value.id, photo: $0) },
                        add: { adding = AddTarget(room: room.id, item: value.id, source: $0) })
@@ -310,6 +317,7 @@ private struct ConditionReportContent: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 10) {
                 summaryCard
+                if !filtering { ReportChecksCard(model: model).disabled(locked) }
                 filters
                 ForEach($model.report.rooms) { $room in
                     roomSection($room)
@@ -327,6 +335,7 @@ private struct ConditionReportContent: View {
                     ReportFinishCard(model: model, makeCopy: makeCopy)
                 }
                 Button("Export report (PDF)") { export() }.buttonStyle(PrimaryButton()).padding(.top, 6)
+                Button("Landlord summary (PDF)") { exportSummary() }.buttonStyle(SecondaryButton())
             }
             .padding(14)
             .padding(.bottom, 30)
@@ -348,6 +357,10 @@ private struct ConditionReportContent: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             Menu {
                 Toggle("Show tenant's answers", isOn: $showTenant)
+                Button("Landlord summary (PDF)", systemImage: "doc.text") { exportSummary() }
+                if !locked {
+                    Button("Hand to tenant to sign", systemImage: "signature") { model.saveNow(); withTenant = true }
+                }
             } label: {
                 Image(systemName: "ellipsis.circle").font(.system(size: 20)).frame(width: 40, height: 40)
             }
@@ -461,6 +474,12 @@ private struct ConditionReportContent: View {
                     .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Theme.muted.opacity(0.5), style: StrokeStyle(lineWidth: 1, dash: [5, 4])))
                 }
             }
+            Button("Hand to tenant to sign") { model.saveNow(); withTenant = true }
+                .buttonStyle(SecondaryButton())
+            if let signed = model.report.tenantSign, let when = signed.signedAt {
+                Text("Signed on this phone by \(signed.name), \(ReportSeal.dateText(when)).")
+                    .font(.caption).foregroundStyle(Theme.muted)
+            }
             LabeledField(title: "Tenant received a copy of this report on", text: $model.report.tenantReceivedCopyOn, placeholder: "dd/mm/yyyy")
         }
         .padding(.top, 10)
@@ -489,6 +508,11 @@ private struct ConditionReportContent: View {
         guard let r = model.report.rooms.firstIndex(where: { $0.id == ref.room }),
               let i = model.report.rooms[r].items.firstIndex(where: { $0.id == ref.item }) else { return }
         model.report.rooms[r].items[i].photos.removeAll { $0.id == ref.photo.id }
+    }
+
+    private func exportSummary() {
+        model.saveNow()
+        shareFile = LandlordSummaryPDF.write(model.report, previous: model.store.previous(for: model.report)).map { ShareFile(url: $0) }
     }
 
     private func export() {
@@ -593,6 +617,8 @@ private struct ItemRow: View {
     var uncertain = false
     /// This is an outgoing report that carries the ingoing answers.
     var compare = false
+    /// For a row that got worse: the photo from the start of the tenancy and the one from now.
+    var pair: (before: ReportPhoto?, after: ReportPhoto?) = (nil, nil)
     var clearUncertain: () -> Void = {}
     var view: (ReportPhoto) -> Void
     var add: (AddTarget.Source) -> Void
@@ -633,6 +659,13 @@ private struct ItemRow: View {
                 .background(Theme.paper, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
                 if worse {
                     Text("Worse than at the start").font(.system(size: 12, weight: .semibold)).foregroundStyle(Color.red)
+                    if pair.before != nil || pair.after != nil {
+                        // The same spot at the start of the tenancy and now.
+                        HStack(alignment: .top, spacing: 8) {
+                            pairPhoto("Ingoing", pair.before)
+                            pairPhoto("Outgoing", pair.after)
+                        }
+                    }
                 }
             }
             if uncertain {
@@ -681,6 +714,23 @@ private struct ItemRow: View {
         .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
             .stroke(item.state(phase).needsAttention || worse ? Color.red : Theme.line, lineWidth: worse ? 2 : 1))
         .padding(.leading, 10)
+    }
+
+    @ViewBuilder
+    private func pairPhoto(_ title: String, _ photo: ReportPhoto?) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(title.uppercased()).font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.muted)
+            if let photo, let image = UIImage(contentsOfFile: InspectionStore.photoURL(reportID, photo.fileName).path) {
+                Image(uiImage: image).resizable().scaledToFill()
+                    .frame(maxWidth: .infinity).frame(height: 96)
+                    .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+            } else {
+                Text("No photo").font(.caption).foregroundStyle(Theme.muted)
+                    .frame(maxWidth: .infinity).frame(height: 96)
+                    .background(Theme.paper, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            }
+        }
+        .frame(maxWidth: .infinity)
     }
 
     private var startSummary: String {

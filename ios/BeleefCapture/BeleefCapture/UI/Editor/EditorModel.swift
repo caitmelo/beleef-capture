@@ -643,6 +643,17 @@ final class EditorModel: ObservableObject {
         show("Room names back in their best spots.")
     }
 
+    /// Makes a room a Bed, Bath, Kitchen and so on in one step. Its name follows, numbered with the others.
+    func setRoomKind(_ id: UUID, _ kind: RoomKind) {
+        edit { f in
+            guard let i = f.rooms.firstIndex(where: { $0.id == id }) else { return }
+            f.rooms[i].kind = kind
+            f.rooms[i].name = ""
+            f.rooms[i].showSize = kind.showsSizeByDefault
+            f.renumberRooms()
+        }
+    }
+
     /// Saves a room's name and size together, as one undo step.
     func saveRoom(_ id: UUID, name: String, length: Double?, width: Double?) {
         guard let room = floor.rooms.first(where: { $0.id == id }) else { return }

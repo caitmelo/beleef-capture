@@ -411,10 +411,15 @@ struct InspectionRecordView: View {
     @State private var confirmCancel = false
     /// Spoken notes, if the agent turns the microphone on.
     @StateObject private var speech = SpokenNoteTaker()
+    /// Guided filming: one room at a time, in the order of the form.
+    private let guided: Bool
+    @State private var guideStep = 0
+    @State private var skipped: Set<Int> = []
 
-    init(report: ConditionReport, server: String, done: @escaping (ConditionReport?) -> Void) {
+    init(report: ConditionReport, server: String, guided: Bool = false, done: @escaping (ConditionReport?) -> Void) {
         self.report = report
         self.done = done
+        self.guided = guided && !report.rooms.isEmpty
         _recorder = StateObject(wrappedValue: InspectionRecorder(inspectionID: report.id, roomNames: report.rooms.map(\.name), server: server))
     }
 
@@ -442,6 +447,7 @@ struct InspectionRecordView: View {
         .statusBarHidden(!analysing)
         .onAppear {
             recorder.start()
+            if guided, let first = report.rooms.first { recorder.setRoom(first.name) }
             let filming = recorder
             speech.now = { (filming.elapsed, filming.room) }
         }
@@ -455,6 +461,53 @@ struct InspectionRecordView: View {
             }
             Button("Keep filming", role: .cancel) {}
         }
+    }
+
+    /// "Now film the kitchen: benches, oven, sink", with the way on to the next room.
+    private var guideCard: some View {
+        let steps = report.guidedSteps
+        let finished = guideStep >= steps.count
+        return VStack(alignment: .leading, spacing: 10) {
+            ProgressView(value: Double(min(guideStep, steps.count)), total: Double(max(steps.count, 1)))
+                .tint(.white)
+            Text(finished ? "All rooms filmed" : "Room \(guideStep + 1) of \(steps.count)")
+                .font(.system(size: 12, weight: .semibold)).foregroundStyle(.white.opacity(0.75))
+            Text(finished ? "Tap Finish inspection, or go back to a room you missed." : steps[guideStep].prompt)
+                .font(.system(size: 17, weight: .semibold)).foregroundStyle(.white)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 8) {
+                if guideStep > 0 {
+                    guideButton("Back") { goTo(guideStep - 1) }
+                }
+                if !finished {
+                    guideButton("Skip room") {
+                        skipped.insert(guideStep)
+                        goTo(guideStep + 1)
+                    }
+                    guideButton(guideStep == steps.count - 1 ? "Done with rooms" : "Next room", strong: true) { goTo(guideStep + 1) }
+                }
+            }
+        }
+        .padding(14)
+        .background(.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .padding(.horizontal, 20)
+    }
+
+    private func guideButton(_ title: String, strong: Bool = false, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title).font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(strong ? Color.black : Color.white)
+                .frame(maxWidth: .infinity, minHeight: 40)
+                .background(strong ? Color.white : Color.white.opacity(0.18), in: Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+
+    /// Frames filmed from now on belong to that room.
+    private func goTo(_ step: Int) {
+        let rooms = report.rooms
+        guideStep = max(0, min(step, rooms.count))
+        if rooms.indices.contains(guideStep) { recorder.setRoom(rooms[guideStep].name) }
     }
 
     private var chrome: some View {
@@ -478,14 +531,18 @@ struct InspectionRecordView: View {
             .padding(.horizontal, 20)
             .padding(.top, 8)
 
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) {
-                    roomChip("Auto", selected: !recorder.roomIsManual) { recorder.setRoom(nil) }
-                    ForEach(report.rooms) { room in
-                        roomChip(room.name, selected: recorder.roomIsManual && recorder.room == room.name) { recorder.setRoom(room.name) }
+            if guided {
+                guideCard
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        roomChip("Auto", selected: !recorder.roomIsManual) { recorder.setRoom(nil) }
+                        ForEach(report.rooms) { room in
+                            roomChip(room.name, selected: recorder.roomIsManual && recorder.room == room.name) { recorder.setRoom(room.name) }
+                        }
                     }
+                    .padding(.horizontal, 20)
                 }
-                .padding(.horizontal, 20)
             }
 
             Spacer()

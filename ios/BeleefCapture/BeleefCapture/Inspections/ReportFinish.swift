@@ -116,7 +116,14 @@ struct ReportFinishCard: View {
                 } else {
                     Text("Finalising stamps the report with the date and time and locks it. You can still make a copy to edit.")
                         .font(.footnote).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
+                    let missing = model.report.missingChecks
+                    if !missing.isEmpty {
+                        Text("Fill in the Checks card at the top first: \(missing.joined(separator: ", ")). Each can be marked Not applicable.")
+                            .font(.footnote.weight(.medium)).foregroundStyle(Color.red).fixedSize(horizontal: false, vertical: true)
+                    }
                     Button("Finalise report") { confirming = true }.buttonStyle(SecondaryButton())
+                        .disabled(!missing.isEmpty)
+                        .opacity(missing.isEmpty ? 1 : 0.4)
                 }
             }
             .padding(14)

@@ -14,6 +14,8 @@ enum ConditionReportPDF {
         let data = UIGraphicsPDFRenderer(bounds: page).pdfData { ctx in
             var printer = Printer(ctx: ctx, report: report)
             printer.rooms()
+            printer.checks()
+            printer.tenantAnswers()
             printer.comparison()
             printer.questions()
             printer.details()
@@ -200,6 +202,7 @@ enum ConditionReportPDF {
                 y += h
                 line(m, y, m + w, y)
             }
+            photoPairs()
         }
 
         // MARK: Area notes and spoken notes
@@ -295,6 +298,101 @@ enum ConditionReportPDF {
                     }
                 }
                 y += 8
+            }
+        }
+
+        // MARK: Checks and the tenant's answers
+
+        /// Smoke alarms and meter readings, with the meter photos.
+        mutating func checks() {
+            guard report.checks != nil else { return }
+            let m = ConditionReportPDF.margin, w = ConditionReportPDF.page.width - 2 * m
+            let c = report.checkList
+            newPage("Checks")
+            draw("SMOKE ALARMS AND METERS", in: CGRect(x: m, y: y, width: w, height: 14), font: font(11, .bold))
+            y += 20
+            var rows: [(String, String, String?)] = []
+            if c.alarmsNotApplicable {
+                rows.append(("Smoke alarms", "Not applicable", nil))
+            } else {
+                for (i, alarm) in c.alarms.enumerated() {
+                    let place = alarm.location.isEmpty ? "Smoke alarm \(i + 1)" : "Smoke alarm: \(alarm.location)"
+                    let present = alarm.present == .yes ? "Present" : alarm.present == .no ? "Missing" : "Not recorded"
+                    let working = alarm.working == .yes ? "working" : alarm.working == .no ? "not working" : "not tested"
+                    rows.append((place, "\(present), \(working)\(alarm.tested.isEmpty ? "" : ". Tested \(alarm.tested)")", nil))
+                }
+            }
+            rows.append(("Water meter reading", c.water.notApplicable ? "Not applicable" : report.waterReading, c.water.photo))
+            rows.append(("Electricity meter reading", c.electricity.notApplicable ? "Not applicable" : c.electricity.reading, c.electricity.photo))
+            rows.append(("Gas meter reading", c.gas.notApplicable ? "Not applicable" : c.gas.reading, c.gas.photo))
+            for (label, value, photo) in rows {
+                let image = photo.flatMap { UIImage(contentsOfFile: InspectionStore.photoURL(report.id, $0).path) }
+                let h: CGFloat = image == nil ? max(14, height(value, width: w - 290, font: font(8.5)) + 6) : 76
+                if y + h > bottom { newPage("Checks") }
+                draw(label, in: CGRect(x: m, y: y + 2, width: 280, height: h), font: font(8.5, .semibold))
+                draw(value, in: CGRect(x: m + 290, y: y + 2, width: w - 400, height: h), font: font(8.5))
+                if let image, image.size.width > 0, image.size.height > 0 {
+                    let s = min(96 / image.size.width, 70 / image.size.height)
+                    image.draw(in: CGRect(x: m + w - 100, y: y + 3, width: image.size.width * s, height: image.size.height * s))
+                }
+                y += h
+                line(m, y, m + w, y)
+            }
+        }
+
+        /// What the tenant said room by room when the phone was handed to them.
+        mutating func tenantAnswers() {
+            guard let signed = report.tenantSign, !signed.rooms.isEmpty else { return }
+            let m = ConditionReportPDF.margin, w = ConditionReportPDF.page.width - 2 * m
+            newPage("Tenant's answers")
+            draw("TENANT'S ANSWERS, ROOM BY ROOM", in: CGRect(x: m, y: y, width: w, height: 14), font: font(11, .bold))
+            y += 18
+            let when = signed.signedAt.map { ReportSeal.dateText($0) } ?? "not signed"
+            draw("Given on the agent's phone by \(signed.name.isEmpty ? "the tenant" : signed.name), \(when).",
+                 in: CGRect(x: m, y: y, width: w, height: 12), font: font(8.5), color: grey)
+            y += 16
+            for answer in signed.rooms {
+                let text = answer.comment.isEmpty ? (answer.agrees == .yes ? "Agrees" : "No answer") : answer.comment
+                let h = max(14, height(text, width: w - 290, font: font(8.5)) + 6)
+                if y + h > bottom { newPage("Tenant's answers") }
+                draw(answer.room, in: CGRect(x: m, y: y + 2, width: 280, height: h), font: font(8.5, .semibold))
+                draw(text, in: CGRect(x: m + 290, y: y + 2, width: w - 290, height: h), font: font(8.5))
+                y += h
+                line(m, y, m + w, y)
+            }
+        }
+
+        /// The start and end photos of each row that got worse, side by side.
+        mutating func photoPairs() {
+            let m = ConditionReportPDF.margin, w = ConditionReportPDF.page.width - 2 * m
+            var pairs: [(String, UIImage?, UIImage?)] = []
+            for room in report.rooms {
+                for item in room.items where item.gotWorse {
+                    let found = report.comparisonPhotos(room: room, item: item)
+                    let before = found.before.flatMap { UIImage(contentsOfFile: InspectionStore.photoURL(report.id, $0.fileName).path) }
+                    let after = found.after.flatMap { UIImage(contentsOfFile: InspectionStore.photoURL(report.id, $0.fileName).path) }
+                    if before != nil || after != nil { pairs.append(("\(room.name) · \(item.title)", before, after)) }
+                }
+            }
+            guard !pairs.isEmpty else { return }
+            let cellW = (w - 24) / 2, cellH: CGFloat = 150
+            for (n, pair) in pairs.enumerated() {
+                let slot = n % 6
+                if slot == 0 { newPage("Start of tenancy against end: photos") }
+                let x = m + CGFloat(slot % 2) * (cellW + 24)
+                let top = 62 + CGFloat(slot / 2) * (cellH + 16)
+                draw(pair.0, in: CGRect(x: x, y: top, width: cellW, height: 11), font: font(8.5, .semibold))
+                for (i, image) in [pair.1, pair.2].enumerated() {
+                    let frame = CGRect(x: x + CGFloat(i) * (cellW / 2 + 3), y: top + 14, width: cellW / 2 - 6, height: cellH - 30)
+                    ctx.cgContext.setFillColor(UIColor(white: 0.95, alpha: 1).cgColor)
+                    ctx.cgContext.fill(frame)
+                    if let image, image.size.width > 0, image.size.height > 0 {
+                        let s = min(frame.width / image.size.width, frame.height / image.size.height)
+                        let size = CGSize(width: image.size.width * s, height: image.size.height * s)
+                        image.draw(in: CGRect(x: frame.midX - size.width / 2, y: frame.midY - size.height / 2, width: size.width, height: size.height))
+                    }
+                    draw(i == 0 ? "At START" : "At END", in: CGRect(x: frame.minX, y: frame.maxY + 2, width: frame.width, height: 10), font: font(7), color: grey)
+                }
             }
         }
 

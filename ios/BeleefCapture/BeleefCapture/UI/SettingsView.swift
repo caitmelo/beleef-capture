@@ -6,6 +6,7 @@ struct SettingsView: View {
     @EnvironmentObject private var inspections: InspectionStore
     @Environment(\.dismiss) private var dismiss
     @State private var brandActions = BrandActions()
+    @AppStorage("tenantMode") private var tenantMode = false
 
     var body: some View {
         NavigationStack {
@@ -13,6 +14,12 @@ struct SettingsView: View {
                 BrandsSection(actions: $brandActions)
 
                 AIKeySection()
+
+                Section {
+                    Toggle("Tenant mode", isOn: $tenantMode).tint(Theme.ink)
+                } footer: {
+                    Text("For a tenant doing their own inspection. The app shows only the inspection: filming with a guide, the report, signing and sharing.")
+                }
 
                 Section {
                     NavigationLink("Help") { HelpScreen() }
