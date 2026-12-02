@@ -88,6 +88,7 @@ enum PlanRenderer {
             drawDimensions(floor, ctx: ctx, vp: vp, style: style, options: options)
         }
         if options.editing { drawEditing(floor, layout: layout, ctx: ctx, vp: vp, style: style, options: options) }
+        if options.markAssumed { drawApproximate(floor, ctx: ctx, vp: vp) }
         if options.markGaps { drawGaps(floor, ctx: ctx, vp: vp, options: options) }
         return layout
     }
@@ -142,6 +143,20 @@ enum PlanRenderer {
                 ctx.setFillColor(style.accent.withAlphaComponent(0.18).cgColor)
                 ctx.fillPath()
             }
+        }
+    }
+
+    /// A thin red outline on rooms whose size is an estimate. On screen only.
+    static func drawApproximate(_ floor: Floor, ctx: CGContext, vp: PlanViewport) {
+        for room in floor.rooms where room.isApproximate {
+            let poly = floor.polygon(of: room)
+            guard poly.count >= 3 else { continue }
+            ctx.saveGState()
+            ctx.addPath(polygonPath(poly, vp))
+            ctx.setStrokeColor(gapRed.cgColor)
+            ctx.setLineWidth(1.5)
+            ctx.strokePath()
+            ctx.restoreGState()
         }
     }
 

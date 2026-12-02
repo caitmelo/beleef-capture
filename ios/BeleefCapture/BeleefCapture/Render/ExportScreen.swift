@@ -66,28 +66,20 @@ struct ExportScreen: View {
 
     private var pageSize: CGSize { SheetRenderer.page(model.project) }
 
-    var body: some View {
-        if let i = model.firstUnmeasuredFloor {
-            // A second lock on the door: no sheet, PDF, PNG or video without measurements.
-            let f = model.project.floors[i]
-            VStack(spacing: 14) {
-                Image(systemName: "ruler").font(.largeTitle)
-                Text("Can't export yet").font(.headline)
-                Text("\(f.name): \(f.measureProblem ?? "The walls don't close.")")
-                    .multilineTextAlignment(.center)
-                    .foregroundStyle(Theme.muted)
-                Button("Back to the plan") { dismiss() }.buttonStyle(PrimaryButton())
-            }
-            .padding(24)
-        } else {
-            exportBody
-        }
-    }
+    var body: some View { exportBody }
 
     private var exportBody: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
+                    if !model.approximateRooms.isEmpty {
+                        // A reminder only: the sheet itself never marks a room.
+                        ApproximateBox(rooms: model.approximateRooms.map { (id: $0.room.id, floor: $0.floor, name: ApproximateText.name($0.room)) },
+                                       roomCount: nil) { id, floor in
+                            model.showRoom(id, onFloor: floor)
+                            dismiss()
+                        }
+                    }
                     Picker("Template", selection: $template) {
                         ForEach(PlanTemplate.allCases) { Text($0.title).tag($0) }
                     }

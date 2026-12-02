@@ -342,4 +342,49 @@ final class CommandParserTests: XCTestCase {
         XCTAssertEqual(f.rooms.count, 1)
         XCTAssertEqual(f.area(of: f.rooms[0]), 20, accuracy: 1e-6)
     }
+
+    /// Two rooms side by side, with the far wall of the second never scanned: the app finishes the
+    /// plan itself, every room has a size, and only the room it guessed a wall for is approximate.
+    func testPlanCompletesItselfAndFlagsApproximateRooms() {
+        var f = Floor(name: "Test")
+        // Room A, fully scanned: 4 x 3.
+        f.addWall(from: Point2(0, 0), to: Point2(4, 0))
+        f.addWall(from: Point2(4, 0), to: Point2(4, 3))
+        f.addWall(from: Point2(4, 3), to: Point2(0, 3))
+        f.addWall(from: Point2(0, 3), to: Point2(0, 0))
+        // Room B: top and bottom walls only, its right-hand wall is missing.
+        f.addWall(from: Point2(4, 0), to: Point2(7, 0))
+        f.addWall(from: Point2(4, 3), to: Point2(7, 3))
+        XCTAssertFalse(f.isMeasured)
+
+        XCTAssertTrue(f.completePlan())
+        XCTAssertTrue(f.isMeasured)
+        XCTAssertEqual(f.rooms.count, 2)
+        for room in f.rooms { XCTAssertNotNil(f.size(of: room)) }
+        let approx = f.approximateRooms
+        XCTAssertEqual(approx.count, 1)
+        let b = approx[0]
+        XCTAssertEqual(f.area(of: b), 9, accuracy: 0.01)
+        let a = f.rooms.first { $0.id != b.id }!
+        XCTAssertFalse(a.isApproximate)
+        XCTAssertEqual(f.area(of: a), 12, accuracy: 0.01)
+
+        // Typing the room's size makes it a measurement, not a guess.
+        XCTAssertTrue(f.setRoomExtent(b.id, horizontal: true, to: 3.5))
+        f.confirmRoom(b.id)
+        XCTAssertTrue(f.approximateRooms.isEmpty)
+        XCTAssertEqual(f.area(of: f.rooms.first { $0.id == b.id }!), 10.5, accuracy: 0.01)
+        // Running it again changes nothing.
+        XCTAssertFalse(f.completePlan())
+    }
+
+    func testApproximateSurvivesSavingAndOldHomesLoad() throws {
+        var room = Room(name: "Deck", kind: .deck, vertexIDs: [])
+        room.isApproximate = true
+        let data = try JSONEncoder().encode(room)
+        XCTAssertTrue(try JSONDecoder().decode(Room.self, from: data).isApproximate)
+        // A room saved before the flag existed.
+        let old = #"{"id":"\#(UUID().uuidString)","name":"Bed","kind":"bedroom","vertexIDs":[],"showSize":true,"labelOffset":{"x":0,"y":0}}"#
+        XCTAssertFalse(try JSONDecoder().decode(Room.self, from: Data(old.utf8)).isApproximate)
+    }
 }

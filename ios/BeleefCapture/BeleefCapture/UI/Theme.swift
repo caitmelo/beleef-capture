@@ -115,3 +115,43 @@ struct MetresField: View {
         return v
     }
 }
+
+/// The red box listing rooms the scanner couldn't complete. Each name can be tapped.
+struct ApproximateBox: View {
+    var rooms: [(id: UUID, floor: Int, name: String)]
+    /// "11 rooms found", when it helps to check none is missing.
+    var roomCount: Int?
+    var tap: (UUID, Int) -> Void
+
+    private static let red = Color(red: 0.84, green: 0.16, blue: 0.13)
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(ApproximateText.summary(rooms.map(\.name)))
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(Self.red)
+                .fixedSize(horizontal: false, vertical: true)
+            FlowLayout(spacing: 8) {
+                ForEach(rooms, id: \.id) { room in
+                    Button(room.name) { tap(room.id, room.floor) }
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(Self.red)
+                        .padding(.horizontal, 12)
+                        .frame(height: 30)
+                        .background(Color.white, in: Capsule())
+                        .overlay(Capsule().stroke(Self.red.opacity(0.5)))
+                }
+            }
+            if let roomCount {
+                Text("\(roomCount) room\(roomCount == 1 ? "" : "s") found. Tap a room to scan just that room or type its size.")
+                    .font(.caption)
+                    .foregroundStyle(Theme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Self.red.opacity(0.07), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Self.red.opacity(0.6)))
+    }
+}

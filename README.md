@@ -99,14 +99,14 @@ Everything happens on the phone. Nothing waits on the network.
 
 North comes from the compass on the first steady frame of the scan, corrected for which way the camera faced.
 
-**Always measured.** A plan is only useful with room sizes, so the app won't let one through without them:
+**Always measured.** A plan is only useful with room sizes:
 
-- While scanning, the status pill counts gaps in the walls, and Finish scan warns if any are still open, so problems are found at the house.
-- The review can't be approved until every level closes into rooms. Gaps show as red dots; keep scanning, tap two dots to join them, or use Close gaps for me. Walls the app fills in are dashed until confirmed.
-- Before approving, the user checks a list of every room and its size and confirms none is missing.
-- In the editor, an unclosed level shows a banner and red dots, and Export is blocked until it is fixed.
+- While scanning, the status pill counts gaps in the walls.
+- In the editor, loose wall ends show as red dots; tap two to join them.
 - Every room prints its size unless the user hides it; text shrinks rather than dropping a size.
 - The finished scan is written to disk as soon as scanning stops and kept until a home is made from it or the user discards it.
+
+**Every plan has measurements, and nothing is blocked.** When a scan finishes (and when an older home is opened or rebuilt), the app completes the plan itself: it closes any gaps the scanner left, makes a room of every enclosed area, and marks a room as approximate if it had to fill in one of its walls. The scan check shows one red box listing those rooms ("2 rooms are approximate because the scanner couldn't complete them: Bed 3, Deck."). Tap a name to scan just that room or type its size; or save as it is. Approximate rooms keep a thin red outline and an "approx." tag in the editor until they are rescanned, given a size or marked as correct, and the red box shows again on Export as a reminder. The exported sheet never marks them.
 
 Code layout under `ios/BeleefCapture/BeleefCapture`:
 

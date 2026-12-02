@@ -250,6 +250,16 @@ private struct RoomPanel: View {
     var body: some View {
         if let room = model.floor.rooms.first(where: { $0.id == id }) {
             VStack(alignment: .leading, spacing: 10) {
+                if room.isApproximate {
+                    HStack(spacing: 8) {
+                        Text("Approximate – scanner couldn't complete this room")
+                            .font(.footnote.weight(.medium))
+                            .foregroundStyle(Color(uiColor: PlanRenderer.gapRed))
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 0)
+                        PanelChip(title: "Mark as correct") { model.markRoomCorrect(id) }
+                    }
+                }
                 HStack(alignment: .bottom, spacing: 8) {
                     PanelField(label: "Name", text: $name).frame(maxWidth: .infinity)
                     PanelField(label: "Width m", text: $width, decimal: true).frame(width: 78)

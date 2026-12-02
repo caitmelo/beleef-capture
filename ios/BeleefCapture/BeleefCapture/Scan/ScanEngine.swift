@@ -41,6 +41,9 @@ final class ScanSession: ObservableObject {
     var onResume: () -> Void = {}
     var onCancel: () -> Void = {}
 
+    /// Sizes typed on the review for rooms the scanner couldn't complete, by room name.
+    var enteredSizes: [String: (width: Double, depth: Double)] = [:]
+
     func complete() { onComplete() }
     func resume() { onResume() }
     func cancel() { onCancel() }
@@ -50,7 +53,20 @@ final class ScanSession: ObservableObject {
         self.usdz = usdz
         // On disk straight away, so nothing is lost if the app closes before the home is saved.
         ScanViewController.savePending(json: json, usdz: usdz)
-        preview = ScanParser.parse(json).map { PlanBuilder.build($0).floors } ?? []
+        var floors = ScanParser.parse(json).map { PlanBuilder.build($0).floors } ?? []
+        // The app finishes the plan itself, so every room has a size before anyone leaves the house.
+        for i in floors.indices {
+            floors[i].completePlan()
+            // A size typed on the review survives scanning a bit more.
+            for (name, size) in enteredSizes {
+                guard let room = floors[i].rooms.first(where: { ApproximateText.name($0) == name && $0.isApproximate }) else { continue }
+                if floors[i].setRoomExtent(room.id, horizontal: true, to: size.width),
+                   floors[i].setRoomExtent(room.id, horizontal: false, to: size.depth) {
+                    floors[i].confirmRoom(room.id)
+                }
+            }
+        }
+        preview = floors
         phase = preview.isEmpty ? .failed("No walls were read. Resume and walk the edge of each room.") : .review
     }
 

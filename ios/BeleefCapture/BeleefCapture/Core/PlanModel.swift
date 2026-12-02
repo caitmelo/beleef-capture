@@ -181,6 +181,15 @@ public struct Room: Codable, Hashable, Identifiable, Sendable {
     public var showSize: Bool
     /// Label position relative to the room's centre.
     public var labelOffset: Point2
+    /// Set when the app had to fill in one of this room's walls because the scanner couldn't
+    /// complete it. Optional so homes saved before this existed still load.
+    public var approximate: Bool?
+
+    /// The room's size is an estimate: the scanner couldn't complete it.
+    public var isApproximate: Bool {
+        get { approximate ?? false }
+        set { approximate = newValue ? true : nil }
+    }
 
     public init(id: UUID = UUID(), name: String, kind: RoomKind, vertexIDs: [UUID],
                 showSize: Bool? = nil, labelOffset: Point2 = .zero) {

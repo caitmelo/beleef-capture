@@ -124,6 +124,7 @@ extension Floor {
         guard newLength >= 0.05, let wall = self.wall(id), case let (a, b)? = ends(of: wall) else { return false }
         // A typed length means the user has measured it.
         if let i = walls.firstIndex(where: { $0.id == id }) { walls[i].isAssumed = false }
+        refreshApproximate()
         let old = a.distance(to: b)
         guard old > 1e-6 else { return false }
         let dirAB = (b - a) / old
@@ -688,5 +689,84 @@ extension Floor {
     /// The user has checked this wall against the house.
     public mutating func confirmWall(_ id: UUID) {
         if let i = walls.firstIndex(where: { $0.id == id }) { walls[i].isAssumed = false }
+        refreshApproximate()
     }
+
+    // MARK: Finishing the plan without a rescan
+
+    /// The walls that run along a room's edge.
+    public func walls(of room: Room) -> [Wall] {
+        let ids = room.vertexIDs
+        guard ids.count >= 2 else { return [] }
+        var pairs = Set<String>()
+        for i in ids.indices {
+            let a = ids[i], b = ids[(i + 1) % ids.count]
+            pairs.insert(a.uuidString < b.uuidString ? "\(a)|\(b)" : "\(b)|\(a)")
+        }
+        return walls.filter { w in
+            pairs.contains(w.start.uuidString < w.end.uuidString ? "\(w.start)|\(w.end)" : "\(w.end)|\(w.start)")
+        }
+    }
+
+    /// A room is approximate while any of its walls was filled in by the app.
+    public mutating func refreshApproximate() {
+        for i in rooms.indices {
+            rooms[i].isApproximate = walls(of: rooms[i]).contains { $0.isAssumed }
+        }
+    }
+
+    /// The user has checked this room, typed its size or rescanned it: its walls count as real.
+    public mutating func confirmRoom(_ id: UUID) {
+        guard let room = rooms.first(where: { $0.id == id }) else { return }
+        let ids = Set(walls(of: room).map(\.id))
+        for i in walls.indices where ids.contains(walls[i].id) { walls[i].isAssumed = false }
+        refreshApproximate()
+    }
+
+    public var approximateRooms: [Room] { rooms.filter(\.isApproximate) }
+
+    /// Finishes the plan by itself, so every room has a size without anyone going back to scan:
+    /// closes gaps with a longer and longer reach, makes a room of every enclosed area, and marks
+    /// the rooms it had to guess a wall for as approximate. Returns true if it changed anything.
+    @discardableResult
+    public mutating func completePlan() -> Bool {
+        let before = self
+        for reach in [3.0, 6.0, 12.0, 40.0] {
+            if openEnds.isEmpty && !rooms.isEmpty { break }
+            autoClose(maxGap: reach)
+        }
+        adoptNewRooms()
+        refreshApproximate()
+        return self != before
+    }
+}
+
+extension Project {
+    /// Finishes every level. See `Floor.completePlan`.
+    @discardableResult
+    public mutating func completePlans() -> Bool {
+        var changed = false
+        for i in floors.indices where !floors[i].walls.isEmpty {
+            if floors[i].completePlan() { changed = true }
+        }
+        return changed
+    }
+
+    /// Rooms whose size is an estimate, with the level each is on.
+    public var approximateRooms: [(floor: Int, room: Room)] {
+        floors.enumerated().flatMap { i, f in f.approximateRooms.map { (floor: i, room: $0) } }
+    }
+}
+
+public enum ApproximateText {
+    /// "2 rooms are approximate because the scanner couldn't complete them: Bed 3, Deck."
+    public static func summary(_ names: [String]) -> String {
+        let n = names.count
+        let list = names.joined(separator: ", ")
+        return n == 1
+            ? "1 room is approximate because the scanner couldn't complete it: \(list)."
+            : "\(n) rooms are approximate because the scanner couldn't complete them: \(list)."
+    }
+
+    public static func name(_ room: Room) -> String { room.name.isEmpty ? room.kind.title : room.name }
 }

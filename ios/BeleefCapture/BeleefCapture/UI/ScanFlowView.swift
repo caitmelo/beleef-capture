@@ -11,7 +11,6 @@ struct ScanFlowView: View {
     @State private var editor: EditorModel?
     @State private var siteChoice: SiteChoice?
     @State private var confirmCancel = false
-    @State private var confirmFinishWithGaps = false
     @State private var line1 = ""
     @State private var line2 = ""
     @State private var saveFailed = false
@@ -55,12 +54,6 @@ struct ScanFlowView: View {
             Button("Keep scanning", role: .cancel) {}
         } message: {
             Text("What you've scanned so far will be lost.")
-        }
-        .alert(gapTitle, isPresented: $confirmFinishWithGaps) {
-            Button("Keep scanning", role: .cancel) {}
-            Button("Finish anyway and check") { session.complete() }
-        } message: {
-            Text("Close them before you leave the house. Point the phone at each wall that's missing, floor to ceiling, until its lines appear.")
         }
         .sheet(item: $siteChoice, onDismiss: { step = .options }) { choice in
             if let editor { SitePlanScreen(model: editor, initial: choice.source) }
@@ -113,10 +106,8 @@ struct ScanFlowView: View {
                 VStack(spacing: 14) {
                     if !session.coach.isEmpty { coachPill(session.coach) }
                     if let warning = session.warning, warning != session.coach { coachPill(warning) }
-                    Button("Finish scan") {
-                        // Tell the user about gaps while they are still at the house.
-                        if session.gapCount > 0 { confirmFinishWithGaps = true } else { session.complete() }
-                    }
+                    // Never blocked: the app finishes the plan and lists what it had to estimate.
+                    Button("Finish scan") { session.complete() }
                         .buttonStyle(SecondaryButton())
                         .padding(.horizontal, 20)
                 }
@@ -159,10 +150,6 @@ struct ScanFlowView: View {
         .padding(24)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
         .padding(20)
-    }
-
-    private var gapTitle: String {
-        "\(session.gapCount) gap\(session.gapCount == 1 ? "" : "s") still open"
     }
 
     private func approve() {
@@ -256,28 +243,39 @@ struct ScanFlowView: View {
 // MARK: - 3D review
 
 /// The scan as captured, checked while the user is still at the house. Scan shows the raw LiDAR shape,
-/// Model shows RoomPlan's walls and furniture, Plan shows the floor plan and any gaps in it.
-/// The scan can't be approved until every level closes into rooms with sizes, and the user has
-/// confirmed that every room is there.
+/// Model shows RoomPlan's walls and furniture, Plan shows the floor plan.
+/// Saving is never blocked: the app has already finished the plan, and a red box lists any room it
+/// had to estimate. Each can be scanned by itself or given a typed size, or left as it is.
 private struct ScanReview: View {
     @ObservedObject var session: ScanSession
     var approve: () -> Void
     var keepScanning: () -> Void
     @State private var view = Mode.scan
-    @State private var allRoomsConfirmed = false
+    @State private var fixing: Fix?
 
     enum Mode: String, CaseIterable, Identifiable {
         case scan = "Scan", model = "Model", plan = "Plan"
         var id: String { rawValue }
     }
 
-    private var measured: Bool { !session.preview.isEmpty && session.preview.allSatisfy { $0.isMeasured } }
-    private var assumed: Int { session.preview.reduce(0) { $0 + $1.assumedWallCount } }
+    struct Fix: Identifiable {
+        var id: UUID
+        var floor: Int
+        var name: String
+    }
+
+    private var approximate: [(id: UUID, floor: Int, name: String)] {
+        session.preview.enumerated().flatMap { i, f in
+            f.approximateRooms.map { (id: $0.id, floor: i, name: ApproximateText.name($0)) }
+        }
+    }
+
+    private var roomCount: Int { session.preview.reduce(0) { $0 + $1.rooms.count } }
 
     var body: some View {
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 6) {
-                Text(measured ? "Before you leave" : "The walls don't close yet").font(Theme.title(24))
+                Text("Check your scan").font(Theme.title(24))
                 Text(summary).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -295,157 +293,136 @@ private struct ScanReview: View {
                 switch view {
                 case .scan: ScanSceneView(content: .mesh(session.meshData))
                 case .model: ScanSceneView(content: .model(session.usdz))
-                case .plan: GapPlanView(floors: $session.preview)
+                case .plan: ReviewPlanView(floors: session.preview)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color.white)
 
             VStack(alignment: .leading, spacing: 10) {
-                if measured {
-                    if assumed > 0 {
-                        Label("\(assumed) wall\(assumed == 1 ? " was" : "s were") filled in by the app (dashed). Check \(assumed == 1 ? "it" : "them") against the house now.",
-                              systemImage: "exclamationmark.triangle")
-                            .font(.footnote)
-                            .fixedSize(horizontal: false, vertical: true)
+                if !approximate.isEmpty {
+                    ApproximateBox(rooms: approximate, roomCount: roomCount) { id, floor in
+                        if let room = approximate.first(where: { $0.id == id }) {
+                            fixing = Fix(id: id, floor: floor, name: room.name)
+                        }
                     }
-                    ScrollView {
-                        Text(roomList).font(.footnote).frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    .frame(maxHeight: 84)
-                    if allRoomsConfirmed {
-                        Button("Looks right") { approve() }.buttonStyle(PrimaryButton())
-                        Button("Keep scanning") { keepScanning() }.buttonStyle(SecondaryButton())
-                    } else {
-                        Text("Is every room here?").font(.headline)
-                        Button("Yes, all rooms") { allRoomsConfirmed = true }.buttonStyle(PrimaryButton())
-                        Button("I missed a room") { keepScanning() }.buttonStyle(SecondaryButton())
-                    }
-                } else {
-                    Label(problem, systemImage: "exclamationmark.triangle")
-                        .font(.footnote.weight(.medium))
-                        .fixedSize(horizontal: false, vertical: true)
-                    Text("Keep scanning and point the phone at each red gap. Or tap two red dots on the plan to join them.")
-                        .font(.footnote)
-                        .foregroundStyle(Theme.muted)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Button("Keep scanning") { keepScanning() }.buttonStyle(PrimaryButton())
-                    Button("Close gaps for me") { closeGaps() }.buttonStyle(SecondaryButton())
-                    // Shown, but locked: the plan has no measurements yet.
-                    Button("Looks right") {}.buttonStyle(SecondaryButton()).disabled(true).opacity(0.4)
                 }
+                Button("Save") { approve() }.buttonStyle(PrimaryButton())
+                Button("Keep scanning") { keepScanning() }.buttonStyle(SecondaryButton())
             }
             .padding(20)
         }
         .background(Theme.paper.ignoresSafeArea())
-        .onAppear { if !measured { view = .plan } }
-        .onChange(of: session.preview) { _, _ in
-            // Any change to the plan needs the room check again.
-            allRoomsConfirmed = false
-            if !measured { view = .plan }
+        .onAppear { if !approximate.isEmpty { view = .plan } }
+        .sheet(item: $fixing) { fix in
+            FixRoomSheet(session: session, fix: fix, scanRoom: {
+                fixing = nil
+                session.coach = "Scan \(fix.name): point at each wall, floor to ceiling"
+                keepScanning()
+            })
+            .presentationDetents([.medium])
         }
     }
 
     private var summary: String {
-        let rooms = session.preview.reduce(0) { $0 + $1.rooms.count }
         let area = session.preview.reduce(0) { $0 + $1.internalArea }
         let levels = session.preview.count
-        if measured {
-            return "\(rooms) room\(rooms == 1 ? "" : "s") on \(levels) level\(levels == 1 ? "" : "s"), about \(MeasureFormat.area(area)) inside. Check it against the house."
-        }
-        return "Rooms can only be measured once their walls join up. Fix this now, while you're still here."
-    }
-
-    /// What is stopping the plan being measured, across every level.
-    private var problem: String {
-        let gaps = session.preview.reduce(0) { $0 + ($1.openEnds.count + 1) / 2 }
-        if gaps > 0 {
-            return "\(gaps) gap\(gaps == 1 ? "" : "s") in the walls. Rooms can't be measured until \(gaps == 1 ? "it's" : "they're") closed."
-        }
-        return "No closed rooms were found, so there is nothing to measure. Keep scanning and walk the edge of each room."
-    }
-
-    /// "Ground Floor, 9 rooms: Living 4.6 x 4.5m, …"
-    private var roomList: String {
-        session.preview.map { floor in
-            let rooms = floor.rooms.map { room -> String in
-                let name = room.name.isEmpty ? room.kind.title : room.name
-                guard let s = floor.size(of: room) else { return name }
-                return "\(name) \(PlanText.size(s.length, s.width))"
-            }
-            return "\(floor.name), \(rooms.count) room\(rooms.count == 1 ? "" : "s"): " + rooms.joined(separator: ", ")
-        }
-        .joined(separator: "\n")
-    }
-
-    private func closeGaps() {
-        var floors = session.preview
-        for i in floors.indices where floors[i].needsClosing { floors[i].autoClose(maxGap: 6) }
-        session.preview = floors
-        view = .plan
+        return "\(roomCount) room\(roomCount == 1 ? "" : "s") on \(levels) level\(levels == 1 ? "" : "s"), about \(MeasureFormat.area(area)) inside. Every room has a size."
     }
 }
 
-/// The floor plan on the review, with its gaps in red. Tap one red dot, then another, to join them.
-private struct GapPlanView: View {
-    @Binding var floors: [Floor]
-    @State private var picked: Pick?
-
-    struct Pick: Equatable {
-        var floor: Int
-        var end: UUID
-    }
+/// Fix one room the scanner couldn't complete: scan just that room, or type its size.
+private struct FixRoomSheet: View {
+    @ObservedObject var session: ScanSession
+    var fix: ScanReview.Fix
+    var scanRoom: () -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var width = ""
+    @State private var depth = ""
+    @State private var problem: String?
 
     var body: some View {
-        GeometryReader { geo in
-            Canvas { context, size in
-                for (i, floor) in floors.enumerated() {
-                    guard let vp = viewport(i, in: size) else { continue }
-                    context.withCGContext { cg in
-                        var options = PlanDrawOptions()
-                        options.minimumFontSize = 8
-                        options.markGaps = true
-                        options.markAssumed = true
-                        if let picked, picked.floor == i { options.pickedEnd = picked.end }
-                        PlanRenderer.draw(floor, in: cg, viewport: vp, style: .make(.mono, accent: .black), options: options)
-                    }
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 16) {
+                Text("The scanner couldn't complete this room, so its size is the app's estimate.")
+                    .foregroundStyle(Theme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button("Scan this room") { scanRoom() }.buttonStyle(PrimaryButton())
+                Text("Walk in, or stand at the door, and scan only this room. It joins the rest of the plan.")
+                    .font(.footnote).foregroundStyle(Theme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                Divider()
+                Text("Or enter its size").font(.headline)
+                HStack(spacing: 10) {
+                    TextField("Width m", text: $width).keyboardType(.decimalPad).fieldStyle()
+                    TextField("Depth m", text: $depth).keyboardType(.decimalPad).fieldStyle()
+                    Button("Set") { apply() }
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 18).frame(height: 50)
+                        .background(Theme.ink, in: Capsule())
                 }
+                if let problem { Text(problem).font(.footnote).foregroundStyle(.red) }
+                Spacer(minLength: 0)
             }
-            .contentShape(Rectangle())
-            .gesture(SpatialTapGesture().onEnded { tap in handle(tap.location, in: geo.size) })
+            .padding(20)
+            .navigationTitle(fix.name)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
+            .onAppear(perform: load)
         }
     }
 
-    private func viewport(_ i: Int, in size: CGSize) -> PlanViewport? {
-        guard floors.indices.contains(i), let b = floors[i].bounds, !floors.isEmpty else { return nil }
-        let gap: CGFloat = 16
-        let width = (size.width - gap * CGFloat(floors.count - 1)) / CGFloat(floors.count)
-        let rect = CGRect(x: CGFloat(i) * (width + gap), y: 0, width: width, height: size.height)
-        return PlanViewport.fit(min: b.min, max: b.max, in: rect, margin: 24)
+    private func load() {
+        guard session.preview.indices.contains(fix.floor),
+              let room = session.preview[fix.floor].rooms.first(where: { $0.id == fix.id }) else { return }
+        let poly = session.preview[fix.floor].polygon(of: room)
+        guard poly.count >= 3 else { return }
+        let xs = poly.map(\.x), ys = poly.map(\.y)
+        width = String(format: "%.2f", xs.max()! - xs.min()!)
+        depth = String(format: "%.2f", ys.max()! - ys.min()!)
     }
 
-    private func handle(_ location: CGPoint, in size: CGSize) {
-        // The nearest red dot to the tap, on any level.
-        var hit: (Pick, CGFloat)?
-        for i in floors.indices {
-            guard let vp = viewport(i, in: size) else { continue }
-            for end in floors[i].openEnds {
-                let p = vp.screen(end.position)
-                let d = hypot(p.x - location.x, p.y - location.y)
-                if d <= 30, hit == nil || d < hit!.1 { hit = (Pick(floor: i, end: end.vertexID), d) }
-            }
-        }
-        guard let tapped = hit?.0 else {
-            picked = nil
+    private func apply() {
+        guard let w = MetresField.parse(width), let d = MetresField.parse(depth), w >= 0.3, d >= 0.3,
+              session.preview.indices.contains(fix.floor) else {
+            problem = "Enter both sizes in metres."
             return
         }
-        if let first = picked, first.floor == tapped.floor, first.end != tapped.end {
-            var copy = floors
-            copy[first.floor].joinEnds(first.end, tapped.end)
-            floors = copy
-            picked = nil
-        } else {
-            picked = tapped
+        var floors = session.preview
+        guard floors[fix.floor].setRoomExtent(fix.id, horizontal: true, to: w),
+              floors[fix.floor].setRoomExtent(fix.id, horizontal: false, to: d) else {
+            problem = "Couldn't resize this room. Save, then tap one of its walls on the plan and type the length."
+            return
+        }
+        floors[fix.floor].confirmRoom(fix.id)
+        session.preview = floors
+        // Kept, so the size survives if more is scanned before saving.
+        session.enteredSizes[fix.name] = (width: w, depth: d)
+        dismiss()
+    }
+}
+
+/// The floor plan on the review. Rooms the app had to estimate are outlined in red.
+private struct ReviewPlanView: View {
+    var floors: [Floor]
+
+    var body: some View {
+        Canvas { context, size in
+            guard !floors.isEmpty else { return }
+            let gap: CGFloat = 16
+            let width = (size.width - gap * CGFloat(floors.count - 1)) / CGFloat(floors.count)
+            for (i, floor) in floors.enumerated() {
+                guard let b = floor.bounds else { continue }
+                let rect = CGRect(x: CGFloat(i) * (width + gap), y: 0, width: width, height: size.height)
+                let vp = PlanViewport.fit(min: b.min, max: b.max, in: rect, margin: 24)
+                context.withCGContext { cg in
+                    var options = PlanDrawOptions()
+                    options.minimumFontSize = 8
+                    options.markAssumed = true
+                    PlanRenderer.draw(floor, in: cg, viewport: vp, style: .make(.mono, accent: .black), options: options)
+                }
+            }
         }
     }
 }

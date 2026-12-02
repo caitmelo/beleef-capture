@@ -157,6 +157,8 @@ final class ProjectStore: ObservableObject {
         var built = PlanBuilder.build(scan)
         if let floors, !floors.isEmpty { built.floors = floors }
         guard !built.floors.isEmpty else { return nil }
+        // Every room gets a size: the app closes what the scanner left open and marks those rooms.
+        for i in built.floors.indices { built.floors[i].completePlan() }
         var project = Project(
             addressLine1: addressLine1,
             addressLine2: addressLine2,
@@ -200,6 +202,7 @@ final class ProjectStore: ObservableObject {
         let built = PlanBuilder.build(scan)
         guard !built.floors.isEmpty else { return nil }
         project.floors = built.floors
+        project.completePlans()
         project.planUpBearing = built.planUpBearing ?? project.planUpBearing
         project.calibrationScale = 1
         save(project)

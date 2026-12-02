@@ -100,6 +100,28 @@ final class EditorModel: ObservableObject {
         self.project = project
         self.store = store
         self.siteImage = store.siteImage(project)
+        // A home saved with open walls (an old scan) is finished quietly, so it always has sizes.
+        if self.project.floors.contains(where: { $0.needsClosing }), self.project.completePlans() {
+            store.save(self.project)
+        }
+    }
+
+    /// Rooms whose size is an estimate, across every level.
+    var approximateRooms: [(floor: Int, room: Room)] { project.approximateRooms }
+
+    /// The user says this room is right as drawn.
+    func markRoomCorrect(_ id: UUID) {
+        edit { $0.confirmRoom(id) }
+        closePanel()
+        show("Marked as correct.")
+    }
+
+    /// Opens the level a room is on and selects it.
+    func showRoom(_ id: UUID, onFloor index: Int) {
+        guard project.floors.indices.contains(index) else { return }
+        if floorIndex != index { floorIndex = index }
+        tool = .select
+        selection = .room(id)
     }
 
     var floor: Floor {
@@ -112,13 +134,11 @@ final class EditorModel: ObservableObject {
 
     // MARK: Gaps
 
-    /// The first level that has walls but can't be measured yet. Nothing is exported until there is none.
-    var firstUnmeasuredFloor: Int? { project.floors.firstIndex { $0.needsClosing } }
 
     /// Joins two red dots.
     func joinGap(_ a: UUID, _ b: UUID) {
         var ok = false
-        edit { ok = $0.joinEnds(a, b) }
+        edit { f in ok = f.joinEnds(a, b); f.refreshApproximate() }
         closePanel()
         if ok {
             show(floor.isMeasured ? "Gap closed. Check the dashed wall against the house." : "Joined. Close the other red gaps too.")
@@ -142,7 +162,7 @@ final class EditorModel: ObservableObject {
         var ok = false
         edit { f in
             ok = f.extendEnd(id, maxGap: 8)
-            if ok { f.adoptNewRooms() }
+            if ok { f.adoptNewRooms(); f.refreshApproximate() }
         }
         closePanel()
         if !ok { discardNoOp(); show("There's no wall in front of that end.") }
@@ -151,7 +171,10 @@ final class EditorModel: ObservableObject {
     /// Closes every gap it can on this level. What it adds is a guess, drawn dashed.
     func closeGaps() {
         var closed = 0
-        edit { closed = $0.autoClose(maxGap: 6) }
+        edit { f in
+            closed = f.autoClose(maxGap: 6)
+            f.completePlan()
+        }
         closePanel()
         if closed == 0 {
             discardNoOp()
@@ -271,6 +294,7 @@ final class EditorModel: ObservableObject {
     func rebuildFromScan() {
         record()
         if let rebuilt = store.rebuildFromScan(project.id) {
+            // Already finished by the store: gaps closed, estimated rooms marked.
             project = rebuilt
             clampFloor()
             selection = nil
@@ -584,7 +608,10 @@ final class EditorModel: ObservableObject {
         guard width >= 0.3, depth >= 0.3 else { show("Enter both sizes in metres."); return false }
         let before = project
         var ok = false
-        edit { f in ok = f.setRoomExtent(id, horizontal: true, to: width) && f.setRoomExtent(id, horizontal: false, to: depth) }
+        edit { f in
+            ok = f.setRoomExtent(id, horizontal: true, to: width) && f.setRoomExtent(id, horizontal: false, to: depth)
+            if ok { f.confirmRoom(id) }
+        }
         if !ok {
             undoDiscardTo(before)
             show("Couldn't resize \(room.name). Tap one of its walls and type the length instead.")
@@ -623,6 +650,8 @@ final class EditorModel: ObservableObject {
             }
             if let width { ok = f.setRoomExtent(id, horizontal: true, to: width) && ok }
             if let depth { ok = f.setRoomExtent(id, horizontal: false, to: depth) && ok }
+            // A size the user typed is a measurement, not a guess.
+            if ok, width != nil || depth != nil { f.confirmRoom(id) }
         }
         if !ok {
             undoDiscardTo(before)

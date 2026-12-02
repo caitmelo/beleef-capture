@@ -44,7 +44,6 @@ struct ModelScreen: View {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
                 ToolbarItem(placement: .bottomBar) {
                     Button { showVideo = true } label: { Label("Make a walk-through video", systemImage: "video") }
-                        .disabled(model.firstUnmeasuredFloor != nil)
                 }
                 if model.project.floors.count > 1 {
                     ToolbarItem(placement: .cancellationAction) {
