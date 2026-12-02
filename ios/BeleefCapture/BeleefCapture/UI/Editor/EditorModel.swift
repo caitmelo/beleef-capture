@@ -122,6 +122,10 @@ final class EditorModel: ObservableObject {
         self.project = project
         self.store = store
         self.siteImage = store.siteImage(project)
+        // A home edited before rooms followed their walls: put every room's outline, size and area right.
+        var synced = false
+        for i in self.project.floors.indices where self.project.floors[i].syncRoomsToWalls() { synced = true }
+        if synced { store.save(self.project) }
         // A home saved with open walls (an old scan) is finished quietly, so it always has sizes.
         if self.project.floors.contains(where: { $0.needsClosing }), self.project.completePlans() {
             store.save(self.project)

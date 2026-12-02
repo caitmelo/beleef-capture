@@ -98,7 +98,7 @@ enum SheetRenderer {
 
         var plan = rect(fit.plan)
         let drawnW = CGFloat(m.w * fit.scale + m.fixedW), drawnH = CGFloat(m.h * fit.scale + m.fixedH)
-        var drawn = CGRect(x: plan.midX - drawnW / 2, y: plan.midY - drawnH / 2, width: drawnW, height: drawnH)
+        var drawn = CGRect(x: plan.midX - drawnW / 2, y: plan.minY + (plan.height - drawnH) * 0.4, width: drawnW, height: drawnH)
         if let o = p.sheetPlanOffset {
             let wanted = Point2(o.x * Double(size.width), o.y * Double(size.height))
             let shift = SheetFit.clampShift(block: box(drawn), wanted: wanted, region: region)
@@ -397,7 +397,13 @@ enum SheetRenderer {
             if addressCaps { address = address.uppercased() }
             // Moves right of the north symbol when that sits bottom left.
             let addressX = (p.northSide == .left && north != nil) ? m + 2 * northRadius + 16 : m
-            text(address, at: CGPoint(x: addressX, y: B - 44), font: FontLibrary.font(family: family, weight: .regular, size: 21 * min(addressScale, 1.2)), color: addressInk)
+            let addressFont = FontLibrary.font(family: family, weight: .regular, size: 21 * min(addressScale, 1.2))
+            // The address and the internal size sit on one baseline.
+            var addressY = B - 44
+            if let size = sizeStack(p).internalSize, let sizeFont = internalSizeAttributes(ink, family: family)[.font] as? UIFont {
+                addressY = size.minY + sizeFont.ascender - addressFont.ascender
+            }
+            text(address, at: CGPoint(x: addressX, y: addressY), font: addressFont, color: addressInk)
         }
         let stack = sizeStack(p)
         if let r = stack.internalSize {
@@ -456,7 +462,8 @@ enum SheetRenderer {
         for (floor, lo, hi) in boxes {
             let w = CGFloat(hi.x - lo.x + 1) * scale
             let h = CGFloat(hi.y - lo.y) * scale
-            let top = rect.minY + (rect.height - caption - h) / 2
+            // A little above centre: spare room goes under the plan, next to the footer, not above it.
+            let top = rect.minY + (rect.height - caption - h) * 0.4
             let vp = PlanViewport(scale: scale, offset: CGPoint(x: x + CGFloat(0.5) * scale - CGFloat(lo.x) * scale,
                                                                 y: top - CGFloat(lo.y) * scale))
             var options = drawOptions

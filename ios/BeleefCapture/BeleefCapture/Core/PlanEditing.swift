@@ -351,7 +351,72 @@ extension Floor {
         if wall(id)?.isDivider == true { removeDivider(id); return }
         walls.removeAll { $0.id == id }
         openings.removeAll { $0.wallID == id }
+        // The rooms either side are one space now: their outline, size and area must follow the walls.
+        syncRoomsToWalls()
         pruneVertices()
+    }
+
+    /// A point inside a shape: its centre when that falls inside, otherwise the middle of one of its ears.
+    static func insidePoint(_ poly: [Point2]) -> Point2? {
+        guard poly.count >= 3 else { return nil }
+        let c = Geometry.centroid(poly)
+        if Geometry.contains(poly, c) { return c }
+        for i in poly.indices {
+            let a = poly[i], b = poly[(i + 1) % poly.count], d = poly[(i + 2) % poly.count]
+            let m = Point2((a.x + b.x + d.x) / 3, (a.y + b.y + d.y) / 3)
+            if Geometry.contains(poly, m) { return m }
+        }
+        return nil
+    }
+
+    /// Makes every room's outline the enclosed area its walls really make.
+    ///
+    /// After a wall is deleted, the rooms either side used to keep their old outlines, so the size in
+    /// the room and the internal size were worked out from shapes that were no longer on the plan.
+    /// Here each enclosed area takes the biggest room that sat inside it (its name, kind and id) and
+    /// the others it swallowed are dropped. A typed size is forgotten when the outline changes.
+    /// Rooms no enclosed area holds (walls still open) and hand-drawn sections are left alone.
+    /// Returns true if anything changed.
+    @discardableResult
+    public mutating func syncRoomsToWalls() -> Bool {
+        let faces = PlanTopology.faces(vertices: vertices, walls: walls)
+        guard !faces.isEmpty else { return false }
+        let polys = faces.map { ring in ring.compactMap { point($0) } }
+        // Which enclosed area each room now sits in: the smallest one holding a point inside the room.
+        var holder: [UUID: Int] = [:]
+        for room in rooms where !room.isSection {
+            guard let probe = Floor.insidePoint(polygon(of: room)) else { continue }
+            var best: (index: Int, area: Double)?
+            for (i, poly) in polys.enumerated() where Geometry.contains(poly, probe) {
+                let a = Geometry.area(poly)
+                if best == nil || a < best!.area { best = (i, a) }
+            }
+            if let best { holder[room.id] = best.index }
+        }
+        var changed = false
+        var drop = Set<UUID>()
+        for (i, ring) in faces.enumerated() {
+            let inside = rooms.filter { holder[$0.id] == i }
+            guard let keep = inside.max(by: { area(of: $0) < area(of: $1) }),
+                  let k = rooms.firstIndex(where: { $0.id == keep.id }) else { continue }
+            for other in inside where other.id != keep.id { drop.insert(other.id) }
+            if Set(rooms[k].vertexIDs) != Set(ring) || rooms[k].vertexIDs.count != ring.count {
+                rooms[k].vertexIDs = ring
+                rooms[k].typedSize = nil
+                rooms[k].labelOffset = .zero
+                rooms[k].showSize = rooms[k].showSize || Floor.showsSize(kind: rooms[k].kind, area: Geometry.area(polys[i]))
+                changed = true
+            }
+        }
+        if !drop.isEmpty {
+            rooms.removeAll { drop.contains($0.id) }
+            changed = true
+        }
+        if changed {
+            renumberRooms()
+            refreshApproximate()
+        }
+        return changed
     }
 
     /// Removes corners nothing uses any more.
@@ -575,6 +640,8 @@ extension Floor {
 
     /// Makes rooms from any newly enclosed areas, leaving existing rooms alone.
     public mutating func adoptNewRooms() {
+        // First bring the rooms there are into line with the walls, then make rooms of what is new.
+        syncRoomsToWalls()
         let existing = rooms.map { polygon(of: $0) }
         var added = false
         for ring in PlanTopology.faces(vertices: vertices, walls: walls) {

@@ -262,6 +262,34 @@ final class FloorPlanCoreTests: XCTestCase {
         XCTAssertTrue(ConditionReport.asksWorking("blinds/curtains"))
     }
 
+    func testDeletingAWallBetweenRoomsMakesOneRoomThatMatchesTheWalls() {
+        var f = twoRooms()
+        let between = f.walls.first { w in
+            let (a, b) = f.ends(of: w)!
+            return a.x == 4 && b.x == 4
+        }!
+        f.deleteWall(between.id)
+        // One room, and it is the bedroom (the bigger of the two).
+        XCTAssertEqual(f.rooms.count, 1)
+        XCTAssertEqual(f.rooms[0].kind, .bedroom)
+        // Its outline is the enclosed area the walls now make.
+        let faces = PlanTopology.faces(vertices: f.vertices, walls: f.walls)
+        XCTAssertEqual(faces.count, 1)
+        XCTAssertEqual(Set(f.rooms[0].vertexIDs), Set(faces[0]))
+        let face = faces[0].compactMap { f.point($0) }
+        // The size printed in the room, the room's area and the internal size all come from that outline.
+        let size = f.size(of: f.rooms[0])!
+        let extents = Geometry.orientedExtents(face)!
+        XCTAssertEqual(size.length, extents.length, accuracy: 1e-9)
+        XCTAssertEqual(size.width, extents.width, accuracy: 1e-9)
+        XCTAssertEqual(size.length, 5, accuracy: 1e-9)
+        XCTAssertEqual(size.width, 3, accuracy: 1e-9)
+        XCTAssertEqual(f.area(of: f.rooms[0]), Geometry.area(face), accuracy: 1e-9)
+        XCTAssertEqual(f.internalArea, 15, accuracy: 1e-9)
+        // A typed size from before the change is not carried on to the new outline.
+        XCTAssertNil(f.rooms[0].typedSize)
+    }
+
     func testSetLengthStretchesAndStaysSquare() {
         var f = twoRooms()
         let top = f.walls.first { w in
