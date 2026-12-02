@@ -11,6 +11,13 @@ final class ReportModel: ObservableObject {
     let store: InspectionStore
     private var saveTask: Task<Void, Never>?
 
+    // The type bar: what it last did, what it is asking, and the report as it was before.
+    @Published var toast: String?
+    @Published var help: ReportHelp?
+    @Published var thinking = false
+    @Published var undo: ConditionReport?
+    var toastTask: Task<Void, Never>?
+
     init(report: ConditionReport, store: InspectionStore) {
         self.report = report
         self.store = store
@@ -43,10 +50,14 @@ final class ReportModel: ObservableObject {
 struct ConditionReportScreen: View {
     let reportID: UUID
     @EnvironmentObject private var store: InspectionStore
+    /// The copy made from a finalised report, once the agent asks for one.
+    @State private var copyID: UUID?
 
     var body: some View {
-        if let report = store.report(reportID) {
-            ConditionReportContent(report: report, store: store)
+        let id = copyID ?? reportID
+        if let report = store.report(id) {
+            ConditionReportContent(report: report, store: store, openCopy: { copyID = $0 })
+                .id(id)
         } else {
             ContentUnavailableView("This report was removed", systemImage: "doc")
         }
@@ -66,20 +77,41 @@ private struct ConditionReportContent: View {
     @State private var newName = ""
     @State private var note: String?
     @State private var tab = ReportTab.form
+    @State private var attentionOnly = false
+    @State private var changesOnly = false
+    var openCopy: (UUID) -> Void
 
-    init(report: ConditionReport, store: InspectionStore) {
+    init(report: ConditionReport, store: InspectionStore, openCopy: @escaping (UUID) -> Void) {
         _model = StateObject(wrappedValue: ReportModel(report: report, store: store))
+        self.openCopy = openCopy
+    }
+
+    private var locked: Bool { model.report.isLocked }
+    private var filtering: Bool { attentionOnly || changesOnly }
+
+    private func shows(_ item: ReportItem) -> Bool {
+        if attentionOnly, !model.report.wantsAttention(item) { return false }
+        if changesOnly, !item.gotWorse { return false }
+        return true
+    }
+
+    private func makeCopy() {
+        model.saveNow()
+        let copy = model.store.duplicate(model.report)
+        openCopy(copy.id)
     }
 
     var body: some View {
         VStack(spacing: 0) {
             topBar
             tabs
+            if locked { lockedBanner }
             if tab == .form {
                 form
             } else {
                 ReportWalkthrough(model: model)
             }
+            if !locked { ReportTypeBar(model: model) }
         }
         .background(Theme.paper.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
@@ -140,43 +172,165 @@ private struct ConditionReportContent: View {
         .background(Color.white)
     }
 
+    /// Shown instead of the type bar once the report is finalised.
+    private var lockedBanner: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "lock.fill").font(.system(size: 12))
+            Text("Finalised \(ReportSeal.dateText(model.report.finalisedAt ?? Date())). Read-only.")
+                .font(.system(size: 13, weight: .medium)).lineLimit(1).minimumScaleFactor(0.8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Button("Make a copy to edit") { makeCopy() }.font(.system(size: 13, weight: .semibold))
+        }
+        .foregroundStyle(Theme.ink)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 9)
+        .background(Color.white)
+        .overlay(alignment: .bottom) { Divider() }
+    }
+
+    private var filters: some View {
+        VStack(spacing: 8) {
+            Toggle("Only show what needs attention", isOn: $attentionOnly)
+            if model.report.hasComparison {
+                Toggle("Changes only", isOn: $changesOnly)
+            }
+        }
+        .font(.system(size: 15))
+        .tint(Theme.ink)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .cardStyle()
+    }
+
+    /// Boxes drawn on the video and things said while filming, for one room.
+    @ViewBuilder
+    private func roomNotes(_ room: ReportRoom) -> some View {
+        let areas = model.report.areas(in: room.name)
+        let spoken = model.report.spoken(in: room.name)
+        if !areas.isEmpty || !spoken.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(areas) { area in
+                    HStack(spacing: 8) {
+                        Image(systemName: "rectangle.dashed").font(.system(size: 13)).foregroundStyle(Color.red)
+                        Text("\(area.label) · noted on the video at \(area.timeLabel)").font(.system(size: 13))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        Button { model.change("Area note removed") { $0.removeArea(area.id) } } label: {
+                            Image(systemName: "trash").font(.system(size: 13)).frame(width: 30, height: 30)
+                        }
+                        .accessibilityLabel("Remove area note")
+                    }
+                }
+                ForEach(spoken) { said in
+                    HStack(alignment: .top, spacing: 8) {
+                        Image(systemName: "mic").font(.system(size: 13)).foregroundStyle(Theme.muted).padding(.top, 2)
+                        Text("\(said.text) · said at \(said.timeLabel)").font(.system(size: 13))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        Button { model.change("Spoken note removed") { $0.removeSpoken(said.id) } } label: {
+                            Image(systemName: "trash").font(.system(size: 13)).frame(width: 30, height: 30)
+                        }
+                        .accessibilityLabel("Remove spoken note")
+                    }
+                }
+            }
+            .foregroundStyle(Theme.ink)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(Color.white, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .padding(.leading, 10)
+            .disabled(locked)
+        }
+    }
+
+    private func confirm(_ room: ReportRoom) {
+        guard let r = model.report.rooms.firstIndex(where: { $0.id == room.id }) else { return }
+        model.change("\(room.name) confirmed") { $0.confirmRoom(r) }
+    }
+
+    /// One room: its header and, when open, its rows.
+    @ViewBuilder
+    private func roomSection(_ room: Binding<ReportRoom>) -> some View {
+        let value = room.wrappedValue
+        if !filtering || value.items.contains(where: { shows($0) }) {
+            roomHeader(value)
+            if openRoom == value.id || filtering {
+                if !value.loosePhotos.isEmpty, !filtering { looseRow(room).disabled(locked) }
+                if !filtering { roomNotes(value) }
+                ForEach(room.items) { $item in
+                    if shows(item) {
+                        row($item, in: value)
+                    }
+                }
+                if !locked { roomButtons(room) }
+            }
+        }
+    }
+
+    private func row(_ item: Binding<ReportItem>, in room: ReportRoom) -> some View {
+        let value = item.wrappedValue
+        return ItemRow(item: item, phase: model.phase, showTenant: showTenant, reportID: model.id,
+                       uncertain: model.report.isUncertain(value),
+                       compare: model.report.hasComparison,
+                       clearUncertain: { model.report.setUncertain(false, item: value.id) },
+                       view: { viewing = PhotoRef(room: room.id, item: value.id, photo: $0) },
+                       add: { adding = AddTarget(room: room.id, item: value.id, source: $0) })
+            .disabled(locked)
+    }
+
+    private func roomButtons(_ room: Binding<ReportRoom>) -> some View {
+        HStack(spacing: 16) {
+            Button {
+                room.wrappedValue.items.append(ReportItem(name: "other"))
+            } label: {
+                Label("Add an item", systemImage: "plus").font(.system(size: 14, weight: .medium))
+            }
+            Spacer()
+            Button { confirm(room.wrappedValue) } label: {
+                Label("Confirm room", systemImage: "checkmark").font(.system(size: 14, weight: .semibold))
+            }
+        }
+        .foregroundStyle(Theme.ink)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 4)
+    }
+
+    private var nothingShown: Bool {
+        filtering && !model.report.rooms.contains(where: { $0.items.contains(where: { shows($0) }) })
+    }
+
+    private var addRoomButton: some View {
+        Button {
+            let room = ReportRoom(name: "New room", items: ConditionReport.templateRooms[1].1.map { ReportItem(name: $0) })
+            model.report.rooms.append(room)
+            openRoom = room.id
+            newName = ""
+            renaming = room.id
+        } label: {
+            Label("Add a room", systemImage: "plus").font(.system(size: 15, weight: .semibold))
+                .frame(maxWidth: .infinity, minHeight: 46)
+        }
+        .cardStyle()
+    }
+
     private var form: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 10) {
                 summaryCard
+                filters
                 ForEach($model.report.rooms) { $room in
-                    roomHeader(room)
-                    if openRoom == room.id {
-                        if !room.loosePhotos.isEmpty { looseRow($room) }
-                        ForEach($room.items) { $item in
-                            ItemRow(item: $item, phase: model.phase, showTenant: showTenant, reportID: model.id,
-                                    view: { viewing = PhotoRef(room: room.id, item: item.id, photo: $0) },
-                                    add: { adding = AddTarget(room: room.id, item: item.id, source: $0) })
-                        }
-                        Button {
-                            room.items.append(ReportItem(name: "other"))
-                        } label: {
-                            Label("Add an item", systemImage: "plus").font(.system(size: 14, weight: .medium))
-                        }
-                        .padding(.leading, 12)
-                        .padding(.vertical, 4)
-                    }
+                    roomSection($room)
                 }
-                Button {
-                    let room = ReportRoom(name: "New room", items: ConditionReport.templateRooms[1].1.map { ReportItem(name: $0) })
-                    model.report.rooms.append(room)
-                    openRoom = room.id
-                    newName = ""
-                    renaming = room.id
-                } label: {
-                    Label("Add a room", systemImage: "plus").font(.system(size: 15, weight: .semibold))
-                        .frame(maxWidth: .infinity, minHeight: 46)
+                if nothingShown {
+                    Text(changesOnly ? "Nothing is worse than at the start." : "Nothing needs attention.")
+                        .font(.footnote).foregroundStyle(Theme.muted)
+                        .frame(maxWidth: .infinity).padding(.vertical, 14)
                 }
-                .cardStyle()
-
-                ReportQuestionsView(model: model)
-                ReportDetailsView(model: model)
-                signatures
+                if !filtering {
+                    if !locked { addRoomButton }
+                    ReportQuestionsView(model: model).disabled(locked)
+                    ReportDetailsView(model: model).disabled(locked)
+                    signatures.disabled(locked)
+                    ReportFinishCard(model: model, makeCopy: makeCopy)
+                }
                 Button("Export report (PDF)") { export() }.buttonStyle(PrimaryButton()).padding(.top, 6)
             }
             .padding(14)
@@ -255,8 +409,10 @@ private struct ConditionReportContent: View {
         }
         .cardStyle()
         .contextMenu {
-            Button("Rename", systemImage: "pencil") { newName = room.name; renaming = room.id }
-            Button("Delete room", systemImage: "trash", role: .destructive) { model.report.rooms.removeAll { $0.id == room.id } }
+            if !locked {
+                Button("Rename", systemImage: "pencil") { newName = room.name; renaming = room.id }
+                Button("Delete room", systemImage: "trash", role: .destructive) { model.report.rooms.removeAll { $0.id == room.id } }
+            }
         }
     }
 
@@ -433,8 +589,15 @@ private struct ItemRow: View {
     var phase: ReportPhase
     var showTenant: Bool
     var reportID: UUID
+    /// The analysis filled this row in but wasn't sure.
+    var uncertain = false
+    /// This is an outgoing report that carries the ingoing answers.
+    var compare = false
+    var clearUncertain: () -> Void = {}
     var view: (ReportPhoto) -> Void
     var add: (AddTarget.Source) -> Void
+
+    private var worse: Bool { compare && phase == .end && item.gotWorse }
 
     private var state: Binding<ItemState> {
         Binding(get: { item.state(phase) }, set: { item.setState($0, phase) })
@@ -452,7 +615,36 @@ private struct ItemRow: View {
                 TriPill(value: state.working, yes: "Working", no: "Not working", unset: "Working?", fills: true)
             }
             if phase == .end, item.start.isChecked || !item.start.comment.isEmpty {
-                Text("At start: \(startSummary)").font(.caption).foregroundStyle(Theme.muted)
+                // The ingoing answer sits beside the outgoing one.
+                HStack(alignment: .top, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("INGOING").font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.muted)
+                        Text(startSummary).font(.caption).foregroundStyle(Theme.ink)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("OUTGOING").font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.muted)
+                        Text(item.end.words.isEmpty ? "Not filled in" : item.end.words).font(.caption)
+                            .foregroundStyle(worse ? Color.red : Theme.ink)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .padding(8)
+                .background(Theme.paper, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                if worse {
+                    Text("Worse than at the start").font(.system(size: 12, weight: .semibold)).foregroundStyle(Color.red)
+                }
+            }
+            if uncertain {
+                HStack(spacing: 8) {
+                    Text("The video wasn't clear here. Check this one.").font(.caption).foregroundStyle(Theme.muted)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Button("Looks right") { clearUncertain() }
+                        .font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.ink)
+                        .padding(.horizontal, 10).frame(height: 28)
+                        .background(Theme.paper, in: Capsule())
+                        .buttonStyle(.plain)
+                }
             }
             HStack(spacing: 8) {
                 ForEach(item.photos.filter { $0.phase == phase }) { photo in
@@ -487,7 +679,7 @@ private struct ItemRow: View {
         .padding(12)
         .background(Color.white, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
-            .stroke(item.state(phase).needsAttention ? Color.red : Theme.line, lineWidth: 1))
+            .stroke(item.state(phase).needsAttention || worse ? Color.red : Theme.line, lineWidth: worse ? 2 : 1))
         .padding(.leading, 10)
     }
 

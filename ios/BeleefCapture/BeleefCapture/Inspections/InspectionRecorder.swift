@@ -409,6 +409,8 @@ struct InspectionRecordView: View {
     @State private var analysing = false
     @State private var step = "Sorting the video into rooms…"
     @State private var confirmCancel = false
+    /// Spoken notes, if the agent turns the microphone on.
+    @StateObject private var speech = SpokenNoteTaker()
 
     init(report: ConditionReport, server: String, done: @escaping (ConditionReport?) -> Void) {
         self.report = report
@@ -438,9 +440,15 @@ struct InspectionRecordView: View {
             }
         }
         .statusBarHidden(!analysing)
-        .onAppear { recorder.start() }
+        .onAppear {
+            recorder.start()
+            let filming = recorder
+            speech.now = { (filming.elapsed, filming.room) }
+        }
+        .onDisappear { speech.stop() }
         .confirmationDialog("Stop this inspection?", isPresented: $confirmCancel, titleVisibility: .visible) {
             Button("Discard video", role: .destructive) {
+                speech.stop()
                 recorder.cancel()
                 store.delete(report.id)
                 done(nil)
@@ -464,6 +472,7 @@ struct InspectionRecordView: View {
                 .frame(height: 44)
                 .background(.black.opacity(0.55), in: Capsule())
                 Spacer()
+                FloatingIconButton(system: speech.listening ? "mic.fill" : "mic.slash", label: speech.listening ? "Stop spoken notes" : "Spoken notes") { speech.toggle() }
                 FloatingIconButton(system: recorder.torchOn ? "flashlight.on.fill" : "flashlight.off.fill", label: "Torch") { recorder.toggleTorch() }
             }
             .padding(.horizontal, 20)
@@ -481,6 +490,17 @@ struct InspectionRecordView: View {
 
             Spacer()
 
+            if speech.listening {
+                Text(speech.heard.isEmpty ? "Listening. Say what you see." : speech.heard)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(.white)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .padding(.horizontal, 20)
+            }
             if recorder.cue != .none {
                 let damage = recorder.cue == .damage
                 Text(recorder.cue.text)
@@ -559,9 +579,12 @@ struct InspectionRecordView: View {
         let base = report
         let store = self.store
         let done = self.done
+        speech.stop()
+        let said = speech.notes
         recorder.stop { frames, seconds in
             Task { @MainActor in
                 var started = base
+                started.spokenNotes = said.isEmpty ? nil : said
                 started.hasVideo = true
                 started.videoSeconds = seconds
                 let (filled, note) = await InspectionAnalysis.run(report: started, frames: frames, server: server)

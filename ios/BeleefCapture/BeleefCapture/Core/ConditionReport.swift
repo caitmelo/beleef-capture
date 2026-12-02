@@ -215,6 +215,18 @@ public struct ConditionReport: Codable, Equatable, Identifiable, Sendable {
     public var roomSpans: [RoomSpan]?
     /// Who confirmed they may film inside this property, and when. Asked once per inspection.
     public var consent: FilmingConsent?
+    /// Boxes drawn on the video with a label, such as "Damaged". Optional so older reports still load.
+    public var areaNotes: [AreaNote]?
+    /// What the agent said aloud while filming, by room.
+    public var spokenNotes: [SpokenNote]?
+    /// Ids of rows the analysis filled in but wasn't sure about.
+    public var uncertainItems: [String]?
+    /// When the agent asked to be reminded about the next inspection.
+    public var reminderOn: Date?
+    /// Set when the report is finalised. From then on it is read-only.
+    public var finalisedAt: Date?
+    /// SHA-256 of the report's contents when it was finalised, in hex.
+    public var finalHash: String?
 
     public var phase: ReportPhase { kind.phase }
 
@@ -281,6 +293,12 @@ public struct ConditionReport: Codable, Equatable, Identifiable, Sendable {
         r.analysis = "none"
         r.pins = nil
         r.roomSpans = nil
+        r.areaNotes = nil
+        r.spokenNotes = nil
+        r.uncertainItems = nil
+        r.reminderOn = nil
+        r.finalisedAt = nil
+        r.finalHash = nil
         r.endAgent = ReportSignature()
         r.endTenant = ReportSignature()
         for i in r.rooms.indices {
@@ -410,9 +428,12 @@ public struct InspectionFinding: Codable, Equatable, Sendable {
     public var frameIndex: Int?
     /// Where in that frame, as x, y, width, height from 0 to 1.
     public var box: [Double]?
+    /// True when the item was visible but its condition wasn't clear.
+    public var uncertain: Bool?
 
     public init(room: String, item: String, clean: Bool? = nil, undamaged: Bool? = nil, working: Bool? = nil,
-                comment: String? = nil, frameIndex: Int? = nil, box: [Double]? = nil) {
+                comment: String? = nil, frameIndex: Int? = nil, box: [Double]? = nil, uncertain: Bool? = nil) {
+        self.uncertain = uncertain
         self.room = room
         self.item = item
         self.clean = clean
@@ -440,6 +461,7 @@ extension ConditionReport {
             if let v = tri(f.working) { s.working = v }
             if let c = f.comment, !c.isEmpty { s.comment = c }
             rooms[r].items[i].setState(s, phase)
+            setUncertain(f.uncertain == true, item: rooms[r].items[i].id)
             if let index = f.frameIndex, let p = photo(index), !rooms[r].items[i].photos.contains(where: { $0.fileName == p.fileName }) {
                 rooms[r].items[i].photos.append(p)
             }

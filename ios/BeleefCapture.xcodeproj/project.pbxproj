@@ -28,6 +28,10 @@
 		B1EEF1000000000000000126 /* InspectionStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF1000000000000000125 /* InspectionStore.swift */; };
 		B1EEF1000000000000000128 /* InspectionsHome.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF1000000000000000127 /* InspectionsHome.swift */; };
 		B1EEF100000000000000012A /* ReportWalkthrough.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF1000000000000000129 /* ReportWalkthrough.swift */; };
+		B1EEF1000000000000000311 /* SpokenNotes.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF1000000000000000310 /* SpokenNotes.swift */; };
+		B1EEF100000000000000030F /* ReportFinish.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF100000000000000030E /* ReportFinish.swift */; };
+		B1EEF100000000000000030D /* ReportTypeBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF100000000000000030C /* ReportTypeBar.swift */; };
+		B1EEF100000000000000030B /* ReportExtras.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF100000000000000030A /* ReportExtras.swift */; };
 		B1EEF100000000000000012C /* ScanInspection.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF100000000000000012B /* ScanInspection.swift */; };
 		B1EEF100000000000000012E /* SignaturePad.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF100000000000000012D /* SignaturePad.swift */; };
 		B1EEF1000000000000000130 /* Editor3DView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF100000000000000012F /* Editor3DView.swift */; };
@@ -110,6 +114,10 @@
 		B1EEF1000000000000000125 /* InspectionStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "InspectionStore.swift"; path = "Inspections/InspectionStore.swift"; sourceTree = "<group>"; };
 		B1EEF1000000000000000127 /* InspectionsHome.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "InspectionsHome.swift"; path = "Inspections/InspectionsHome.swift"; sourceTree = "<group>"; };
 		B1EEF1000000000000000129 /* ReportWalkthrough.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ReportWalkthrough.swift"; path = "Inspections/ReportWalkthrough.swift"; sourceTree = "<group>"; };
+		B1EEF1000000000000000310 /* SpokenNotes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "SpokenNotes.swift"; path = "Inspections/SpokenNotes.swift"; sourceTree = "<group>"; };
+		B1EEF100000000000000030E /* ReportFinish.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ReportFinish.swift"; path = "Inspections/ReportFinish.swift"; sourceTree = "<group>"; };
+		B1EEF100000000000000030C /* ReportTypeBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ReportTypeBar.swift"; path = "Inspections/ReportTypeBar.swift"; sourceTree = "<group>"; };
+		B1EEF100000000000000030A /* ReportExtras.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ReportExtras.swift"; path = "Core/ReportExtras.swift"; sourceTree = "<group>"; };
 		B1EEF100000000000000012B /* ScanInspection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ScanInspection.swift"; path = "Inspections/ScanInspection.swift"; sourceTree = "<group>"; };
 		B1EEF100000000000000012D /* SignaturePad.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "SignaturePad.swift"; path = "Inspections/SignaturePad.swift"; sourceTree = "<group>"; };
 		B1EEF100000000000000012F /* Editor3DView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "Editor3DView.swift"; path = "Model3D/Editor3DView.swift"; sourceTree = "<group>"; };
@@ -213,6 +221,10 @@
 				B1EEF1000000000000000125 /* InspectionStore.swift */,
 				B1EEF1000000000000000127 /* InspectionsHome.swift */,
 				B1EEF1000000000000000129 /* ReportWalkthrough.swift */,
+				B1EEF1000000000000000310 /* SpokenNotes.swift */,
+				B1EEF100000000000000030E /* ReportFinish.swift */,
+				B1EEF100000000000000030C /* ReportTypeBar.swift */,
+				B1EEF100000000000000030A /* ReportExtras.swift */,
 				B1EEF100000000000000012B /* ScanInspection.swift */,
 				B1EEF100000000000000012D /* SignaturePad.swift */,
 				B1EEF100000000000000012F /* Editor3DView.swift */,
@@ -389,6 +401,10 @@
 				B1EEF1000000000000000126 /* InspectionStore.swift in Sources */,
 				B1EEF1000000000000000128 /* InspectionsHome.swift in Sources */,
 				B1EEF100000000000000012A /* ReportWalkthrough.swift in Sources */,
+				B1EEF1000000000000000311 /* SpokenNotes.swift in Sources */,
+				B1EEF100000000000000030F /* ReportFinish.swift in Sources */,
+				B1EEF100000000000000030D /* ReportTypeBar.swift in Sources */,
+				B1EEF100000000000000030B /* ReportExtras.swift in Sources */,
 				B1EEF100000000000000012C /* ScanInspection.swift in Sources */,
 				B1EEF100000000000000012E /* SignaturePad.swift in Sources */,
 				B1EEF1000000000000000130 /* Editor3DView.swift in Sources */,

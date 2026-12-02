@@ -48,7 +48,9 @@
 	<key>NSCameraUsageDescription</key>
 	<string>Beleef uses the camera and LiDAR to scan each room of the home, and the camera to film inspection walk-throughs.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Beleef uses the microphone during a room scan because RoomPlan and ARKit are linked to the capture.</string>
+	<string>Beleef uses the microphone for spoken notes while you film an inspection, if you turn them on. It is also linked to the room scan capture.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Beleef turns what you say while filming an inspection into written notes on the report. This happens on your iPhone where it can.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Beleef uses your location to fill the street address and the compass heading to set the north arrow.</string>
 	<key>NSLocalNetworkUsageDescription</key>

@@ -790,4 +790,129 @@ final class CommandParserTests: XCTestCase {
         p.floors[0].rooms[0].isApproximate = true
         XCTAssertEqual(p.accuracy, .partlyEstimated)
     }
+
+    // MARK: Report type bar, attention, comparison, finalising
+
+    func testReportTypeBarRules() {
+        var r = ConditionReport(kind: .ingoing, address: "1 Test St")
+        let kitchen = r.roomIndex(named: "Kitchen")!
+        let walls = r.itemIndex(named: "walls/picture hooks", inRoom: kitchen)!
+
+        guard case .edit(let a) = ReportCommandParser.parse("mark kitchen walls damaged", in: r) else { return XCTFail("not placed") }
+        XCTAssertEqual(a.room, kitchen)
+        XCTAssertEqual(a.item, walls)
+        XCTAssertEqual(a.undamaged, .no)
+        XCTAssertNil(a.comment)
+        XCTAssertNotNil(r.apply(a))
+        XCTAssertEqual(r.rooms[kitchen].items[walls].start.undamaged, .no)
+
+        let bath = r.roomIndex(named: "Bathroom")!
+        guard case .edit(let b) = ReportCommandParser.parse("bathroom clean", in: r) else { return XCTFail("not placed") }
+        XCTAssertEqual(b.room, bath)
+        XCTAssertNil(b.item)
+        XCTAssertEqual(b.clean, .yes)
+        r.apply(b)
+        XCTAssertTrue(r.rooms[bath].items.allSatisfy { $0.start.clean == .yes })
+
+        let bed2 = r.roomIndex(named: "Bedroom 2")!
+        guard case .edit(let c) = ReportCommandParser.parse("add note to bedroom 2 carpet: stain near door", in: r) else { return XCTFail("not placed") }
+        XCTAssertEqual(c.room, bed2)
+        XCTAssertEqual(r.rooms[bed2].items[c.item ?? 0].name, "floor coverings")
+        XCTAssertEqual(c.comment, "Stain near door")
+        XCTAssertEqual(c.clean, .no)
+
+        guard case .edit(let d) = ReportCommandParser.parse("note damage will be repaired before new tenant moves in on 12th december", in: r) else { return XCTFail("not placed") }
+        XCTAssertNil(d.room)
+        XCTAssertEqual(d.general, "Damage will be repaired before new tenant moves in on 12th december")
+        r.apply(d)
+        XCTAssertTrue(r.additionalComments.contains("12th december"))
+
+        // A slip in the room name, and a row only one room has.
+        guard case .edit(let e) = ReportCommandParser.parse("kitchn oven is broken", in: r) else { return XCTFail("not placed") }
+        XCTAssertEqual(e.room, kitchen)
+        XCTAssertEqual(r.rooms[kitchen].items[e.item ?? 0].name, "oven/griller")
+        guard case .edit(let f) = ReportCommandParser.parse("dishwasher not working", in: r) else { return XCTFail("not placed") }
+        XCTAssertEqual(f.room, kitchen)
+        XCTAssertEqual(f.working, .no)
+
+        // Walls are in every room, so it asks which.
+        guard case .unclear(let rooms) = ReportCommandParser.parse("walls are scuffed", in: r) else { return XCTFail("should ask") }
+        XCTAssertFalse(rooms.isEmpty)
+        guard case .unclear = ReportCommandParser.parse("the tenant has two dogs", in: r) else { return XCTFail("should ask") }
+    }
+
+    func testReportTypeBarReadsAIReply() {
+        let r = ConditionReport(kind: .ingoing, address: "1 Test St")
+        let reply = "```json\n{\"room\": \"Laundry\", \"item\": \"dryer\", \"clean\": null, \"undamaged\": false, \"working\": null, \"comment\": \"door hinge loose\"}\n```"
+        let edit = ReportCommandParser.edit(fromAI: reply, original: "the dryer door is hanging off", in: r)
+        XCTAssertEqual(edit?.room, r.roomIndex(named: "Laundry"))
+        XCTAssertEqual(edit?.undamaged, .no)
+        XCTAssertEqual(edit?.comment, "Door hinge loose")
+        let general = ReportCommandParser.edit(fromAI: "{\"room\": null, \"comment\": null}", original: "keys with the neighbour", in: r)
+        XCTAssertEqual(general?.general, "Keys with the neighbour")
+        XCTAssertNil(ReportCommandParser.edit(fromAI: "no idea", original: "x", in: r))
+    }
+
+    func testAttentionConfirmAndUncertain() {
+        var r = ConditionReport(kind: .ingoing, address: "1 Test St")
+        let k = r.roomIndex(named: "Kitchen")!
+        r.apply([InspectionFinding(room: "Kitchen", item: "oven/griller", clean: false),
+                 InspectionFinding(room: "Kitchen", item: "dishwasher", clean: true, undamaged: true, uncertain: true)])
+        let oven = r.rooms[k].items[r.itemIndex(named: "oven/griller", inRoom: k)!]
+        let washer = r.rooms[k].items[r.itemIndex(named: "dishwasher", inRoom: k)!]
+        XCTAssertTrue(r.wantsAttention(oven))
+        XCTAssertTrue(r.isUncertain(washer))
+        XCTAssertTrue(r.wantsAttention(washer))
+        let changed = r.confirmRoom(k)
+        XCTAssertEqual(changed, r.rooms[k].items.count - 2)
+        XCTAssertEqual(r.rooms[k].items[0].start.clean, .yes)
+        XCTAssertFalse(r.wantsAttention(r.rooms[k].items[0]))
+        // Flagged rows are left for the agent.
+        XCTAssertEqual(r.rooms[k].items[r.itemIndex(named: "oven/griller", inRoom: k)!].start.undamaged, .unset)
+        XCTAssertTrue(r.isUncertain(washer))
+        r.setUncertain(false, item: washer.id)
+        XCTAssertNil(r.uncertainItems)
+    }
+
+    func testStartAgainstEndAndSeal() throws {
+        var ingoing = ConditionReport(kind: .ingoing, address: "1 Test St")
+        ingoing.apply([InspectionFinding(room: "Kitchen", item: "oven/griller", clean: true, undamaged: true)])
+        var out = ConditionReport.outgoing(from: ingoing)
+        XCTAssertTrue(out.hasComparison)
+        XCTAssertTrue(out.worseRows.isEmpty)
+        out.apply([InspectionFinding(room: "Kitchen", item: "oven/griller", clean: false, undamaged: true)])
+        XCTAssertEqual(out.worseRows.map(\.item.name), ["oven/griller"])
+        XCTAssertFalse(ItemState(clean: .no).isWorse(than: ItemState(clean: .no)))
+
+        // The stamp ignores when it was saved, and changes with the contents.
+        var later = out
+        later.updatedAt = Date(timeIntervalSince1970: 99)
+        later.finalisedAt = Date()
+        later.finalHash = "abc"
+        XCTAssertEqual(out.sealData(), later.sealData())
+        later.additionalComments = "changed"
+        XCTAssertNotEqual(out.sealData(), later.sealData())
+        XCTAssertTrue(later.isLocked)
+        let copy = later.editableCopy()
+        XCTAssertFalse(copy.isLocked)
+        XCTAssertNotEqual(copy.id, later.id)
+    }
+
+    func testAreaNotes() {
+        XCTAssertNil(AreaNote.box(from: Point2(0.5, 0.5), to: Point2(0.51, 0.9)))
+        let b = AreaNote.box(from: Point2(0.8, 0.9), to: Point2(0.2, -0.3))!
+        XCTAssertEqual(b.x, 0.2, accuracy: 1e-9)
+        XCTAssertEqual(b.y, 0, accuracy: 1e-9)
+        XCTAssertEqual(b.width, 0.6, accuracy: 1e-9)
+        XCTAssertEqual(b.height, 0.9, accuracy: 1e-9)
+        var r = ConditionReport(kind: .ingoing, address: "1 Test St")
+        let note = AreaNote(room: "Kitchen", time: 12, x: b.x, y: b.y, width: b.width, height: b.height)
+        r.areaNotes = [note]
+        XCTAssertEqual(note.label, "Damaged")
+        XCTAssertEqual(r.visibleAreas(at: 14).count, 1)
+        XCTAssertTrue(r.visibleAreas(at: 20).isEmpty)
+        XCTAssertEqual(r.areas(in: "kitchen").count, 1)
+        r.removeArea(note.id)
+        XCTAssertTrue(r.areaList.isEmpty)
+    }
 }

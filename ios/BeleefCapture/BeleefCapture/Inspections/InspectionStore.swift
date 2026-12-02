@@ -117,6 +117,18 @@ final class InspectionStore: ObservableObject {
     func delete(_ id: UUID) {
         try? FileManager.default.removeItem(at: Self.root.appendingPathComponent(id.uuidString, isDirectory: true))
         reports.removeAll { $0.id == id }
+        InspectionReminder.cancel(id)
+    }
+
+    /// A copy of a report, with its video and photos, that can be edited again.
+    func duplicate(_ report: ConditionReport) -> ConditionReport {
+        let copy = report.editableCopy()
+        let from = Self.root.appendingPathComponent(report.id.uuidString, isDirectory: true)
+        let to = Self.root.appendingPathComponent(copy.id.uuidString, isDirectory: true)
+        try? FileManager.default.removeItem(at: to)
+        try? FileManager.default.copyItem(at: from, to: to)
+        save(copy)
+        return copy
     }
 
     /// The most recent ingoing report for this address, to compare an outgoing inspection with.

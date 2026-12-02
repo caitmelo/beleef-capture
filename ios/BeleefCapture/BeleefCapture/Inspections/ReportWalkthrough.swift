@@ -138,6 +138,13 @@ struct ReportWalkthrough: View {
     @State private var selected: UUID?
     @State private var asking: PendingTap?
     @State private var marking: ReportPin?
+    /// Drawing a box on the video to note an area.
+    @State private var boxing = false
+    @State private var dragFrom: Point2?
+    @State private var dragTo: Point2?
+    @State private var selectedArea: UUID?
+
+    private var locked: Bool { model.report.isLocked }
 
     private var hasVideo: Bool {
         model.report.hasVideo && FileManager.default.fileExists(atPath: InspectionStore.videoURL(model.id).path)
@@ -235,9 +242,51 @@ struct ReportWalkthrough: View {
                     .position(x: CGFloat(asking.screen.x) * size.width, y: CGFloat(asking.screen.y) * size.height)
                     .allowsHitTesting(false)
             }
+            ForEach(model.report.visibleAreas(at: walk.time)) { area in
+                areaBox(area, size)
+            }
+            if boxing {
+                // On top of everything while a box is being drawn, so the drag isn't taken for a tap.
+                Color.white.opacity(0.001)
+                    .contentShape(Rectangle())
+                    .gesture(DragGesture(minimumDistance: 0)
+                        .onChanged { value in
+                            guard size.width > 0, size.height > 0 else { return }
+                            dragFrom = Point2(Double(value.startLocation.x / size.width), Double(value.startLocation.y / size.height))
+                            dragTo = Point2(Double(value.location.x / size.width), Double(value.location.y / size.height))
+                        }
+                        .onEnded { _ in finishBox() })
+                if let a = dragFrom, let b = dragTo {
+                    let w = CGFloat(abs(b.x - a.x)) * size.width, h = CGFloat(abs(b.y - a.y)) * size.height
+                    Rectangle().stroke(Color.red, style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
+                        .frame(width: max(w, 1), height: max(h, 1))
+                        .position(x: CGFloat(min(a.x, b.x)) * size.width + w / 2, y: CGFloat(min(a.y, b.y)) * size.height + h / 2)
+                        .allowsHitTesting(false)
+                }
+            }
         }
         .frame(width: size.width, height: size.height)
         .clipped()
+    }
+
+    /// A noted area: a red outline with its label in the corner. Tap to edit it.
+    private func areaBox(_ area: AreaNote, _ size: CGSize) -> some View {
+        let w = CGFloat(area.width) * size.width, h = CGFloat(area.height) * size.height
+        let chosen = selectedArea == area.id
+        return Button { selectArea(area.id) } label: {
+            Rectangle().fill(Color.red.opacity(0.08))
+                .overlay(Rectangle().stroke(Color.red, lineWidth: chosen ? 3 : 2))
+                .overlay(alignment: .topLeading) {
+                    Text(area.label.isEmpty ? "Noted" : area.label)
+                        .font(.system(size: 11, weight: .semibold)).foregroundStyle(.white).lineLimit(1)
+                        .padding(.horizontal, 6).frame(height: 20).background(Color.red)
+                }
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .frame(width: max(w, 1), height: max(h, 1))
+        .position(x: CGFloat(area.x) * size.width + w / 2, y: CGFloat(area.y) * size.height + h / 2)
+        .accessibilityLabel("Area note: \(area.label)")
     }
 
     private var controls: some View {
@@ -250,6 +299,16 @@ struct ReportWalkthrough: View {
             Slider(value: Binding(get: { min(walk.time, walk.duration) }, set: { walk.seek($0) }), in: 0...max(walk.duration, 1))
                 .tint(Theme.ink)
             Text(WalkPlayer.clock(walk.duration)).font(.footnote).monospacedDigit().foregroundStyle(Theme.muted)
+            if !locked {
+                Button { toggleBoxing() } label: {
+                    Image(systemName: "rectangle.dashed").font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(boxing ? Color.white : Theme.ink)
+                        .frame(width: 40, height: 40)
+                        .background(boxing ? Color.red : Color.white, in: Circle())
+                        .overlay(Circle().stroke(Color(white: 0.87)))
+                }
+                .accessibilityLabel("Note an area")
+            }
         }
     }
 
@@ -278,8 +337,14 @@ struct ReportWalkthrough: View {
 
     @ViewBuilder
     private var panel: some View {
-        if let id = selected, let pin = model.report.pinList.first(where: { $0.id == id }) {
-            pinPanel(pin)
+        if let id = selectedArea, let area = model.report.areaList.first(where: { $0.id == id }) {
+            areaPanel(area).disabled(locked)
+        } else if boxing {
+            Text("Drag a box over the area on the video, then type what it is.")
+                .font(.footnote).foregroundStyle(Theme.muted).multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity).padding(.vertical, 6)
+        } else if let id = selected, let pin = model.report.pinList.first(where: { $0.id == id }) {
+            pinPanel(pin).disabled(locked)
         } else if let asking {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
@@ -303,10 +368,51 @@ struct ReportWalkthrough: View {
             .padding(14)
             .cardStyle()
         } else {
-            Text("Tap a bubble to edit it, or tap anywhere in the video to add one. Everything here fills the form.")
+            Text(locked ? "This report is finalised. Tap a bubble or a box to read it."
+                 : "Tap a bubble to edit it, or tap anywhere in the video to add one. To note an area, tap the box button and drag over it.")
                 .font(.footnote).foregroundStyle(Theme.muted).multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity).padding(.vertical, 6)
         }
+    }
+
+    private func areaLabel(_ id: UUID) -> Binding<String> {
+        Binding(get: { model.report.areaList.first(where: { $0.id == id })?.label ?? "" },
+                set: { new in updateArea(id) { $0.label = new } })
+    }
+
+    private func areaPanel(_ area: AreaNote) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Area note").font(.system(size: 15, weight: .semibold))
+                    Text("\(area.room) · \(area.timeLabel)").font(.caption).foregroundStyle(Theme.muted)
+                }
+                Spacer()
+                Button("Done") { selectedArea = nil }.font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.ink)
+            }
+            TextField("Damaged", text: areaLabel(area.id))
+                .font(.system(size: 14))
+                .padding(.horizontal, 10).padding(.vertical, 9)
+                .background(Theme.paper, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            HStack(spacing: 8) {
+                Menu {
+                    ForEach(model.report.rooms) { room in
+                        Button(room.name) { updateArea(area.id) { $0.room = room.name } }
+                    }
+                } label: {
+                    Text("Room: \(area.room)").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.ink)
+                        .padding(.horizontal, 12).frame(height: 32)
+                        .background(Color.white, in: Capsule())
+                        .overlay(Capsule().stroke(Color(white: 0.87)))
+                }
+                PanelChip(title: "Remove", destructive: true) {
+                    model.report.removeArea(area.id)
+                    selectedArea = nil
+                }
+            }
+        }
+        .padding(14)
+        .cardStyle()
     }
 
     private func itemChips(room: String, pick: @escaping (ReportItem) -> Void) -> some View {
@@ -380,9 +486,52 @@ struct ReportWalkthrough: View {
         selected = id
     }
 
+    private func selectArea(_ id: UUID) {
+        walk.pause()
+        asking = nil
+        selected = nil
+        selectedArea = id
+    }
+
+    private func toggleBoxing() {
+        walk.pause()
+        asking = nil
+        selected = nil
+        selectedArea = nil
+        dragFrom = nil
+        dragTo = nil
+        boxing.toggle()
+    }
+
+    /// Keeps the box just dragged as a note labelled "Damaged", ready to rename.
+    private func finishBox() {
+        defer {
+            dragFrom = nil
+            dragTo = nil
+        }
+        guard let a = dragFrom, let b = dragTo, let box = AreaNote.box(from: a, to: b) else { return }
+        let room = currentRoom ?? model.report.rooms.first?.name ?? "General"
+        let note = AreaNote(room: room, time: walk.time, x: box.x, y: box.y, width: box.width, height: box.height)
+        model.change("Area noted in \(room)") { $0.areaNotes = $0.areaList + [note] }
+        boxing = false
+        selectedArea = note.id
+    }
+
+    private func updateArea(_ id: UUID, _ change: (inout AreaNote) -> Void) {
+        var list = model.report.areaList
+        guard let i = list.firstIndex(where: { $0.id == id }) else { return }
+        change(&list[i])
+        model.report.areaNotes = list
+    }
+
     private func tapVideo(_ screen: Point2) {
         walk.pause()
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        if selectedArea != nil {
+            selectedArea = nil
+            return
+        }
+        if locked { selected = nil; return }
         if selected != nil {
             // A tap away from the bubble closes its panel first.
             selected = nil

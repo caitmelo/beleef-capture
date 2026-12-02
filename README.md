@@ -193,6 +193,16 @@ A condition report has two tabs, **Form** and **Walk-through**. The walk-through
 
 **Room videos.** In the editor's 3D view and on the 3D screen, tap a room to watch the part of the scan video filmed inside it (visits less than 1.5 s apart are joined; the longest plays first), with Previous room / Next room and Back to plan. A room's panel in the 2D editor has **Watch video** when the home has one. A home scanned without video says "Scan this home again to get room videos".
 
+### Working on the report
+
+- **Type bar.** Along the bottom of the report: "mark kitchen walls damaged", "bathroom clean", "add note to bedroom 2 carpet: stain near door", or "note …" for the additional comments. Rules on the phone go first (`ReportCommandParser` in `Core/ReportExtras.swift`, with typo matching). If they can't place it and the build has the AI key, Claude is asked which row it belongs to; otherwise the app asks which room. Each change shows one line with Undo.
+- **Area notes.** On the Walk-through tab, tap the box button, drag over the video and type a label (default "Damaged"). The box shows for a few seconds around its moment, is listed under its room on the form, and is printed on its frame in the PDF.
+- **Needs attention.** A switch at the top shows only rows that are damaged, unsure (the analysis marks rows it couldn't see clearly) or blank. **Confirm room** fills the blank answers of every unflagged row in a room.
+- **Spoken notes.** The microphone button on the recorder turns on speech-to-text (Apple's Speech framework, on the phone where supported). Each sentence is kept with its time and room. If permission is refused it stays off. Not available when the report is made from a scan.
+- **Start against end.** An outgoing report made from an ingoing one shows the ingoing answer beside each row, marks rows that got worse, has a **Changes only** switch, and prints a changes page in the PDF.
+- **Reminder.** "Remind me about the next inspection" sets a local notification for 9 am on the chosen day (six months ahead by default).
+- **Finalise.** Stamps the report with the date, time and a SHA-256 of its contents, makes it read-only and prints the stamp on every PDF page. **Make a copy to edit** copies the report with its video and photos.
+
 ### Inspection analysis server
 
 `web/src/app/api/inspections/analyse/route.ts` in the Next.js app. It needs a vision-capable model: set `BELEEF_LLM_API_KEY`, and `BELEEF_LLM_VISION_MODEL` (or `BELEEF_LLM_MODEL`) and `BELEEF_LLM_BASE_URL` if not the defaults. Without a key it answers 501 and the app falls back to filling in by hand. The key is never in the iPhone app.

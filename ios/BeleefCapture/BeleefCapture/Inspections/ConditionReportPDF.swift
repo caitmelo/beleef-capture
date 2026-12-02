@@ -1,7 +1,8 @@
 import UIKit
 
 /// Prints the condition report in the Schedule 2 layout: landscape A4 tables room by room,
-/// the standards pages, signatures, the photos, then the bubbles from the walk-through video.
+/// what changed since the start (outgoing reports), the standards pages, signatures, the photos,
+/// the bubbles from the walk-through video, then area notes and spoken notes.
 enum ConditionReportPDF {
     static let page = CGRect(x: 0, y: 0, width: 841.89, height: 595.28)
     static let margin: CGFloat = 28
@@ -13,11 +14,13 @@ enum ConditionReportPDF {
         let data = UIGraphicsPDFRenderer(bounds: page).pdfData { ctx in
             var printer = Printer(ctx: ctx, report: report)
             printer.rooms()
+            printer.comparison()
             printer.questions()
             printer.details()
             printer.signatures()
             printer.photos()
             printer.pins()
+            printer.notes()
         }
         do { try data.write(to: url, options: .atomic) } catch { return nil }
         return url
@@ -78,6 +81,10 @@ enum ConditionReportPDF {
             draw(heading, in: CGRect(x: w - m - 300, y: 22, width: 300, height: 12), font: font(8.5, .semibold), align: .right)
             draw("Residential Tenancies Regulation 2019 Schedule 2: Condition report   \(pageNumber)",
                  in: CGRect(x: m, y: ConditionReportPDF.page.height - 20, width: w - 2 * m, height: 10), font: font(6.5), color: grey, align: .right)
+            if let stamp = ReportSeal.stamp(report) {
+                // The finalised stamp, on every page.
+                draw(stamp, in: CGRect(x: m, y: ConditionReportPDF.page.height - 20, width: w - 2 * m - 270, height: 10), font: font(6), color: grey)
+            }
             line(m, 52, w - m, 52, width: 1, color: ink)
             y = 60
         }
@@ -146,6 +153,109 @@ enum ConditionReportPDF {
                     line(P.colItem, y, P.colRight, y)
                 }
                 y += 6
+            }
+        }
+
+        // MARK: Start against end
+
+        func changeHeader(m: CGFloat, xItem: CGFloat, xStart: CGFloat, xEnd: CGFloat, colW: CGFloat) {
+            draw("Room", in: CGRect(x: m, y: y, width: 120, height: 10), font: font(7.5, .semibold), color: grey)
+            draw("Item", in: CGRect(x: xItem, y: y, width: 170, height: 10), font: font(7.5, .semibold), color: grey)
+            draw("At START of tenancy", in: CGRect(x: xStart, y: y, width: colW, height: 10), font: font(7.5, .semibold), color: grey)
+            draw("At END of tenancy", in: CGRect(x: xEnd, y: y, width: colW, height: 10), font: font(7.5, .semibold), color: grey)
+        }
+
+        /// For an outgoing report: every row that is worse than at the start, side by side.
+        mutating func comparison() {
+            guard report.hasComparison else { return }
+            let m = ConditionReportPDF.margin, w = ConditionReportPDF.page.width - 2 * m
+            let red = UIColor(red: 0.70, green: 0.15, blue: 0.12, alpha: 1)
+            let rows = report.worseRows
+            let heading = "Start of tenancy against end"
+            newPage(heading)
+            draw("CHANGES SINCE THE START OF THE TENANCY", in: CGRect(x: m, y: y, width: w, height: 14), font: font(11, .bold))
+            y += 20
+            if rows.isEmpty {
+                draw("No item is recorded as worse than at the start of the tenancy.", in: CGRect(x: m, y: y, width: w, height: 12), font: font(8.5))
+                return
+            }
+            let xItem = m + 125, xStart = m + 300, xEnd = m + 300 + (w - 300) / 2
+            let colW = (w - 300) / 2 - 8
+            changeHeader(m: m, xItem: xItem, xStart: xStart, xEnd: xEnd, colW: colW)
+            y += 12
+            line(m, y, m + w, y, width: 0.8, color: ink)
+            for row in rows {
+                let before = [row.item.start.words, row.item.start.comment].filter { !$0.isEmpty }.joined(separator: ". ")
+                let after = [row.item.end.words, row.item.end.comment].filter { !$0.isEmpty }.joined(separator: ". ")
+                let h = max(16, max(height(before, width: colW, font: font(8.5)), height(after, width: colW, font: font(8.5))) + 6)
+                if y + h > bottom {
+                    newPage(heading)
+                    changeHeader(m: m, xItem: xItem, xStart: xStart, xEnd: xEnd, colW: colW)
+                    y += 12
+                }
+                draw(row.room, in: CGRect(x: m, y: y + 2, width: 120, height: h), font: font(8.5, .semibold))
+                draw(row.item.title, in: CGRect(x: xItem, y: y + 2, width: 170, height: h), font: font(8.5))
+                draw(before.isEmpty ? "Not recorded" : before, in: CGRect(x: xStart, y: y + 2, width: colW, height: h), font: font(8.5))
+                draw(after, in: CGRect(x: xEnd, y: y + 2, width: colW, height: h), font: font(8.5, .semibold), color: red)
+                y += h
+                line(m, y, m + w, y)
+            }
+        }
+
+        // MARK: Area notes and spoken notes
+
+        /// Each box drawn on the video, on its frame, then what was said while filming.
+        mutating func notes() {
+            let m = ConditionReportPDF.margin, w = ConditionReportPDF.page.width - 2 * m
+            let red = UIColor(red: 0.70, green: 0.15, blue: 0.12, alpha: 1)
+            let areas = report.areaList.sorted { $0.time < $1.time }
+            if !areas.isEmpty {
+                let video = InspectionStore.videoURL(report.id)
+                let generator = FileManager.default.fileExists(atPath: video.path) ? PinFrames.generator(video) : nil
+                let cols = 5, rows = 2
+                let cellW = (w - CGFloat(cols - 1) * 12) / CGFloat(cols)
+                let cellH: CGFloat = 245
+                let c = ctx.cgContext
+                for (n, area) in areas.enumerated() {
+                    let slot = n % (cols * rows)
+                    if slot == 0 { newPage("Area notes") }
+                    let x = m + CGFloat(slot % cols) * (cellW + 12)
+                    let top = 62 + CGFloat(slot / cols) * (cellH + 8)
+                    let frame = CGRect(x: x, y: top, width: cellW, height: cellH - 50)
+                    c.setFillColor(UIColor(white: 0.95, alpha: 1).cgColor)
+                    c.fill(frame)
+                    var shownIn = frame
+                    if let generator, let image = PinFrames.frameNow(generator, at: area.time), image.size.width > 0, image.size.height > 0 {
+                        let s = min(frame.width / image.size.width, frame.height / image.size.height)
+                        let size = CGSize(width: image.size.width * s, height: image.size.height * s)
+                        shownIn = CGRect(x: frame.midX - size.width / 2, y: frame.midY - size.height / 2, width: size.width, height: size.height)
+                        image.draw(in: shownIn)
+                    }
+                    // The box, where it was drawn.
+                    let box = CGRect(x: shownIn.minX + CGFloat(area.x) * shownIn.width, y: shownIn.minY + CGFloat(area.y) * shownIn.height,
+                                     width: CGFloat(area.width) * shownIn.width, height: CGFloat(area.height) * shownIn.height)
+                    c.setStrokeColor(red.cgColor)
+                    c.setLineWidth(1.5)
+                    c.stroke(box)
+                    let name = area.label.isEmpty ? "Noted" : area.label
+                    draw("\(area.room) · \(name)", in: CGRect(x: x, y: frame.maxY + 4, width: cellW, height: 18), font: font(7, .semibold), color: red)
+                    draw("Video \(area.timeLabel)", in: CGRect(x: x, y: frame.maxY + 22, width: cellW, height: 9), font: font(6.5), color: grey)
+                }
+            }
+
+            let said = report.spokenList.sorted { $0.time < $1.time }
+            guard !said.isEmpty else { return }
+            newPage("Spoken notes")
+            draw("NOTES SPOKEN DURING THE WALK-THROUGH", in: CGRect(x: m, y: y, width: w, height: 14), font: font(11, .bold))
+            y += 20
+            for note in said {
+                let h = max(16, height(note.text, width: w - 215, font: font(8.5)) + 6)
+                if y + h > bottom { newPage("Spoken notes") }
+                draw(note.room, in: CGRect(x: m, y: y + 2, width: 140, height: h), font: font(8.5, .semibold))
+                draw("Video \(note.timeLabel)", in: CGRect(x: m + 145, y: y + 2, width: 60, height: h), font: font(8.5), color: grey)
+                draw(note.text, in: CGRect(x: m + 215, y: y + 2, width: w - 215, height: h), font: font(8.5))
+                y += h
+                line(m, y, m + w, y)
             }
         }
 

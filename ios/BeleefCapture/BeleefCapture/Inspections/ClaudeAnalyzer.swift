@@ -124,13 +124,14 @@ struct ClaudeAnalyzer: InspectionAnalyzer {
         \(items.map { "- \($0)" }.joined(separator: "\n"))
 
         Reply with a JSON array and nothing else. One object per item you can clearly see, using the item's exact name:
-        [{"item": "...", "clean": true|false|null, "undamaged": true|false|null, "working": true|false|null, "comment": "...", "frameIndex": 3, "box": [x, y, w, h]}]
+        [{"item": "...", "clean": true|false|null, "undamaged": true|false|null, "working": true|false|null, "comment": "...", "frameIndex": 3, "box": [x, y, w, h], "uncertain": true|false}]
 
         Rules:
         - Leave out any item that is not clearly visible. Do not include items you cannot see.
         - Use null for anything a photo cannot show. "working" is almost always null: a photo cannot show that something works, only that it is visibly broken.
         - "comment": at most 12 words, what and where, for example "Carpet stain near window". Use "" when there is nothing to note.
         - "frameIndex": the number of the photo that shows it best. "box": where the mark or damage is in that photo, as fractions of its width and height from the top left, or null.
+        - "uncertain": true when you can see the item but the photo is too dark, blurred or partly hidden to be sure of its condition. Otherwise false.
         - Only say clean or undamaged is false when the photo clearly shows dirt, a stain, mould, a scuff, a crack, a chip, a hole or something broken. Shadows and reflections are not damage.
         """
     }

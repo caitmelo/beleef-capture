@@ -165,7 +165,8 @@ public enum FindingParser {
             }
             seen.insert(item)
             out.append(InspectionFinding(room: room, item: item, clean: clean, undamaged: undamaged, working: working,
-                                         comment: comment, frameIndex: frame, box: frame == nil ? nil : box(row["box"])))
+                                         comment: comment, frameIndex: frame, box: frame == nil ? nil : box(row["box"]),
+                                         uncertain: bool(row["uncertain"])))
         }
         return out
     }
