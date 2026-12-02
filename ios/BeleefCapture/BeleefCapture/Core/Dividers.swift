@@ -368,7 +368,7 @@ extension Floor {
     /// Names offered for a section, with the kind of area each is.
     public static let sectionNames: [(name: String, kind: RoomKind)] = [
         ("Garage", .garage), ("Carport", .garage), ("Store", .storage), ("Void", .other),
-        ("Courtyard", .patio), ("Deck", .deck), ("Other", .other),
+        ("Courtyard", .patio), ("Deck", .deck), ("Balcony", .balcony), ("Terrace", .alfresco), ("Other", .other),
     ]
 
     public static func sectionKind(forName name: String) -> RoomKind {

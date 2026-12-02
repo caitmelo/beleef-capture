@@ -255,7 +255,7 @@ enum PlanScene {
         case "chair.fill": return 0.85
         case "tv.fill": return 0.6
         case "fireplace.fill": return 1.1
-        case "stairs": return 0.2
+        case "stairs", "stairs.down": return 0.2
         case "car.fill": return 1.4
         case "tree.fill": return 1.2
         default: return 0

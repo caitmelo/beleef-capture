@@ -754,49 +754,145 @@ extension Floor {
         return true
     }
 
-    /// Closes gaps by itself: nearest first, each open end is either run on to the wall in front of it
-    /// or joined to another open end, as long as the gap is no wider than `maxGap` metres.
+    /// How far the app will close a gap by itself, in metres. It only ever runs a wall straight on
+    /// or squares off a corner; it never draws a slanted wall across a gap.
+    public enum Reach {
+        /// A wall run on to the wall in front of it, or two walls run on to meet at a corner.
+        public static let join = 3.0
+        /// Two wall ends facing each other along the same line (a missed stretch of one wall).
+        public static let straight = 6.0
+        /// A last straight run-on, so a room that is nearly closed still gets a size. Marked as estimated.
+        public static let lastResort = 12.0
+    }
+
+    /// Closes gaps by itself, nearest first, in the only three ways a real wall would close them:
+    /// an open end runs straight on to the wall in front of it; two open ends on one line are joined
+    /// by the missing stretch; two open ends at right angles are both run on to meet at a corner.
+    /// Two ends that would need a slanted wall between them are left open. `maxGap` caps the first
+    /// and third (never above `Reach.join` unless `longRuns` is set); the second goes to `Reach.straight`.
     /// Returns how many gaps it closed. Everything it adds is marked as assumed.
     @discardableResult
-    public mutating func autoClose(maxGap: Double = 6) -> Int {
+    public mutating func autoClose(maxGap: Double = Reach.join, longRuns: Bool = false) -> Int {
+        var log: [Double] = []
+        return autoClose(maxGap: maxGap, longRuns: longRuns, log: &log)
+    }
+
+    @discardableResult
+    public mutating func autoClose(maxGap: Double, longRuns: Bool, log: inout [Double]) -> Int {
         enum Move {
             case pair(UUID, UUID)
             case extend(UUID)
         }
+        let runOn = longRuns ? maxGap : min(maxGap, Reach.join)
+        let corner = min(maxGap, Reach.join)
+        let straight = min(max(maxGap, Reach.join), Reach.straight)
         var closed = 0
         for _ in 0..<200 {
             let ends = openEnds
             guard !ends.isEmpty else { break }
             var best: (Double, Move)?
             for (i, e) in ends.enumerated() {
-                if let hit = wallAhead(of: e.vertexID, maxGap: maxGap) {
+                if let hit = wallAhead(of: e.vertexID, maxGap: runOn) {
                     // Slightly preferred: a wall that simply carries on is the likeliest truth.
                     let cost = hit.distance * 0.9
                     if best == nil || cost < best!.0 { best = (cost, .extend(e.vertexID)) }
                 }
                 for j in (i + 1)..<max(i + 1, ends.count) {
                     let o = ends[j]
-                    let d = e.position.distance(to: o.position)
-                    guard d <= maxGap else { continue }
-                    // Ends that point away from each other are a worse match.
-                    let facing = (o.position - e.position).dot(e.direction) >= -0.2 * d
-                        && (e.position - o.position).dot(o.direction) >= -0.2 * d
-                    let cost = facing ? d : d * 1.6
+                    guard let cost = Floor.squareJoinCost(e, o, corner: corner, straight: straight) else { continue }
                     if best == nil || cost < best!.0 { best = (cost, .pair(e.vertexID, o.vertexID)) }
                 }
             }
-            guard let move = best?.1 else { break }
+            guard let found = best else { break }
             let ok: Bool
-            switch move {
-            case .pair(let a, let b): ok = joinEnds(a, b)
-            case .extend(let id): ok = extendEnd(id, maxGap: maxGap)
+            switch found.1 {
+            case .pair(let a, let b):
+                levelUp(a, b)
+                ok = joinEnds(a, b)
+            case .extend(let id): ok = extendEnd(id, maxGap: runOn)
             }
             guard ok else { break }
             closed += 1
+            log.append(found.0)
             adoptNewRooms()
         }
         adoptNewRooms()
         return closed
+    }
+
+    /// For two open ends pointing the same way, runs the one that stops short straight on until it
+    /// is level with the other, so the wall that joins them is square to both.
+    private mutating func levelUp(_ a: UUID, _ b: UUID) {
+        let ends = looseEnds
+        guard let ea = ends.first(where: { $0.vertexID == a }), let eb = ends.first(where: { $0.vertexID == b }),
+              ea.direction.dot(eb.direction) > 0.996 else { return }
+        let along = (eb.position - ea.position).dot(ea.direction)
+        guard abs(along) > 0.02 else { return }
+        let lagging = along > 0 ? ea : eb
+        guard let i = vertexIndex(lagging.vertexID) else { return }
+        let before = self
+        vertices[i].position = vertices[i].position + lagging.direction * abs(along)
+        if abs(along) > 0.3, let w = walls.firstIndex(where: { $0.start == lagging.vertexID || $0.end == lagging.vertexID }) {
+            walls[w].isAssumed = true
+        }
+        reproject(openingsFrom: before, moving: { $0 })
+    }
+
+    /// The length of wall needed to join two open ends squarely, or nil if they could only be joined
+    /// by a slanted wall or are too far apart. Straight: the ends face each other on one line (within
+    /// 5°). Corner: the two walls, run on, meet at close to a right angle.
+    static func squareJoinCost(_ e: LooseEnd, _ o: LooseEnd, corner: Double, straight: Double) -> Double? {
+        let gap = o.position - e.position
+        let d = gap.length
+        if d < 0.02 { return 0 }
+        let cross = e.direction.cross(o.direction), dot = e.direction.dot(o.direction)
+        // Facing each other along one line.
+        if dot < -0.996 {
+            let along = gap.dot(e.direction), across = abs(gap.cross(e.direction))
+            if along > 0, along <= straight, across <= 0.2 { return along }
+            return nil
+        }
+        // Side by side and pointing the same way (a room whose end wall was never seen): the end wall
+        // joins them squarely, once the wall that stops short is run on level with the other.
+        if dot > 0.996 {
+            let along = abs(gap.dot(e.direction)), across = abs(gap.cross(e.direction))
+            if across > 0.3, across <= straight, along <= corner { return across + along }
+            return nil
+        }
+        // Meeting at a right-angled corner (within about 12° of square).
+        if abs(cross) > 0.978 {
+            let t = gap.cross(o.direction) / cross
+            let s = gap.cross(e.direction) / cross
+            if t >= -0.3, s >= -0.3, t <= corner, s <= corner { return abs(t) + abs(s) }
+        }
+        return nil
+    }
+
+    /// A very large room with wall ends stopping short inside it is usually several rooms the scan
+    /// did not quite close. Each such end is run straight on to the wall in front of it (up to 3 m),
+    /// which divides the room along walls that were really seen. Returns how many ends were run on.
+    @discardableResult
+    public mutating func splitOversizedRooms(over limit: Double = 60) -> Int {
+        var done = 0
+        for _ in 0..<40 {
+            let big = rooms.filter { !$0.isSection && area(of: $0) > limit }.map { polygon(of: $0) }
+            guard !big.isEmpty else { break }
+            let inside = looseEnds.filter { end in
+                let probe = end.position - end.direction * 0.05
+                return big.contains { Geometry.contains($0, end.position) && Geometry.contains($0, probe) }
+            }
+            var moved = false
+            for end in inside {
+                if extendEnd(end.vertexID, maxGap: Reach.join) {
+                    moved = true
+                    done += 1
+                    break
+                }
+            }
+            if !moved { break }
+            adoptNewRooms()
+        }
+        return done
     }
 
     /// The user has checked this wall against the house.
@@ -880,21 +976,58 @@ extension Floor {
         return removed
     }
 
-    /// Finishes the plan by itself, so every room has a size without anyone going back to scan:
-    /// closes gaps with a longer and longer reach, makes a room of every enclosed area, and marks
-    /// the rooms it had to guess a wall for as approximate. Returns true if it changed anything.
+    /// Finishes the plan by itself, so rooms have sizes without anyone going back to scan. Gaps are
+    /// closed only squarely (see `autoClose`): first the short ones, then, for ends still open, a
+    /// straight run-on of up to 12 m to the wall in front. Ends with nothing in front of them stay
+    /// open rather than being joined by a slanted wall. Rooms it had to guess a wall for are marked
+    /// approximate. Returns true if it changed anything.
     @discardableResult
     public mutating func completePlan() -> Bool {
+        var log: [Double] = []
+        return completePlan(log: &log)
+    }
+
+    @discardableResult
+    public mutating func completePlan(log: inout [Double]) -> Bool {
         let before = self
-        for reach in [3.0, 6.0, 12.0, 40.0] {
-            if openEnds.isEmpty && !rooms.isEmpty { break }
-            autoClose(maxGap: reach)
+        if !(openEnds.isEmpty && !rooms.isEmpty) {
+            autoClose(maxGap: Reach.join, longRuns: false, log: &log)
+        }
+        if !openEnds.isEmpty {
+            autoClose(maxGap: Reach.straight, longRuns: false, log: &log)
+        }
+        if !openEnds.isEmpty {
+            autoClose(maxGap: Reach.lastResort, longRuns: true, log: &log)
         }
         adoptNewRooms()
+        splitOversizedRooms()
         removeStubs()
+        nameRoomsFromContents()
         renumberRooms()   // every room leaves with a label as well as a size
         refreshApproximate()
         return self != before
+    }
+
+    /// A room still called plain "Room" takes its type from what is in it: a bed, a toilet, kitchen
+    /// appliances, a sofa, a flight of stairs.
+    public mutating func nameRoomsFromContents() {
+        for i in rooms.indices where rooms[i].kind == .other && !rooms[i].isSection {
+            guard rooms[i].name.isEmpty || PlanNames.isAutomatic(rooms[i].name) else { continue }
+            let poly = polygon(of: rooms[i])
+            guard poly.count >= 3 else { continue }
+            let inside = icons.filter { Geometry.contains(poly, $0.position) }.map(\.symbol)
+            var kind: RoomKind?
+            if inside.contains("stairs") || inside.contains("stairs.down") { kind = Geometry.area(poly) < 12 ? .stairs : nil }
+            if kind == nil, inside.contains("bed.double.fill") { kind = .bedroom }
+            if kind == nil, inside.contains("toilet.fill") || inside.contains("bathtub.fill") || inside.contains("shower.fill") { kind = .bathroom }
+            if kind == nil, inside.contains("washer.fill") || inside.contains("dryer.fill") { kind = .laundry }
+            if kind == nil { kind = guessedKind(inside: poly) }
+            if let kind, kind != .other {
+                rooms[i].kind = kind
+                rooms[i].name = ""
+                rooms[i].showSize = Floor.showsSize(kind: kind, area: Geometry.area(poly))
+            }
+        }
     }
 }
 

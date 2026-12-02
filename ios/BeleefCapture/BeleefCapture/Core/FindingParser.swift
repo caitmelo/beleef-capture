@@ -32,12 +32,16 @@ public enum RoomLocator {
         public var y: Double
         /// Radians, clockwise from up the page.
         public var heading: Double
+        /// The phone's height in the scan's axes, in metres. Tells a climb up the stairs from a walk
+        /// across a floor. Optional so tracks saved before this existed still load.
+        public var height: Double?
 
-        public init(time: Double, x: Double, y: Double, heading: Double = 0) {
+        public init(time: Double, x: Double, y: Double, heading: Double = 0, height: Double? = nil) {
             self.time = time
             self.x = x
             self.y = y
             self.heading = heading
+            self.height = height
         }
 
         public var point: Point2 { Point2(x, y) }
@@ -47,6 +51,12 @@ public enum RoomLocator {
     public static func pose(at time: Double, in poses: [Pose]) -> Pose? {
         guard let best = poses.min(by: { abs($0.time - time) < abs($1.time - time) }), abs(best.time - time) <= 3 else { return nil }
         return best
+    }
+
+    /// Whether the phone was being carried up or down stairs at this moment of the video.
+    public static func onStairs(at time: Double, in poses: [Pose]) -> Bool {
+        let samples = poses.compactMap { p in p.height.map { (time: p.time, height: $0) } }
+        return StairsDetector.onStairs(samples, at: time)
     }
 
     /// The room that contains the point, or the nearest room within a metre and a half of it.

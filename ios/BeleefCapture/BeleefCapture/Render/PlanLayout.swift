@@ -213,7 +213,7 @@ extension PlanRenderer {
         func lines(name: String, withSize: Bool) -> [(String, UIFont, UIColor)] {
             // White lettering on a section's dark fill.
             var out: [(String, UIFont, UIColor)] = [(name, style.labelFont(nameSize),
-                                                     room.isSection && !room.isHiddenOnPlan ? UIColor.white : style.label)]
+                                                     room.isSection && !room.isHiddenOnPlan && !room.isOutdoorArea ? UIColor.white : style.label)]
             if withSize, let sizeText { out.append((sizeText, style.sizeFont(sizeSize), style.sizeText)) }
             // On screen only: the exported sheet never marks a room.
             if options.markAssumed, room.isApproximate {

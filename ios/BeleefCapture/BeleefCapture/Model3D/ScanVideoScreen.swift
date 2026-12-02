@@ -18,6 +18,8 @@ struct ScanVideoScreen: View {
     private var pose: RoomLocator.Pose? { RoomLocator.pose(at: shownTime, in: poses) }
     private var position: Point2? { pose.map { $0.point * project.calibrationScale } }
     private var roomName: String? {
+        // A climb is the stairs, whatever room is drawn under it.
+        if RoomLocator.onStairs(at: shownTime, in: poses) { return "Stairs" }
         guard let position, let hit = RoomLocator.planRoom(at: position, floors: [floor]) else { return nil }
         return hit.room.name.isEmpty ? hit.room.kind.title : hit.room.name
     }
@@ -104,7 +106,7 @@ struct ScanVideoScreen: View {
             walk.load(ProjectStore.videoURL(project.id))
             if let data = try? Data(contentsOf: ProjectStore.framesURL(project.id)),
                let sidecar = try? JSONDecoder().decode(ScanVideoRecorder.Sidecar.self, from: data) {
-                poses = sidecar.poses
+                poses = sidecar.posesWithHeights
             }
         }
         .onDisappear { walk.close() }

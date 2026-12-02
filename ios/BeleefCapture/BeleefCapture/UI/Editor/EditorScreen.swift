@@ -25,6 +25,7 @@ private struct EditorContent: View {
     @State private var showScanVideo = false
     @State private var confirmRebuild = false
     @State private var addingRoom = false
+    @State private var liningUp: LoosePiece?
     @State private var confirmDeleteFloor = false
     @State private var renamingFloor = false
     @State private var floorName = ""
@@ -78,6 +79,22 @@ private struct EditorContent: View {
                     }
                     .buttonStyle(.plain)
                     .disabled(net.state == .offline)
+                }
+                if let piece = model.waitingPiece, model.tool == .select, model.panel == nil {
+                    // Part of the scan lost its place and couldn't be matched to the rest. It is never
+                    // laid over the plan by guesswork: the user puts it where it belongs.
+                    Button { liningUp = piece } label: {
+                        HStack(spacing: 8) {
+                            Image(systemName: "square.on.square.dashed")
+                            Text("Part of this scan needs lining up").fixedSize(horizontal: false, vertical: true)
+                            Image(systemName: "chevron.right").font(.caption.weight(.semibold))
+                        }
+                        .font(.footnote.weight(.semibold)).foregroundStyle(Theme.ink)
+                        .padding(.horizontal, 14).padding(.vertical, 8)
+                        .background(Color.white, in: Capsule())
+                        .overlay(Capsule().stroke(Theme.line))
+                    }
+                    .buttonStyle(.plain)
                 }
                 if let note = model.project.openPlanNote, model.tool == .select, model.panel == nil {
                     // Said once after a scan split an open-plan space by itself.
@@ -201,6 +218,9 @@ private struct EditorContent: View {
         }
         .fullScreenCover(isPresented: $addingRoom) {
             AddRoomScan(model: model) { addingRoom = false }
+        }
+        .fullScreenCover(item: $liningUp) { piece in
+            AddRoomScan(model: model, waiting: piece) { liningUp = nil }
         }
         .fullScreenCover(item: $model.watchingRoom) { target in
             RoomVideoScreen(project: model.project, floor: model.floor, roomID: target.roomID)

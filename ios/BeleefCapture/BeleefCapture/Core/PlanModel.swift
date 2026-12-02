@@ -217,6 +217,10 @@ public struct Room: Codable, Hashable, Identifiable, Sendable {
     /// Optional so homes saved before this existed still load.
     public var hidden: Bool?
     public var isHiddenOnPlan: Bool { isSection && hidden == true }
+    /// A balcony, deck or courtyard walked or tapped out with the camera: an area with no walls of
+    /// its own, drawn in the outdoor style with its size. Optional so older homes still load.
+    public var outdoorArea: Bool?
+    public var isOutdoorArea: Bool { isSection && outdoorArea == true }
 
     public var isSection: Bool {
         get { section ?? false }
@@ -304,6 +308,19 @@ public struct DimensionLine: Codable, Hashable, Identifiable, Sendable {
     }
 
     public var length: Double { start.distance(to: end) }
+}
+
+/// A part of a scan that lost its place and couldn't be fitted back by itself.
+public struct LoosePiece: Codable, Hashable, Identifiable, Sendable {
+    public var id: UUID
+    public var floor: Floor
+    /// The level it belongs on.
+    public var level: Int
+    public init(id: UUID = UUID(), floor: Floor, level: Int) {
+        self.id = id
+        self.floor = floor
+        self.level = level
+    }
 }
 
 public struct Floor: Codable, Hashable, Identifiable, Sendable {
@@ -681,6 +698,12 @@ public struct Project: Codable, Hashable, Identifiable, Sendable {
     public var pendingSite: String?
     /// One line to show in the editor after a scan split an open-plan space by itself. Cleared when dismissed.
     public var openPlanNote: String?
+    /// Parts of the scan that couldn't be matched to the rest, waiting to be lined up by hand.
+    public var loosePieces: [LoosePiece]?
+    /// How the scan became this plan, for "Report a problem".
+    public var scanDiagnostic: ScanDiagnostic?
+    /// Outside doors the user said have no balcony or deck beyond them, so the question isn't asked again.
+    public var outdoorAsked: Bool?
 
     public var showLandSize: Bool {
         get { landSizeShown ?? false }

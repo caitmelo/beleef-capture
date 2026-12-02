@@ -450,7 +450,7 @@ final class ProjectStore: ObservableObject {
             let transform = PlanBuilder.build(scan).transform
             sidecar.poses = sidecar.poses.map { pose in
                 let p = transform.apply(pose.point)
-                return RoomLocator.Pose(time: pose.time, x: p.x, y: p.y, heading: pose.heading + transform.angle)
+                return RoomLocator.Pose(time: pose.time, x: p.x, y: p.y, heading: pose.heading + transform.angle, height: pose.height)
             }
             // The full camera record turns with the plan; heights stay as scanned.
             let cs = cos(transform.angle), sn = sin(transform.angle)
@@ -476,6 +476,10 @@ final class ProjectStore: ObservableObject {
                        addressLine1: String, addressLine2: String, consent: FilmingConsent? = nil) -> Project? {
         guard let scan = ScanParser.parse(scanJSON) else { return nil }
         var built = PlanBuilder.build(scan)
+        // What the app closed by itself, for the scan's record.
+        var closures: [Double] = []
+        var probe = built.floors
+        for i in probe.indices { probe[i].completePlan(log: &closures) }
         if let floors, !floors.isEmpty { built.floors = floors }
         guard !built.floors.isEmpty else { return nil }
         // Every room gets a size: the app closes what the scanner left open and marks those rooms.
@@ -501,6 +505,13 @@ final class ProjectStore: ObservableObject {
         dress(&project)
         project.filmingConsent = consent
         project.openPlanNote = OpenPlanText.note(openPlan)
+        var record = built.diagnostic
+        record.closures = closures
+        record.rooms = built.floors.reduce(0) { $0 + $1.rooms.count }
+        record.openEnds = built.floors.reduce(0) { $0 + $1.openEnds.count }
+        project.scanDiagnostic = record
+        // A part of the scan that couldn't be placed waits to be lined up by hand.
+        project.loosePieces = built.loosePieces.isEmpty ? nil : built.loosePieces
         project.createdAt = Date()
         try? scanJSON.write(to: Self.scanURL(project.id), options: .atomic)
         if let usdz { try? usdz.write(to: Self.modelURL(project.id), options: .atomic) }
@@ -534,7 +545,17 @@ final class ProjectStore: ObservableObject {
         let built = PlanBuilder.build(scan)
         guard !built.floors.isEmpty else { return nil }
         project.floors = built.floors
-        project.completePlans()
+        var closures: [Double] = []
+        for i in project.floors.indices where !project.floors[i].walls.isEmpty {
+            project.floors[i].completePlan(log: &closures)
+            _ = project.floors[i].tidyOpenPlan()
+        }
+        var record = built.diagnostic
+        record.closures = closures
+        record.rooms = project.floors.reduce(0) { $0 + $1.rooms.count }
+        record.openEnds = project.floors.reduce(0) { $0 + $1.openEnds.count }
+        project.scanDiagnostic = record
+        project.loosePieces = built.loosePieces.isEmpty ? nil : built.loosePieces
         project.planUpBearing = built.planUpBearing ?? project.planUpBearing
         project.calibrationScale = 1
         save(project)

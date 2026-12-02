@@ -1606,4 +1606,159 @@ final class CommandParserTests: XCTestCase {
         XCTAssertEqual(OrbitMath.wrapYaw(-90), 270)
         XCTAssertEqual(OrbitMath.wrapYaw(725), 5)
     }
+
+    // MARK: Scan clean-up
+
+    private func surface(_ a: Point2, _ b: Point2, story: Int = 0, height: Double = 2.7, base: Double = 0) -> ScanSurface {
+        ScanSurface(kind: .wall, center: (a + b) / 2, axis: (b - a).normalized, width: a.distance(to: b),
+                    height: height, centerY: base + height / 2, story: story)
+    }
+
+    func testLooseEndsEightMetresApartDiagonallyAreNotJoined() {
+        var f = Floor(name: "Ground")
+        // Two walls that face each other but sit 5.6 m apart sideways: their nearest ends are 7.9 m apart on a slant.
+        _ = f.addWall(from: Point2(0, 0), to: Point2(3, 0), snap: 0.01)
+        _ = f.addWall(from: Point2(8.6, 5.6), to: Point2(12, 5.6), snap: 0.01)
+        let walls = f.walls.count
+        f.completePlan()
+        XCTAssertEqual(f.walls.count, walls, "no wall may be drawn across the gap")
+        XCTAssertTrue(f.rooms.isEmpty)
+        XCTAssertFalse(f.walls.contains { $0.isAssumed })
+        // Asked for directly, with any reach, no pair of these ends can be joined squarely.
+        let ends = f.looseEnds
+        for a in ends {
+            for b in ends where a.vertexID != b.vertexID {
+                XCTAssertNil(Floor.squareJoinCost(a, b, corner: 40, straight: 40))
+            }
+        }
+    }
+
+    func testMissedStretchOfOneWallIsStillClosed() {
+        var f = Floor(name: "Ground")
+        _ = f.addWall(from: Point2(0, 0), to: Point2(5, 0), snap: 0.01)
+        _ = f.addWall(from: Point2(5, 0), to: Point2(5, 4), snap: 0.01)
+        _ = f.addWall(from: Point2(5, 4), to: Point2(3.5, 4), snap: 0.01)
+        _ = f.addWall(from: Point2(1.2, 4), to: Point2(0, 4), snap: 0.01)
+        _ = f.addWall(from: Point2(0, 4), to: Point2(0, 0), snap: 0.01)
+        f.completePlan()
+        XCTAssertEqual(f.rooms.count, 1)
+        XCTAssertEqual(f.internalArea, 20, accuracy: 0.05)
+    }
+
+    func testSkewedRectangleIsSquared() {
+        let tilt = 4 * Double.pi / 180
+        let walls = [
+            surface(Point2(0, 0), Point2(6, 0)), surface(Point2(6, 0), Point2(6, 4)), surface(Point2(6, 4), Point2(0, 4)),
+            surface(Point2(0, 4), Point2(0, 4) + Point2(sin(tilt), -cos(tilt)) * 4),
+        ]
+        let dominant = PlanBuilder.dominantAngle(walls)
+        let out = PlanBuilder.snapToAxes(walls, dominant: dominant)
+        XCTAssertGreaterThanOrEqual(out.snapped, 1)
+        for w in out.surfaces {
+            let a = atan2(w.axis.y, w.axis.x) - dominant
+            XCTAssertEqual(a - (a / (Double.pi / 2)).rounded() * (Double.pi / 2), 0, accuracy: 1e-9)
+        }
+        // A wall at a real angle (30°) is left alone.
+        let angled = surface(Point2(0, 0), Point2(cos(Double.pi / 6), sin(Double.pi / 6)) * 3)
+        let kept = PlanBuilder.snapToAxes([angled] + walls, dominant: dominant).surfaces[0]
+        XCTAssertEqual(atan2(kept.axis.y, kept.axis.x), Double.pi / 6, accuracy: 1e-9)
+    }
+
+    func testSecondStretchIsFittedBackBySharedWalls() {
+        let base = [
+            surface(Point2(0, 0), Point2(8, 0)), surface(Point2(8, 0), Point2(8, 5)), surface(Point2(8, 5), Point2(3, 5)),
+            surface(Point2(3, 5), Point2(3, 5.9)), surface(Point2(3, 5.9), Point2(0, 5.9)), surface(Point2(0, 5.9), Point2(0, 0)),
+            surface(Point2(5, 0), Point2(5, 3.1)), surface(Point2(5, 3.1), Point2(6.2, 3.1)),
+        ]
+        let truth = [
+            surface(Point2(5, 0), Point2(5, 3.1)), surface(Point2(5, 3.1), Point2(6.2, 3.1)), surface(Point2(5, 0), Point2(8, 0)),
+            surface(Point2(8, 0), Point2(8, 5)), surface(Point2(8, 0), Point2(12, 0)), surface(Point2(12, 0), Point2(12, 5)),
+            surface(Point2(12, 5), Point2(8, 5)),
+        ]
+        // The second stretch has its own axes: turned 37° and moved.
+        let angle = 37 * Double.pi / 180, off = Point2(3.2, -1.7)
+        let piece: [ScanSurface] = truth.map { w in
+            var p = w
+            p.center = StretchAligner.turn(w.center - off, -angle)
+            p.axis = StretchAligner.turn(w.axis, -angle)
+            return p
+        }
+        guard let fit = StretchAligner.fit(piece: piece, onto: base) else { return XCTFail("no fit") }
+        for (p, t) in zip(piece, truth) {
+            XCTAssertEqual(StretchAligner.place(p.center, fit).distance(to: t.center), 0, accuracy: 0.02)
+        }
+        // A stretch that shares nothing with the rest is not placed by guesswork.
+        let lonely = [surface(Point2(40, 40), Point2(43, 40)), surface(Point2(43, 40), Point2(43, 42.2)), surface(Point2(43, 42.2), Point2(40, 42.2))]
+        XCTAssertNil(StretchAligner.fit(piece: lonely, onto: [surface(Point2(0, 0), Point2(9, 0)), surface(Point2(9, 0), Point2(9, 7))]))
+    }
+
+    func testWallsGoOnTheLevelTheyStandOn() {
+        var scan = ScanData()
+        // RoomPlan put everything on level 0; half the walls stand 2.9 m up.
+        for base in [0.0, 2.9] {
+            scan.surfaces += [
+                surface(Point2(0, 0), Point2(6, 0), base: base), surface(Point2(6, 0), Point2(6, 4), base: base),
+                surface(Point2(6, 4), Point2(0, 4), base: base), surface(Point2(0, 4), Point2(0, 0), base: base),
+            ]
+        }
+        // A tall wall beside the stairs stands on the ground floor and stays there.
+        scan.surfaces.append(surface(Point2(2, 0), Point2(2, 4), height: 5.6, base: 0))
+        XCTAssertEqual(PlanBuilder.regroupStories(&scan), 4)
+        XCTAssertEqual(scan.stories, [0, 1])
+        XCTAssertEqual(scan.surfaces.filter { $0.story == 1 }.count, 4)
+        let built = PlanBuilder.build(scan)
+        XCTAssertEqual(built.floors.count, 2)
+    }
+
+    func testStairsAreStairsNotACupboardAndShowOnBothLevels() {
+        var scan = ScanData()
+        for base in [0.0, 2.9] {
+            scan.surfaces += [
+                surface(Point2(0, 0), Point2(6, 0), base: base), surface(Point2(6, 0), Point2(6, 4), base: base),
+                surface(Point2(6, 4), Point2(0, 4), base: base), surface(Point2(0, 4), Point2(0, 0), base: base),
+            ]
+        }
+        // A 1 × 2.4 m pocket on the ground floor with the flight in it.
+        scan.surfaces += [surface(Point2(1, 0), Point2(1, 2.4)), surface(Point2(1, 2.4), Point2(0, 2.4))]
+        scan.objects.append(ScanObject(category: "stairs", center: Point2(0.5, 1.2), rotation: 0, width: 0.9, depth: 2.2, story: 0, centerY: 1.4))
+        let built = PlanBuilder.build(scan)
+        XCTAssertEqual(built.floors.count, 2)
+        let pocket = built.floors[0].rooms.min { built.floors[0].area(of: $0) < built.floors[0].area(of: $1) }
+        XCTAssertEqual(pocket?.kind, .stairs)
+        XCTAssertTrue(built.floors[0].icons.contains { $0.symbol == "stairs" })
+        XCTAssertTrue(built.floors[1].icons.contains { $0.symbol == "stairs.down" })
+    }
+
+    func testWalkedBalconyBecomesAnOutdoorArea() {
+        var scan = ScanData()
+        scan.surfaces = [
+            surface(Point2(0, 0), Point2(6, 0)), surface(Point2(6, 0), Point2(6, 4)),
+            surface(Point2(6, 4), Point2(0, 4)), surface(Point2(0, 4), Point2(0, 0)),
+        ]
+        // Walked a little unevenly round a 3 × 1.5 m balcony outside the right-hand wall.
+        let walk = [Point2(6.05, 1.0), Point2(7.5, 0.95), Point2(9.0, 1.05), Point2(9.05, 1.8), Point2(8.95, 2.5),
+                    Point2(7.4, 2.55), Point2(6.0, 2.45), Point2(6.02, 1.7)]
+        scan.outdoor = [ScanOutdoor(points: walk, story: 0, kind: "balcony")]
+        let floor = PlanBuilder.build(scan).floors[0]
+        guard let balcony = floor.rooms.first(where: { $0.isOutdoorArea }) else { return XCTFail("no balcony") }
+        XCTAssertEqual(balcony.kind, .balcony)
+        XCTAssertEqual(floor.area(of: balcony), 4.5, accuracy: 0.4)
+        XCTAssertEqual(floor.internalArea, 24, accuracy: 0.1)
+        // Every edge runs square to the house.
+        let poly = floor.polygon(of: balcony)
+        for i in poly.indices {
+            let d = poly[(i + 1) % poly.count] - poly[i]
+            XCTAssertTrue(abs(d.x) < 0.02 || abs(d.y) < 0.02)
+        }
+    }
+
+    func testClimbIsStairsWhateverRoomIsUnderIt() {
+        var samples: [(time: Double, height: Double)] = []
+        for i in 0..<20 { samples.append((Double(i) * 0.5, 1.4)) }                     // walking the ground floor
+        for i in 0..<12 { samples.append((10 + Double(i) * 0.5, 1.4 + Double(i) * 0.25)) } // climbing 2.75 m in 6 s
+        for i in 0..<20 { samples.append((16 + Double(i) * 0.5, 4.15)) }                 // walking upstairs
+        XCTAssertFalse(StairsDetector.onStairs(samples, at: 4))
+        XCTAssertTrue(StairsDetector.onStairs(samples, at: 13))
+        XCTAssertFalse(StairsDetector.onStairs(samples, at: 23))
+    }
 }

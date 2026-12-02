@@ -44,6 +44,16 @@ public enum Geometry {
         return p.distance(to: a + ab * t)
     }
 
+    /// Shortest distance from `p` to the edge of a polygon.
+    public static func distance(from p: Point2, toPolygon poly: [Point2]) -> Double {
+        guard poly.count >= 2 else { return poly.first.map { $0.distance(to: p) } ?? .infinity }
+        var best = Double.infinity
+        for i in poly.indices {
+            best = min(best, distance(from: p, toSegment: poly[i], poly[(i + 1) % poly.count]))
+        }
+        return best
+    }
+
     /// Distance along `a`→`b` of the projection of `p` (not clamped).
     public static func projectedOffset(of p: Point2, onto a: Point2, _ b: Point2) -> Double {
         (p - a).dot((b - a).normalized)

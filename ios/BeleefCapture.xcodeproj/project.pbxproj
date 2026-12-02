@@ -16,6 +16,7 @@
 		B1EEF100000000000000010E /* PlanEditing.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF100000000000000010D /* PlanEditing.swift */; };
 		B1EEF10000000000000A0022 /* PlanMerge.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF10000000000000A0021 /* PlanMerge.swift */; };
 		0A66F3AEA822C9E45F2663DC /* Dividers.swift in Sources */ = {isa = PBXBuildFile; fileRef = E05650F50A66F3AEA822C9E4 /* Dividers.swift */; };
+		692AE23D47118E5A511B8EA7 /* ScanCleanup.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8ADBC6E7360FEC70EE80F344 /* ScanCleanup.swift */; };
 		C1A0F2000000000000000602 /* WallMoves.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A0F2000000000000000601 /* WallMoves.swift */; };
 		C1A0F2000000000000000604 /* ReportHandoff.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A0F2000000000000000603 /* ReportHandoff.swift */; };
 		C1A0F2000000000000000606 /* ScanVideoScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A0F2000000000000000605 /* ScanVideoScreen.swift */; };
@@ -124,6 +125,7 @@
 		B1EEF100000000000000010D /* PlanEditing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "PlanEditing.swift"; path = "Core/PlanEditing.swift"; sourceTree = "<group>"; };
 		B1EEF10000000000000A0021 /* PlanMerge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "PlanMerge.swift"; path = "Core/PlanMerge.swift"; sourceTree = "<group>"; };
 		E05650F50A66F3AEA822C9E4 /* Dividers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "Dividers.swift"; path = "Core/Dividers.swift"; sourceTree = "<group>"; };
+		8ADBC6E7360FEC70EE80F344 /* ScanCleanup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ScanCleanup.swift"; path = "Core/ScanCleanup.swift"; sourceTree = "<group>"; };
 		C1A0F2000000000000000601 /* WallMoves.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "WallMoves.swift"; path = "Core/WallMoves.swift"; sourceTree = "<group>"; };
 		C1A0F2000000000000000603 /* ReportHandoff.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ReportHandoff.swift"; path = "Store/ReportHandoff.swift"; sourceTree = "<group>"; };
 		C1A0F2000000000000000605 /* ScanVideoScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ScanVideoScreen.swift"; path = "Model3D/ScanVideoScreen.swift"; sourceTree = "<group>"; };
@@ -253,6 +255,7 @@
 				B1EEF100000000000000010D /* PlanEditing.swift */,
 				B1EEF10000000000000A0021 /* PlanMerge.swift */,
 				E05650F50A66F3AEA822C9E4 /* Dividers.swift */,
+				8ADBC6E7360FEC70EE80F344 /* ScanCleanup.swift */,
 				C1A0F2000000000000000601 /* WallMoves.swift */,
 				C1A0F2000000000000000603 /* ReportHandoff.swift */,
 				C1A0F2000000000000000605 /* ScanVideoScreen.swift */,
@@ -455,6 +458,7 @@
 				B1EEF100000000000000010E /* PlanEditing.swift in Sources */,
 				B1EEF10000000000000A0022 /* PlanMerge.swift in Sources */,
 				0A66F3AEA822C9E45F2663DC /* Dividers.swift in Sources */,
+				692AE23D47118E5A511B8EA7 /* ScanCleanup.swift in Sources */,
 				C1A0F2000000000000000602 /* WallMoves.swift in Sources */,
 				C1A0F2000000000000000604 /* ReportHandoff.swift in Sources */,
 				C1A0F2000000000000000606 /* ScanVideoScreen.swift in Sources */,

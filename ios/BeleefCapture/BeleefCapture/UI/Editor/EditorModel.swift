@@ -815,6 +815,19 @@ final class EditorModel: ObservableObject {
         setQuietly { $0.openPlanNote = nil }
     }
 
+    /// A part of the scan the app couldn't place by itself, waiting for this level.
+    var waitingPiece: LoosePiece? {
+        let pieces = project.loosePieces ?? []
+        return pieces.first { $0.level == floor.level } ?? pieces.first
+    }
+
+    func placedLoosePiece(_ id: UUID) {
+        setQuietly { p in
+            p.loosePieces?.removeAll { $0.id == id }
+            if p.loosePieces?.isEmpty == true { p.loosePieces = nil }
+        }
+    }
+
     /// Saves a room's name and size together, as one undo step.
     func saveRoom(_ id: UUID, name: String, length: Double?, width: Double?) {
         guard let room = floor.rooms.first(where: { $0.id == id }) else { return }

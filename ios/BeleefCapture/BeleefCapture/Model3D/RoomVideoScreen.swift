@@ -111,7 +111,7 @@ struct RoomVideoScreen: View {
         walk.load(ProjectStore.videoURL(project.id))
         if let data = try? Data(contentsOf: ProjectStore.framesURL(project.id)),
            let sidecar = try? JSONDecoder().decode(ScanVideoRecorder.Sidecar.self, from: data) {
-            poses = sidecar.poses
+            poses = sidecar.posesWithHeights
         }
         show()
     }

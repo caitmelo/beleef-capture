@@ -27,12 +27,17 @@ public struct ScanObject: Sendable {
     public var width: Double
     public var depth: Double
     public var story: Int
+    /// Height of the object's middle in the scan's axes, when the scan file gives it.
+    public var centerY: Double? = nil
+    /// "down" for the top of a flight drawn on the upper level.
+    public var tag: String? = nil
 }
 
 public struct ScanSectionMark: Sendable {
     public var label: String
     public var center: Point2
     public var story: Int
+    public var centerY: Double? = nil
 }
 
 public struct ScanData: Sendable {
@@ -41,6 +46,16 @@ public struct ScanData: Sendable {
     public var sections: [ScanSectionMark] = []
     /// Compass heading the phone faced when the scan started (RoomPlan's −Z).
     public var startHeading: Double?
+    /// Stretches of the walk that lost their place and have their own axes. Fitted back when the plan is built.
+    public var pieces: [ScanData] = []
+    /// The level a loose piece was started on.
+    public var pieceLevel = 0
+    /// Balconies, decks and courtyards walked or tapped out during the scan.
+    public var outdoor: [ScanOutdoor] = []
+    public var stairPaths: [ScanStairPath] = []
+    public var capture = ScanCaptureNotes()
+    /// Floor heights found from the walls, lowest first. Filled in when the plan is built.
+    public var floorHeights: [Double] = []
 
     public var stories: [Int] { Array(Set(surfaces.filter { $0.kind == .wall }.map(\.story))).sorted() }
 }
@@ -53,8 +68,44 @@ public enum ScanParser {
         var scan = ScanData()
         if let meta = root["beleef"] as? [String: Any] {
             scan.startHeading = number(meta["cameraFacingHeadingDeg"])
+            scan.capture.stretches = (meta["stretches"] as? NSNumber)?.intValue
+            scan.capture.frameBreaks = (meta["frameBreaks"] as? NSNumber)?.intValue
+            scan.capture.thermalPauses = (meta["thermalPauses"] as? NSNumber)?.intValue
+            scan.capture.relocalised = (meta["relocalised"] as? NSNumber)?.intValue
+            for item in meta["outdoorAreas"] as? [[String: Any]] ?? [] {
+                let pts = points(item["points"])
+                guard pts.count >= 3 else { continue }
+                scan.outdoor.append(ScanOutdoor(points: pts, story: (item["level"] as? NSNumber)?.intValue ?? 0,
+                                                floorY: number(item["floorY"]), kind: item["kind"] as? String ?? "balcony"))
+            }
+            for item in meta["stairPaths"] as? [[String: Any]] ?? [] {
+                let pts = points(item["points"])
+                guard pts.count >= 2 else { continue }
+                scan.stairPaths.append(ScanStairPath(points: pts, lowerStory: (item["fromLevel"] as? NSNumber)?.intValue ?? 0))
+            }
         }
+        read(body, into: &scan)
+        // Stretches that lost their place come as structures of their own.
+        for item in root["pieces"] as? [[String: Any]] ?? [] {
+            guard let structure = item["structure"] as? [String: Any] else { continue }
+            var piece = ScanData()
+            read(structure, into: &piece)
+            piece.pieceLevel = (item["level"] as? NSNumber)?.intValue ?? 0
+            if piece.surfaces.contains(where: { $0.kind == .wall }) { scan.pieces.append(piece) }
+        }
+        return scan.surfaces.contains(where: { $0.kind == .wall }) ? scan : nil
+    }
 
+    /// A list of [x, z] pairs.
+    static func points(_ value: Any?) -> [Point2] {
+        (value as? [Any] ?? []).compactMap { item in
+            let n = numbers(item)
+            return n.count >= 2 ? Point2(n[0], n[1]) : nil
+        }
+    }
+
+    /// Reads one CapturedStructure (or CapturedRoom) body.
+    static func read(_ body: [String: Any], into scan: inout ScanData) {
         // A CapturedStructure lists merged surfaces at the top level. Fall back to the
         // per-room lists for a single CapturedRoom or an older export.
         var sources: [[String: Any]] = [body]
@@ -76,16 +127,16 @@ public enum ScanParser {
                     rotation: atan2(t[2], t[0]),
                     width: dims.count > 0 ? dims[0] : 0.6,
                     depth: dims.count > 2 ? dims[2] : 0.6,
-                    story: Int(number(item["story"]) ?? 0)
+                    story: Int(number(item["story"]) ?? 0),
+                    centerY: t[13]
                 ))
             }
             for item in src["sections"] as? [[String: Any]] ?? [] {
                 let c = numbers(item["center"])
                 guard c.count >= 3, let label = item["label"] as? String else { continue }
-                scan.sections.append(ScanSectionMark(label: label, center: Point2(c[0], c[2]), story: Int(number(item["story"]) ?? 0)))
+                scan.sections.append(ScanSectionMark(label: label, center: Point2(c[0], c[2]), story: Int(number(item["story"]) ?? 0), centerY: c[1]))
             }
         }
-        return scan.surfaces.contains(where: { $0.kind == .wall }) ? scan : nil
     }
 
     static func surface(_ item: [String: Any], kind: ScanSurface.Kind) -> ScanSurface? {
@@ -156,9 +207,114 @@ public enum PlanBuilder {
         public var planUpBearing: Double?
         /// How a point in the scan's coordinates lands on these floors.
         public var transform = PlanTransform()
+        /// Parts of the scan that could not be fitted to the rest, each as a floor of its own with
+        /// the level it belongs on. The user lines these up by hand; they are never laid over the plan.
+        public var loosePieces: [LoosePiece] = []
+        public var diagnostic = ScanDiagnostic()
     }
 
-    public static func build(_ scan: ScanData, options: Options = Options()) -> Result {
+    public static func build(_ input: ScanData, options: Options = Options()) -> Result {
+        var scan = input
+        var diag = ScanDiagnostic()
+        diag.stretches = scan.capture.stretches
+        diag.frameBreaks = scan.capture.frameBreaks
+        diag.thermalPauses = scan.capture.thermalPauses
+        diag.wallsIn = scan.surfaces.filter { $0.kind == .wall }.count
+            + scan.pieces.reduce(0) { $0 + $1.surfaces.filter { $0.kind == .wall }.count }
+
+        // Walls go on the level whose floor they stand on, so a stair void can't mix the levels up.
+        diag.levelMoves = regroupStories(&scan)
+
+        // A stretch that lost its place is fitted back by the walls it shares with the rest. If it
+        // shares too little to be sure, it is kept apart for the user to line up, never laid on top.
+        var loose: [ScanData] = []
+        var fitted = 0
+        var notes: [String] = []
+        let pieces = scan.pieces
+        scan.pieces = []
+        for original in pieces {
+            var piece = original
+            regroupStories(&piece)
+            let lift = (scan.stories.first ?? 0) + piece.pieceLevel - (piece.stories.first ?? 0)
+            for i in piece.surfaces.indices { piece.surfaces[i].story += lift }
+            for i in piece.objects.indices { piece.objects[i].story += lift }
+            for i in piece.sections.indices { piece.sections[i].story += lift }
+            let levels = Set(piece.stories)
+            var base = scan.surfaces.filter { levels.contains($0.story) }
+            if base.filter({ $0.kind == .wall }).count < 2 { base = scan.surfaces }
+            if let fit = StretchAligner.fit(piece: piece.surfaces, onto: base) {
+                StretchAligner.apply(fit, to: &piece)
+                scan.surfaces += piece.surfaces
+                scan.objects += piece.objects
+                scan.sections += piece.sections
+                fitted += 1
+                notes.append(String(format: "Piece fitted: turned %.0f°, %.1f m of wall matched", fit.angle * 180 / Double.pi, fit.matched))
+            } else {
+                loose.append(piece)
+                notes.append("Piece left loose: too little shared wall to place it")
+            }
+        }
+        diag.piecesAligned = fitted
+        diag.piecesLoose = loose.count
+
+        // Walls within a few degrees of the house's two directions are put exactly on them.
+        let allWalls = scan.surfaces.filter { $0.kind == .wall }
+        let dominant = dominantAngle(allWalls)
+        let squared = snapToAxes(scan.surfaces, dominant: dominant)
+        scan.surfaces = squared.surfaces
+        diag.snapped = squared.snapped
+        addStairs(to: &scan)
+
+        var result = assemble(scan, options: options)
+        for piece in loose {
+            var alone = piece
+            alone.pieces = []
+            let built = build(alone, options: options)
+            for floor in built.floors where !floor.walls.isEmpty {
+                result.loosePieces.append(LoosePiece(floor: floor, level: floor.level))
+            }
+        }
+        diag.wallsOut = result.floors.reduce(0) { $0 + $1.walls.count }
+        diag.levels = result.floors.count
+        diag.rooms = result.floors.reduce(0) { $0 + $1.rooms.count }
+        diag.outdoorAreas = scan.outdoor.count
+        diag.notes = notes.isEmpty ? nil : notes
+        result.diagnostic = diag
+        return result
+    }
+
+    /// Stairs are drawn on both levels they join: going up on the lower one, coming down on the upper
+    /// one. A flight the user walked with "Going upstairs" is added when the scanner did not report it.
+    static func addStairs(to scan: inout ScanData) {
+        let stories = scan.stories
+        for path in scan.stairPaths {
+            guard let first = path.points.first, let last = path.points.last else { continue }
+            let run = last - first
+            guard run.length >= 0.8 else { continue }
+            let mid = (first + last) / 2
+            let lower = stories.contains(path.lowerStory) ? path.lowerStory : (stories.first ?? 0)
+            let seen = scan.objects.contains { $0.category == "stairs" && $0.story == lower && $0.center.distance(to: mid) < 2.0 }
+            if seen { continue }
+            let d = run.normalized
+            // The flight's long side runs along the walk; its width is across it.
+            scan.objects.append(ScanObject(category: "stairs", center: mid, rotation: atan2(d.x, -d.y),
+                                           width: 1.0, depth: max(1.5, run.length), story: lower))
+        }
+        let flights = scan.objects.filter { $0.category == "stairs" && $0.tag == nil }
+        for flight in flights where stories.contains(flight.story + 1) {
+            let above = scan.objects.contains {
+                $0.category == "stairs" && $0.story == flight.story + 1 && $0.center.distance(to: flight.center) < 1.5
+            }
+            if above { continue }
+            var top = flight
+            top.story = flight.story + 1
+            top.tag = "down"
+            top.centerY = nil
+            scan.objects.append(top)
+        }
+    }
+
+    static func assemble(_ scan: ScanData, options: Options) -> Result {
         let stories = scan.stories.isEmpty ? [0] : scan.stories
 
         // One rotation for the whole home, so floors stay aligned with each other.
@@ -319,6 +475,17 @@ public enum PlanBuilder {
             let inside = objects.filter { Geometry.contains(poly, $0.center) }.map(\.category)
             let section = sections.first { Geometry.contains(poly, $0.center) }?.label
             var kind = roomKind(section: section, objects: inside, area: Geometry.area(poly))
+            // A small space with a flight of stairs in or against it, or with walls far taller than
+            // the rest (it runs up through two levels), is the stairs, never a cupboard.
+            if kind == .other || kind == .wir, Geometry.area(poly) < 9 {
+                let flight = objects.contains { $0.category == "stairs" && touches($0, poly) }
+                let typical = walls.map(\.height).sorted()
+                let usual = typical.isEmpty ? 2.7 : typical[typical.count / 2]
+                let tall = walls.contains { w in
+                    w.height >= max(3.4, usual * 1.35) && Geometry.distance(from: w.center, toPolygon: poly) < 0.3
+                }
+                if flight || tall { kind = .stairs }
+            }
             // A shallow pocket off a room is a cupboard, not an unexplained gap in the plan.
             if kind == .other, let e = Geometry.orientedExtents(poly), e.width < 1.0, e.length <= 2.6, Geometry.area(poly) < 2.6 {
                 kind = .storage
@@ -330,11 +497,17 @@ public enum PlanBuilder {
             room.showSize = Floor.showsSize(kind: kind, area: Geometry.area(poly))
             floor.rooms.append(room)
         }
+        // Balconies, decks and courtyards the user walked or tapped out: outdoor areas, squared to the house.
+        let axis = dominantAngle(scan.surfaces.filter { $0.kind == .wall })
+        for area in scan.outdoor where story(forFloorY: area.floorY, in: scan, fallback: area.story) == story {
+            floor.addOutdoorArea(OutlineSquaring.square(area.points, axis: axis), kind: RoomKind(rawValue: area.kind) ?? .balcony)
+        }
         floor.renumberRooms()
 
         // 7. Fixtures and furniture.
         for o in objects {
             guard var symbol = FixtureSymbols.symbol(forScanCategory: o.category) else { continue }
+            if symbol == "stairs", o.tag == "down" { symbol = "stairs.down" }
             // Storage the scanner saw is built-in joinery: a robe in a bedroom, a cupboard elsewhere.
             // A sliver under 30 cm either way is scan noise, not a cupboard.
             if symbol == "cabinet.fill" {
@@ -555,6 +728,18 @@ public enum PlanBuilder {
         segs = segs.filter { seen.insert(min($0.0, $0.1) * 1_000_003 + max($0.0, $0.1)).inserted }
     }
 
+    /// Whether an object sits in or against a room: its middle or any corner inside, or the room's middle on it.
+    static func touches(_ o: ScanObject, _ poly: [Point2]) -> Bool {
+        if Geometry.contains(poly, o.center) { return true }
+        let ux = Point2(cos(o.rotation), sin(o.rotation)), uy = Point2(-sin(o.rotation), cos(o.rotation))
+        let hw = max(0.3, o.width) / 2 + 0.15, hd = max(0.3, o.depth) / 2 + 0.15
+        for (sx, sy) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
+            if Geometry.contains(poly, o.center + ux * (hw * sx) + uy * (hd * sy)) { return true }
+        }
+        let c = Geometry.centroid(poly) - o.center
+        return abs(c.dot(ux)) <= hw && abs(c.dot(uy)) <= hd
+    }
+
     static func bestWall(for s: ScanSurface, in floor: Floor) -> Wall? {
         var best: (Wall, Double)?
         for w in floor.walls {
@@ -649,6 +834,7 @@ public enum FixtureSymbols {
         Item(symbol: "dryer.fill", title: "Dryer", width: 0.6, depth: 0.6),
         Item(symbol: "fireplace.fill", title: "Fireplace", width: 1.2, depth: 0.5),
         Item(symbol: "stairs", title: "Stairs", width: 1.0, depth: 3.0),
+        Item(symbol: "stairs.down", title: "Stairs down", width: 1.0, depth: 3.0),
         Item(symbol: "bed.double.fill", title: "Bed", width: 1.53, depth: 2.03),
         Item(symbol: "sofa.fill", title: "Sofa", width: 2.1, depth: 0.9),
         Item(symbol: "table.furniture.fill", title: "Table", width: 1.8, depth: 0.9),
@@ -671,7 +857,7 @@ public enum FixtureSymbols {
     /// Built-in fittings. Everything else in the library is furniture.
     public static let fixtures: Set<String> = [
         "toilet.fill", "bathtub.fill", "shower.fill", "sink.fill", "stove.fill", "oven.fill", "refrigerator.fill",
-        "dishwasher.fill", "washer.fill", "dryer.fill", "fireplace.fill", "stairs", "air.conditioner.horizontal.fill",
+        "dishwasher.fill", "washer.fill", "dryer.fill", "fireplace.fill", "stairs", "stairs.down", "air.conditioner.horizontal.fill",
         "fan.ceiling.fill", "cabinet.fill", "robe.builtin", "pantry.builtin", "store.builtin", "joinery.builtin",
     ]
 

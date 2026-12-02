@@ -4,6 +4,8 @@ import SwiftUI
 /// piece up over the plan and add it. Nothing already on the plan is changed.
 struct AddRoomScan: View {
     @ObservedObject var model: EditorModel
+    /// A part of the first scan that couldn't be placed by itself: skip the camera and go straight to lining it up.
+    var waiting: LoosePiece? = nil
     var close: () -> Void
     @StateObject private var session = ScanSession()
     @State private var piece: Floor?
@@ -17,10 +19,19 @@ struct AddRoomScan: View {
         ZStack {
             if let piece {
                 lineUp(piece)
-            } else {
+            } else if waiting == nil {
                 ScanCameraView(session: session).ignoresSafeArea()
                 scanning
             }
+        }
+        .onAppear {
+            guard let waiting, piece == nil else { return }
+            let found = waiting.floor
+            if let mine = model.floor.bounds, let theirs = found.bounds {
+                let width = theirs.max.x - theirs.min.x
+                offset = Point2(mine.max.x + 0.6 + width / 2 - found.middle.x, (mine.min.y + mine.max.y) / 2 - found.middle.y)
+            }
+            piece = found
         }
         .onChange(of: session.phase) { _, phase in
             if phase == .review { take() }
@@ -112,7 +123,7 @@ struct AddRoomScan: View {
     private func lineUp(_ piece: Floor) -> some View {
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 6) {
-                Text("Line up the new room").font(Theme.title(24)).foregroundStyle(Theme.ink)
+                Text(waiting == nil ? "Line up the new room" : "Line up this part of the scan").font(Theme.title(24)).foregroundStyle(Theme.ink)
                 Text("Drag the dark room onto the plan where it belongs. Turn it with two fingers or the buttons. It clicks onto nearby corners.")
                     .font(.footnote).foregroundStyle(Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)
@@ -180,7 +191,8 @@ struct AddRoomScan: View {
                 Button("Add to plan") {
                     let a = angle, o = offset
                     model.edit { _ = $0.merge(piece, angle: a, offset: o) }
-                    model.show("Room added.")
+                    if let waiting { model.placedLoosePiece(waiting.id) }
+                    model.show(waiting == nil ? "Room added." : "Added to the plan.")
                     close()
                 }
                 .buttonStyle(PrimaryButton())

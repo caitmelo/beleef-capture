@@ -126,6 +126,12 @@ enum ProblemReport {
             "Accuracy: \(p.accuracy.title)",
             "Scan file: \(FileManager.default.fileExists(atPath: ProjectStore.scanURL(p.id).path) ? "yes" : "no")",
         ]
+        if let record = p.scanDiagnostic {
+            lines.append("")
+            lines.append("How the scan became the plan")
+            lines.append(record.text)
+        }
+        if let pieces = p.loosePieces, !pieces.isEmpty { lines.append("Parts waiting to be lined up: \(pieces.count)") }
         let trimmed = note.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmed.isEmpty { lines.append("Note: \(trimmed)") }
         return lines.joined(separator: "\n")

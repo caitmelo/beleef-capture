@@ -146,6 +146,15 @@ enum PlanRenderer {
                     ctx.strokePath()
                     ctx.restoreGState()
                 }
+            } else if room.isOutdoorArea {
+                // A balcony or deck walked out with the camera: outdoor tint and a fine edge line.
+                ctx.addPath(path)
+                ctx.setFillColor((style.fill(room.kind) ?? UIColor(white: 0.93, alpha: 1)).cgColor)
+                ctx.fillPath()
+                ctx.addPath(path)
+                ctx.setStrokeColor(style.wall.cgColor)
+                ctx.setLineWidth(max(0.8, vp.scale * 0.025))
+                ctx.strokePath()
             } else if room.isSection {
                 // A hand-drawn section reads apart from the white rooms: dark grey, mid grey in black and white.
                 ctx.addPath(path)

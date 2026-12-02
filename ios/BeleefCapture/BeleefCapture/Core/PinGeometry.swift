@@ -253,7 +253,18 @@ extension RoomLocator {
     /// calibration scale: poses are stored as scanned.
     public static func visits(to roomID: UUID, poses: [Pose], floors: [Floor], scale: Double = 1, mergeGap: Double = 1.5) -> [RoomVisit] {
         let sorted = poses.sorted { $0.time < $1.time }
+        // Footage shot while climbing belongs to the stairs, whatever room is drawn under it.
+        var stairsPoly: [Point2]?
+        for floor in floors {
+            if let room = floor.rooms.first(where: { $0.id == roomID }), room.kind == .stairs { stairsPoly = floor.polygon(of: room) }
+        }
+        let heights = sorted.contains { $0.height != nil }
         let inside = sorted.map { pose -> Bool in
+            if heights, onStairs(at: pose.time, in: sorted) {
+                guard let stairsPoly else { return false }
+                return Geometry.contains(stairsPoly, pose.point * scale)
+                    || Geometry.distance(from: pose.point * scale, toPolygon: stairsPoly) <= 3
+            }
             guard let hit = planRoom(at: pose.point * scale, floors: floors) else { return false }
             return hit.room.id == roomID
         }

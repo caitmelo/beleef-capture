@@ -66,7 +66,20 @@ enum FixtureDrawing {
         case "fireplace.fill":
             ctx.fill(CGRect(x: r.minX, y: r.minY, width: w, height: h * 0.45))
             ctx.stroke(r)
+        case "stairs.down":
+            // The top of a flight, on the upper level: treads, an arrow down the flight and "DN".
+            ctx.stroke(r)
+            let steps = max(3, Int((h / max(w, 1)) * 4))
+            for i in 1..<steps {
+                let y = r.minY + h * CGFloat(i) / CGFloat(steps)
+                seg(CGPoint(x: r.minX, y: y), CGPoint(x: r.maxX, y: y))
+            }
+            seg(CGPoint(x: r.midX, y: r.minY + h * 0.08), CGPoint(x: r.midX, y: r.maxY - h * 0.1))
+            seg(CGPoint(x: r.midX, y: r.maxY - h * 0.1), CGPoint(x: r.midX - w * 0.12, y: r.maxY - h * 0.1 - w * 0.15))
+            seg(CGPoint(x: r.midX, y: r.maxY - h * 0.1), CGPoint(x: r.midX + w * 0.12, y: r.maxY - h * 0.1 - w * 0.15))
+            text("DN", in: CGRect(x: r.minX, y: r.minY, width: w, height: min(h * 0.2, w * 0.5)), ctx: ctx, color: color)
         case "stairs":
+            text("UP", in: CGRect(x: r.minX, y: r.maxY - min(h * 0.2, w * 0.5), width: w, height: min(h * 0.2, w * 0.5)), ctx: ctx, color: color)
             ctx.stroke(r)
             let treads = max(3, Int((h / max(w, 1)) * 4))
             for i in 1..<treads {

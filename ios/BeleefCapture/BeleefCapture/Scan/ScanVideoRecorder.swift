@@ -19,6 +19,19 @@ final class ScanVideoRecorder {
         var intrinsics: CameraIntrinsics?
         /// Height of each level's floor in the same coordinates, filled in when the scan is saved.
         var floors: [Double]?
+
+        /// The position track with the phone's height on every sample. Tracks saved before heights
+        /// were recorded take them from the full camera record, when there is one.
+        var posesWithHeights: [RoomLocator.Pose] {
+            guard poses.contains(where: { $0.height == nil }), let cameras, !cameras.isEmpty else { return poses }
+            var out = poses
+            var k = 0
+            for i in out.indices where out[i].height == nil {
+                while k + 1 < cameras.count, abs(cameras[k + 1].time - out[i].time) <= abs(cameras[k].time - out[i].time) { k += 1 }
+                if abs(cameras[k].time - out[i].time) <= 1 { out[i].height = cameras[k].position.y }
+            }
+            return out
+        }
     }
 
     private let queue = DispatchQueue(label: "scan.video")
@@ -178,7 +191,8 @@ final class ScanVideoRecorder {
             let m = frame.camera.transform
             // Forward is the camera's −Z axis. Heading is clockwise from the scan's −Z, seen from above.
             let fx = -Double(m.columns.2.x), fz = -Double(m.columns.2.z)
-            sidecar.poses.append(RoomLocator.Pose(time: t, x: Double(m.columns.3.x), y: Double(m.columns.3.z), heading: atan2(fx, -fz)))
+            sidecar.poses.append(RoomLocator.Pose(time: t, x: Double(m.columns.3.x), y: Double(m.columns.3.z), heading: atan2(fx, -fz),
+                                                  height: Double(m.columns.3.y)))
         }
         if t - lastCamera >= 0.1 {
             lastCamera = t
