@@ -139,7 +139,7 @@ struct InspectionOfferSheet: View {
                 Text("Need an inspection report for this home?").font(Theme.title(24))
                 Text(inspections.analysisOn
                      ? "It's made from the video of the scan you just did. No need to film again."
-                     : "It's laid out from the video of the scan you just did, ready to fill in. Add an API key in Settings to have it filled in for you.")
+                     : "It's laid out from the video of the scan you just did, ready to fill in.")
                     .foregroundStyle(Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)
                 Button("Ingoing report") { choose(.ingoing) }.buttonStyle(PrimaryButton())

@@ -27,7 +27,7 @@ enum ClaudeAPI {
 
         var errorDescription: String? {
             switch self {
-            case .key: return "The API key wasn't accepted. Check it in Settings."
+            case .key: return "AI analysis isn't working in this version of the app. Fill the report in by hand for now."
             case .busy(let m): return m.isEmpty ? "The AI service is busy or your limit was reached. Try again shortly." : m
             case .other(let code, let m): return m.isEmpty ? "The AI service answered \(code)." : m
             case .network: return "The AI service couldn't be reached. Check the internet connection."
@@ -202,14 +202,19 @@ struct ClaudeAnalyzer: InspectionAnalyzer {
     }
 }
 
-/// The user's AI settings. The key itself lives in the Keychain and is read only when a request is made.
+/// AI settings. The key is built into the app and is read only when a request is made.
 enum InspectionAI {
     static let keyAccount = "claude-api-key"
     static let modelKey = "claudeModel"
     static let liveKey = "claudeLiveCues"
     static let serverKey = "analysisServerURL"
 
-    static var key: String? { KeychainStore.get(keyAccount) }
+    /// The key built into the app (set from a build secret). A key saved by an older version is used only if there is none.
+    static var key: String? {
+        let built = (Bundle.main.object(forInfoDictionaryKey: "BeleefAIKey") as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !built.isEmpty { return built }
+        return KeychainStore.get(keyAccount)
+    }
     static var hasKey: Bool { key != nil }
     static var model: String {
         let m = (UserDefaults.standard.string(forKey: modelKey) ?? "").trimmingCharacters(in: .whitespaces)

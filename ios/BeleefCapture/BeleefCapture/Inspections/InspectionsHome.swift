@@ -55,7 +55,7 @@ struct InspectionsHome: View {
                         }
                     }
                     Button { showServer = true } label: {
-                        Label(store.analysisOn ? "AI analysis on" : "Add an API key in Settings to fill reports in automatically", systemImage: "sparkles")
+                        Label(store.analysisOn ? "AI analysis on" : "Reports are filled in by hand in this version", systemImage: "sparkles")
                             .multilineTextAlignment(.center)
                             .font(.system(size: 14, weight: .medium))
                     }

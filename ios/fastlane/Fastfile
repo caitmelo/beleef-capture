@@ -151,6 +151,14 @@ platform :ios do
       sh("plutil", "-replace", "BeleefUploadURL", "-string", upload_url, "BeleefCapture/BeleefCapture/Info.plist")
     end
 
+    # The AI key comes from the EAS secret BELEEF_LLM_API_KEY. It is never in the repo and never logged.
+    ai_key = ENV["BELEEF_LLM_API_KEY"].to_s.strip
+    if ai_key.empty?
+      UI.important("BELEEF_LLM_API_KEY is not set: this build will not fill in inspection reports.")
+    else
+      sh("plutil", "-replace", "BeleefAIKey", "-string", ai_key, "BeleefCapture/BeleefCapture/Info.plist", log: false)
+    end
+
     gym(
       project: "BeleefCapture.xcodeproj",
       scheme: "BeleefCapture",

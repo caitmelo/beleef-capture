@@ -157,11 +157,11 @@ On its own the phone sorts the video into rooms, gives the filming cues and keep
 
 With an analysis server set (Settings → Inspections, or "Set up video analysis" on the Inspections tab) the app sends stills to it and fills in the rows it returns, with a photo for each. The standards and safety questions are never filled in automatically. The agent checks every row before signing: photos and video are not a substitute for an accurate written description.
 
-### AI analysis with a Claude API key
+### AI analysis with a built-in Claude API key
 
-Settings → Inspections → **AI analysis** (also behind the status line on the Inspections tab) has a field for a Claude API key. With a key saved the app calls the Anthropic Messages API itself, with no server in between:
+The key is built into the app at build time from the EAS secret `BELEEF_LLM_API_KEY` (create it with `eas env:create`, environment `production`, visibility `secret`). The store lane writes it into `Info.plist` as `BeleefAIKey` without logging it; it is never in the repo. There is no key field in Settings. The app calls the Anthropic Messages API itself, with no server in between:
 
-- **Where the key lives.** Only in the iOS Keychain on that iPhone (`kSecClassGenericPassword`, `kSecAttrAccessibleWhenUnlockedThisDeviceOnly`, so it is not in iCloud Keychain or device backups that restore elsewhere). It is never in UserDefaults, logs, `report.json` or any export, and there is no key in the app's source or bundle. **Test key** sends a tiny text-only request; **Remove key** deletes it.
+- **Risk.** A key inside an app can be extracted from the ipa. Keep a spend limit on the key and move analysis to the server below before public release. Without the secret the build still works and reports are filled in by hand.
 - **What is sent.** After a walk-through, up to 12 stills per room (about 1024 px, JPEG) go to Anthropic with that room's rows from the form. The model answers in JSON: clean / undamaged / working per row, a short comment, and which photo shows it. Rows it can't clearly see are left blank. Nothing is sent without a key. **When a key is set, stills from the video go to Anthropic**; tell the tenant or owner if your agency's policy needs that.
 - **Model.** `claude-sonnet-5-5` unless another is typed in the Model field.
 - **Live damage cues while filming** (off by default). One small still every 4 seconds goes to `claude-haiku-5-5`; a likely mark or crack shows "Potential damage detected. Zoom in". This uses the key continuously while filming, so it costs more.
