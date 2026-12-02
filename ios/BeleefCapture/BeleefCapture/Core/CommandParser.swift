@@ -17,6 +17,13 @@ public enum PlanCommand: Equatable, Sendable {
     case undo
     case export
     case site
+    /// Put the site plan on the sheet (opens the site plan screen if there isn't one yet).
+    case siteOn
+    case siteOff
+    /// "add two cars in the garage": `item` is a key of `CommandParser.catalogue`.
+    case addItems(count: Int, item: String, room: String)
+    /// "remove the cars", "take out the beds from Bed 2".
+    case removeItems(item: String, room: String?)
     case walkthrough
     case deleteDoor(room: String)
     case unknown
@@ -25,13 +32,64 @@ public enum PlanCommand: Equatable, Sendable {
 /// Reads what the user typed. Pure and on-device, so it is quick, private and testable.
 public enum CommandParser {
     public static let suggestions = [
+        "add two cars in the garage",
         "rename Bed 3 to Study",
         "make Living 5.2 m wide",
-        "hide furniture",
-        "black and white",
+        "add site plan",
     ]
 
-    public static let help = "Try: rename Bed 3 to Study · make Living 5.2 m wide · hide furniture"
+    public static let help = "Try: add two cars in the garage · rename Bed 3 to Study · make Living 5.2 m wide"
+
+    /// Things that can be added by typing. `symbol` is the plan symbol; sizes are in metres.
+    public struct CatalogueItem: Sendable, Equatable {
+        public var symbol: String
+        public var singular: String
+        public var plural: String
+        public var width: Double
+        public var depth: Double
+    }
+
+    public static let catalogue: [String: CatalogueItem] = [
+        "car": CatalogueItem(symbol: "car.fill", singular: "car", plural: "cars", width: 1.9, depth: 4.3),
+        "bed": CatalogueItem(symbol: "bed.double.fill", singular: "bed", plural: "beds", width: 1.53, depth: 2.03),
+        "sofa": CatalogueItem(symbol: "sofa.fill", singular: "sofa", plural: "sofas", width: 2.2, depth: 0.9),
+        "table": CatalogueItem(symbol: "table.furniture.fill", singular: "table", plural: "tables", width: 1.8, depth: 0.9),
+        "desk": CatalogueItem(symbol: "table.furniture.fill", singular: "desk", plural: "desks", width: 1.2, depth: 0.6),
+        "chair": CatalogueItem(symbol: "chair.fill", singular: "chair", plural: "chairs", width: 0.5, depth: 0.5),
+        "toilet": CatalogueItem(symbol: "toilet.fill", singular: "toilet", plural: "toilets", width: 0.4, depth: 0.7),
+        "basin": CatalogueItem(symbol: "sink.fill", singular: "basin", plural: "basins", width: 0.6, depth: 0.45),
+        "bath": CatalogueItem(symbol: "bathtub.fill", singular: "bath", plural: "baths", width: 1.7, depth: 0.75),
+        "shower": CatalogueItem(symbol: "shower.fill", singular: "shower", plural: "showers", width: 0.9, depth: 0.9),
+        "fridge": CatalogueItem(symbol: "refrigerator.fill", singular: "fridge", plural: "fridges", width: 0.9, depth: 0.7),
+        "tv": CatalogueItem(symbol: "tv.fill", singular: "TV", plural: "TVs", width: 1.4, depth: 0.3),
+        "plant": CatalogueItem(symbol: "tree.fill", singular: "plant", plural: "plants", width: 0.5, depth: 0.5),
+    ]
+
+    /// Words people type for each catalogue item, singular and plural.
+    static let itemWords: [String: String] = [
+        "car": "car", "cars": "car",
+        "bed": "bed", "beds": "bed",
+        "sofa": "sofa", "sofas": "sofa", "couch": "sofa", "couches": "sofa", "lounge": "sofa", "lounges": "sofa",
+        "table": "table", "tables": "table", "dining table": "table", "dining tables": "table",
+        "desk": "desk", "desks": "desk",
+        "chair": "chair", "chairs": "chair",
+        "toilet": "toilet", "toilets": "toilet",
+        "basin": "basin", "basins": "basin", "sink": "basin", "sinks": "basin", "vanity": "basin", "vanities": "basin",
+        "bath": "bath", "baths": "bath", "bathtub": "bath", "bathtubs": "bath",
+        "shower": "shower", "showers": "shower",
+        "fridge": "fridge", "fridges": "fridge",
+        "tv": "tv", "tvs": "tv", "television": "tv", "televisions": "tv",
+        "plant": "plant", "plants": "plant",
+    ]
+
+    static let numberWords: [String: Int] = ["a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6]
+
+    /// The catalogue key for what was typed ("couches" → "sofa"), if it's something that can be added.
+    public static func item(_ word: String) -> String? {
+        var w = word.trimmingCharacters(in: .whitespaces).lowercased()
+        if w.hasPrefix("the ") { w = String(w.dropFirst(4)) }
+        return itemWords[w]
+    }
 
     private static let unit = #"(?:m|mm|metres?|meters?)?"#
 
@@ -51,6 +109,17 @@ public enum CommandParser {
            let v = metres(g[1]) {
             return g[2].hasPrefix("wid") ? .setWidth(room: g[0], metres: v) : .setDepth(room: g[0], metres: v)
         }
+        if let g = match(#"^(?:add|put|place)\s+(?:(a|an|one|two|three|four|five|six|\d+)\s+)?(.+?)\s+(?:in|into|to)\s+(?:the\s+)?(.+)$"#, low),
+           let key = item(g[1]) {
+            let count = g[0].isEmpty ? 1 : (numberWords[g[0]] ?? Int(g[0]) ?? 1)
+            return .addItems(count: min(max(count, 1), 20), item: key, room: g[2])
+        }
+        if let g = match(#"^(?:remove|delete|take out)\s+(?:all\s+)?(?:the\s+)?(.+?)(?:\s+(?:from|in)\s+(?:the\s+)?(.+))?$"#, low),
+           let key = item(g[0]) {
+            return .removeItems(item: key, room: g[1].isEmpty ? nil : g[1])
+        }
+        if match(#"^(?:add|show|turn on)\s+(?:a\s+|the\s+)?site(?:\s+plan)?$"#, low) != nil { return .siteOn }
+        if match(#"^(?:remove|hide|turn off)\s+(?:the\s+)?site(?:\s+plan)?$"#, low) != nil { return .siteOff }
         if let g = match(#"^(hide|show|turn off|turn on|remove|add)\s+(?:the\s+)?(furniture|fixtures|internal size|area|sizes|room sizes)$"#, low) {
             let on = ["show", "turn on", "add"].contains(g[0])
             let what: PlanToggle
@@ -138,6 +207,42 @@ extension Floor {
         // Keep the end nearer the room's left (or top) side, so the far side moves out.
         let startIsNear = horizontal ? a.x <= b.x : a.y <= b.y
         return setLength(ofWall: wall.id, to: newLength, keep: startIsNear ? .keepStart : .keepEnd)
+    }
+
+    /// Adds `count` of a catalogue item inside a room, in rows from its top-left inside corner.
+    /// Returns how many were placed.
+    @discardableResult
+    public mutating func addItems(_ key: String, count: Int, in roomID: UUID) -> Int {
+        guard let item = CommandParser.catalogue[key], count > 0,
+              let room = rooms.first(where: { $0.id == roomID }) else { return 0 }
+        let poly = polygon(of: room)
+        guard poly.count >= 3 else { return 0 }
+        let xs = poly.map(\.x), ys = poly.map(\.y)
+        let minX = xs.min()!, maxX = xs.max()!, minY = ys.min()!
+        let gap = 0.35
+        var x = minX + gap, y = minY + gap
+        for _ in 0..<count {
+            if x + item.width > maxX - 0.2, x > minX + gap {
+                x = minX + gap
+                y += item.depth + gap
+            }
+            icons.append(PlacedIcon(symbol: item.symbol, position: Point2(x + item.width / 2, y + item.depth / 2),
+                                    width: item.width, depth: item.depth))
+            x += item.width + gap
+        }
+        return count
+    }
+
+    /// Removes icons of a catalogue item, only those inside the given room if there is one. Returns how many.
+    @discardableResult
+    public mutating func removeItems(_ key: String, in roomID: UUID?) -> Int {
+        guard let item = CommandParser.catalogue[key] else { return 0 }
+        let poly = roomID.flatMap { id in rooms.first { $0.id == id } }.map { polygon(of: $0) }
+        let before = icons.count
+        icons.removeAll { icon in
+            icon.symbol == item.symbol && (poly.map { Geometry.contains($0, icon.position) } ?? true)
+        }
+        return before - icons.count
     }
 
     /// Removes the door on one of the room's walls nearest its middle.

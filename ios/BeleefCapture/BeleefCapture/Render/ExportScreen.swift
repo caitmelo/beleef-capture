@@ -11,6 +11,43 @@ struct ExportScreen: View {
     @State private var working = false
     @State private var placement = LogoPlacement.corner(.topRight)
     @State private var dragStart: LogoPlacement?
+    @State private var siteSetup: SiteChoice?
+
+    /// The site plan row: which image sits beside the floor plan, or none.
+    enum SiteChoice: String, CaseIterable, Identifiable {
+        case satellite, photo, none
+        var id: String { rawValue }
+        var title: String {
+            switch self {
+            case .satellite: return "Satellite"
+            case .photo: return "Drone photo"
+            case .none: return "None"
+            }
+        }
+    }
+
+    private var siteChoice: SiteChoice {
+        guard includeSite, hasSite else { return .none }
+        return model.project.site.source == .photo ? .photo : .satellite
+    }
+
+    private func pickSite(_ choice: SiteChoice) {
+        switch choice {
+        case .none:
+            includeSite = false
+            model.editProject { $0.site.showOnPlan = false }
+        case .satellite, .photo:
+            let wanted: SiteSource = choice == .satellite ? .satellite : .photo
+            if hasSite, model.project.site.source == wanted {
+                includeSite = true
+                model.editProject { $0.site.showOnPlan = true }
+            } else {
+                // Nothing of that kind yet: set it up first.
+                siteSetup = choice
+            }
+        }
+        render()
+    }
 
     private var hasSite: Bool { model.siteImage != nil && model.project.site.source != .none }
     private var logo: UIImage? { model.store.logo }
@@ -24,8 +61,12 @@ struct ExportScreen: View {
                     }
                     .pickerStyle(.segmented)
 
-                    if hasSite {
-                        Toggle("Include the site plan", isOn: $includeSite).tint(Theme.ink)
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Site plan").font(.subheadline.weight(.semibold))
+                        Picker("Site plan", selection: Binding(get: { siteChoice }, set: { pickSite($0) })) {
+                            ForEach(SiteChoice.allCases) { Text($0.title).tag($0) }
+                        }
+                        .pickerStyle(.segmented)
                     }
 
                     Toggle("Show internal size", isOn: Binding(get: { model.project.showInternalSize }, set: { v in
@@ -94,6 +135,12 @@ struct ExportScreen: View {
                 render()
             }
             .onChange(of: includeSite) { _, _ in render() }
+            .sheet(item: $siteSetup, onDismiss: {
+                includeSite = hasSite && model.project.site.showOnPlan
+                render()
+            }) { choice in
+                SitePlanScreen(model: model, initial: choice == .photo ? .photo : .satellite)
+            }
         }
     }
 
@@ -166,7 +213,7 @@ struct ExportScreen: View {
             try? await Task.sleep(nanoseconds: 50_000_000)
             isoImages = t == .iso3D
                 ? project.floors.filter { !$0.walls.isEmpty }.compactMap {
-                    PlanScene.snapshot($0, options: .forProject(project, template: .iso3D), size: CGSize(width: 1800, height: 1400))
+                    PlanScene.snapshot($0, options: .cutaway(project), size: CGSize(width: 1800, height: 1400))
                 }
                 : []
             preview = SheetRenderer.image(input(withLogo: false), scale: 1.5)

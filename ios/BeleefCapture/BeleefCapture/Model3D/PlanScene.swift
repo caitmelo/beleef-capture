@@ -18,9 +18,19 @@ enum PlanScene {
         var template: PlanTemplate = .iso3D
         var showFixtures = true
         var showFurniture = true
+        /// Cut walls down to this height (the 3D listing look). Nil keeps each wall's real height,
+        /// as the walk-through needs.
+        var wallHeight: Double? = nil
 
         static func forProject(_ p: Project, template: PlanTemplate? = nil) -> Options {
             Options(template: template ?? p.template, showFixtures: p.showFixtures, showFurniture: p.showFurniture)
+        }
+
+        /// The 3D plan view: walls cut to 2.2 m so you can see into every room.
+        static func cutaway(_ p: Project) -> Options {
+            var o = forProject(p, template: .iso3D)
+            o.wallHeight = 2.2
+            return o
         }
     }
 
@@ -61,7 +71,7 @@ enum PlanScene {
             let len = a.distance(to: b)
             guard len > 0.02 else { continue }
             let d = (b - a) / len
-            let height = wall.height
+            let height = options.wallHeight.map { min($0, wall.height) } ?? wall.height
             let yaw = -Float(atan2(d.y, d.x))
             let isDoorway = floor.openings.contains { $0.wallID == wall.id && $0.kind == .opening && $0.width >= len - 0.01 }
 
@@ -174,7 +184,8 @@ enum PlanScene {
 
         // A soft block for the body.
         let body = SCNBox(width: CGFloat(icon.width * 0.96), height: CGFloat(h), length: CGFloat(icon.depth * 0.96), chamferRadius: 0.03)
-        body.materials = [material(UIColor(white: 0.96, alpha: 1))]
+        // Cars are dark; everything else is a soft white block.
+        body.materials = [material(UIColor(white: icon.symbol == "car.fill" ? 0.17 : 0.96, alpha: 1))]
         let bodyNode = SCNNode(geometry: body)
         bodyNode.position = SCNVector3(0, Float(h / 2), 0)
         node.addChildNode(bodyNode)
@@ -340,19 +351,32 @@ enum PlanScene {
 
     // MARK: Cameras
 
-    /// Fixed isometric camera, as on a 3D listing plan.
-    static func isoCamera(for built: Built) -> SCNNode {
+    /// Default turn for the 3D plan view, in radians.
+    static let defaultYaw: Float = -0.35
+
+    /// The 3D listing camera: orthographic, looking down at about 55°, turned by `yaw` around the home.
+    /// The editor's 3D view and the exported 3D sheet both use it, so they match.
+    static func isoCamera(for built: Built, yaw: Float = defaultYaw) -> SCNNode {
         let camera = SCNCamera()
         camera.usesOrthographicProjection = true
-        camera.orthographicScale = Double(built.radius) * 1.25
+        camera.orthographicScale = Double(built.radius) * 1.2
         camera.zNear = 0.1
         camera.zFar = 500
         let node = SCNNode()
         node.camera = camera
-        let dist = built.radius * 4
-        node.position = SCNVector3(built.center.x - dist * 0.55, built.center.y + dist * 0.9, built.center.z + dist * 0.75)
-        node.look(at: built.center)
+        place(node, around: built, yaw: yaw)
         return node
+    }
+
+    /// Moves a camera to look at the home from `yaw`, 55° down.
+    static func place(_ node: SCNNode, around built: Built, yaw: Float) {
+        let pitch: Float = 55 * .pi / 180
+        let dist = max(built.radius, 2) * 4
+        let horizontal = dist * cos(pitch)
+        node.position = SCNVector3(built.center.x + horizontal * sin(yaw),
+                                   built.center.y + dist * sin(pitch),
+                                   built.center.z + horizontal * cos(yaw))
+        node.look(at: built.center)
     }
 
     /// Renders the iso view to an image for the 3D template.

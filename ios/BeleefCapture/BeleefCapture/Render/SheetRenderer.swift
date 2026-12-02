@@ -141,7 +141,8 @@ enum SheetRenderer {
                         (rect.height - caption) / CGFloat(maxH + 0.6))
         let usedW = CGFloat(totalW) * scale + gap * CGFloat(boxes.count - 1)
         var x = rect.minX + (rect.width - usedW) / 2
-        let captionFont = style.uppercaseLabels ? UIFont.systemFont(ofSize: 13, weight: .medium) : UIFont.systemFont(ofSize: 15, weight: .bold)
+        // Same lettering in every 2D template.
+        let captionFont = UIFont.systemFont(ofSize: 13, weight: .medium)
         for (floor, lo, hi) in boxes {
             let w = CGFloat(hi.x - lo.x + 1) * scale
             let h = CGFloat(hi.y - lo.y) * scale

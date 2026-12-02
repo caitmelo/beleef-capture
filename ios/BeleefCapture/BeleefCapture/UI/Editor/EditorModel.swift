@@ -32,7 +32,7 @@ enum EditorTool: String, CaseIterable, Identifiable {
 
 /// Screens the type bar can open.
 enum EditorRequest: Equatable {
-    case export, site, model3D
+    case export, site, siteSatellite, sitePhoto, model3D
 }
 
 /// Things you can add from the press-and-hold menu.
@@ -364,6 +364,39 @@ final class EditorModel: ObservableObject {
             show("Undone.")
         case .export: request = .export
         case .site: request = .site
+        case .siteOn:
+            if project.site.source == .none {
+                // No site yet: open the site plan straight into satellite.
+                request = .siteSatellite
+            } else {
+                editProject { $0.site.showOnPlan = true }
+                show("Site plan on.")
+            }
+        case .siteOff:
+            editProject { $0.site.showOnPlan = false }
+            show("Site plan off.")
+        case .addItems(let count, let key, let name):
+            guard let room = CommandParser.findRoom(name, in: floor), let item = CommandParser.catalogue[key] else { return noRoom(name) }
+            let index = floorIndex
+            let isFurniture = FixtureSymbols.isFurniture(item.symbol)
+            var placed = 0
+            editProject { p in
+                placed = p.floors[index].addItems(key, count: count, in: room.id)
+                if isFurniture { p.showFurniture = true } else { p.showFixtures = true }
+            }
+            guard placed > 0 else { undoDiscard(); show("Couldn't fit that in \(room.name)."); return false }
+            show("Added \(placed) \(placed == 1 ? item.singular : item.plural) to \(room.name). Drag to place \(placed == 1 ? "it" : "them").")
+        case .removeItems(let key, let name):
+            guard let item = CommandParser.catalogue[key] else { show(CommandParser.help); return false }
+            var roomID: UUID?
+            if let name {
+                guard let room = CommandParser.findRoom(name, in: floor) else { return noRoom(name) }
+                roomID = room.id
+            }
+            var removed = 0
+            edit { removed = $0.removeItems(key, in: roomID) }
+            if removed == 0 { undoDiscard(); show("No \(item.plural) to remove."); return false }
+            show("Removed \(removed) \(removed == 1 ? item.singular : item.plural).")
         case .walkthrough: request = .model3D
         case .deleteDoor(let name):
             guard let room = CommandParser.findRoom(name, in: floor) else { return noRoom(name) }

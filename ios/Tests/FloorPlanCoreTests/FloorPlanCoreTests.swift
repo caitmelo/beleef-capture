@@ -179,6 +179,43 @@ final class CommandParserTests: XCTestCase {
         XCTAssertEqual(CommandParser.parse("blah"), .unknown)
     }
 
+    func testParsesAddingAndRemovingThings() {
+        XCTAssertEqual(CommandParser.parse("add two cars in the garage"), .addItems(count: 2, item: "car", room: "garage"))
+        XCTAssertEqual(CommandParser.parse("put a couch into living"), .addItems(count: 1, item: "sofa", room: "living"))
+        XCTAssertEqual(CommandParser.parse("add 3 chairs to the kitchen"), .addItems(count: 3, item: "chair", room: "kitchen"))
+        XCTAssertEqual(CommandParser.parse("add bed in bed 3"), .addItems(count: 1, item: "bed", room: "bed 3"))
+        XCTAssertEqual(CommandParser.parse("remove the cars"), .removeItems(item: "car", room: nil))
+        XCTAssertEqual(CommandParser.parse("take out all the beds from bed 2"), .removeItems(item: "bed", room: "bed 2"))
+        XCTAssertEqual(CommandParser.parse("add site plan"), .siteOn)
+        XCTAssertEqual(CommandParser.parse("hide the site plan"), .siteOff)
+        // These still mean what they did.
+        XCTAssertEqual(CommandParser.parse("remove furniture"), .toggle(.furniture, on: false))
+        XCTAssertEqual(CommandParser.parse("delete the bed 2 door"), .deleteDoor(room: "bed 2"))
+        XCTAssertEqual(CommandParser.parse("add two elephants in the garage"), .unknown)
+        XCTAssertEqual(CommandParser.suggestions.first, "add two cars in the garage")
+    }
+
+    func testAddingCarsPutsThemInsideTheGarage() {
+        var f = Floor(name: "Test")
+        f.addWall(from: Point2(0, 0), to: Point2(5.4, 0))
+        f.addWall(from: Point2(5.4, 0), to: Point2(5.4, 6))
+        f.addWall(from: Point2(5.4, 6), to: Point2(0, 6))
+        f.addWall(from: Point2(0, 6), to: Point2(0, 0))
+        let id = try! XCTUnwrap(f.addRoom(at: Point2(2, 3), kind: .garage))
+        XCTAssertEqual(f.addItems("car", count: 2, in: id), 2)
+        let poly = f.polygon(of: f.rooms[0])
+        let cars = f.icons.filter { $0.symbol == "car.fill" }
+        XCTAssertEqual(cars.count, 2)
+        for car in cars {
+            XCTAssertTrue(Geometry.contains(poly, car.position))
+            XCTAssertLessThanOrEqual(car.position.x + car.width / 2, 5.4)
+        }
+        // Side by side, not on top of each other.
+        XCTAssertGreaterThan(abs(cars[0].position.x - cars[1].position.x), 1.9)
+        XCTAssertEqual(f.removeItems("car", in: id), 2)
+        XCTAssertTrue(f.icons.isEmpty)
+    }
+
     func testResizingARoomMovesWhatIsBeyondIt() {
         var f = Floor(name: "Test")
         f.addWall(from: Point2(0, 0), to: Point2(4, 0))

@@ -64,6 +64,8 @@ private struct RoomMenu: View {
     @ObservedObject var model: EditorModel
     let id: UUID
     @State private var text = ""
+    /// The name when the menu opened. The list filters only once you type something else.
+    @State private var original = ""
     @State private var width = 0.0
     @State private var depth = 0.0
     @FocusState private var typing: Bool
@@ -77,6 +79,11 @@ private struct RoomMenu: View {
                         .focused($typing)
                         .submitLabel(.done)
                         .onSubmit { use(text) }
+                        // Starts with the current name, all selected, so typing replaces it.
+                        .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidBeginEditingNotification)) { note in
+                            guard let field = note.object as? UITextField else { return }
+                            DispatchQueue.main.async { field.selectAll(nil) }
+                        }
                     if !text.isEmpty {
                         Button { text = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.muted) }
                     }
@@ -114,7 +121,7 @@ private struct RoomMenu: View {
                 ScrollView {
                     LazyVStack(spacing: 0) {
                         let custom = text.trimmingCharacters(in: .whitespaces)
-                        if !custom.isEmpty, !matches.contains(where: { $0.name.lowercased() == custom.lowercased() }) {
+                        if !custom.isEmpty, text != original, !matches.contains(where: { $0.name.lowercased() == custom.lowercased() }) {
                             row("Use “\(custom)”", checked: false) { use(custom) }
                         }
                         ForEach(matches.map { $0.name }, id: \.self) { name in
@@ -139,7 +146,8 @@ private struct RoomMenu: View {
                 .padding(12)
             }
             .onAppear {
-                text = ""
+                text = room.name
+                original = room.name
                 if let e = model.roomExtent(id) { width = e.width; depth = e.depth }
             }
         }
@@ -151,7 +159,7 @@ private struct RoomMenu: View {
 
     private var matches: [(name: String, kind: RoomKind)] {
         let q = text.trimmingCharacters(in: .whitespaces).lowercased()
-        guard !q.isEmpty else { return PlanNames.common }
+        guard !q.isEmpty, text != original else { return PlanNames.common }
         return PlanNames.common.filter { $0.name.lowercased().contains(q) }
     }
 
@@ -395,8 +403,9 @@ private struct LabelMenu: View {
             }
             .padding(14)
             .onAppear {
+                // Tap text to type a new one: the field opens filled in and ready.
                 text = label.text
-                focused = label.text == "Label"
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { focused = true }
             }
             .onDisappear(perform: commit)
         }

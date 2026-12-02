@@ -49,7 +49,7 @@ private struct Obstacles {
             if !i.isNull, i.width > 0, i.height > 0 { c += i.width * i.height }
         }
         for s in segments where owner == nil || s.owner != owner {
-            if LayoutGeometry.segment(s.a, s.b, hits: r.insetBy(dx: -s.half, dy: -s.half)) { c += 400 }
+            if LayoutGeometry.segment(s.a, s.b, hits: r.insetBy(dx: -s.half - 2, dy: -s.half - 2)) { c += 400 }
         }
         return c
     }
@@ -221,7 +221,9 @@ extension PlanRenderer {
                                         lines: l)
         }
 
-        let inset = CGFloat(0.06) * vp.scale + 2
+        // Keep clear of the wall lines: the full drawn wall thickness plus a little air.
+        let wallThickness = floor.walls.map(\.thickness).max() ?? 0.11
+        let inset = CGFloat(wallThickness) * vp.scale + 2
         let xs = screenPoly.map(\.x), ys = screenPoly.map(\.y)
         let box = CGRect(x: xs.min()!, y: ys.min()!, width: xs.max()! - xs.min()!, height: ys.max()! - ys.min()!)
         let reach = max(box.width, box.height, 1)

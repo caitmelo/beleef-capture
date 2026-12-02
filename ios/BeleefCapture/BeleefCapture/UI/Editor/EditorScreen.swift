@@ -25,7 +25,7 @@ private struct EditorContent: View {
     @FocusState private var commandFocused: Bool
 
     enum Sheet: String, Identifiable {
-        case details, site, model3D, export, icons
+        case details, site, siteSatellite, sitePhoto, model3D, export, icons
         var id: String { rawValue }
     }
 
@@ -36,9 +36,16 @@ private struct EditorContent: View {
 
     var body: some View {
         ZStack(alignment: .bottom) {
-            PlanCanvas(model: model)
-                .ignoresSafeArea(edges: .bottom)
-                .overlay(alignment: .topLeading) { menuAnchors }
+            Group {
+                if model.project.template == .iso3D {
+                    // The 3D template is a real model you can turn, not a tilted drawing.
+                    Editor3DView(floor: model.floor, options: .cutaway(model.project))
+                } else {
+                    PlanCanvas(model: model)
+                }
+            }
+            .ignoresSafeArea(edges: .bottom)
+            .overlay(alignment: .topLeading) { menuAnchors }
 
             // One stack at the bottom, so its pieces can never sit on top of each other:
             // hint or suggestions, then the internal size, then the type bar.
@@ -95,13 +102,20 @@ private struct EditorContent: View {
             }
         }
         .animation(.easeInOut(duration: 0.2), value: model.toast)
-        .safeAreaInset(edge: .top) { topBar }
+        .safeAreaInset(edge: .top) {
+            VStack(spacing: 0) {
+                topBar
+                templatePicker
+            }
+        }
         .background(Color.white)
         .toolbar(.hidden, for: .navigationBar)
         .sheet(item: $sheet) { which in
             switch which {
             case .details: DetailsSheet(model: model)
             case .site: SitePlanScreen(model: model)
+            case .siteSatellite: SitePlanScreen(model: model, initial: .satellite)
+            case .sitePhoto: SitePlanScreen(model: model, initial: .photo)
             case .model3D: ModelScreen(model: model)
             case .export: ExportScreen(model: model)
             case .icons:
@@ -134,6 +148,8 @@ private struct EditorContent: View {
             switch request {
             case .export: sheet = .export
             case .site: sheet = .site
+            case .siteSatellite: sheet = .siteSatellite
+            case .sitePhoto: sheet = .sitePhoto
             case .model3D: sheet = .model3D
             }
         }
@@ -169,6 +185,20 @@ private struct EditorContent: View {
     private var scanFiles: [URL] {
         [ProjectStore.scanURL(model.project.id), ProjectStore.modelURL(model.project.id)]
             .filter { FileManager.default.fileExists(atPath: $0.path) }
+    }
+
+    /// 2D colour, 2D black & white, or the 3D model, right under the top bar.
+    private var templatePicker: some View {
+        Picker("Template", selection: Binding(get: { model.project.template }, set: { t in
+            model.closePopover()
+            model.editProject { $0.template = t }
+        })) {
+            ForEach(PlanTemplate.allCases) { Text($0.title).tag($0) }
+        }
+        .pickerStyle(.segmented)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .background(Color.white)
     }
 
     private var topBar: some View {

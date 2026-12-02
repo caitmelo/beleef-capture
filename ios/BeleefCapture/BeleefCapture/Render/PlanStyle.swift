@@ -10,7 +10,7 @@ struct PlanStyle {
     var sizeText: UIColor
     var accent: UIColor
     var uppercaseLabels: Bool
-    /// Room names are this much bigger than the base size (black and white plans use larger type).
+    /// Room names are this much bigger than the base size. 1 for both 2D templates, so they match.
     var labelScale: CGFloat = 1
     var labelFont: (CGFloat) -> UIFont
     var sizeFont: (CGFloat) -> UIFont
@@ -19,7 +19,7 @@ struct PlanStyle {
     static func make(_ template: PlanTemplate, accent: UIColor) -> PlanStyle {
         switch template {
         case .mono:
-            // Black and white, mixed-case labels. Outdoor areas in light grey.
+            // Black and white. Lettering is exactly the 2D colour plan's; only the colours differ.
             return PlanStyle(
                 paper: .white,
                 wall: .black,
@@ -28,10 +28,9 @@ struct PlanStyle {
                 label: .black,
                 sizeText: .black,
                 accent: accent,
-                uppercaseLabels: false,
-                labelScale: 1.3,
-                labelFont: { UIFont.systemFont(ofSize: $0, weight: .regular) },
-                sizeFont: { UIFont.systemFont(ofSize: $0, weight: .regular) },
+                uppercaseLabels: true,
+                labelFont: PlanStyle.roomNameFont,
+                sizeFont: PlanStyle.roomSizeFont,
                 fill: { kind in (kind.isExternal && kind != .garage) ? UIColor(white: 0.88, alpha: 1) : nil }
             )
         case .colour, .iso3D:
@@ -45,12 +44,16 @@ struct PlanStyle {
                 sizeText: UIColor(white: 0.2, alpha: 1),
                 accent: accent,
                 uppercaseLabels: true,
-                labelFont: { UIFont.systemFont(ofSize: $0, weight: .medium) },
-                sizeFont: { UIFont.systemFont(ofSize: $0, weight: .regular) },
+                labelFont: PlanStyle.roomNameFont,
+                sizeFont: PlanStyle.roomSizeFont,
                 fill: { kind in PlanStyle.outdoorTint(kind) }
             )
         }
     }
+
+    /// Room lettering shared by both 2D templates, so they match exactly.
+    static let roomNameFont: (CGFloat) -> UIFont = { UIFont.systemFont(ofSize: $0, weight: .medium) }
+    static let roomSizeFont: (CGFloat) -> UIFont = { UIFont.systemFont(ofSize: $0, weight: .regular) }
 
     /// The 2D colour plan: interiors stay white, outdoor areas are tinted.
     static func outdoorTint(_ kind: RoomKind) -> UIColor? {
