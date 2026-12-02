@@ -215,7 +215,7 @@ final class OutdoorRecorder {
             if flat < 3 { near += 1 }
             if flat < 2.2, c.y > here.y + 0.5, abs(t.normal.y) > 0.7 { overhead += 1 }
             guard keep, flat < 5.5 else { continue }
-            let key = Int64(Int32((c.x / cellSize).rounded(.down))) << 32 | Int64(UInt32(bitPattern: Int32((c.z / cellSize).rounded(.down))))
+            let key = Self.key(Int32((c.x / cellSize).rounded(.down)), Int32((c.z / cellSize).rounded(.down)))
             var cell = cells[key] ?? Cell()
             if abs(t.normal.y) < 0.3 {
                 cell.upright += 1
@@ -232,9 +232,19 @@ final class OutdoorRecorder {
         return overhead >= 6
     }
 
+    /// One number for a cell of the grid.
+    private static func key(_ column: Int32, _ row: Int32) -> Int64 {
+        let high = Int64(column) << 32
+        let low = Int64(UInt32(bitPattern: row))
+        return high | low
+    }
+
     /// Straight pieces from the remembered cells: uprights (fences, walls) and steps in the ground.
     private func lines() -> [OutdoorTrack.Line] {
-        func split(_ key: Int64) -> (Int, Int) { (Int(Int32(truncatingIfNeeded: key >> 32)), Int(Int32(truncatingIfNeeded: key))) }
+        func split(_ key: Int64) -> (Int, Int) {
+            let column = Int32(truncatingIfNeeded: key >> 32), row = Int32(truncatingIfNeeded: key)
+            return (Int(column), Int(row))
+        }
         func centre(_ c: (Int, Int)) -> Point2 { Point2((Double(c.0) + 0.5) * Double(cellSize), (Double(c.1) + 0.5) * Double(cellSize)) }
         var out: [OutdoorTrack.Line] = []
 
@@ -259,7 +269,7 @@ final class OutdoorRecorder {
             let c = split(key)
             var biggest: Float = 0
             for (dc, dr) in [(1, 0), (0, 1)] {
-                let other = Int64(Int32(c.0 + dc)) << 32 | Int64(UInt32(bitPattern: Int32(c.1 + dr)))
+                let other = Self.key(Int32(c.0 + dc), Int32(c.1 + dr))
                 if let n = cells[other], n.flat >= 2 { biggest = max(biggest, abs(n.ground - cell.ground)) }
             }
             if biggest >= 0.12, biggest <= 1.5 {

@@ -228,32 +228,7 @@ struct ScanFlowView: View {
                             }
                             .padding(.horizontal, 20)
                         }
-                        if session.outside, session.outdoorMode == nil {
-                            // Outside: the yard is being recorded by itself. Naming things as you pass is optional.
-                            ScrollView(.horizontal, showsIndicators: false) {
-                                HStack(spacing: 6) {
-                                    HStack(spacing: 5) {
-                                        Image(systemName: "sun.max.fill")
-                                        Text(yardMarked.map { "\($0) marked" } ?? "Outside · recording the yard")
-                                    }
-                                    .font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
-                                    .padding(.horizontal, 10).padding(.vertical, 7)
-                                    .background(.black.opacity(0.6), in: Capsule())
-                                    ForEach(["Pool", "Garden bed", "Shed", "Paving", "Driveway", "Other"], id: \.self) { kind in
-                                        Button {
-                                            session.markYard(kind)
-                                            yardMarked = kind
-                                        } label: {
-                                            Text(kind).font(.system(size: 12)).foregroundStyle(.white)
-                                                .padding(.horizontal, 10).padding(.vertical, 7)
-                                                .background(.black.opacity(0.45), in: Capsule())
-                                        }
-                                        .buttonStyle(.plain)
-                                    }
-                                }
-                                .padding(.horizontal, 20)
-                            }
-                        }
+                        if session.outside, session.outdoorMode == nil { yardStrip }
                         HStack(spacing: 8) {
                             scanChip("pause.fill", "Pause") { session.pause() }
                             scanChip("arrow.up.right", "Upstairs") { session.changeLevel(1) }
@@ -316,6 +291,33 @@ struct ScanFlowView: View {
             roomCue = cue
             cueUntil = now.addingTimeInterval(4)
             return
+        }
+    }
+
+    /// Outside: the yard is being recorded by itself. Naming things as you pass is optional.
+    private var yardStrip: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                HStack(spacing: 5) {
+                    Image(systemName: "sun.max.fill")
+                    Text(yardMarked.map { "\($0) marked" } ?? "Outside · recording the yard")
+                }
+                .font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
+                .padding(.horizontal, 10).padding(.vertical, 7)
+                .background(.black.opacity(0.6), in: Capsule())
+                ForEach(["Pool", "Garden bed", "Shed", "Paving", "Driveway", "Other"], id: \.self) { kind in
+                    Button {
+                        session.markYard(kind)
+                        yardMarked = kind
+                    } label: {
+                        Text(kind).font(.system(size: 12)).foregroundStyle(.white)
+                            .padding(.horizontal, 10).padding(.vertical, 7)
+                            .background(.black.opacity(0.45), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 20)
         }
     }
 

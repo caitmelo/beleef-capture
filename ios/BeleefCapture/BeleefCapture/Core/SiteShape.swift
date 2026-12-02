@@ -470,11 +470,6 @@ public extension Project {
         return b == floor.name ? b : "\(b) · \(floor.name)"
     }
 
-    /// Internal size of one building (nil is the main house), in square metres.
-    func internalArea(building: String?) -> Double {
-        floors.filter { $0.building == building }.reduce(0) { $0 + $1.internalArea }
-    }
-
     /// Pulls buildings that stand apart from the house out of each level, so each gets its own
     /// block on the sheet and its own footprint on the site plan. Returns how many were found.
     @discardableResult
