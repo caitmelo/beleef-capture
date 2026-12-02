@@ -63,6 +63,8 @@ extension View {
 struct MetresField: View {
     var title: String
     @Binding var value: Double
+    /// Opens the keyboard straight away.
+    var autofocus = false
     var onCommit: () -> Void = {}
     @State private var text = ""
     @FocusState private var focused: Bool
@@ -79,7 +81,15 @@ struct MetresField: View {
         .padding(.horizontal, 14)
         .frame(height: 48)
         .background(Theme.paper, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .onAppear { text = String(format: "%.3f", value) }
+        .onAppear {
+            text = String(format: "%.3f", value)
+            if autofocus {
+                Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: 400_000_000)
+                    focused = true
+                }
+            }
+        }
         .onChange(of: value) { _, v in if !focused { text = String(format: "%.3f", v) } }
         .onChange(of: focused) { _, f in if !f { commit() } }
     }

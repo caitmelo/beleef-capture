@@ -36,6 +36,7 @@ private struct EditorContent: View {
         ZStack(alignment: .bottom) {
             PlanCanvas(model: model)
                 .ignoresSafeArea(edges: .bottom)
+                .overlay(alignment: .topLeading) { menuAnchors }
 
             VStack(spacing: 10) {
                 if let toast = model.toast {
@@ -51,15 +52,10 @@ private struct EditorContent: View {
                         .padding(.horizontal, 14).padding(.vertical, 9)
                         .background(.regularMaterial, in: Capsule())
                 }
-                if model.selection != nil {
-                    InspectorPanel(model: model)
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
-                }
                 ToolBar(model: model, open: { sheet = $0 })
             }
             .padding(.horizontal, 12)
             .padding(.bottom, 8)
-            .animation(.snappy(duration: 0.25), value: model.selection)
             .animation(.easeInOut(duration: 0.2), value: model.toast)
         }
         .safeAreaInset(edge: .top) { topBar }
@@ -71,7 +67,12 @@ private struct EditorContent: View {
             case .site: SitePlanScreen(model: model)
             case .model3D: ModelScreen(model: model)
             case .export: ExportScreen(model: model)
-            case .icons: IconPicker(model: model)
+            case .icons:
+                IconPicker { symbol in
+                    if let p = model.addPoint, let anchor = model.popoverAnchor {
+                        model.add(.fixture(symbol), at: p, anchor: anchor)
+                    }
+                }
             }
         }
         .confirmationDialog("Rebuild from the scan?", isPresented: $confirmRebuild, titleVisibility: .visible) {
@@ -91,6 +92,37 @@ private struct EditorContent: View {
             Button("Cancel", role: .cancel) {}
         }
         .onDisappear { model.saveNow() }
+    }
+
+    /// Invisible points the edit menus hang from, placed where you tapped.
+    @ViewBuilder private var menuAnchors: some View {
+        let at = model.popoverAnchor ?? .zero
+        Color.clear
+            .frame(width: 2, height: 2)
+            .popover(isPresented: Binding(get: { model.showPopover }, set: { if !$0 { model.closePopover() } }),
+                     attachmentAnchor: .point(.center), arrowEdge: .top) {
+                EditPopover(model: model)
+                    .presentationCompactAdaptation(.popover)
+            }
+            .position(x: at.x, y: at.y)
+        Color.clear
+            .frame(width: 2, height: 2)
+            .popover(isPresented: $model.showAddMenu, attachmentAnchor: .point(.center), arrowEdge: .top) {
+                AddMenu(model: model, anchor: at) {
+                    model.showAddMenu = false
+                    Task { @MainActor in
+                        try? await Task.sleep(nanoseconds: 350_000_000)
+                        sheet = .icons
+                    }
+                }
+                .presentationCompactAdaptation(.popover)
+            }
+            .position(x: at.x, y: at.y)
+    }
+
+    private var scanFiles: [URL] {
+        [ProjectStore.scanURL(model.project.id), ProjectStore.modelURL(model.project.id)]
+            .filter { FileManager.default.fileExists(atPath: $0.path) }
     }
 
     private var topBar: some View {
@@ -136,7 +168,17 @@ private struct EditorContent: View {
                 Button("Export", systemImage: "square.and.arrow.up") { sheet = .export }
                 Divider()
                 Button("Address and branding", systemImage: "textformat") { sheet = .details }
+                Toggle(isOn: Binding(get: { model.project.showFixtures }, set: { v in model.editProject { $0.showFixtures = v } })) {
+                    Label("Fixtures", systemImage: "toilet")
+                }
+                Toggle(isOn: Binding(get: { model.project.showFurniture }, set: { v in model.editProject { $0.showFurniture = v } })) {
+                    Label("Furniture", systemImage: "bed.double")
+                }
+                Divider()
                 Button("Fit plan to screen", systemImage: "arrow.up.left.and.arrow.down.right") { model.fitRequest += 1 }
+                if model.store.hasScan(model.project.id) {
+                    ShareLink(items: scanFiles) { Label("Share scan file", systemImage: "square.and.arrow.up.on.square") }
+                }
                 if model.store.hasScan(model.project.id) {
                     Button("Rebuild from scan", systemImage: "arrow.clockwise") { confirmRebuild = true }
                 }
@@ -165,52 +207,36 @@ private struct ToolBar: View {
     var open: (EditorContent.Sheet) -> Void
 
     var body: some View {
-        HStack(spacing: 0) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 4) {
-                    ForEach(EditorTool.allCases) { tool in
-                        Button {
-                            if tool == .icon { open(.icons) } else { model.tool = tool }
-                        } label: {
-                            VStack(spacing: 3) {
-                                Image(systemName: tool.symbol).font(.system(size: 18, weight: .medium)).frame(height: 22)
-                                Text(tool.title).font(.system(size: 11, weight: .medium))
-                            }
-                            .frame(width: 62, height: 54)
-                            .foregroundStyle(model.tool == tool ? Color.white : Theme.ink)
-                            .background(model.tool == tool ? Theme.ink : Color.clear,
-                                        in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        }
-                        .accessibilityLabel(tool.title)
-                    }
-                }
-                .padding(5)
+        HStack(spacing: 4) {
+            ForEach(EditorTool.allCases) { tool in
+                button(tool.symbol, tool.title, selected: model.tool == tool) { model.tool = tool }
             }
-            HStack(spacing: 4) {
-                quick("map", "Site") { open(.site) }
-                quick("cube", "3D") { open(.model3D) }
-            }
-            .padding(.trailing, 6)
+            Divider().frame(height: 34).padding(.horizontal, 2)
+            button("map", "Site", selected: false) { open(.site) }
+            button("cube", "3D", selected: false) { open(.model3D) }
         }
+        .padding(5)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         .shadow(color: .black.opacity(0.08), radius: 12, y: 4)
     }
 
-    private func quick(_ symbol: String, _ title: String, action: @escaping () -> Void) -> some View {
+    private func button(_ symbol: String, _ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             VStack(spacing: 3) {
                 Image(systemName: symbol).font(.system(size: 18, weight: .medium)).frame(height: 22)
-                Text(title).font(.system(size: 11, weight: .medium))
+                Text(title).font(.system(size: 11, weight: .medium)).lineLimit(1).fixedSize()
             }
-            .frame(width: 50, height: 54)
-            .foregroundStyle(Theme.accent)
+            .frame(minWidth: 52, maxWidth: .infinity, minHeight: 54)
+            .foregroundStyle(selected ? Color.white : Theme.ink)
+            .background(selected ? Theme.ink : Color.clear, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
+        .accessibilityLabel(title)
     }
 }
 
-/// Fixture picker for the Fixture tool.
+/// Picks a fixture or piece of furniture to place.
 private struct IconPicker: View {
-    @ObservedObject var model: EditorModel
+    var pick: (String) -> Void
     @Environment(\.dismiss) private var dismiss
     private let columns = [GridItem(.adaptive(minimum: 84), spacing: 12)]
 
@@ -220,8 +246,7 @@ private struct IconPicker: View {
                 LazyVGrid(columns: columns, spacing: 12) {
                     ForEach(FixtureSymbols.library) { item in
                         Button {
-                            model.pendingIcon = item.symbol
-                            model.tool = .icon
+                            pick(item.symbol)
                             dismiss()
                         } label: {
                             VStack(spacing: 6) {
@@ -247,7 +272,7 @@ private struct IconPicker: View {
                 }
                 .padding(16)
             }
-            .navigationTitle("Add a fixture")
+            .navigationTitle("Fixtures and furniture")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
         }

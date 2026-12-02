@@ -1,19 +1,14 @@
 import SwiftUI
 
 enum EditorTool: String, CaseIterable, Identifiable {
-    case select, wall, door, window, room, icon, text, measure
+    case select, wall, measure
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
-        case .select: return "Select"
-        case .wall: return "Wall"
-        case .door: return "Door"
-        case .window: return "Window"
-        case .room: return "Room"
-        case .icon: return "Fixture"
-        case .text: return "Text"
+        case .select: return "Edit"
+        case .wall: return "Draw wall"
         case .measure: return "Measure"
         }
     }
@@ -22,27 +17,22 @@ enum EditorTool: String, CaseIterable, Identifiable {
         switch self {
         case .select: return "hand.point.up.left"
         case .wall: return "line.diagonal"
-        case .door: return "door.left.hand.open"
-        case .window: return "window.casement"
-        case .room: return "square.dashed"
-        case .icon: return "toilet"
-        case .text: return "textformat"
         case .measure: return "ruler"
         }
     }
 
     var hint: String {
         switch self {
-        case .select: return "Tap to select. Drag corners, doors, fixtures and text to move them."
+        case .select: return "Tap anything to change it. Hold an empty spot to add."
         case .wall: return "Drag to draw a wall. It snaps to corners and keeps square."
-        case .door: return "Tap a wall to add a door."
-        case .window: return "Tap a wall to add a window."
-        case .room: return "Tap inside closed walls to make a room."
-        case .icon: return "Tap the plan to place the fixture."
-        case .text: return "Tap the plan to add text."
         case .measure: return "Drag between two points to add a measurement."
         }
     }
+}
+
+/// Things you can add from the press-and-hold menu.
+enum AddKind {
+    case roomName, text, door, window, fixture(String)
 }
 
 /// Holds one home while it is being edited. Every change goes through `edit`, which records undo
@@ -57,7 +47,12 @@ final class EditorModel: ObservableObject {
     @Published var tool: EditorTool = .select {
         didSet { if tool != .select { selection = nil } }
     }
-    @Published var pendingIcon = "toilet.fill"
+    /// The small edit menu: what it is for, and where on the canvas it points.
+    @Published var popoverAnchor: CGPoint?
+    @Published var showPopover = false
+    /// The press-and-hold menu: where it points, and the plan point it adds at.
+    @Published var addPoint: Point2?
+    @Published var showAddMenu = false
     @Published var toast: String?
     @Published private(set) var canUndo = false
     @Published private(set) var canRedo = false
@@ -228,45 +223,69 @@ final class EditorModel: ObservableObject {
         siteImage = image
     }
 
-    // MARK: Placing things
+    // MARK: Menus
 
-    func place(at p: Point2) {
-        switch tool {
+    func openPopover(for selection: PlanSelection, at point: CGPoint) {
+        self.selection = selection
+        popoverAnchor = point
+        showAddMenu = false
+        showPopover = true
+    }
+
+    func closePopover() {
+        showPopover = false
+        selection = nil
+    }
+
+    func openAddMenu(at plan: Point2, screen: CGPoint) {
+        selection = nil
+        showPopover = false
+        addPoint = plan
+        popoverAnchor = screen
+        showAddMenu = true
+    }
+
+    /// Adds something at a point from the press-and-hold menu, then opens its edit menu.
+    func add(_ kind: AddKind, at p: Point2, anchor: CGPoint) {
+        showAddMenu = false
+        switch kind {
         case .door, .window:
             var newID: UUID?
-            edit { newID = $0.addOpening(tool == .door ? .door : .window, near: p) }
-            if let newID {
-                selection = .opening(newID)
-            } else {
-                undoDiscard()
-                show("Tap closer to a wall.")
-            }
-        case .room:
+            let k: OpeningKind = { if case .door = kind { return .door } else { return .window } }()
+            edit { newID = $0.addOpening(k, near: p, within: 1.2) }
+            if let newID { openSoon(.opening(newID), anchor) } else { undoDiscard(); show("Hold closer to a wall to add a door or window.") }
+        case .roomName:
             var newID: UUID?
-            edit { f in
-                newID = f.addRoom(at: p)
-                f.renumberRooms()
-            }
+            edit { newID = $0.addRoom(at: p) }
             if let newID {
-                tool = .select
-                selection = .room(newID)
+                openSoon(.room(newID), anchor)
+            } else if let existing = floor.room(containing: p) {
+                undoDiscard()
+                openSoon(.room(existing.id), anchor)
             } else {
                 undoDiscard()
-                show("The walls don't close around that spot, or it's already a room.")
+                show("The walls don't close around that spot. Draw the missing wall first.")
             }
-        case .icon:
-            let item = FixtureSymbols.item(pendingIcon)
-            let icon = PlacedIcon(symbol: pendingIcon, position: p, width: item?.width ?? 0.8, depth: item?.depth ?? 0.8)
-            edit { $0.icons.append(icon) }
-            tool = .select
-            selection = .icon(icon.id)
         case .text:
             let label = TextLabel(text: "Label", position: p)
             edit { $0.labels.append(label) }
-            tool = .select
-            selection = .label(label.id)
-        default:
-            break
+            openSoon(.label(label.id), anchor)
+        case .fixture(let symbol):
+            let item = FixtureSymbols.item(symbol)
+            let icon = PlacedIcon(symbol: symbol, position: p, width: item?.width ?? 0.8, depth: item?.depth ?? 0.8)
+            edit { $0.icons.append(icon) }
+            if FixtureSymbols.isFurniture(symbol) && !project.showFurniture { editProject { $0.showFurniture = true } }
+            if !FixtureSymbols.isFurniture(symbol) && !project.showFixtures { editProject { $0.showFixtures = true } }
+            openSoon(.icon(icon.id), anchor)
+        }
+    }
+
+    /// Opens the next menu after the current one has finished closing.
+    private func openSoon(_ sel: PlanSelection, _ anchor: CGPoint) {
+        selection = sel
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 350_000_000)
+            self.openPopover(for: sel, at: anchor)
         }
     }
 
@@ -280,6 +299,7 @@ final class EditorModel: ObservableObject {
 
     func deleteSelection() {
         guard let sel = selection else { return }
+        showPopover = false
         edit { f in
             switch sel {
             case .wall(let id): f.deleteWall(id)

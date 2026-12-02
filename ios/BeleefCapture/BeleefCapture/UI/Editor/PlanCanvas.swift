@@ -34,6 +34,7 @@ final class PlanCanvasView: UIView, UIGestureRecognizerDelegate {
         case vertex(UUID, grab: Point2)
         case icon(UUID, grab: Point2)
         case label(UUID, grab: Point2)
+        case roomLabel(UUID, grab: Point2)
         case opening(UUID)
         case draw(start: Point2)
     }
@@ -61,6 +62,11 @@ final class PlanCanvasView: UIView, UIGestureRecognizerDelegate {
 
         let tap = UITapGestureRecognizer(target: self, action: #selector(onTap(_:)))
         addGestureRecognizer(tap)
+
+        let hold = UILongPressGestureRecognizer(target: self, action: #selector(onHold(_:)))
+        hold.minimumPressDuration = 0.45
+        addGestureRecognizer(hold)
+        pan1.require(toFail: hold)
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
@@ -177,6 +183,11 @@ final class PlanCanvasView: UIView, UIGestureRecognizerDelegate {
                 model.dragEdit { f in
                     if let i = f.labels.firstIndex(where: { $0.id == id }) { f.labels[i].position = p + grab }
                 }
+            case .roomLabel(let id, let grab):
+                model.dragEdit { f in
+                    guard let i = f.rooms.firstIndex(where: { $0.id == id }) else { return }
+                    f.rooms[i].labelOffset = p + grab - Geometry.centroid(f.polygon(of: f.rooms[i]))
+                }
             case .opening(let id):
                 model.dragEdit { f in
                     guard let i = f.openings.firstIndex(where: { $0.id == id }),
@@ -209,6 +220,7 @@ final class PlanCanvasView: UIView, UIGestureRecognizerDelegate {
         case .wall, .measure:
             return .draw(start: snapPoint(p, floor: floor))
         case .select:
+            model.showPopover = false
             if let v = floor.nearestVertex(to: p, within: tol) {
                 model.selection = .vertex(v.id)
                 return .vertex(v.id, grab: v.position - p)
@@ -225,8 +237,10 @@ final class PlanCanvasView: UIView, UIGestureRecognizerDelegate {
                 model.selection = .opening(o.id)
                 return .opening(o.id)
             }
-            return .pan(start: viewport.screen(p))
-        default:
+            if let room = hitRoomLabel(p, floor) {
+                model.selection = .room(room.id)
+                return .roomLabel(room.id, grab: roomLabelPoint(room, floor) - p)
+            }
             return .pan(start: viewport.screen(p))
         }
     }
@@ -237,14 +251,15 @@ final class PlanCanvasView: UIView, UIGestureRecognizerDelegate {
             var newID: UUID?
             model.edit { newID = $0.addWall(from: start, to: end, snap: self.tol * 0.6) }
             if let newID {
+                // Straight into typing the exact length.
                 model.tool = .select
-                model.selection = .wall(newID)
+                model.openPopover(for: .wall(newID), at: viewport.screen((start + end) / 2))
             }
         } else {
             let dim = DimensionLine(start: start, end: end)
             model.edit { $0.dimensions.append(dim) }
             model.tool = .select
-            model.selection = .dimension(dim.id)
+            model.openPopover(for: .dimension(dim.id), at: viewport.screen((start + end) / 2))
         }
     }
 
@@ -290,30 +305,70 @@ final class PlanCanvasView: UIView, UIGestureRecognizerDelegate {
     @objc private func onTap(_ g: UITapGestureRecognizer) {
         guard let model else { return }
         let p = viewport.plan(g.location(in: self))
-        if model.tool != .select {
-            model.place(at: p)
+        if model.showPopover || model.showAddMenu {
+            model.closePopover()
+            model.showAddMenu = false
             setNeedsDisplay()
             return
         }
+        guard model.tool == .select else { return }
         let floor = model.floor
+        let target: (PlanSelection, Point2)?
         if let v = floor.nearestVertex(to: p, within: tol * 0.7) {
-            model.selection = .vertex(v.id)
+            target = (.vertex(v.id), v.position)
         } else if let icon = hitIcon(p, floor) {
-            model.selection = .icon(icon.id)
+            target = (.icon(icon.id), icon.position)
         } else if let label = hitLabel(p, floor) {
-            model.selection = .label(label.id)
+            target = (.label(label.id), label.position)
         } else if let dim = hitDimension(p, floor) {
-            model.selection = .dimension(dim.id)
-        } else if let o = floor.nearestOpening(to: p, within: tol * 0.8) {
-            model.selection = .opening(o.id)
-        } else if let w = floor.nearestWall(to: p, within: tol) {
-            model.selection = .wall(w.id)
-        } else if let r = floor.room(containing: p) {
-            model.selection = .room(r.id)
+            let n = (dim.end - dim.start).normalized.perpendicular * dim.offset
+            target = (.dimension(dim.id), (dim.start + dim.end) / 2 + n)
+        } else if let o = floor.nearestOpening(to: p, within: tol * 0.8), let c = floor.center(of: o) {
+            target = (.opening(o.id), c)
+        } else if let w = hitWallOrLength(p, floor), case let (a, b)? = floor.ends(of: w) {
+            target = (.wall(w.id), (a + b) / 2)
+        } else if let r = hitRoomLabel(p, floor) ?? floor.room(containing: p) {
+            target = (.room(r.id), roomLabelPoint(r, floor))
+        } else {
+            target = nil
+        }
+        if case let (sel, at)? = target {
+            model.openPopover(for: sel, at: viewport.screen(at))
         } else {
             model.selection = nil
         }
         setNeedsDisplay()
+    }
+
+    @objc private func onHold(_ g: UILongPressGestureRecognizer) {
+        guard g.state == .began, let model, model.tool == .select else { return }
+        let loc = g.location(in: self)
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        model.openAddMenu(at: viewport.plan(loc), screen: loc)
+        setNeedsDisplay()
+    }
+
+    private func roomLabelPoint(_ room: Room, _ floor: Floor) -> Point2 {
+        Geometry.centroid(floor.polygon(of: room)) + room.labelOffset
+    }
+
+    /// A room's name and size, roughly 1.2 m wide and 0.5 m tall around its label point.
+    private func hitRoomLabel(_ p: Point2, _ floor: Floor) -> Room? {
+        floor.rooms.first { room in
+            let c = roomLabelPoint(room, floor)
+            let halfW = max(0.6, Double(room.name.count) * 0.09) + tol * 0.3
+            return abs(p.x - c.x) <= halfW && abs(p.y - c.y) <= 0.35 + tol * 0.3
+        }
+    }
+
+    /// A wall, or the length printed beside it.
+    private func hitWallOrLength(_ p: Point2, _ floor: Floor) -> Wall? {
+        if let w = floor.nearestWall(to: p, within: tol) { return w }
+        let reach = Double(30 / viewport.scale)
+        return floor.walls.first { w in
+            guard case let (a, b)? = floor.ends(of: w) else { return false }
+            return p.distance(to: (a + b) / 2) <= reach
+        }
     }
 
     private func hitIcon(_ p: Point2, _ floor: Floor) -> PlacedIcon? {

@@ -381,6 +381,25 @@ extension Project {
 }
 
 public enum PlanNames {
+    /// Names offered when you tap a room, with the room type each implies.
+    public static let common: [(name: String, kind: RoomKind)] = [
+        ("Bed 1", .bedroom), ("Bed 2", .bedroom), ("Bed 3", .bedroom), ("Bed 4", .bedroom), ("Master Bed", .bedroom),
+        ("Living", .living), ("Lounge", .living), ("Family", .family), ("Dining", .dining), ("Kitchen", .kitchen),
+        ("Meals", .dining), ("Bath", .bathroom), ("Ens", .ensuite), ("WC", .wc), ("Powder", .wc),
+        ("L'dry", .laundry), ("WIR", .wir), ("Robe", .wir), ("Linen", .storage), ("Study", .study),
+        ("Office", .study), ("Media", .family), ("Rumpus", .family), ("Hall", .hallway), ("Entry", .entry),
+        ("Foyer", .entry), ("Garage", .garage), ("Carport", .garage), ("Alfresco", .alfresco), ("Patio", .patio),
+        ("Deck", .deck), ("Balcony", .balcony), ("Porch", .patio), ("Store", .storage),
+    ]
+
+    /// The room type a typed name suggests, if it matches a common name.
+    public static func kind(forName name: String) -> RoomKind? {
+        let n = name.trimmingCharacters(in: .whitespaces).lowercased()
+        if let hit = common.first(where: { $0.name.lowercased() == n }) { return hit.kind }
+        if n.hasPrefix("bed") { return .bedroom }
+        return nil
+    }
+
     static let automatic: [String] = ["Bed", "Bath", "Ens", "WC", "Living", "Dining", "Kitchen", "Family", "Laundry",
                                       "WIR", "Study", "Hall", "Entry", "Stairs", "Storage", "Garage", "Alfresco",
                                       "Patio", "Deck", "Balcony", "Room", "Master Bed"]
