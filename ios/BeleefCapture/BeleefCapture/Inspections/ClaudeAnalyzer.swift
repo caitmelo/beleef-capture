@@ -75,7 +75,10 @@ enum ClaudeAPI {
         let code = (response as? HTTPURLResponse)?.statusCode ?? 0
         let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
         guard code == 200 else {
-            let message = ((json?["error"] as? [String: Any])?["message"] as? String) ?? ""
+            var message = ((json?["error"] as? [String: Any])?["message"] as? String) ?? ""
+            if message.lowercased().contains("credit balance") {
+                message = "AI analysis is paused because the Beleef AI account has run out of credit."
+            }
             switch code {
             case 401, 403: throw Failure.key
             case 429, 529: throw Failure.busy(message)

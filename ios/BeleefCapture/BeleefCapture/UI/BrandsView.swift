@@ -1,10 +1,22 @@
 import PhotosUI
 import SwiftUI
 
+/// What the brand rows ask the Settings screen to do. The screen owns the navigation and the
+/// rename and delete prompts, so they don't sit inside the list rows (where they close by themselves).
+struct BrandActions {
+    var open: Brand?
+    /// The brand just added, which opens with a Done button.
+    var newID: UUID?
+    var renaming: Brand?
+    var newName = ""
+    var deleting: Brand?
+}
+
 /// The "Branding" rows in Settings: every saved brand, with the default marked.
+/// Swipe left to delete; touch and hold to rename, make default or delete.
 struct BrandsSection: View {
     @EnvironmentObject private var store: ProjectStore
-    @State private var newBrand: Brand?
+    @Binding var actions: BrandActions
 
     var body: some View {
         Section {
@@ -20,8 +32,8 @@ struct BrandsSection: View {
                 }
             }
             ForEach(store.brands) { brand in
-                NavigationLink {
-                    BrandEditor(brand: brand)
+                Button {
+                    actions.open = brand
                 } label: {
                     HStack(spacing: 12) {
                         if let logo = store.brandLogo(brand.id) {
@@ -29,29 +41,86 @@ struct BrandsSection: View {
                         } else {
                             Image(systemName: "building.2").frame(width: 44, height: 30).foregroundStyle(Theme.muted)
                         }
-                        Text(brand.title)
+                        Text(brand.title).foregroundStyle(Theme.ink)
                         Spacer()
                         if brand.id == store.defaultBrand?.id {
                             Text("Default").font(.footnote).foregroundStyle(Theme.muted)
                         }
+                        Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Theme.muted.opacity(0.6))
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                    if store.brands.count > 1 {
+                        Button("Delete", role: .destructive) { actions.deleting = brand }
+                    }
+                }
+                .contextMenu {
+                    Button {
+                        actions.newName = brand.name
+                        actions.renaming = brand
+                    } label: { Label("Rename", systemImage: "pencil") }
+                    if brand.id != store.defaultBrand?.id {
+                        Button {
+                            store.makeDefaultBrand(brand.id)
+                        } label: { Label("Use as the default", systemImage: "checkmark.circle") }
+                    }
+                    if store.brands.count > 1 {
+                        Button(role: .destructive) {
+                            actions.deleting = brand
+                        } label: { Label("Delete", systemImage: "trash") }
                     }
                 }
             }
             Button {
-                newBrand = store.addBrand()
+                let brand = store.addBrand()
+                actions.newID = brand.id
+                actions.open = brand
             } label: {
                 Label("Add a brand", systemImage: "plus")
             }
         } header: {
             Text("Branding")
         } footer: {
-            Text("A brand is a logo, agency name, colour and disclaimer. New plans use the default brand; pick another for any plan when you export.")
+            Text("A brand is a logo, agency name, colour and disclaimer. New plans use the default brand. Swipe left to delete one; touch and hold to rename it.")
         }
         .onAppear { store.refreshDefaultBrand() }
-        .sheet(item: $newBrand) { brand in
-            NavigationStack { BrandEditor(brand: brand, isNew: true) }
-                .environmentObject(store)
-        }
+    }
+}
+
+extension View {
+    /// Opens, renames and deletes brands for the rows above. Attach to the whole Settings form.
+    func brandActions(_ actions: Binding<BrandActions>, store: ProjectStore) -> some View {
+        self
+            .navigationDestination(item: actions.open) { brand in
+                BrandEditor(brand: brand, isNew: brand.id == actions.wrappedValue.newID)
+            }
+            .alert("Rename brand", isPresented: Binding(get: { actions.wrappedValue.renaming != nil },
+                                                       set: { if !$0 { actions.wrappedValue.renaming = nil } })) {
+                TextField("Brand name", text: actions.newName)
+                Button("Save") {
+                    let name = actions.wrappedValue.newName.trimmingCharacters(in: .whitespaces)
+                    if var b = actions.wrappedValue.renaming, !name.isEmpty {
+                        b.name = name
+                        store.saveBrand(b)
+                    }
+                    actions.wrappedValue.renaming = nil
+                }
+                Button("Cancel", role: .cancel) { actions.wrappedValue.renaming = nil }
+            }
+            .confirmationDialog("Delete this brand?",
+                                isPresented: Binding(get: { actions.wrappedValue.deleting != nil },
+                                                     set: { if !$0 { actions.wrappedValue.deleting = nil } }),
+                                titleVisibility: .visible) {
+                Button("Delete brand", role: .destructive) {
+                    if let b = actions.wrappedValue.deleting { store.deleteBrand(b.id) }
+                    actions.wrappedValue.deleting = nil
+                }
+                Button("Cancel", role: .cancel) { actions.wrappedValue.deleting = nil }
+            } message: {
+                Text("Plans already made in this brand keep their details but lose its logo.")
+            }
     }
 }
 

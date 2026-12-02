@@ -5,11 +5,12 @@ struct SettingsView: View {
     @EnvironmentObject private var store: ProjectStore
     @EnvironmentObject private var inspections: InspectionStore
     @Environment(\.dismiss) private var dismiss
+    @State private var brandActions = BrandActions()
 
     var body: some View {
         NavigationStack {
             Form {
-                BrandsSection()
+                BrandsSection(actions: $brandActions)
 
                 Section("New plans") {
                     Picker("Template", selection: $store.defaultTemplateRaw) {
@@ -45,6 +46,7 @@ struct SettingsView: View {
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .brandActions($brandActions, store: store)
         }
     }
 }

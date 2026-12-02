@@ -152,11 +152,6 @@ private struct ConditionReportContent: View {
             }
             Button("Cancel", role: .cancel) { renaming = nil }
         }
-        .alert("The video wasn't analysed", isPresented: Binding(get: { note != nil }, set: { if !$0 { note = nil } })) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text((note ?? "") + " Fill the report in by hand, using the video and your marked photos.")
-        }
     }
 
     // MARK: Pieces
@@ -374,6 +369,11 @@ private struct ConditionReportContent: View {
         return VStack(alignment: .leading, spacing: 4) {
             Text(r.summary).font(.system(size: 20, weight: .bold))
             Text(summaryDetail).font(.footnote).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
+            // Why the video wasn't read, in the card itself rather than over the form.
+            if let note {
+                Text(note).font(.footnote.weight(.medium)).foregroundStyle(Color(uiColor: PlanRenderer.gapRed))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(16)
