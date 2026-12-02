@@ -15,6 +15,8 @@ public struct ScanSurface: Sendable {
     /// Height of the surface's centre above the floor origin.
     public var centerY: Double
     public var story: Int
+    /// A wall of glass: marked by the user during the scan, or put back under a glass door or big window.
+    public var glass = false
 
     public var a: Point2 { center - axis * (width / 2) }
     public var b: Point2 { center + axis * (width / 2) }
@@ -77,6 +79,17 @@ public enum ScanParser {
                 guard pts.count >= 3 else { continue }
                 scan.outdoor.append(ScanOutdoor(points: pts, story: (item["level"] as? NSNumber)?.intValue ?? 0,
                                                 floorY: number(item["floorY"]), kind: item["kind"] as? String ?? "balcony"))
+            }
+            // Glass the user marked with two taps: the scanner can't see it, so it comes as a wall of its own.
+            for item in meta["glassWalls"] as? [[String: Any]] ?? [] {
+                let pts = points(item["points"])
+                guard pts.count == 2, pts[0].distance(to: pts[1]) >= 0.3 else { continue }
+                let floorY = number(item["floorY"]) ?? 0
+                var glass = ScanSurface(kind: .wall, center: (pts[0] + pts[1]) / 2, axis: (pts[1] - pts[0]).normalized,
+                                        width: pts[0].distance(to: pts[1]), height: 2.4, centerY: floorY + 1.2,
+                                        story: (item["level"] as? NSNumber)?.intValue ?? 0)
+                glass.glass = true
+                scan.surfaces.append(glass)
             }
             for item in meta["stairPaths"] as? [[String: Any]] ?? [] {
                 let pts = points(item["points"])
@@ -396,8 +409,11 @@ public enum PlanBuilder {
                 return abs(d.cross(w.axis)) < 0.4 && abs(d.dot(w.axis)) <= w.width / 2 + 0.2
             }
             if held { continue }
-            walls.append(ScanSurface(kind: .wall, center: s.center, axis: s.axis, width: s.width + 0.1,
-                                     height: usualHeight, centerY: (s.centerY - s.height / 2) + usualHeight / 2, story: story))
+            var put = ScanSurface(kind: .wall, center: s.center, axis: s.axis, width: s.width + 0.1,
+                                  height: usualHeight, centerY: (s.centerY - s.height / 2) + usualHeight / 2, story: story)
+            // A window this big with no wall round it is a wall of glass.
+            put.glass = s.kind == .window && s.width >= 1.5 && s.height >= 1.8
+            walls.append(put)
         }
 
         // 1. Join wall ends that meet at a corner. Each corner is the average of its ends.
@@ -465,12 +481,15 @@ public enum PlanBuilder {
         for i in floor.walls.indices {
             guard case let (a, b)? = floor.ends(of: floor.walls[i]) else { continue }
             let mid = (a + b) / 2, dir = (b - a).normalized
-            var best: (Double, Double)?
+            var best: (Double, Double, Bool)?
             for s in walls where abs(s.axis.cross(dir)) < 0.26 {
                 let d = Geometry.distance(from: mid, toSegment: s.a, s.b)
-                if d < 0.3, best == nil || d < best!.0 { best = (d, s.height) }
+                if d < 0.3, best == nil || d < best!.0 { best = (d, s.height, s.glass) }
             }
-            if let best { floor.walls[i].height = best.1 }
+            if let best {
+                floor.walls[i].height = best.1
+                if best.2 { floor.walls[i].isGlass = true }
+            }
         }
         // A bridged gap is an open doorway: a wall that is all opening.
         for id in bridgeWalls {
@@ -488,6 +507,8 @@ public enum PlanBuilder {
             default: kind = .opening
             }
             guard let w = bestWall(for: s, in: floor), case let (a, b)? = floor.ends(of: w) else { continue }
+            // A fixed window that fills a glass wall is the wall itself, not a window in it.
+            if kind == .window, w.isGlass { continue }
             let len = a.distance(to: b)
             let width = min(s.width, len)
             let t = min(max(Geometry.projectedOffset(of: s.center, onto: a, b), width / 2), len - width / 2)

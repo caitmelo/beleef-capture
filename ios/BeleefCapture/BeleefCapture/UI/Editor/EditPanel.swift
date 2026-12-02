@@ -612,6 +612,40 @@ private struct WallPanel: View {
                         }
                     }
                     PanelChip(title: "Move") { moving.toggle() }
+                    PanelChip(title: "\(moveLabels.0) 5 cm") { model.moveWall(id, by: -0.05) }
+                    PanelChip(title: "\(moveLabels.1) 5 cm") { model.moveWall(id, by: 0.05) }
+                    if model.floor.run(of: id).count > 1 {
+                        // A straight wall is usually several pieces; the whole run moves unless this is on.
+                        PanelChip(title: model.partOnly ? "Whole wall" : "This part only") { model.partOnly.toggle() }
+                    }
+                    PanelChip(title: model.floor.wall(id)?.isGlass == true ? "Solid wall" : "Glass") {
+                        // Glass is a real edge of the room, drawn as a fine double line. The whole run changes.
+                        let glass = !(model.floor.wall(id)?.isGlass == true)
+                        let part = model.partOnly
+                        model.edit { f in
+                            for m in (part ? [id] : f.run(of: id)) {
+                                if let i = f.walls.firstIndex(where: { $0.id == m }) { f.walls[i].isGlass = glass }
+                            }
+                        }
+                    }
+                    PanelChip(title: "Sliding door") {
+                        // A glass slider across this piece of wall, nearly end to end.
+                        model.edit { f in
+                            guard let w = f.wall(id), case let (p, q)? = f.ends(of: w) else { return }
+                            let length = p.distance(to: q)
+                            guard length >= 1.0 else { return }
+                            f.openings.removeAll { $0.wallID == id }
+                            f.openings.append(Opening(wallID: id, kind: .slidingDoor, offset: length / 2, width: max(0.8, length - 0.2)))
+                        }
+                    }
+                    PanelChip(title: "Opening") {
+                        model.edit { f in
+                            guard let w = f.wall(id), case let (p, q)? = f.ends(of: w) else { return }
+                            let length = p.distance(to: q)
+                            f.openings.removeAll { $0.wallID == id }
+                            f.openings.append(Opening(wallID: id, kind: .opening, offset: length / 2, width: length))
+                        }
+                    }
                     PanelChip(title: "Line up with…") {
                         model.liningUp = id
                         model.show("Tap the wall to line this one up with.")

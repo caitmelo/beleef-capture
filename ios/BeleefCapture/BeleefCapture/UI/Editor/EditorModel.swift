@@ -443,10 +443,15 @@ final class EditorModel: ObservableObject {
     /// A wall waiting for "Line up with…": the next wall tapped is the one it lines up with.
     @Published var liningUp: UUID?
 
-    /// Moves a wall sideways by a typed distance, keeping it parallel.
+    /// Move only the tapped piece of a wall, not the whole straight run it belongs to.
+    @Published var partOnly = false
+
+    /// Moves a wall sideways by a typed distance, keeping it parallel. The whole straight run moves
+    /// unless "This part only" is on.
     func moveWall(_ id: UUID, by distance: Double) {
         var ok = false
-        edit { ok = $0.moveWall(id, by: distance) }
+        let part = partOnly
+        edit { ok = part ? $0.moveWall(id, by: distance) : $0.moveRun(id, by: distance) }
         if !ok { undoDiscard() }
     }
 

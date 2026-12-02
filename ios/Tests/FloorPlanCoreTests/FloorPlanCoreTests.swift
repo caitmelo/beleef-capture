@@ -1820,4 +1820,104 @@ final class CommandParserTests: XCTestCase {
             XCTAssertEqual(f.internalArea, 0, accuracy: 0.05)
         }
     }
+
+    func testAWholeRunOfWallMovesTogetherAndRoomsStaySquare() {
+        var f = Floor(name: "Ground")
+        // Three rooms in a row along the top (each 3 wide, 3 deep) over one long room below (9 × 4).
+        // The wall between them at y = 3 is three pieces, split where the two partitions meet it.
+        _ = f.addWall(from: Point2(0, 0), to: Point2(9, 0), snap: 0.01)
+        _ = f.addWall(from: Point2(9, 0), to: Point2(9, 7), snap: 0.01)
+        _ = f.addWall(from: Point2(9, 7), to: Point2(0, 7), snap: 0.01)
+        _ = f.addWall(from: Point2(0, 7), to: Point2(0, 0), snap: 0.01)
+        _ = f.addWall(from: Point2(0, 3), to: Point2(9, 3), snap: 0.01)
+        _ = f.addWall(from: Point2(3, 0), to: Point2(3, 3), snap: 0.01)
+        _ = f.addWall(from: Point2(6, 0), to: Point2(6, 3), snap: 0.01)
+        f.adoptNewRooms()
+        XCTAssertEqual(f.rooms.count, 4)
+        let pieces = f.walls.filter { w in
+            guard let e = f.ends(of: w) else { return false }
+            return abs(e.0.y - 3) < 1e-6 && abs(e.1.y - 3) < 1e-6
+        }
+        XCTAssertEqual(pieces.count, 3)
+        XCTAssertEqual(Set(f.run(of: pieces[1].id)), Set(pieces.map(\.id)))
+
+        // Slide the whole run half a metre down the page.
+        guard let e = f.ends(of: pieces[1]) else { return XCTFail() }
+        let n = (e.1 - e.0).normalized.perpendicular
+        XCTAssertTrue(f.moveRun(pieces[1].id, by: n.y > 0 ? 0.5 : -0.5))
+        // All three pieces are still on one line, at y = 3.5.
+        for id in pieces.map(\.id) {
+            guard let w = f.wall(id), let ends = f.ends(of: w) else { return XCTFail() }
+            XCTAssertEqual(ends.0.y, 3.5, accuracy: 1e-6)
+            XCTAssertEqual(ends.1.y, 3.5, accuracy: 1e-6)
+        }
+        // Every wall is still level or upright, so every room kept its right angles.
+        for w in f.walls {
+            guard let ends = f.ends(of: w) else { continue }
+            XCTAssertTrue(abs(ends.0.x - ends.1.x) < 1e-6 || abs(ends.0.y - ends.1.y) < 1e-6)
+        }
+        XCTAssertEqual(f.rooms.count, 4)
+        XCTAssertEqual(f.internalArea, 63, accuracy: 0.01)
+        let top = f.rooms.map { f.area(of: $0) }.sorted()
+        XCTAssertEqual(top[0], 10.5, accuracy: 0.01)
+        XCTAssertEqual(top[3], 31.5, accuracy: 0.01)
+    }
+
+    func testGlassMarkedInTheScanIsARoomEdge() throws {
+        // A 4 × 4 room open on its right side, which is all glass the scanner could not see.
+        let json: [String: Any] = [
+            "structure": ["walls": [], "doors": [], "windows": [], "openings": [], "objects": [], "sections": []],
+            "beleef": ["glassWalls": [["points": [[4.0, 0.0], [4.0, 4.0]], "level": 0, "floorY": 0.0]]],
+        ]
+        _ = json
+        var scan = ScanData()
+        scan.surfaces = [surface(Point2(0, 0), Point2(4, 0)), surface(Point2(0, 4), Point2(4, 4)), surface(Point2(0, 4), Point2(0, 0))]
+        var glass = surface(Point2(4, 0), Point2(4, 4), height: 2.4)
+        glass.glass = true
+        scan.surfaces.append(glass)
+        let floor = PlanBuilder.build(scan).floors[0]
+        XCTAssertEqual(floor.rooms.count, 1)
+        XCTAssertEqual(floor.internalArea, 16, accuracy: 0.1)
+        XCTAssertEqual(floor.walls.filter(\.isGlass).count, 1)
+        // Saved and loaded, it is still glass; a wall saved before glass existed loads as solid.
+        let data = try JSONEncoder().encode(floor.walls.first { $0.isGlass }!)
+        XCTAssertTrue(try JSONDecoder().decode(Wall.self, from: data).isGlass)
+    }
+
+    func testCuesFitTheRoom() {
+        // Oven and cupboards only in a kitchen.
+        XCTAssertEqual(RoomCues.cues(for: .kitchen).first, .cupboards)
+        XCTAssertFalse(RoomCues.cues(for: .bedroom).contains(.cupboards))
+        XCTAssertFalse(RoomCues.cues(for: .bathroom).contains(.cupboards))
+        XCTAssertEqual(RoomCues.cues(for: .bedroom).first, .wardrobe)
+        XCTAssertEqual(RoomCues.cues(for: .bathroom).first, .wetArea)
+        XCTAssertFalse(RoomCues.cues(for: .kitchen).contains(.wetArea))
+        // No room known: nothing room-specific, unless what the scanner sees says what room it is.
+        XCTAssertTrue(RoomCues.cues(for: nil, seen: []).isEmpty)
+        XCTAssertTrue(RoomCues.cues(for: nil, seen: ["chair", "table"]).isEmpty)
+        XCTAssertEqual(RoomCues.cues(for: nil, seen: ["bed"]).first, .wardrobe)
+        XCTAssertEqual(RoomCues.cues(for: nil, seen: ["oven", "sink"]).first, .cupboards)
+        XCTAssertEqual(RoomCues.cues(for: nil, seen: ["toilet", "sink"]).first, .wetArea)
+        XCTAssertEqual(RoomCues.kind(forRoomNamed: "Bedroom 2"), .bedroom)
+        XCTAssertNil(RoomCues.kind(forRoomNamed: ""))
+
+        // While filming a bedroom the oven reminder never comes up, and no reminder outstays four seconds.
+        var picker = CuePicker()
+        var shown: [InspectionCue] = []
+        var longest = 0.0, run = 0.0
+        var last = InspectionCue.none
+        for step in 0..<80 {
+            let t = Double(step) * 0.5
+            let reading = FrameReading(brightness: 0.5, sharpness: 0.01, contrast: 0.3, rotation: 0.1, change: 0.02,
+                                       room: "Bedroom 1", secondsInRoom: t)
+            let cue = picker.update(reading, time: t)
+            if cue != .none { shown.append(cue) }
+            run = cue != .none && cue == last ? run + 0.5 : 0
+            longest = max(longest, run)
+            last = cue
+        }
+        XCTAssertFalse(shown.contains(.cupboards))
+        XCTAssertTrue(shown.contains(.wardrobe))
+        XCTAssertLessThanOrEqual(longest, 4.5)
+    }
 }

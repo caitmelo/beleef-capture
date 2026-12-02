@@ -283,6 +283,22 @@ enum PlanRenderer {
                 ctx.restoreGState()
                 continue
             }
+            if wall.isGlass {
+                // A wall of glass: two fine lines the width of the wall, lighter than a solid wall.
+                ctx.saveGState()
+                ctx.setStrokeColor(style.wall.cgColor)
+                ctx.setLineWidth(max(0.7, vp.scale * 0.012))
+                let side = d.perpendicular * (thickness / 2 * Double(style.wallScale) * 0.7)
+                for (s, e) in solid {
+                    line(ctx, vp, a + d * s + side, a + d * e + side)
+                    line(ctx, vp, a + d * s - side, a + d * e - side)
+                    // Closed off at each end, like a frame.
+                    line(ctx, vp, a + d * s + side, a + d * s - side)
+                    line(ctx, vp, a + d * e + side, a + d * e - side)
+                }
+                ctx.restoreGState()
+                continue
+            }
             if wall.isLow {
                 // A balustrade or half-height wall: a fine line, so a balcony doesn't read as a room.
                 ctx.saveGState()

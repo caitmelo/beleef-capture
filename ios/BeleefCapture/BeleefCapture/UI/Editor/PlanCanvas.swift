@@ -189,10 +189,56 @@ final class PlanCanvasView: UIView, UIGestureRecognizerDelegate {
             turnGrip(at: turnHandle(for: label), from: label.position, ctx: ctx)
         case .wall(let id)?:
             guard let w = model.floor.wall(id), !w.isDivider, case let (a, b)? = model.floor.ends(of: w) else { return }
-            grip((a + b) / 2)
+            // The whole run that will move is outlined, with its corners as small dots.
+            let members = model.partOnly ? [id] : model.floor.run(of: id)
+            ctx.saveGState()
+            ctx.setStrokeColor(UIColor.black.withAlphaComponent(0.45).cgColor)
+            ctx.setLineWidth(1)
+            ctx.setLineDash(phase: 0, lengths: [4, 3])
+            for m in members {
+                guard let piece = model.floor.wall(m), case let (p, q)? = model.floor.ends(of: piece) else { continue }
+                let off = (q - p).normalized.perpendicular * Double(7 / viewport.scale)
+                for side in [1.0, -1.0] {
+                    ctx.move(to: viewport.screen(p + off * side))
+                    ctx.addLine(to: viewport.screen(q + off * side))
+                }
+                ctx.strokePath()
+                for end in [p, q] {
+                    let s = viewport.screen(end)
+                    ctx.setFillColor(UIColor.black.cgColor)
+                    ctx.fillEllipse(in: CGRect(x: s.x - 2.5, y: s.y - 2.5, width: 5, height: 5))
+                }
+            }
+            ctx.restoreGState()
+            moveHandle(at: (a + b) / 2, across: (b - a).normalized.perpendicular, ctx: ctx)
         default:
             break
         }
+    }
+
+    /// The handle in the middle of a selected wall: a round grip with an arrow each way it can move.
+    private func moveHandle(at p: Point2, across n: Point2, ctx: CGContext) {
+        let s = viewport.screen(p)
+        let d = CGPoint(x: CGFloat(n.x), y: CGFloat(n.y))
+        ctx.saveGState()
+        let r = CGRect(x: s.x - 13, y: s.y - 13, width: 26, height: 26)
+        ctx.setFillColor(UIColor.white.cgColor)
+        ctx.fillEllipse(in: r)
+        ctx.setStrokeColor(UIColor.black.cgColor)
+        ctx.setLineWidth(1.5)
+        ctx.strokeEllipse(in: r)
+        // The shaft, then a head at each end.
+        ctx.move(to: CGPoint(x: s.x - d.x * 8, y: s.y - d.y * 8))
+        ctx.addLine(to: CGPoint(x: s.x + d.x * 8, y: s.y + d.y * 8))
+        for side in [CGFloat(1), CGFloat(-1)] {
+            let tip = CGPoint(x: s.x + d.x * 8 * side, y: s.y + d.y * 8 * side)
+            let back = CGPoint(x: s.x + d.x * 4 * side, y: s.y + d.y * 4 * side)
+            ctx.move(to: CGPoint(x: back.x - d.y * 3.5, y: back.y + d.x * 3.5))
+            ctx.addLine(to: tip)
+            ctx.addLine(to: CGPoint(x: back.x + d.y * 3.5, y: back.y - d.x * 3.5))
+        }
+        ctx.strokePath()
+        ctx.restoreGState()
     }
 
     /// Where the turn handle sits: a little beyond the top of the thing, along its own "up".
@@ -285,7 +331,7 @@ final class PlanCanvasView: UIView, UIGestureRecognizerDelegate {
         switch g.state {
         case .began:
             let start = viewport.plan(loc - g.translation(in: self))
-            drag = beginDrag(at: start, model: model)
+            drag = beginDrag(at: start, model: model, heading: g.velocity(in: self))
             if case .draw = drag {} else if case .pan = drag {} else { model.beginDrag() }
         case .changed:
             guard let drag else { return }
@@ -343,9 +389,10 @@ final class PlanCanvasView: UIView, UIGestureRecognizerDelegate {
                     guide = nil
                     wasSnapped = false
                 }
+                let part = model.partOnly
                 model.dragEdit { f in
                     f = base
-                    f.moveWall(id, by: offset)
+                    if part { f.moveWall(id, by: offset) } else { f.moveRun(id, by: offset) }
                 }
             case .iconTurn(let id):
                 model.dragEdit { f in
@@ -385,7 +432,7 @@ final class PlanCanvasView: UIView, UIGestureRecognizerDelegate {
         }
     }
 
-    private func beginDrag(at p: Point2, model: EditorModel) -> Drag {
+    private func beginDrag(at p: Point2, model: EditorModel, heading: CGPoint = .zero) -> Drag {
         let floor = model.floor
         switch model.tool {
         case .wall, .measure, .divider, .section:
@@ -417,6 +464,19 @@ final class PlanCanvasView: UIView, UIGestureRecognizerDelegate {
             if let v = floor.nearestVertex(to: p, within: tol) {
                 model.selection = .vertex(v.id)
                 return .vertex(v.id, grab: v.position - p)
+            }
+            // A drag that starts on the body of a wall and heads across it moves the wall, with no
+            // tap first. Along the wall, or from empty floor, it still pans the plan.
+            if hitIcon(p, floor) == nil, hitLabel(p, floor) == nil, floor.nearestOpening(to: p, within: tol * 1.2) == nil,
+               let w = floor.nearestWall(to: p, within: tol * 0.5), !w.isDivider, case let (a, b)? = floor.ends(of: w),
+               p.distance(to: a) > tol, p.distance(to: b) > tol {
+                let n = (b - a).normalized.perpendicular
+                let speed = (heading.x * heading.x + heading.y * heading.y).squareRoot()
+                if speed > 1, abs(Double(heading.x) * n.x + Double(heading.y) * n.y) / Double(speed) > 0.8 {
+                    model.selection = .wall(w.id)
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    return .wall(w.id, base: floor, from: p)
+                }
             }
             if let icon = hitIcon(p, floor) {
                 model.selection = .icon(icon.id)

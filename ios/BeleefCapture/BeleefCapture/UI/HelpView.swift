@@ -19,7 +19,7 @@ struct ScanGuideCards: View {
         Card(id: 3, symbol: "map", title: "Finish when the map shows no red dots",
              detail: "The small map shows the walls so far. A red dot is a wall end the scanner hasn't joined up yet."),
         Card(id: 4, symbol: "stairs", title: "More than one floor, balconies and decks",
-             detail: "Tap Upstairs before you climb and again when you arrive, so each floor is kept apart. For a balcony, deck or courtyard tap Outdoor area and walk its edge: the scanner can't see a space with no walls. If the iPhone gets hot, tap Pause and carry on when it has cooled."),
+             detail: "Tap Upstairs before you climb and again when you arrive, so each floor is kept apart. For a balcony, deck or courtyard tap Outdoor area and walk its edge: the scanner can't see a space with no walls. If the iPhone gets hot, tap Pause and carry on when it has cooled. The app puts a wall back under glass doors by itself; if it misses one, open the checklist and tap Mark glass."),
     ]
 
     var body: some View {

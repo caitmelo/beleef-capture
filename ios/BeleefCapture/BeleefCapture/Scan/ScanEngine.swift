@@ -42,6 +42,9 @@ final class ScanSession: ObservableObject {
     /// A frame just looked like it shows damage. Clears itself after a few seconds.
     @Published var damageCue = false
 
+    /// What the scanner has recognised within a few metres of the phone (RoomPlan's names: "bed",
+    /// "oven", "toilet"…), so reminders can fit the room the user is in.
+    @Published var nearby: Set<String> = []
     /// How warm the phone is. At `hot` the scan pauses itself and saves.
     enum Heat: Equatable { case fine, warm, hot }
     @Published var heat = Heat.fine
@@ -58,7 +61,11 @@ final class ScanSession: ObservableObject {
     @Published var climbing = false
     @Published var stairsMarked = false
     /// An outdoor area being walked or tapped out, and the corners so far (metres, from above).
-    enum OutdoorMode: Equatable { case walk, corners }
+    enum OutdoorMode: Equatable {
+        case walk, corners
+        /// Two taps along the foot of a glass wall or door the scanner can't see.
+        case glass
+    }
     @Published var outdoorMode: OutdoorMode?
     @Published var outdoorPoints: [CGPoint] = []
     @Published var outdoorCount = 0
@@ -416,7 +423,8 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
 
     /// Adds the spot on the floor under the middle of the screen as a corner.
     private func addOutdoorCorner() {
-        guard session.outdoorMode == .corners else { return }
+        guard session.outdoorMode == .corners || session.outdoorMode == .glass else { return }
+        defer { finishGlassIfDone() }
         let centre = CGPoint(x: view.bounds.midX, y: view.bounds.midY)
         if let hit = arView.raycast(from: centre, allowing: .estimatedPlane, alignment: .horizontal).first {
             let c = hit.worldTransform.columns.3
@@ -434,6 +442,15 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         guard k > 0, k < 12 else { return }
         addOutdoorPoint(origin + forward * k)
     }
+
+    /// Two taps make a glass wall: it is kept with the scan and built into the plan as a wall of glass.
+    private func finishGlassIfDone() {
+        guard session.outdoorMode == .glass, outdoorPath.count >= 2 else { return }
+        if part == 0 { glassWalls.append((outdoorPath[0], outdoorPath[1], session.level)) }
+        finishOutdoor(nil)
+    }
+
+    private var glassWalls: [(a: SIMD3<Float>, b: SIMD3<Float>, level: Int)] = []
 
     private func finishOutdoor(_ kind: String?) {
         defer {
@@ -467,6 +484,12 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
                     "floorY": floor,
                     "kind": area.kind,
                 ]
+            }
+        }
+        if !glassWalls.isEmpty {
+            notes["glassWalls"] = glassWalls.map { g -> [String: Any] in
+                ["points": [[Double(g.a.x), Double(g.a.z)], [Double(g.b.x), Double(g.b.z)]],
+                 "level": g.level, "floorY": Double(min(g.a.y, g.b.y))]
             }
         }
         if !stairPaths.isEmpty {
@@ -583,6 +606,29 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         return segs
     }
 
+    /// RoomPlan's name for a kind of object, as it appears in the scan file ("bed", "oven", "toilet"…).
+    nonisolated static func name(of category: CapturedRoom.Object.Category) -> String {
+        switch category {
+        case .storage: return "storage"
+        case .refrigerator: return "refrigerator"
+        case .stove: return "stove"
+        case .bed: return "bed"
+        case .sink: return "sink"
+        case .washerDryer: return "washerDryer"
+        case .toilet: return "toilet"
+        case .bathtub: return "bathtub"
+        case .oven: return "oven"
+        case .dishwasher: return "dishwasher"
+        case .table: return "table"
+        case .sofa: return "sofa"
+        case .chair: return "chair"
+        case .fireplace: return "fireplace"
+        case .television: return "television"
+        case .stairs: return "stairs"
+        @unknown default: return "object"
+        }
+    }
+
     /// Wall ends that neither meet another wall's end nor stop against another wall's side.
     nonisolated static func loosePoints(in segs: [ScanMap.Wall]) -> [CGPoint] {
         var loose: [CGPoint] = []
@@ -656,10 +702,20 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         // Count loose wall ends at most once a second: cheap, and it tells the user about gaps while
         // they are still standing in the house.
         var loose: Int?
+        var near: Set<String>?
         let now = CACurrentMediaTime()
         if now - lastGapCheck >= 1 {
             lastGapCheck = now
             loose = Self.looseEnds(in: room.walls)
+            if let cam = frame?.camera.transform.columns.3 {
+                var names = Set<String>()
+                for object in room.objects {
+                    let c = object.transform.columns.3
+                    let dx = c.x - cam.x, dz = c.z - cam.z
+                    if (dx * dx + dz * dz).squareRoot() <= 3.5, abs(c.y - cam.y) < 2.2 { names.insert(Self.name(of: object.category)) }
+                }
+                near = names
+            }
         }
         // The small map is redrawn at most twice a second.
         var live: [ScanMap.Wall]?
@@ -671,6 +727,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
             guard let self else { return }
             self.session.wallCount = walls
             if let loose { self.session.looseEndCount = loose }
+            if let near, near != self.session.nearby { self.session.nearby = near }
             if let live {
                 let all = self.earlierSegments + live
                 self.session.map.walls = all

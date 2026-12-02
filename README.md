@@ -313,3 +313,15 @@ Everything is saved on the phone, so no connection is needed to scan, edit, expo
 - **Walls:** select a wall and drag it to move it sideways (`Floor.moveWall`), with snapping onto other walls' lines (`wallAlignment`); the wall panel has Move, Line up with… and Straighten; Straighten all is in More (`Floor.straighten`).
 - **Fittings:** a selected fixture or built-in has four grips; dragging one stretches that side and snaps to walls and neighbours (`Floor.resizeIcon`, `fillGap`). Something added while its kind is hidden is `pinned` rather than switching the whole kind back on.
 - **Also:** scan video with the phone's position on the plan (`ScanVideoScreen`), sections can be hidden (`Room.hidden`), Fixtures/Furniture switches in More and Export, 2D colour fills rooms by kind (`PlanStyle.softFill`), the 3D camera never rolls (`OrbitMath`), and Export's preview stays pinned above the options.
+
+
+### Whole-house capture and plan accuracy
+
+- **Gaps close squarely or not at all.** `Floor.autoClose` only runs a wall straight on to the wall ahead (3 m), joins two ends on one line (6 m), squares a corner (3 m) or caps a room whose end wall was missed. It never draws a slanted wall between two loose ends; a last straight run-on of up to 12 m is marked as estimated. Ends with nothing in front of them stay open.
+- **Before the plan is built** (`Core/ScanCleanup.swift`): walls within 7° of the house's two directions are squared onto them; walls are put on the level whose floor they stand on; a door or window with no wall under it gets its wall back (so a room stops at a glass door); low walls are balustrades and the space they edge is a balcony.
+- **A stretch that lost its place** (the camera could not relocalise after a pause) is exported as its own structure under `pieces` in the scan file and fitted back by shared walls (`StretchAligner`). If the fit is weak or ambiguous it is kept as a `LoosePiece` for the user to line up in the editor; it is never laid over the plan.
+- **Scan screen:** Pause (always), a heat card at `.serious` and an automatic pause at `.critical`, Upstairs/Downstairs with a level switcher on the map, Outdoor area (walk the edge or tap the corners), a whole-house checklist, and a list of what is missing before Finish. `sessionShouldAttemptRelocalization` returns true so a resumed scan keeps its axes.
+- **Stairs** draw on both levels (UP / DN); footage shot while the phone's height is changing is tagged Stairs.
+- **Scan record:** `Project.scanDiagnostic` keeps counts of stretches, lost places, heat pauses, walls squared, level moves and each gap closed; "Report a problem" includes it.
+- **Editor:** a selected wall is its whole straight run (`Floor.run(of:)`, `moveRun`), glass walls (`Wall.material`), shapes and skylights (icons with `shape.*` symbols), turn handles, voids, "Part of this is outside".
+- **Checks off the phone:** `check/mirror.py` (sample: 10 rooms, 144.8 m² against 144.9 m² true, every room within 0.4%) and `check/cleanup_check.py` (square joins, squaring, stretch fitting).

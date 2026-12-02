@@ -494,7 +494,7 @@ extension ConditionReport {
 // MARK: - Cues while filming
 
 public enum InspectionCue: String, Sendable, Equatable {
-    case none, lights, lens, slow, steady, damage, cupboards, ceilingFloor
+    case none, lights, lens, slow, steady, damage, cupboards, ceilingFloor, wardrobe, wetArea, laundry
 
     public var text: String {
         switch self {
@@ -506,6 +506,58 @@ public enum InspectionCue: String, Sendable, Equatable {
         case .damage: return "Potential damage detected. Zoom in"
         case .cupboards: return "Open the cupboards and the oven"
         case .ceilingFloor: return "Point at the ceiling and the floor"
+        case .wardrobe: return "Open the wardrobe"
+        case .wetArea: return "Film the shower, toilet and vanity up close"
+        case .laundry: return "Film the tub and the taps"
+        }
+    }
+
+    /// A reminder about what to film in a particular kind of room, rather than about how to film.
+    public var isRoomCue: Bool {
+        switch self {
+        case .cupboards, .ceilingFloor, .wardrobe, .wetArea, .laundry: return true
+        default: return false
+        }
+    }
+}
+
+/// Which filming reminders fit the room the user is standing in.
+public enum RoomCues {
+    /// The kind of room a report room's name means, or nil if the name doesn't say.
+    public static func kind(forRoomNamed name: String) -> RoomKind? {
+        let n = name.lowercased()
+        if n.contains("kitchen") { return .kitchen }
+        if n.contains("bath") || n.contains("ensuite") || n.contains("toilet") || n.contains("wc") || n.contains("powder") { return .bathroom }
+        if n.contains("laundry") { return .laundry }
+        if n.contains("bed") { return .bedroom }
+        if n.contains("lounge") || n.contains("living") || n.contains("family") { return .living }
+        if n.contains("dining") { return .dining }
+        return nil
+    }
+
+    /// The kind of room the things the scanner has just seen imply (RoomPlan's object names), or nil.
+    public static func kind(fromSeen seen: Set<String>) -> RoomKind? {
+        if !seen.isDisjoint(with: ["stove", "oven", "refrigerator", "dishwasher"]) { return .kitchen }
+        if !seen.isDisjoint(with: ["toilet", "bathtub"]) { return .bathroom }
+        if seen.contains("washerDryer") { return .laundry }
+        if seen.contains("bed") { return .bedroom }
+        if !seen.isDisjoint(with: ["sofa", "television", "fireplace"]) { return .living }
+        return nil
+    }
+
+    /// The room reminders that fit, most useful first. Oven and cupboard reminders only where there is
+    /// a kitchen; shower, toilet and vanity only in a wet area; the wardrobe only in a bedroom. With
+    /// no room known, and nothing seen that says what room it is, there are none: only the general
+    /// cues about light, speed and the lens are shown, and those come from the camera, not from here.
+    public static func cues(for roomKind: RoomKind?, seen: Set<String> = []) -> [InspectionCue] {
+        let room = roomKind ?? RoomCues.kind(fromSeen: seen)
+        switch room {
+        case .kitchen?: return [.cupboards, .ceilingFloor]
+        case .bathroom?, .ensuite?, .wc?: return [.wetArea, .ceilingFloor]
+        case .laundry?: return [.laundry, .ceilingFloor]
+        case .bedroom?, .wir?: return [.wardrobe, .ceilingFloor]
+        case .living?, .dining?, .family?, .study?, .hallway?, .entry?: return [.ceilingFloor]
+        default: return []
         }
     }
 }
@@ -546,6 +598,9 @@ public struct CuePicker: Sendable {
     private var since: Double = -100
     private var promptedRooms: Set<String> = []
     public var minimumHold: Double = 3
+    public var maximumShow: Double = 4
+    private var quiet: InspectionCue = .none
+    private var quietUntil: Double = -100
 
     public init() {}
 
@@ -557,20 +612,29 @@ public struct CuePicker: Sendable {
         if steady && r.brightness > 0.25 && r.sharpness < 0.0006 && r.contrast < 0.13 { return .lens }
         if r.rotation > 0.9 { return .steady }
         if r.secondsInRoom > 4, !alreadyPrompted.contains(r.room) {
-            return r.room.lowercased().contains("kitchen") ? .cupboards : .ceilingFloor
+            // Only a reminder that fits this room. With no room known, nothing room-specific is said.
+            return RoomCues.cues(for: RoomCues.kind(forRoomNamed: r.room)).first ?? .none
         }
         return .none
     }
 
     /// `time` is seconds since filming started.
     public mutating func update(_ r: FrameReading, time: Double) -> InspectionCue {
-        let next = CuePicker.wanted(r, alreadyPrompted: promptedRooms)
+        var next = CuePicker.wanted(r, alreadyPrompted: promptedRooms)
+        // No cue stays up for more than about four seconds: it goes, and the same one keeps quiet for a while.
+        if current != .none, current != .damage, time - since >= maximumShow {
+            quiet = current
+            quietUntil = time + 8
+            current = .none
+            since = time
+        }
+        if next == quiet, time < quietUntil { next = .none }
         // Damage interrupts anything. Otherwise let the current cue have its three seconds.
         if next != current, next != .damage, current != .none, time - since < minimumHold { return current }
         if next != current {
             current = next
             since = time
-            if next == .cupboards || next == .ceilingFloor { promptedRooms.insert(r.room) }
+            if next.isRoomCue { promptedRooms.insert(r.room) }
         }
         return current
     }

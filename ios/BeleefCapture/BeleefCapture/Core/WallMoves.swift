@@ -84,6 +84,95 @@ public extension Floor {
         return true
     }
 
+    /// The whole straight run a wall is part of: every wall joined to it end to end along the same
+    /// line, across the corners where other walls meet it. What looks like one wall on the plan is
+    /// usually several pieces, split wherever another wall joins.
+    func run(of id: UUID) -> [UUID] {
+        guard let first = wall(id), !first.isDivider, case let (a, b)? = ends(of: first), a.distance(to: b) > 0.01 else { return [id] }
+        let dir = (b - a).normalized
+        var found: [UUID] = [id]
+        var queue: [UUID] = [first.start, first.end]
+        var seen = Set<UUID>()
+        while let v = queue.popLast() {
+            if !seen.insert(v).inserted { continue }
+            for w in walls where !w.isDivider && !found.contains(w.id) && (w.start == v || w.end == v) {
+                guard case let (p, q)? = ends(of: w), p.distance(to: q) > 0.01 else { continue }
+                // Within two degrees of the same direction.
+                if abs((q - p).normalized.cross(dir)) < 0.035 {
+                    found.append(w.id)
+                    queue.append(w.start == v ? w.end : w.start)
+                }
+            }
+        }
+        return found
+    }
+
+    /// Moves a whole straight run of wall sideways by `distance` metres, staying parallel. Walls
+    /// that meet the run part-way along simply get longer or shorter, so every room beside it keeps
+    /// its right angles. The two ends of the run behave as a single moved wall's ends do.
+    /// `distance` is measured along the perpendicular of the wall `id`.
+    @discardableResult
+    mutating func moveRun(_ id: UUID, by distance: Double) -> Bool {
+        let members = run(of: id)
+        guard members.count > 1 else { return moveWall(id, by: distance) }
+        guard abs(distance) > 1e-6, let w = wall(id), case let (a, b)? = ends(of: w) else { return false }
+        let n = (b - a).normalized.perpendicular
+        let shift = n * distance
+        let before = self
+        // How many of the run's pieces use each corner: one for the run's two ends, two in between.
+        var uses: [UUID: Int] = [:]
+        for m in members {
+            guard let piece = wall(m) else { continue }
+            uses[piece.start, default: 0] += 1
+            uses[piece.end, default: 0] += 1
+        }
+        for (vertex, count) in uses {
+            guard let p = point(vertex) else { continue }
+            if count >= 2 {
+                // A corner inside the run: walls meeting here run across the run and just change length.
+                if let i = vertexIndex(vertex) { vertices[i].position = p + shift }
+                continue
+            }
+            guard let piece = walls.first(where: { members.contains($0.id) && ($0.start == vertex || $0.end == vertex) }) else { continue }
+            let others = walls.filter { !members.contains($0.id) && ($0.start == vertex || $0.end == vertex) }
+            var wouldSkew = false
+            var along: Wall?
+            for o in others {
+                guard let q = point(o.start == vertex ? o.end : o.start) else { continue }
+                let d = q - p
+                let len = d.length
+                if len < 1e-6 { continue }
+                if abs(d.dot(n)) / len < 0.94 {
+                    wouldSkew = true
+                } else if d.dot(shift) > 0 {
+                    along = o
+                }
+            }
+            if !wouldSkew {
+                if let i = vertexIndex(vertex) { vertices[i].position = p + shift }
+                continue
+            }
+            var newCorner: UUID?
+            if let along, let q = point(along.start == vertex ? along.end : along.start), q.distance(to: p) > abs(distance) + 0.02 {
+                newCorner = splitWall(along.id, at: p + shift)
+            }
+            if newCorner == nil {
+                let v = Vertex(position: p + shift)
+                vertices.append(v)
+                walls.append(Wall(start: vertex, end: v.id, thickness: piece.thickness, height: piece.height))
+                newCorner = v.id
+            }
+            if let corner = newCorner, let wi = walls.firstIndex(where: { $0.id == piece.id }) {
+                if walls[wi].start == vertex { walls[wi].start = corner } else { walls[wi].end = corner }
+            }
+        }
+        reproject(openingsFrom: before, moving: { $0 })
+        collapseTinyWalls()
+        adoptNewRooms()
+        refreshApproximate()
+        return true
+    }
+
     /// After a move brings two corners together: a wall with no length goes, and its two corners become one.
     mutating func collapseTinyWalls() {
         var again = true

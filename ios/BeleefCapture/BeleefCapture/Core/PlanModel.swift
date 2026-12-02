@@ -98,6 +98,15 @@ public struct Wall: Codable, Hashable, Identifiable, Sendable {
         set { divider = newValue ? true : nil }
     }
 
+    /// "glass" for a glass wall or a fixed floor-to-ceiling window. Nil is an ordinary solid wall.
+    /// Optional so homes saved before this existed still load.
+    public var material: String?
+    /// A wall of glass: a real edge of the room, drawn as a fine double line.
+    public var isGlass: Bool {
+        get { material == "glass" }
+        set { material = newValue ? "glass" : nil }
+    }
+
     public init(id: UUID = UUID(), start: UUID, end: UUID, thickness: Double = 0.11, height: Double = 2.7,
                 labelOffset: Point2 = .zero, isAssumed: Bool = false) {
         self.id = id
@@ -109,7 +118,7 @@ public struct Wall: Codable, Hashable, Identifiable, Sendable {
         self.isAssumed = isAssumed
     }
 
-    enum CodingKeys: String, CodingKey { case id, start, end, thickness, height, labelOffset, isAssumed, divider }
+    enum CodingKeys: String, CodingKey { case id, start, end, thickness, height, labelOffset, isAssumed, divider, material }
 
     // Homes saved before label dragging have no labelOffset.
     public init(from decoder: Decoder) throws {
@@ -122,6 +131,7 @@ public struct Wall: Codable, Hashable, Identifiable, Sendable {
         labelOffset = try c.decodeIfPresent(Point2.self, forKey: .labelOffset) ?? .zero
         isAssumed = try c.decodeIfPresent(Bool.self, forKey: .isAssumed) ?? false
         divider = try c.decodeIfPresent(Bool.self, forKey: .divider)
+        material = try c.decodeIfPresent(String.self, forKey: .material)
     }
 }
 

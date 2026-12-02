@@ -29,6 +29,11 @@ struct ScanFlowView: View {
     @AppStorage("scanInspectionKind") private var inspectKindRaw = ""
     private var alsoInspect: Bool { !inspectKindRaw.isEmpty }
     @State private var marks = 0
+    @State private var roomCue: InspectionCue?
+    @State private var cueUntil = Date.distantPast
+    @State private var nextCueAt = Date.distantPast
+    @State private var cueCounts: [String: Int] = [:]
+    private let cueClock = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
     // The whole-house checklist on the scan screen.
     @State private var listOpen = false
     @State private var groundDone = false
@@ -191,13 +196,10 @@ struct ScanFlowView: View {
                         coachPill(InspectionCue.damage.text)
                     } else if !session.coach.isEmpty {
                         coachPill(session.coach)
-                    } else if alsoInspect {
-                        // Quiet moments are used for the inspection's own reminders.
-                        TimelineView(.periodic(from: .now, by: 9)) { ctx in
-                            let turn = Int(ctx.date.timeIntervalSince(session.startedAt) / 9) % 3
-                            if turn == 1 { coachPill(InspectionCue.cupboards.text) }
-                            if turn == 2 { coachPill("Point at the floor and ceiling") }
-                        }
+                    } else if alsoInspect, let cue = roomCue {
+                        // Quiet moments are used for the inspection's own reminders, and only ones that
+                        // fit the room the scanner can tell the user is in.
+                        coachPill(cue.text)
                     }
                     if let warning = session.warning, warning != session.coach, session.heat == .fine { coachPill(warning) }
                     if session.outdoorMode != nil {
@@ -253,10 +255,38 @@ struct ScanFlowView: View {
             // A paused scan dims, so it is plain the camera has stopped.
             if case .paused = session.phase { Color.black.opacity(0.55).ignoresSafeArea() }
         }
+        .onReceive(cueClock) { now in tickRoomCue(now) }
         .onChange(of: session.wallCount) { _, count in
             if count >= 4 {
                 if session.level == 0 { groundDone = true } else { upperDone = true }
             }
+        }
+    }
+
+    // MARK: Room reminders
+
+    /// A reminder that fits the room is shown for four seconds, at most twice per kind of room, with
+    /// a gap between reminders. With no room known nothing room-specific is shown.
+    private func tickRoomCue(_ now: Date) {
+        guard alsoInspect, step == .capture, session.phase == .scanning else {
+            if roomCue != nil { roomCue = nil }
+            return
+        }
+        if roomCue != nil {
+            if now >= cueUntil {
+                roomCue = nil
+                nextCueAt = now.addingTimeInterval(10)
+            }
+            return
+        }
+        guard now >= nextCueAt, let kind = RoomCues.kind(fromSeen: session.nearby) else { return }
+        for cue in RoomCues.cues(for: kind) {
+            let key = kind.rawValue + "." + cue.rawValue
+            if (cueCounts[key] ?? 0) >= 2 { continue }
+            cueCounts[key] = (cueCounts[key] ?? 0) + 1
+            roomCue = cue
+            cueUntil = now.addingTimeInterval(4)
+            return
         }
     }
 
@@ -283,6 +313,9 @@ struct ScanFlowView: View {
                 listRow("Outdoor areas", session.outdoorCount > 0 ? .done : (noOutdoor ? .none : .todo)) { noOutdoor.toggle() }
                 listRow("Garage", garage == 1 ? .done : (garage == 2 ? .none : .todo)) { garage = (garage + 1) % 3 }
                 Text("Tap a row to mark it as not here.").font(.system(size: 10)).opacity(0.7)
+                // Rarely needed: the app finds most glass doors itself.
+                Button("Mark glass…") { session.startOutdoor(.glass) }
+                    .font(.system(size: 12)).buttonStyle(.plain).opacity(0.8)
             }
         }
         .foregroundStyle(.white)
@@ -419,14 +452,19 @@ struct ScanFlowView: View {
             } else {
                 if session.outdoorMode == .walk {
                     coachPill("Walk right round the edge, back to where you started")
+                } else if session.outdoorMode == .glass {
+                    coachPill(session.outdoorPoints.isEmpty ? "Aim the + at the floor at one end of the glass" : "Now the other end of the glass")
+                    Button("Mark this end") { session.addOutdoorCorner() }.buttonStyle(PrimaryButton())
                 } else {
                     coachPill("Aim the + at each corner on the floor, then tap Add corner (\(session.outdoorPoints.count))")
                     Button("Add corner") { session.addOutdoorCorner() }.buttonStyle(PrimaryButton())
                 }
                 HStack(spacing: 8) {
                     scanChip("xmark", "Cancel") { session.finishOutdoor(nil) }
-                    scanChip("checkmark", "Done") {
-                        if session.outdoorPoints.count >= 3 { namingOutdoor = true } else { session.finishOutdoor(nil) }
+                    if session.outdoorMode != .glass {
+                        scanChip("checkmark", "Done") {
+                            if session.outdoorPoints.count >= 3 { namingOutdoor = true } else { session.finishOutdoor(nil) }
+                        }
                     }
                 }
             }
@@ -434,7 +472,7 @@ struct ScanFlowView: View {
         .padding(.horizontal, 20)
         .overlay(alignment: .top) {
             // The aiming mark for tapping corners sits in the middle of the screen.
-            if session.outdoorMode == .corners, !namingOutdoor {
+            if session.outdoorMode == .corners || session.outdoorMode == .glass, !namingOutdoor {
                 Image(systemName: "plus").font(.system(size: 30, weight: .light)).foregroundStyle(.white)
                     .shadow(radius: 2)
                     .offset(y: -UIScreen.main.bounds.height * 0.42)
