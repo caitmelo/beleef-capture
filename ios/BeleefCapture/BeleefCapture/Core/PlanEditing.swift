@@ -24,7 +24,15 @@ extension Floor {
     public func area(of room: Room) -> Double { Geometry.area(polygon(of: room)) }
 
     /// Length × width of the room along its longest wall.
-    public func size(of room: Room) -> (length: Double, width: Double)? { Geometry.orientedExtents(polygon(of: room)) }
+    /// A size the user typed is shown exactly as typed for as long as the walls still agree with it.
+    public func size(of room: Room) -> (length: Double, width: Double)? {
+        guard let measured = Geometry.orientedExtents(polygon(of: room)) else { return nil }
+        if let t = room.typedSize, t.count == 2,
+           abs(t[0] - measured.length) < 0.06, abs(t[1] - measured.width) < 0.06 {
+            return (t[0], t[1])
+        }
+        return measured
+    }
 
     public var internalArea: Double { rooms.filter { !$0.kind.isExternal }.reduce(0) { $0 + area(of: $1) } }
     /// Outdoor living: alfresco, patio, deck, balcony. The garage is counted on its own.

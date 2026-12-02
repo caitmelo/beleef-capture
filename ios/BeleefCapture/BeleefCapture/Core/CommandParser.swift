@@ -320,6 +320,33 @@ extension Floor {
         return abs((newHi - newLo) - target) < 0.02
     }
 
+    /// Sets the two numbers printed in the middle of a room (length × width, the bigger one first as
+    /// drawn). The room's far sides slide to match and the label then reads exactly what was typed.
+    @discardableResult
+    public mutating func setRoomSize(_ roomID: UUID, length: Double?, width: Double?) -> Bool {
+        guard let room = rooms.first(where: { $0.id == roomID }) else { return false }
+        let poly = polygon(of: room)
+        guard poly.count >= 3, let measured = Geometry.orientedExtents(poly) else { return false }
+        let xs = poly.map(\.x), ys = poly.map(\.y)
+        let ex = xs.max()! - xs.min()!, ey = ys.max()! - ys.min()!
+        guard ex > 0.01, ey > 0.01, measured.length > 0.01, measured.width > 0.01 else { return false }
+        // Which way across the page the longer side runs.
+        let lengthIsHorizontal = ex >= ey
+        var ok = true
+        if let length {
+            let page = lengthIsHorizontal ? ex : ey
+            ok = setRoomExtent(roomID, horizontal: lengthIsHorizontal, to: length * page / measured.length) && ok
+        }
+        if let width {
+            let page = lengthIsHorizontal ? ey : ex
+            ok = setRoomExtent(roomID, horizontal: !lengthIsHorizontal, to: width * page / measured.width) && ok
+        }
+        if ok, let i = rooms.firstIndex(where: { $0.id == roomID }) {
+            rooms[i].typedSize = [length ?? measured.length, width ?? measured.width]
+        }
+        return ok
+    }
+
     /// Adds `count` of a catalogue item inside a room, in rows from its top-left inside corner.
     /// Returns how many were placed.
     @discardableResult

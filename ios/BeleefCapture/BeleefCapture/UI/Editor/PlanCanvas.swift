@@ -362,6 +362,12 @@ final class PlanCanvasView: UIView, UIGestureRecognizerDelegate {
         } else if let w = hitWallOrLength(p, floor), case let (a, b)? = floor.ends(of: w) {
             target = (.wall(w.id), (a + b) / 2)
         } else if let r = hitRoomLabel(p, floor) ?? floor.room(containing: p) {
+            // Tapping the size (the lower line of the label) opens it ready to type over.
+            model.sizeTapped = false
+            if let layout, let label = layout.roomLabels.first(where: { $0.roomID == r.id }), label.lines.count >= 2 {
+                let sp = viewport.screen(p)
+                model.sizeTapped = label.rect.insetBy(dx: -8, dy: -8).contains(sp) && sp.y >= label.rect.midY
+            }
             target = (.room(r.id), roomLabelPoint(r, floor))
         } else {
             target = nil

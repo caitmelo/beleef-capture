@@ -184,6 +184,9 @@ public struct Room: Codable, Hashable, Identifiable, Sendable {
     /// Set when the app had to fill in one of this room's walls because the scanner couldn't
     /// complete it. Optional so homes saved before this existed still load.
     public var approximate: Bool?
+    /// The size the user typed for this room (length, width), shown exactly as typed while the room
+    /// still measures that. Optional so homes saved before this existed still load.
+    public var typedSize: [Double]?
 
     /// The room's size is an estimate: the scanner couldn't complete it.
     public var isApproximate: Bool {

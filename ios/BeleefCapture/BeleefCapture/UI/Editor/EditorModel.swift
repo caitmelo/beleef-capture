@@ -68,6 +68,8 @@ final class EditorModel: ObservableObject {
     @Published var selection: PlanSelection?
     /// The room whose part of the scan video is being watched.
     @Published var watchingRoom: RoomVideoTarget?
+    /// True when the room's size (not its name) was the thing tapped: the size is ready to type over.
+    var sizeTapped = false
     @Published var tool: EditorTool = .select {
         didSet { if tool != .select { selection = nil } }
     }
@@ -641,7 +643,7 @@ final class EditorModel: ObservableObject {
     }
 
     /// Saves a room's name and size together, as one undo step.
-    func saveRoom(_ id: UUID, name: String, width: Double?, depth: Double?) {
+    func saveRoom(_ id: UUID, name: String, length: Double?, width: Double?) {
         guard let room = floor.rooms.first(where: { $0.id == id }) else { return }
         let before = project
         let n = name.trimmingCharacters(in: .whitespaces)
@@ -651,14 +653,13 @@ final class EditorModel: ObservableObject {
                 f.rooms[i].name = n
                 if let kind = PlanNames.kind(forName: n) { f.rooms[i].kind = kind }
             }
-            if let width { ok = f.setRoomExtent(id, horizontal: true, to: width) && ok }
-            if let depth { ok = f.setRoomExtent(id, horizontal: false, to: depth) && ok }
+            if length != nil || width != nil { ok = f.setRoomSize(id, length: length, width: width) }
             // A size the user typed is a measurement, not a guess.
-            if ok, width != nil || depth != nil { f.confirmRoom(id) }
+            if ok, length != nil || width != nil { f.confirmRoom(id) }
         }
         if !ok {
             undoDiscardTo(before)
-            show("Couldn't resize \(room.name). Tap one of its walls and type the length instead.")
+            show("Couldn't make \(room.name) that size. Try a size nearer to the one it has.")
             return
         }
         if project == before { undoDiscard() } else { show("Saved.") }

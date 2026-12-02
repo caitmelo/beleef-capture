@@ -220,6 +220,32 @@ private struct PanelField: View {
     }
 }
 
+/// A number box that can open ready to type over, with its text selected by the keyboard's first key.
+private struct SizeField: View {
+    var label: String
+    @Binding var text: String
+    var autofocus: Bool
+    @FocusState private var isFocused: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(label).font(.system(size: 11)).foregroundStyle(Theme.muted)
+            TextField("0.00", text: $text)
+                .font(.system(size: 16, weight: .semibold).monospacedDigit())
+                .keyboardType(.decimalPad)
+                .focused($isFocused)
+                .padding(.horizontal, 10)
+                .frame(height: 40)
+                .background(Color.white, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Color(white: 0.87)))
+        }
+        .onAppear {
+            guard autofocus else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { isFocused = true }
+        }
+    }
+}
+
 private struct SaveButton: View {
     var action: () -> Void
     var body: some View {
@@ -262,8 +288,10 @@ private struct RoomPanel: View {
                 }
                 HStack(alignment: .bottom, spacing: 8) {
                     PanelField(label: "Name", text: $name).frame(maxWidth: .infinity)
-                    PanelField(label: "Width m", text: $width, decimal: true).frame(width: 78)
-                    PanelField(label: "Depth m", text: $depth, decimal: true).frame(width: 78)
+                    // The same two numbers as in the middle of the room, in the same order.
+                    SizeField(label: "Size m", text: $width, autofocus: model.sizeTapped).frame(width: 78)
+                    Text("×").font(.system(size: 16, weight: .semibold)).foregroundStyle(Theme.muted).padding(.bottom, 10)
+                    SizeField(label: " ", text: $depth, autofocus: false).frame(width: 78)
                 }
                 if ProjectStore.hasVideo(model.project.id) {
                     // The part of the scan video filmed in this room.
@@ -280,9 +308,9 @@ private struct RoomPanel: View {
             }
             .onAppear {
                 name = room.name
-                if let e = model.roomExtent(id) {
-                    width = String(format: "%.2f", e.width)
-                    depth = String(format: "%.2f", e.depth)
+                if let s = model.floor.size(of: room) {
+                    width = String(format: "%.2f", s.length)
+                    depth = String(format: "%.2f", s.width)
                 }
                 widthWas = width
                 depthWas = depth
@@ -295,7 +323,7 @@ private struct RoomPanel: View {
         // Only a size you changed is applied, so an untouched one can't shift the walls by rounding.
         let w = width == widthWas ? nil : MetresField.parse(width)
         let d = depth == depthWas ? nil : MetresField.parse(depth)
-        model.saveRoom(id, name: name, width: w, depth: d)
+        model.saveRoom(id, name: name, length: w, width: d)
     }
 }
 
