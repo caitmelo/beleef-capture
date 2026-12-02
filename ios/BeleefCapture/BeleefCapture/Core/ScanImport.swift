@@ -588,7 +588,7 @@ public enum PlanBuilder {
         }
         // Balconies, decks and courtyards the user walked or tapped out: outdoor areas, squared to the house.
         let axis = dominantAngle(scan.surfaces.filter { $0.kind == .wall })
-        for area in scan.outdoor where story(forFloorY: area.floorY, in: scan, fallback: area.story) == story {
+        for area in scan.outdoor where PlanBuilder.story(forFloorY: area.floorY, in: scan, fallback: area.story) == story {
             floor.addOutdoorArea(OutlineSquaring.square(area.points, axis: axis), kind: RoomKind(rawValue: area.kind) ?? .balcony)
         }
         floor.renumberRooms()
