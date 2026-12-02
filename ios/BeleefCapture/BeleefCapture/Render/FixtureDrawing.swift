@@ -66,6 +66,13 @@ enum FixtureDrawing {
         case "fireplace.fill":
             ctx.fill(CGRect(x: r.minX, y: r.minY, width: w, height: h * 0.45))
             ctx.stroke(r)
+        case "skylight":
+            // A window in the roof: a dashed outline with its name.
+            ctx.saveGState()
+            ctx.setLineDash(phase: 0, lengths: [4, 3])
+            ctx.stroke(r)
+            ctx.restoreGState()
+            text("SKYLIGHT", in: CGRect(x: r.minX, y: r.midY - min(w, h) * 0.25, width: w, height: min(w, h) * 0.5), ctx: ctx, color: color)
         case "stairs.down":
             // The top of a flight, on the upper level: treads, an arrow down the flight and "DN".
             ctx.stroke(r)

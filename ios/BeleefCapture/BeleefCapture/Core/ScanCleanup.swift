@@ -464,3 +464,130 @@ extension Floor {
         return out
     }
 }
+
+extension Wall {
+    /// A balustrade or half-height wall rather than a full wall: under 1.4 m as scanned.
+    public var isLow: Bool { !isDivider && height < 1.4 }
+}
+
+extension Floor {
+    /// The share (0 to 1) of a ring's edge that runs along low walls.
+    public func lowWallShare(ofRing ring: [UUID]) -> Double {
+        guard ring.count >= 3 else { return 0 }
+        var low = 0.0, total = 0.0
+        for i in ring.indices {
+            let a = ring[i], b = ring[(i + 1) % ring.count]
+            guard let pa = point(a), let pb = point(b) else { continue }
+            let length = pa.distance(to: pb)
+            total += length
+            if let wall = walls.first(where: { ($0.start == a && $0.end == b) || ($0.start == b && $0.end == a) }), wall.isLow {
+                low += length
+            }
+        }
+        return total > 0 ? low / total : 0
+    }
+
+    /// A wall that carries a door or window but stops short inside a room is the wall the scanner
+    /// lost part of (often a glass sliding door to a balcony). It is run straight on to the wall in
+    /// front of it, up to 3 m, so the room stops at the door. Returns how many ends were run on.
+    @discardableResult
+    public mutating func closeDoorWalls() -> Int {
+        var done = 0
+        for _ in 0..<20 {
+            let open = Set(openEnds.map(\.vertexID))
+            var moved = false
+            for end in looseEnds where !open.contains(end.vertexID) {
+                guard let wall = walls.first(where: { $0.start == end.vertexID || $0.end == end.vertexID }),
+                      openings.contains(where: { $0.wallID == wall.id && $0.kind != .opening }) else { continue }
+                if extendEnd(end.vertexID, maxGap: Reach.join) {
+                    moved = true
+                    done += 1
+                    break
+                }
+            }
+            if !moved { break }
+            adoptNewRooms()
+        }
+        return done
+    }
+
+    /// Rooms the app has not been able to name that are mostly edged by low walls are balconies.
+    public mutating func markBalconies() {
+        for i in rooms.indices where rooms[i].kind == .other && !rooms[i].isSection {
+            guard rooms[i].name.isEmpty || PlanNames.isAutomatic(rooms[i].name) else { continue }
+            if lowWallShare(ofRing: rooms[i].vertexIDs) >= 0.35 {
+                rooms[i].kind = .balcony
+                rooms[i].name = ""
+                rooms[i].showSize = true
+            }
+        }
+    }
+
+    /// "Part of this is outside": cuts a room along a line with a real wall (a door can then be put
+    /// on it) and makes the smaller part an outdoor area, out of the internal size. Returns the
+    /// outdoor room's id.
+    @discardableResult
+    public mutating func splitOffOutdoor(_ roomID: UUID, from p: Point2, to q: Point2, kind: RoomKind = .balcony) -> UUID? {
+        guard let made = splitRoom(roomID, from: p, to: q) else { return nil }
+        if let i = walls.firstIndex(where: { $0.id == made.divider }) {
+            walls[i].isDivider = false
+            walls[i].isAssumed = false
+            walls[i].thickness = walls.filter { !$0.isDivider && $0.id != made.divider }.map(\.thickness).max() ?? 0.11
+        }
+        let parts = rooms.filter { made.rooms.contains($0.id) }
+        guard parts.count == 2, let outer = parts.min(by: { area(of: $0) < area(of: $1) }),
+              let i = rooms.firstIndex(where: { $0.id == outer.id }) else { return nil }
+        rooms[i].kind = kind
+        rooms[i].name = ""
+        rooms[i].showSize = true
+        // Furniture the scan left on that side stays; the inner room keeps its own name.
+        renumberRooms()
+        refreshApproximate()
+        return outer.id
+    }
+
+    /// Marks a room as a void (open to the level below) or back again. A void is drawn with a dashed
+    /// edge and a cross, prints "VOID" and is left out of the internal size.
+    public mutating func setVoid(_ roomID: UUID, _ on: Bool) {
+        guard let i = rooms.firstIndex(where: { $0.id == roomID }) else { return }
+        rooms[i].voidSpace = on ? true : nil
+        if on {
+            rooms[i].name = "Void"
+            rooms[i].kind = .other
+            rooms[i].showSize = false
+        } else if rooms[i].name == "Void" {
+            rooms[i].name = ""
+            renumberRooms()
+        }
+    }
+}
+
+extension Project {
+    /// Where an upper level is open to the one below: a room or pocket on the upper level that sits
+    /// over the stairs' own footprint and has no floor fittings in it. Each is marked as a void.
+    /// Conservative: only a space on the upper level whose middle is over a flight drawn on the
+    /// level below, and which is not itself the stairs. Returns how many were marked.
+    @discardableResult
+    public mutating func markVoidsOverStairs() -> Int {
+        var marked = 0
+        let order = floors.indices.sorted { floors[$0].level < floors[$1].level }
+        for (n, upper) in order.enumerated() where n > 0 {
+            let lower = order[n - 1]
+            let flights = floors[lower].icons.filter { $0.symbol == "stairs" }
+            for room in floors[upper].rooms where !room.isSection && room.voidSpace != true && room.kind == .other {
+                let poly = floors[upper].polygon(of: room)
+                guard poly.count >= 3, Geometry.area(poly) < 14 else { continue }
+                let c = Geometry.centroid(poly)
+                // Over a flight below, but with no flight of its own on this level (that would be the stairwell).
+                let over = flights.contains { $0.position.distance(to: c) < max(1.2, $0.depth / 2) }
+                let ownFlight = floors[upper].icons.contains { ($0.symbol == "stairs.down" || $0.symbol == "stairs") && Geometry.contains(poly, $0.position) }
+                let fitted = floors[upper].icons.contains { Geometry.contains(poly, $0.position) }
+                if over, !ownFlight, !fitted {
+                    floors[upper].setVoid(room.id, true)
+                    marked += 1
+                }
+            }
+        }
+        return marked
+    }
+}

@@ -381,8 +381,24 @@ public enum PlanBuilder {
 
     static func buildFloor(scan: ScanData, story: Int, options: Options) -> Floor {
         var floor = Floor(name: Floor.defaultName(level: story), level: story)
-        let walls = scan.surfaces.filter { $0.kind == .wall && $0.story == story && $0.width >= 0.15 }
+        var walls = scan.surfaces.filter { $0.kind == .wall && $0.story == story && $0.width >= 0.15 }
         let height = walls.map(\.height).max() ?? 2.7
+        let sortedHeights = walls.map(\.height).sorted()
+        let usualHeight = sortedHeights.isEmpty ? 2.7 : sortedHeights[sortedHeights.count / 2]
+
+        // 0. A door or window always sits in a wall. Glass sliding doors and full-height windows often
+        // come back from the scanner with no wall under them, which lets the room spill out through
+        // them onto the balcony. Put the missing piece of wall back, so the room stops at the glass.
+        for s in scan.surfaces where s.kind != .wall && s.story == story && s.width >= 0.4 {
+            let held = walls.contains { w in
+                guard abs(w.axis.cross(s.axis)) < 0.26 else { return false }
+                let d = s.center - w.center
+                return abs(d.cross(w.axis)) < 0.4 && abs(d.dot(w.axis)) <= w.width / 2 + 0.2
+            }
+            if held { continue }
+            walls.append(ScanSurface(kind: .wall, center: s.center, axis: s.axis, width: s.width + 0.1,
+                                     height: usualHeight, centerY: (s.centerY - s.height / 2) + usualHeight / 2, story: story))
+        }
 
         // 1. Join wall ends that meet at a corner. Each corner is the average of its ends.
         var ends: [Point2] = []
@@ -444,6 +460,18 @@ public enum PlanBuilder {
         }
         floor.vertices = corners
         floor.pruneVertices()
+        // Each wall keeps the height the scanner measured, so a balustrade (a low wall) can be told
+        // from a full wall later.
+        for i in floor.walls.indices {
+            guard case let (a, b)? = floor.ends(of: floor.walls[i]) else { continue }
+            let mid = (a + b) / 2, dir = (b - a).normalized
+            var best: (Double, Double)?
+            for s in walls where abs(s.axis.cross(dir)) < 0.26 {
+                let d = Geometry.distance(from: mid, toSegment: s.a, s.b)
+                if d < 0.3, best == nil || d < best!.0 { best = (d, s.height) }
+            }
+            if let best { floor.walls[i].height = best.1 }
+        }
         // A bridged gap is an open doorway: a wall that is all opening.
         for id in bridgeWalls {
             guard let w = floor.wall(id) else { continue }
@@ -486,6 +514,10 @@ public enum PlanBuilder {
                 }
                 if flight || tall { kind = .stairs }
             }
+            // Mostly bounded by low walls (a balustrade): it is a balcony, outside, whatever the scanner called it.
+            if floor.lowWallShare(ofRing: ring) >= 0.35, kind == .other || kind == .living || kind == .wir || kind == .bedroom {
+                if !inside.contains("bed") && !inside.contains("toilet") && !inside.contains("bathtub") { kind = .balcony }
+            }
             // A shallow pocket off a room is a cupboard, not an unexplained gap in the plan.
             if kind == .other, let e = Geometry.orientedExtents(poly), e.width < 1.0, e.length <= 2.6, Geometry.area(poly) < 2.6 {
                 kind = .storage
@@ -504,8 +536,18 @@ public enum PlanBuilder {
         }
         floor.renumberRooms()
 
-        // 7. Fixtures and furniture.
-        for o in objects {
+        // 7. Fixtures and furniture. The scanner sometimes reports one cupboard twice: where two storage
+        // objects overlap by more than half of the smaller one, only the bigger is kept.
+        var dropped = Set<Int>()
+        for i in objects.indices where objects[i].category == "storage" {
+            for j in objects.indices where j > i && objects[j].category == "storage" && !dropped.contains(i) && !dropped.contains(j) {
+                let a = objects[i], b = objects[j]
+                let share = PlanBuilder.overlapShare(a, b)
+                if share > 0.5 { dropped.insert(a.width * a.depth >= b.width * b.depth ? j : i) }
+            }
+        }
+        for (index, o) in objects.enumerated() {
+            if dropped.contains(index) { continue }
             guard var symbol = FixtureSymbols.symbol(forScanCategory: o.category) else { continue }
             if symbol == "stairs", o.tag == "down" { symbol = "stairs.down" }
             // Storage the scanner saw is built-in joinery: a robe in a bedroom, a cupboard elsewhere.
@@ -728,6 +770,24 @@ public enum PlanBuilder {
         segs = segs.filter { seen.insert(min($0.0, $0.1) * 1_000_003 + max($0.0, $0.1)).inserted }
     }
 
+    /// How much of the smaller of two objects' footprints the other covers (0 to 1), by sampling.
+    static func overlapShare(_ a: ScanObject, _ b: ScanObject) -> Double {
+        let small = a.width * a.depth <= b.width * b.depth ? a : b
+        let big = a.width * a.depth <= b.width * b.depth ? b : a
+        let sx = Point2(cos(small.rotation), sin(small.rotation)), sy = Point2(-sin(small.rotation), cos(small.rotation))
+        let bx = Point2(cos(big.rotation), sin(big.rotation)), by = Point2(-sin(big.rotation), cos(big.rotation))
+        var inside = 0
+        let n = 6
+        for i in 0..<n {
+            for j in 0..<n {
+                let u = (Double(i) + 0.5) / Double(n) - 0.5, v = (Double(j) + 0.5) / Double(n) - 0.5
+                let p = small.center + sx * (u * small.width) + sy * (v * small.depth) - big.center
+                if abs(p.dot(bx)) <= big.width / 2, abs(p.dot(by)) <= big.depth / 2 { inside += 1 }
+            }
+        }
+        return Double(inside) / Double(n * n)
+    }
+
     /// Whether an object sits in or against a room: its middle or any corner inside, or the room's middle on it.
     static func touches(_ o: ScanObject, _ poly: [Point2]) -> Bool {
         if Geometry.contains(poly, o.center) { return true }
@@ -833,6 +893,7 @@ public enum FixtureSymbols {
         Item(symbol: "washer.fill", title: "Washer", width: 0.6, depth: 0.6),
         Item(symbol: "dryer.fill", title: "Dryer", width: 0.6, depth: 0.6),
         Item(symbol: "fireplace.fill", title: "Fireplace", width: 1.2, depth: 0.5),
+        Item(symbol: "skylight", title: "Skylight", width: 0.8, depth: 1.2),
         Item(symbol: "stairs", title: "Stairs", width: 1.0, depth: 3.0),
         Item(symbol: "stairs.down", title: "Stairs down", width: 1.0, depth: 3.0),
         Item(symbol: "bed.double.fill", title: "Bed", width: 1.53, depth: 2.03),
@@ -857,7 +918,7 @@ public enum FixtureSymbols {
     /// Built-in fittings. Everything else in the library is furniture.
     public static let fixtures: Set<String> = [
         "toilet.fill", "bathtub.fill", "shower.fill", "sink.fill", "stove.fill", "oven.fill", "refrigerator.fill",
-        "dishwasher.fill", "washer.fill", "dryer.fill", "fireplace.fill", "stairs", "stairs.down", "air.conditioner.horizontal.fill",
+        "dishwasher.fill", "washer.fill", "dryer.fill", "fireplace.fill", "stairs", "stairs.down", "skylight", "air.conditioner.horizontal.fill",
         "fan.ceiling.fill", "cabinet.fill", "robe.builtin", "pantry.builtin", "store.builtin", "joinery.builtin",
     ]
 

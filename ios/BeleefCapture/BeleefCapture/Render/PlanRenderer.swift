@@ -146,6 +146,24 @@ enum PlanRenderer {
                     ctx.strokePath()
                     ctx.restoreGState()
                 }
+            } else if room.isVoid {
+                // Open to the level below: white, a dashed edge and a cross, as plans draw a void.
+                ctx.saveGState()
+                ctx.addPath(path)
+                ctx.setFillColor(UIColor.white.cgColor)
+                ctx.fillPath()
+                ctx.setStrokeColor(style.thinLine.cgColor)
+                ctx.setLineWidth(max(0.6, vp.scale * 0.012))
+                ctx.setLineDash(phase: 0, lengths: [5, 4])
+                ctx.addPath(path)
+                ctx.strokePath()
+                let box = path.boundingBoxOfPath
+                ctx.addPath(path)
+                ctx.clip()
+                ctx.move(to: CGPoint(x: box.minX, y: box.minY)); ctx.addLine(to: CGPoint(x: box.maxX, y: box.maxY))
+                ctx.move(to: CGPoint(x: box.maxX, y: box.minY)); ctx.addLine(to: CGPoint(x: box.minX, y: box.maxY))
+                ctx.strokePath()
+                ctx.restoreGState()
             } else if room.isOutdoorArea {
                 // A balcony or deck walked out with the camera: outdoor tint and a fine edge line.
                 ctx.addPath(path)

@@ -37,7 +37,7 @@ extension Floor {
     /// A hand-drawn section counts only when it is a real indoor room kind: a void or an unnamed
     /// section never adds to the internal size.
     public var internalArea: Double {
-        rooms.filter { !$0.kind.isExternal && !($0.isSection && $0.kind == .other) }.reduce(0) { $0 + area(of: $1) }
+        rooms.filter { !$0.kind.isExternal && !($0.isSection && $0.kind == .other) && !$0.isVoid }.reduce(0) { $0 + area(of: $1) }
     }
     /// Outdoor living: alfresco, patio, deck, balcony. The garage is counted on its own.
     public var externalArea: Double { rooms.filter { $0.kind.isExternal && $0.kind != .garage }.reduce(0) { $0 + area(of: $1) } }
@@ -1000,8 +1000,10 @@ extension Floor {
             autoClose(maxGap: Reach.lastResort, longRuns: true, log: &log)
         }
         adoptNewRooms()
+        closeDoorWalls()
         splitOversizedRooms()
         removeStubs()
+        markBalconies()
         nameRoomsFromContents()
         renumberRooms()   // every room leaves with a label as well as a size
         refreshApproximate()

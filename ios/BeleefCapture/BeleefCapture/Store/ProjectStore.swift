@@ -512,6 +512,7 @@ final class ProjectStore: ObservableObject {
         project.scanDiagnostic = record
         // A part of the scan that couldn't be placed waits to be lined up by hand.
         project.loosePieces = built.loosePieces.isEmpty ? nil : built.loosePieces
+        project.markVoidsOverStairs()
         project.createdAt = Date()
         try? scanJSON.write(to: Self.scanURL(project.id), options: .atomic)
         if let usdz { try? usdz.write(to: Self.modelURL(project.id), options: .atomic) }

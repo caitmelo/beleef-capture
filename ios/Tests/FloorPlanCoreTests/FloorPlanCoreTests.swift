@@ -1761,4 +1761,63 @@ final class CommandParserTests: XCTestCase {
         XCTAssertTrue(StairsDetector.onStairs(samples, at: 13))
         XCTAssertFalse(StairsDetector.onStairs(samples, at: 23))
     }
+
+    func testRoomStopsAtAGlassDoorAndTheBalconyIsOutside() {
+        var scan = ScanData()
+        // A 4 × 4 bedroom whose right-hand wall the scanner lost: only the 2.4 m glass slider on it came back.
+        scan.surfaces = [
+            surface(Point2(0, 0), Point2(4, 0)), surface(Point2(0, 4), Point2(4, 4)), surface(Point2(0, 4), Point2(0, 0)),
+            // A balcony beyond, 1.5 m deep, edged by a 1.0 m balustrade.
+            surface(Point2(4, 0), Point2(5.5, 0), height: 1.0), surface(Point2(5.5, 0), Point2(5.5, 4), height: 1.0),
+            surface(Point2(5.5, 4), Point2(4, 4), height: 1.0),
+        ]
+        scan.surfaces.append(ScanSurface(kind: .door, center: Point2(4, 2), axis: Point2(0, 1), width: 2.4, height: 2.1, centerY: 1.05, story: 0))
+        scan.objects = [ScanObject(category: "bed", center: Point2(1.5, 2), rotation: 0, width: 1.5, depth: 2, story: 0)]
+        var floor = PlanBuilder.build(scan).floors[0]
+        floor.completePlan()
+        XCTAssertEqual(floor.rooms.count, 2)
+        let bed = floor.rooms.first { $0.kind == .bedroom }
+        let balcony = floor.rooms.first { $0.kind == .balcony }
+        XCTAssertNotNil(bed)
+        XCTAssertNotNil(balcony)
+        if let bed { XCTAssertEqual(floor.area(of: bed), 16, accuracy: 0.3) }
+        if let balcony { XCTAssertEqual(floor.area(of: balcony), 6, accuracy: 0.3) }
+        XCTAssertEqual(floor.internalArea, 16, accuracy: 0.3)
+        XCTAssertTrue(floor.walls.contains { $0.isLow })
+    }
+
+    func testOverlappingCupboardsAreOne() {
+        var scan = ScanData()
+        scan.surfaces = [
+            surface(Point2(0, 0), Point2(4, 0)), surface(Point2(4, 0), Point2(4, 3)),
+            surface(Point2(4, 3), Point2(0, 3)), surface(Point2(0, 3), Point2(0, 0)),
+        ]
+        scan.objects = [
+            ScanObject(category: "storage", center: Point2(0.4, 0.5), rotation: 0, width: 0.6, depth: 0.9, story: 0),
+            ScanObject(category: "storage", center: Point2(0.45, 0.55), rotation: 0, width: 0.5, depth: 0.8, story: 0),
+            ScanObject(category: "storage", center: Point2(3.5, 2.5), rotation: 0, width: 0.6, depth: 0.6, story: 0),
+        ]
+        let floor = PlanBuilder.build(scan).floors[0]
+        XCTAssertEqual(floor.icons.filter { FixtureSymbols.isBuiltIn($0.symbol) }.count, 2)
+    }
+
+    func testPartOfARoomCanBeMadeOutside() {
+        var f = Floor(name: "First")
+        _ = f.addWall(from: Point2(0, 0), to: Point2(6, 0), snap: 0.01)
+        _ = f.addWall(from: Point2(6, 0), to: Point2(6, 4), snap: 0.01)
+        _ = f.addWall(from: Point2(6, 4), to: Point2(0, 4), snap: 0.01)
+        _ = f.addWall(from: Point2(0, 4), to: Point2(0, 0), snap: 0.01)
+        guard let room = f.addRoom(at: Point2(2, 2), kind: .bedroom) else { return XCTFail("no room") }
+        let outside = f.splitOffOutdoor(room, from: Point2(4.5, 0), to: Point2(4.5, 4))
+        XCTAssertNotNil(outside)
+        XCTAssertEqual(f.rooms.count, 2)
+        XCTAssertEqual(f.rooms.first { $0.id == outside }?.kind, .balcony)
+        XCTAssertEqual(f.internalArea, 18, accuracy: 0.05)
+        XCTAssertFalse(f.walls.contains { $0.isDivider })
+        // A void is left out of the internal size too.
+        if let inner = f.rooms.first(where: { $0.id != outside }) {
+            f.setVoid(inner.id, true)
+            XCTAssertEqual(f.internalArea, 0, accuracy: 0.05)
+        }
+    }
 }

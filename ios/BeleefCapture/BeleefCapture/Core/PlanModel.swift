@@ -221,6 +221,9 @@ public struct Room: Codable, Hashable, Identifiable, Sendable {
     /// its own, drawn in the outdoor style with its size. Optional so older homes still load.
     public var outdoorArea: Bool?
     public var isOutdoorArea: Bool { isSection && outdoorArea == true }
+    /// Open to the level below (a void over the stairs or a double-height room). Not counted as floor area.
+    public var voidSpace: Bool?
+    public var isVoid: Bool { voidSpace == true || (isSection && kind == .other && name.trimmingCharacters(in: .whitespaces).lowercased() == "void") }
 
     public var isSection: Bool {
         get { section ?? false }
