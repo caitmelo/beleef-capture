@@ -28,6 +28,20 @@ build:
           export EXPO_ASC_KEY_ID="${EXPO_ASC_KEY_ID:-9AF4R5V8P5}"
           export EXPO_ASC_ISSUER_ID="${EXPO_ASC_ISSUER_ID:-fe87372c-4137-4e75-be3b-20b722c465a6}"
           export APPLE_TEAM_ID="${EXPO_APPLE_TEAM_ID:?Set EXPO_APPLE_TEAM_ID to the 10-character Team ID}"
+          if [ -z "${DIST_P12_BASE64:-}" ] || [ -z "${DIST_P12_PASSWORD:-}" ] || [ -z "${PROFILE_BASE64:-}" ]; then
+            echo "Refusing to create a distribution certificate."
+            echo "Set EAS secrets DIST_P12_BASE64, DIST_P12_PASSWORD, and PROFILE_BASE64 from the existing 30 Oct 2026 cert."
+            exit 1
+          fi
+          mkdir -p "$HOME/signing"
+          printf '%s' "$DIST_P12_BASE64" | base64 -d > "$HOME/signing/dist.p12"
+          printf '%s' "$PROFILE_BASE64" | base64 -d > "$HOME/signing/capture.mobileprovision"
+          chmod 600 "$HOME/signing/dist.p12"
+          export DIST_P12="$HOME/signing/dist.p12"
+          export PROFILE="$HOME/signing/capture.mobileprovision"
+          set-env DIST_P12 "$HOME/signing/dist.p12"
+          set-env PROFILE "$HOME/signing/capture.mobileprovision"
+          set-env DIST_P12_PASSWORD "$DIST_P12_PASSWORD"
           bundle exec fastlane ios store
     - eas/upload_artifact:
         name: Upload the App Store ipa
