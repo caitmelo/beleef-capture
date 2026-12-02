@@ -9,6 +9,7 @@ struct AIKeySection: View {
             LabeledContent("Fill reports in from the video", value: store.analysisOn ? "On" : "Not available")
             Toggle("Live damage cues while filming", isOn: $store.liveCues)
                 .disabled(!store.hasAIKey)
+            NeedsInternetNote(queued: "A report filmed offline is filled in when you're back online. Live cues only work with a connection.")
         } header: {
             Text("AI analysis")
         } footer: {

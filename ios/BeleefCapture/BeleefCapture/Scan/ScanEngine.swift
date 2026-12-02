@@ -105,6 +105,9 @@ struct ScanMap: Equatable {
     var facing: Double = 0
 }
 
+/// Writes the mid-scan safety copy, one at a time, away from the camera.
+private let scanCheckpointQueue = DispatchQueue(label: "scan.checkpoint", qos: .utility)
+
 /// One continuous RoomPlan capture for the whole home, stairs and upper levels included.
 ///
 /// A single ARSession is shared by RoomPlan and an ARView that draws the LiDAR mesh as a fine
@@ -130,6 +133,8 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate {
     private var running = false
     private var cancelled = false
     private var lastGapCheck: CFTimeInterval = 0
+    /// When what has been scanned so far was last written to disk, in case the app is closed mid-scan.
+    private var lastCheckpoint: CFTimeInterval = 0
     private var lastMapAt: CFTimeInterval = 0
     private var lastPhoneAt: CFTimeInterval = 0
     /// Walls from stretches of the walk that have already ended (after a pause or "Keep scanning").
@@ -218,6 +223,9 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate {
         interrupted = false
         completing = false
         meshAttempts = 0
+        // A fresh scan starts its own safety copy.
+        if rooms.isEmpty { Self.clearCheckpoint() }
+        lastCheckpoint = CACurrentMediaTime()
         UIApplication.shared.isIdleTimerDisabled = true
         UIDevice.current.isBatteryMonitoringEnabled = true
         let world = ARWorldTrackingConfiguration()
@@ -375,6 +383,11 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate {
                 self.session.map.walls = all
                 self.session.map.loose = Self.loosePoints(in: all)
             }
+            // Every 20 seconds what has been scanned so far goes to disk, so closing the app loses very little.
+            if self.running, now - self.lastCheckpoint >= 20 {
+                self.lastCheckpoint = now
+                Self.saveCheckpoint(self.rooms + [room])
+            }
             if let frame {
                 self.noteHeading(frame)
                 self.trackSpeed(frame)
@@ -401,6 +414,8 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate {
                     self.rooms.append(room)
                     // Kept on the map when scanning carries on.
                     self.earlierSegments.append(contentsOf: segs)
+                    // Every stretch so far, not only the last one, is safe on disk (also when the app goes to the background).
+                    if !self.cancelled { Self.saveCheckpoint(self.rooms) }
                 }
             }
             if self.completing {
@@ -669,6 +684,24 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("partial-scan.recovered")
     }
 
+    nonisolated private static var checkpointURL: URL {
+        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("scan-checkpoint.json")
+    }
+
+    /// Writes every stretch scanned so far, off the main thread. The newest write wins.
+    nonisolated static func saveCheckpoint(_ rooms: [CapturedRoom]) {
+        guard !rooms.isEmpty else { return }
+        scanCheckpointQueue.async {
+            guard let data = try? JSONEncoder().encode(rooms) else { return }
+            try? data.write(to: checkpointURL, options: .atomic)
+            try? FileManager.default.removeItem(at: usedMark)
+        }
+    }
+
+    nonisolated static func clearCheckpoint() {
+        scanCheckpointQueue.async { try? FileManager.default.removeItem(at: checkpointURL) }
+    }
+
     nonisolated static func savePartial(_ data: CapturedRoomData) {
         guard let archived = try? NSKeyedArchiver.archivedData(withRootObject: data, requiringSecureCoding: true) else { return }
         try? archived.write(to: partialURL, options: .atomic)
@@ -695,11 +728,13 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate {
         try? Data().write(to: usedMark)
         try? FileManager.default.removeItem(at: pendingJSON)
         try? FileManager.default.removeItem(at: pendingUSDZ)
+        clearCheckpoint()
     }
 
     nonisolated static var hasUnsavedPartial: Bool {
         let fm = FileManager.default
-        return (fm.fileExists(atPath: partialURL.path) || fm.fileExists(atPath: pendingJSON.path))
+        return (fm.fileExists(atPath: partialURL.path) || fm.fileExists(atPath: pendingJSON.path)
+                || fm.fileExists(atPath: checkpointURL.path))
             && !fm.fileExists(atPath: usedMark.path)
     }
 
@@ -708,6 +743,17 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate {
         // The whole finished scan, if the app closed after scanning but before the home was saved.
         if let json = try? Data(contentsOf: pendingJSON) {
             let usdz = try? Data(contentsOf: pendingUSDZ)
+            markPartialUsed()
+            return (json, usdz)
+        }
+        // Everything scanned up to the last 20-second safety copy, if the app closed in the middle of a scan.
+        if let saved = try? Data(contentsOf: checkpointURL),
+           let rooms = try? JSONDecoder().decode([CapturedRoom].self, from: saved), !rooms.isEmpty,
+           let structure = try? await StructureBuilder(options: [.beautifyObjects]).capturedStructure(from: rooms),
+           let json = try? ScanSession.wrap(structure: structure, heading: nil) {
+            let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).usdz")
+            try? structure.export(to: tmp)
+            let usdz = try? Data(contentsOf: tmp)
             markPartialUsed()
             return (json, usdz)
         }

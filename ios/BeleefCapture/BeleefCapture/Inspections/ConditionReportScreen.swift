@@ -17,10 +17,41 @@ final class ReportModel: ObservableObject {
     @Published var thinking = false
     @Published var undo: ConditionReport?
     var toastTask: Task<Void, Never>?
+    /// When the report was last written to this phone.
+    @Published var savedAt: Date?
+    /// The video is being read right now.
+    @Published var analysing = false
+    /// A quiet line after the video was read later, e.g. "Filled in from the video".
+    @Published var analysedNote: String?
 
     init(report: ConditionReport, store: InspectionStore) {
         self.report = report
         self.store = store
+        store.openReports.insert(report.id)
+    }
+
+    /// Reads the video now, for a report that is still waiting. Rows already filled in are kept.
+    func analyseNow() {
+        guard !analysing, report.analysisPending != nil, !report.isLocked else { return }
+        guard let pending = PendingAnalysis.load(id) else {
+            report.analysisPending = nil
+            return
+        }
+        analysing = true
+        analysedNote = nil
+        saveNow()
+        let before = report
+        let server = store.analysisServer
+        Task { @MainActor in
+            let (filled, _) = await InspectionAnalysis.run(report: before, frames: pending.frames, server: server,
+                                                           positions: pending.positions, homeID: pending.homeID,
+                                                           track: InspectionStore.track(before.id), keepFilled: true)
+            // Anything typed while the video was being read stays: only rows still empty take the new answers.
+            self.report = ConditionReport.merging(filled, onto: self.report, since: before)
+            self.analysing = false
+            if self.report.analysisPending == nil { self.analysedNote = "Filled in from the video" }
+            self.saveNow()
+        }
     }
 
     var id: UUID { report.id }
@@ -32,12 +63,14 @@ final class ReportModel: ObservableObject {
             try? await Task.sleep(nanoseconds: 400_000_000)
             guard !Task.isCancelled, let self else { return }
             self.store.save(self.report)
+            self.savedAt = Date()
         }
     }
 
     func saveNow() {
         saveTask?.cancel()
         store.save(report)
+        savedAt = Date()
     }
 
     static var today: String {
@@ -81,6 +114,24 @@ private struct ConditionReportContent: View {
     @State private var changesOnly = false
     /// The phone has been handed to the tenant to read and sign.
     @State private var withTenant = false
+    /// The tenant's own app: only filling in, signing and sharing.
+    @AppStorage(TenantMode.key) private var tenantMode = false
+    @State private var shareAfterSign = false
+    @Environment(\.scenePhase) private var scenePhase
+    @ObservedObject private var net = Connectivity.shared
+
+    private var tenantSlot: SignatureSlot? { SignatureSlot.slots(for: model.phase).last }
+    private var tenantHasSigned: Bool { tenantSlot.map { model.report[keyPath: $0.path].isSigned } ?? false }
+
+    /// The tenant's one button: sign if they haven't, then share the PDF.
+    private func signAndShare() {
+        if tenantHasSigned {
+            export()
+        } else if let slot = tenantSlot {
+            shareAfterSign = true
+            signing = slot
+        }
+    }
     var openCopy: (UUID) -> Void
 
     init(report: ConditionReport, store: InspectionStore, openCopy: @escaping (UUID) -> Void) {
@@ -113,9 +164,10 @@ private struct ConditionReportContent: View {
             } else {
                 ReportWalkthrough(model: model)
             }
-            if !locked { ReportTypeBar(model: model) }
+            if !locked, !tenantMode { ReportTypeBar(model: model) }
         }
         .background(Theme.paper.ignoresSafeArea())
+        .connectionTag()
         .toolbar(.hidden, for: .navigationBar)
         .toolbar(.hidden, for: .tabBar)
         .onAppear {
@@ -126,7 +178,24 @@ private struct ConditionReportContent: View {
                 UserDefaults.standard.removeObject(forKey: key)
             }
         }
-        .onDisappear { model.saveNow() }
+        .onAppear {
+            model.store.openReports.insert(model.id)
+            // A report that was waiting for a connection reads its video as soon as there is one.
+            if net.state != .offline, model.report.analysisPending == PendingAnalysis.offlineReason { model.analyseNow() }
+        }
+        .onDisappear {
+            model.saveNow()
+            model.store.openReports.remove(model.id)
+        }
+        // Leaving the app saves at once, whatever the timer was doing.
+        .onChange(of: scenePhase) { _, phase in if phase != .active { model.saveNow() } }
+        .onChange(of: net.cameBack) { _, _ in model.analyseNow() }
+        // The tenant's "Sign and share": the PDF is offered once the signature sheet has gone.
+        .onChange(of: signing) { _, slot in
+            guard slot == nil, shareAfterSign else { return }
+            shareAfterSign = false
+            if tenantHasSigned { DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { export() } }
+        }
         .sheet(item: $shareFile) { file in ShareSheet(items: [file.url]) }
         .fullScreenCover(isPresented: $withTenant) {
             TenantSignOffView(model: model) { withTenant = false }
@@ -332,10 +401,15 @@ private struct ConditionReportContent: View {
                     ReportQuestionsView(model: model).disabled(locked)
                     ReportDetailsView(model: model).disabled(locked)
                     signatures.disabled(locked)
-                    ReportFinishCard(model: model, makeCopy: makeCopy)
+                    if !tenantMode { ReportFinishCard(model: model, makeCopy: makeCopy) }
                 }
-                Button("Export report (PDF)") { export() }.buttonStyle(PrimaryButton()).padding(.top, 6)
-                Button("Landlord summary (PDF)") { exportSummary() }.buttonStyle(SecondaryButton())
+                if tenantMode {
+                    Button(tenantHasSigned ? "Share the signed report" : "Sign and share") { signAndShare() }
+                        .buttonStyle(PrimaryButton()).padding(.top, 6)
+                } else {
+                    Button("Export report (PDF)") { export() }.buttonStyle(PrimaryButton()).padding(.top, 6)
+                    Button("Landlord summary (PDF)") { exportSummary() }.buttonStyle(SecondaryButton())
+                }
             }
             .padding(14)
             .padding(.bottom, 30)
@@ -355,18 +429,21 @@ private struct ConditionReportContent: View {
                 Text(model.report.kind.reportTitle).font(.footnote).foregroundStyle(Theme.muted)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            Menu {
-                Toggle("Show tenant's answers", isOn: $showTenant)
-                Button("Landlord summary (PDF)", systemImage: "doc.text") { exportSummary() }
-                if !locked {
-                    Button("Hand to tenant to sign", systemImage: "signature") { model.saveNow(); withTenant = true }
+            SavedTick(savedAt: model.savedAt)
+            if !tenantMode {
+                Menu {
+                    Toggle("Show tenant's answers", isOn: $showTenant)
+                    Button("Landlord summary (PDF)", systemImage: "doc.text") { exportSummary() }
+                    if !locked {
+                        Button("Hand to tenant to sign", systemImage: "signature") { model.saveNow(); withTenant = true }
+                    }
+                } label: {
+                    Image(systemName: "ellipsis.circle").font(.system(size: 20)).frame(width: 40, height: 40)
                 }
-            } label: {
-                Image(systemName: "ellipsis.circle").font(.system(size: 20)).frame(width: 40, height: 40)
+                .accessibilityLabel("More")
             }
-            .accessibilityLabel("More")
             Button { export() } label: {
-                Text("Export").font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
+                Text(tenantMode ? "Share PDF" : "Export").font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
                     .padding(.horizontal, 14).frame(height: 34).background(Theme.ink, in: Capsule())
             }
         }
@@ -382,10 +459,30 @@ private struct ConditionReportContent: View {
         return VStack(alignment: .leading, spacing: 4) {
             Text(r.summary).font(.system(size: 20, weight: .bold))
             Text(summaryDetail).font(.footnote).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
-            // Why the video wasn't read, in the card itself rather than over the form.
-            if let note {
-                Text(note).font(.footnote.weight(.medium)).foregroundStyle(Color(uiColor: PlanRenderer.gapRed))
+            // Why the video wasn't read, in the card itself rather than over the form, with a way to read it now.
+            if model.analysing {
+                HStack(spacing: 8) {
+                    ProgressView().tint(Theme.ink)
+                    Text("Reading the video…").font(.footnote.weight(.medium))
+                }
+                .padding(.top, 2)
+            } else if let waiting = r.analysisPending ?? note, !locked {
+                let offline = waiting == PendingAnalysis.offlineReason
+                Text(offline && net.state != .offline ? "The video hasn't been read yet." : waiting)
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(offline ? Theme.ink : Color(uiColor: PlanRenderer.gapRed))
                     .fixedSize(horizontal: false, vertical: true)
+                if r.analysisPending != nil {
+                    Button("Analyse now") { model.analyseNow() }
+                        .font(.system(size: 14, weight: .semibold)).foregroundStyle(.white)
+                        .padding(.horizontal, 14).frame(height: 32)
+                        .background(Theme.ink.opacity(net.state == .offline ? 0.35 : 1), in: Capsule())
+                        .disabled(net.state == .offline)
+                        .padding(.top, 2)
+                    NeedsInternetNote(queued: "It will be read by itself when you're back online.")
+                }
+            } else if let done = model.analysedNote {
+                Text(done).font(.footnote.weight(.medium)).foregroundStyle(Theme.muted)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -458,7 +555,8 @@ private struct ConditionReportContent: View {
     private var signatures: some View {
         VStack(alignment: .leading, spacing: 10) {
             sectionTitle("Sign")
-            ForEach(SignatureSlot.slots(for: model.phase)) { slot in
+            // A tenant sees and signs only their own line.
+            ForEach(SignatureSlot.slots(for: model.phase).filter { !tenantMode || $0.id == tenantSlot?.id }) { slot in
                 let sig = model.report[keyPath: slot.path]
                 Button { signing = slot } label: {
                     VStack(spacing: 6) {
@@ -474,8 +572,10 @@ private struct ConditionReportContent: View {
                     .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Theme.muted.opacity(0.5), style: StrokeStyle(lineWidth: 1, dash: [5, 4])))
                 }
             }
-            Button("Hand to tenant to sign") { model.saveNow(); withTenant = true }
-                .buttonStyle(SecondaryButton())
+            if !tenantMode {
+                Button("Hand to tenant to sign") { model.saveNow(); withTenant = true }
+                    .buttonStyle(SecondaryButton())
+            }
             if let signed = model.report.tenantSign, let when = signed.signedAt {
                 Text("Signed on this phone by \(signed.name), \(ReportSeal.dateText(when)).")
                     .font(.caption).foregroundStyle(Theme.muted)
@@ -551,7 +651,7 @@ struct AddTarget: Identifiable {
     var id: String { "\(item.uuidString)-\(source)" }
 }
 
-struct SignatureSlot: Identifiable {
+struct SignatureSlot: Identifiable, Equatable {
     var id: String
     var title: String
     var path: WritableKeyPath<ConditionReport, ReportSignature>

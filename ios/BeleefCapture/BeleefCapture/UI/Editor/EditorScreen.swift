@@ -24,9 +24,11 @@ private struct EditorContent: View {
     @State private var floorName = ""
     @State private var command = ""
     @FocusState private var commandFocused: Bool
+    @Environment(\.scenePhase) private var scenePhase
+    @ObservedObject private var net = Connectivity.shared
 
     enum Sheet: String, Identifiable {
-        case details, site, siteSatellite, sitePhoto, model3D, export, icons, branding, problem
+        case details, site, siteSatellite, siteLot, sitePhoto, model3D, export, icons, branding, problem
         var id: String { rawValue }
     }
 
@@ -47,10 +49,29 @@ private struct EditorContent: View {
                 }
             }
             .ignoresSafeArea(edges: .bottom)
+            .overlay(alignment: .topTrailing) { SavedTick(savedAt: model.savedAt).padding(.top, 6).padding(.trailing, 10) }
 
             // One stack under the plan. Whatever is being edited shows here, in place of the type bar,
             // so nothing ever opens on top of the drawing.
             VStack(spacing: 8) {
+                // A site plan chosen with no connection: said here, and one tap to line it up once there is one.
+                if let waiting = model.project.pendingSite {
+                    Button {
+                        sheet = waiting == "lot" ? .siteLot : .siteSatellite
+                    } label: {
+                        HStack(spacing: 8) {
+                            Image(systemName: net.state == .offline ? "wifi.slash" : "map")
+                            Text(net.state == .offline ? "Site plan is waiting for internet" : "Site plan is ready to line up")
+                            if net.state != .offline { Image(systemName: "chevron.right").font(.caption.weight(.semibold)) }
+                        }
+                        .font(.footnote.weight(.semibold)).foregroundStyle(Theme.ink)
+                        .padding(.horizontal, 14).padding(.vertical, 8)
+                        .background(Color.white, in: Capsule())
+                        .overlay(Capsule().stroke(Theme.line))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(net.state == .offline)
+                }
                 if model.tool != .select {
                     // Drawing a wall or a measurement.
                     HStack(spacing: 10) {
@@ -122,12 +143,16 @@ private struct EditorContent: View {
             }
         }
         .background(Color.white)
+        .connectionTag()
+        // Leaving the app saves at once, whatever the timer was doing.
+        .onChange(of: scenePhase) { _, phase in if phase != .active { model.saveNow() } }
         .toolbar(.hidden, for: .navigationBar)
         .sheet(item: $sheet) { which in
             switch which {
             case .details: DetailsSheet(model: model)
             case .site: SitePlanScreen(model: model)
             case .siteSatellite: SitePlanScreen(model: model, initial: .satellite)
+            case .siteLot: SitePlanScreen(model: model, initial: .lot)
             case .sitePhoto: SitePlanScreen(model: model, initial: .photo)
             case .model3D: ModelScreen(model: model)
             case .export: ExportScreen(model: model)

@@ -84,6 +84,8 @@ final class EditorModel: ObservableObject {
     /// The type bar's "did you mean" card.
     @Published var help: CommandHelp?
     @Published var toast: String?
+    /// When the plan was last written to this phone.
+    @Published var savedAt: Date?
     @Published private(set) var canUndo = false
     /// Set by the first change, so the how-to hint can go away.
     @Published private(set) var hasEdited = false
@@ -278,12 +280,14 @@ final class EditorModel: ObservableObject {
             try? await Task.sleep(nanoseconds: 400_000_000)
             guard !Task.isCancelled, let self else { return }
             self.store.save(self.project)
+            self.savedAt = Date()
         }
     }
 
     func saveNow() {
         saveTask?.cancel()
         store.save(project)
+        savedAt = Date()
     }
 
     func show(_ message: String) {

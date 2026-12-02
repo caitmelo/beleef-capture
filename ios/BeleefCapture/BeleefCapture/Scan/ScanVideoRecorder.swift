@@ -37,6 +37,8 @@ final class ScanVideoRecorder {
     private var lastCamera: Double = -10
     private var sidecar = Sidecar()
     private var markRequested = false
+    /// When the camera record was last written beside the video, in case the app is closed mid-scan.
+    private var lastSidecarSave: Double = 0
 
     // Live damage check, when the agent asked for an inspection too.
     private var live: InspectionAI.LiveCheck?
@@ -144,6 +146,12 @@ final class ScanVideoRecorder {
         if lastStamp == nil { offset = stamp }
         lastStamp = stamp
         let t = max(0, stamp - offset)
+        if t - lastSidecarSave >= 20 {
+            lastSidecarSave = t
+            var copy = sidecar
+            copy.duration = videoTime
+            if let data = try? JSONEncoder().encode(copy) { try? data.write(to: Self.pendingSidecarURL, options: .atomic) }
+        }
 
         let buffer = frame.capturedImage
         if writer == nil, !startWriter(buffer) {
@@ -209,6 +217,8 @@ final class ScanVideoRecorder {
         input.transform = CGAffineTransform(rotationAngle: .pi / 2)
         guard writer.canAdd(input) else { return false }
         writer.add(input)
+        // The file is closed off every few seconds as it grows, so it still plays if the app is closed mid-scan.
+        writer.movieFragmentInterval = CMTime(seconds: 5, preferredTimescale: 600)
         let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: nil)
         guard writer.startWriting() else { return false }
         writer.startSession(atSourceTime: .zero)

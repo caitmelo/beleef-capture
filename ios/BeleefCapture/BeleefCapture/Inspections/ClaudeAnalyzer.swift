@@ -70,6 +70,7 @@ enum ClaudeAPI {
             throw CancellationError()
         } catch {
             if (error as? URLError)?.code == .cancelled { throw CancellationError() }
+            Connectivity.note(error)
             throw Failure.network
         }
         let code = (response as? HTTPURLResponse)?.statusCode ?? 0

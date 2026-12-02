@@ -166,9 +166,21 @@ enum InspectionAnalysis {
     /// `positions` gives where the camera stood on the plan for a key frame, when the video came from a scan of `homeID`.
     /// `track` is the camera's path through that scan, so bubbles on the video can be placed in the home.
     static func run(report: ConditionReport, frames: [KeyFrame], server: String,
-                    positions: [Int: Point2] = [:], homeID: UUID? = nil, track: WalkTrack? = nil) async -> (ConditionReport, String?) {
+                    positions: [Int: Point2] = [:], homeID: UUID? = nil, track: WalkTrack? = nil,
+                    keepFilled: Bool = false) async -> (ConditionReport, String?) {
         var report = report
-        report.roomSpans = ConditionReport.spans(from: frames.map { (time: $0.time, room: $0.room) })
+        if report.roomSpans == nil || !keepFilled {
+            report.roomSpans = ConditionReport.spans(from: frames.map { (time: $0.time, room: $0.room) })
+        }
+        // What is needed to read the video later is kept beside it, in case this attempt can't get through.
+        PendingAnalysis.save(PendingAnalysis(frames: frames, positions: positions, homeID: homeID), for: report.id)
+        let wantsAI = InspectionAI.key != nil || ServerAnalyzer.endpoint(server) != nil
+        if wantsAI, !Connectivity.isOnline {
+            report.analysis = keepFilled ? report.analysis : "none"
+            report.analysisPending = PendingAnalysis.offlineReason
+            if !keepFilled { addMarked(to: &report, frames: frames, used: [], positions: positions, homeID: homeID, track: track) }
+            return (report, nil)
+        }
         func frameTime(_ index: Int) -> Double? { frames.first { $0.index == index }?.time }
         let id = report.id
         let phase = report.phase
@@ -192,7 +204,7 @@ enum InspectionAnalysis {
             let analyzer = ClaudeAnalyzer(key: key, model: InspectionAI.model, inspectionID: id)
             let (findings, problem) = await analyzer.analysePartial(frames: frames, report: report)
             var cache: [Int: ReportPhoto] = [:]
-            report.apply(findings) { index in
+            report.apply(findings, keepFilled: keepFilled) { index in
                 if let p = cache[index] { return p }
                 let p = photo(index)
                 cache[index] = p
@@ -200,13 +212,14 @@ enum InspectionAnalysis {
                 return p
             }
             report.addPins(for: findings, track: track, time: frameTime)
-            report.analysis = findings.isEmpty ? "none" : "claude"
+            if !findings.isEmpty { report.analysis = "claude" } else if !keepFilled { report.analysis = "none" }
             note = problem
+            report.analysisPending = problem
         } else if ServerAnalyzer.endpoint(server) != nil {
             do {
                 let findings = try await ServerAnalyzer(server: server, inspectionID: id).analyse(frames: frames, report: report)
                 var cache: [Int: ReportPhoto] = [:]
-                report.apply(findings) { index in
+                report.apply(findings, keepFilled: keepFilled) { index in
                     if let p = cache[index] { return p }
                     let p = photo(index)
                     cache[index] = p
@@ -215,26 +228,83 @@ enum InspectionAnalysis {
                 }
                 report.addPins(for: findings, track: track, time: frameTime)
                 report.analysis = "server"
+                report.analysisPending = nil
             } catch {
+                Connectivity.note(error)
                 note = (error as? LocalizedError)?.errorDescription ?? "The video couldn't be analysed."
-                report.analysis = "none"
+                if !keepFilled { report.analysis = "none" }
+                report.analysisPending = note
             }
         } else {
             _ = try? await OnDeviceAnalyzer().analyse(frames: frames, report: report)
-            report.analysis = "none"
+            if !keepFilled { report.analysis = "none" }
         }
 
-        // Anything the agent marked that didn't end up on a row waits in its room.
+        // Marked moments were placed the first time; a later reading only fills in rows.
+        if !keepFilled { addMarked(to: &report, frames: frames, used: used, positions: positions, homeID: homeID, track: track) }
+        if report.analysisPending == nil { PendingAnalysis.clear(report.id) }
+        return (report, note)
+    }
+
+    /// Anything the agent marked that didn't end up on a row waits in its room, and is a bubble on the video.
+    private static func addMarked(to report: inout ConditionReport, frames: [KeyFrame], used: Set<Int>,
+                                  positions: [Int: Point2], homeID: UUID?, track: WalkTrack?) {
+        let id = report.id
+        let phase = report.phase
         for frame in frames where frame.marked && !used.contains(frame.index) {
-            guard let r = report.roomIndex(named: frame.room) ?? report.rooms.indices.first, let p = photo(frame.index) else { continue }
+            guard let r = report.roomIndex(named: frame.room) ?? report.rooms.indices.first,
+                  let image = UIImage(contentsOfFile: InspectionStore.frameURL(id, frame.index).path),
+                  var p = InspectionStore.addPhoto(image, to: id, time: frame.time, phase: phase) else { continue }
+            if let spot = positions[frame.index] {
+                p.planX = spot.x
+                p.planY = spot.y
+                p.homeID = homeID
+            }
             report.rooms[r].loosePhotos.append(p)
         }
-        // Every marked moment is a bubble on the video, waiting to be told what it is.
         for frame in frames where frame.marked {
             let room = report.roomIndex(named: frame.room).map { report.rooms[$0].name } ?? frame.room
             guard !report.pinList.contains(where: { abs($0.time - frame.time) < 0.5 }) else { continue }
             report.addPin(room: room, itemKey: nil, time: frame.time, screen: Point2(0.5, 0.5), track: track)
         }
-        return (report, note)
     }
+}
+
+/// The stills list for a report whose video hasn't been read yet. The stills themselves stay in the
+/// report's frames folder; this says which room and moment each one is.
+struct PendingAnalysis: Codable {
+    var frames: [KeyFrame]
+    var positionKeys: [Int] = []
+    var positionValues: [Point2] = []
+    var homeID: UUID?
+
+    static let offlineReason = "Waiting for internet. The video will be read when this phone is back online."
+
+    init(frames: [KeyFrame], positions: [Int: Point2], homeID: UUID?) {
+        self.frames = frames
+        let keys = positions.keys.sorted()
+        positionKeys = keys
+        positionValues = keys.compactMap { positions[$0] }
+        self.homeID = homeID
+    }
+
+    var positions: [Int: Point2] {
+        var out: [Int: Point2] = [:]
+        for (i, k) in positionKeys.enumerated() where i < positionValues.count { out[k] = positionValues[i] }
+        return out
+    }
+
+    static func url(_ id: UUID) -> URL { InspectionStore.folder(id).appendingPathComponent("frames.json") }
+
+    static func save(_ pending: PendingAnalysis, for id: UUID) {
+        guard !pending.frames.isEmpty, let data = try? JSONEncoder().encode(pending) else { return }
+        try? data.write(to: url(id), options: .atomic)
+    }
+
+    static func load(_ id: UUID) -> PendingAnalysis? {
+        guard let data = try? Data(contentsOf: url(id)) else { return nil }
+        return try? JSONDecoder().decode(PendingAnalysis.self, from: data)
+    }
+
+    static func clear(_ id: UUID) { try? FileManager.default.removeItem(at: url(id)) }
 }

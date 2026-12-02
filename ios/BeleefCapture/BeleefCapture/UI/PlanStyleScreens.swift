@@ -194,6 +194,7 @@ struct TemplateMatchScreen: View {
                     Text("Upload a \(style.title) floor plan you already use. The app reads its colours, lettering and layout.")
                         .font(.footnote).foregroundStyle(Theme.muted)
                         .fixedSize(horizontal: false, vertical: true)
+                    NeedsInternetNote(queued: "You can still set the style by hand below.")
                 }
             } else {
                 Text(TemplateMatcher.noAIMessage + ". You can set the style by hand below.")
@@ -322,6 +323,7 @@ struct TemplateMatchScreen: View {
             if fontMissing && !fontBusy {
                 Button("Find this font") { commitFont() }
                     .buttonStyle(.bordered).tint(Theme.ink)
+                NeedsInternetNote(queued: "Fetching a font needs a connection; an uploaded font file works now.")
                 if !(template.similarFonts ?? []).isEmpty {
                     Button("Use closest match") { useClosest() }
                         .buttonStyle(.bordered).tint(Theme.ink)

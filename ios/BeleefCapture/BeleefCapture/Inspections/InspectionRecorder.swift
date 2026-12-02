@@ -101,6 +101,8 @@ final class InspectionRecorder: NSObject, ObservableObject, AVCaptureVideoDataOu
 
         let url = InspectionStore.videoURL(inspectionID)
         try? FileManager.default.removeItem(at: url)
+        // The file is closed off every few seconds as it grows, so it still plays if the app is closed while filming.
+        movieOutput.movieFragmentInterval = CMTime(seconds: 5, preferredTimescale: 600)
         movieOutput.startRecording(to: url, recordingDelegate: self)
 
         if motion.isDeviceMotionAvailable {
@@ -241,6 +243,10 @@ final class InspectionRecorder: NSObject, ObservableObject, AVCaptureVideoDataOu
               let data = ciContext.jpegRepresentation(of: image, colorSpace: space, options: [:]) else { return }
         try? data.write(to: InspectionStore.frameURL(inspectionID, index), options: .atomic)
         frames.append(KeyFrame(index: index, time: time, room: currentRoom, marked: marked))
+        // The list of stills is kept beside them as it grows, so a report can still be made if the app closes.
+        if marked || frames.count % 5 == 0 {
+            PendingAnalysis.save(PendingAnalysis(frames: frames, positions: [:], homeID: nil), for: inspectionID)
+        }
     }
 
     private func maybeAskServer(_ buffer: CVPixelBuffer, time: Double) {

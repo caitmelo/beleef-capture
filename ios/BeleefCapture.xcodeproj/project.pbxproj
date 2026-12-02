@@ -44,6 +44,7 @@
 		B1EEF1000000000000000408 /* PlanStyleScreens.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF1000000000000000407 /* PlanStyleScreens.swift */; };
 		B1EEF1000000000000000406 /* TemplateMatcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF1000000000000000405 /* TemplateMatcher.swift */; };
 		B1EEF1000000000000000404 /* FontLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF1000000000000000403 /* FontLibrary.swift */; };
+		B1EEF1000000000000000502 /* Connectivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF1000000000000000501 /* Connectivity.swift */; };
 		B1EEF1000000000000000402 /* BrandTemplate.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF1000000000000000401 /* BrandTemplate.swift */; };
 		B1EEF100000000000000030F /* ReportFinish.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF100000000000000030E /* ReportFinish.swift */; };
 		B1EEF100000000000000030D /* ReportTypeBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF100000000000000030C /* ReportTypeBar.swift */; };
@@ -147,6 +148,7 @@
 		B1EEF1000000000000000407 /* PlanStyleScreens.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "PlanStyleScreens.swift"; path = "UI/PlanStyleScreens.swift"; sourceTree = "<group>"; };
 		B1EEF1000000000000000405 /* TemplateMatcher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "TemplateMatcher.swift"; path = "Render/TemplateMatcher.swift"; sourceTree = "<group>"; };
 		B1EEF1000000000000000403 /* FontLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "FontLibrary.swift"; path = "Store/FontLibrary.swift"; sourceTree = "<group>"; };
+		B1EEF1000000000000000501 /* Connectivity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "Connectivity.swift"; path = "Store/Connectivity.swift"; sourceTree = "<group>"; };
 		B1EEF1000000000000000401 /* BrandTemplate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "BrandTemplate.swift"; path = "Core/BrandTemplate.swift"; sourceTree = "<group>"; };
 		B1EEF100000000000000030E /* ReportFinish.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ReportFinish.swift"; path = "Inspections/ReportFinish.swift"; sourceTree = "<group>"; };
 		B1EEF100000000000000030C /* ReportTypeBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ReportTypeBar.swift"; path = "Inspections/ReportTypeBar.swift"; sourceTree = "<group>"; };
@@ -271,6 +273,7 @@
 				B1EEF1000000000000000407 /* PlanStyleScreens.swift */,
 				B1EEF1000000000000000405 /* TemplateMatcher.swift */,
 				B1EEF1000000000000000403 /* FontLibrary.swift */,
+				B1EEF1000000000000000501 /* Connectivity.swift */,
 				B1EEF1000000000000000401 /* BrandTemplate.swift */,
 				B1EEF100000000000000030E /* ReportFinish.swift */,
 				B1EEF100000000000000030C /* ReportTypeBar.swift */,
@@ -468,6 +471,7 @@
 				B1EEF1000000000000000408 /* PlanStyleScreens.swift in Sources */,
 				B1EEF1000000000000000406 /* TemplateMatcher.swift in Sources */,
 				B1EEF1000000000000000404 /* FontLibrary.swift in Sources */,
+				B1EEF1000000000000000502 /* Connectivity.swift in Sources */,
 				B1EEF1000000000000000402 /* BrandTemplate.swift in Sources */,
 				B1EEF100000000000000030F /* ReportFinish.swift in Sources */,
 				B1EEF100000000000000030D /* ReportTypeBar.swift in Sources */,

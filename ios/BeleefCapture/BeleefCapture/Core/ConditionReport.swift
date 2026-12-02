@@ -239,6 +239,9 @@ public struct ConditionReport: Codable, Equatable, Identifiable, Sendable {
     public var checks: ReportChecks?
     /// The tenant's answers and name from "Hand to tenant to sign".
     public var tenantSign: TenantSignOffRecord?
+    /// Why the video hasn't been read yet (no connection, or the service refused), while it is still
+    /// waiting to be. Nil once it has been read or when nothing is waiting.
+    public var analysisPending: String?
 
     public var phase: ReportPhase { kind.phase }
 
@@ -463,13 +466,17 @@ extension ConditionReport {
     /// Writes findings into the half of the form this inspection covers. `photo` supplies the saved
     /// picture for a finding's key frame. Returns how many findings matched a row.
     @discardableResult
-    public mutating func apply(_ findings: [InspectionFinding], photo: (Int) -> ReportPhoto? = { _ in nil }) -> Int {
+    /// With `keepFilled`, a row someone has already answered or commented on is left exactly as it is:
+    /// used when the video is read later, after the agent may have started by hand.
+    public mutating func apply(_ findings: [InspectionFinding], keepFilled: Bool = false,
+                               photo: (Int) -> ReportPhoto? = { _ in nil }) -> Int {
         func tri(_ b: Bool?) -> Tri? { b.map { $0 ? .yes : .no } }
         var matched = 0
         for f in findings {
             guard let r = roomIndex(named: f.room), let i = itemIndex(named: f.item, inRoom: r) else { continue }
-            matched += 1
             var s = rooms[r].items[i].state(phase)
+            if keepFilled, s.isChecked || !s.comment.trimmingCharacters(in: .whitespaces).isEmpty { continue }
+            matched += 1
             if let v = tri(f.clean) { s.clean = v }
             if let v = tri(f.undamaged) { s.undamaged = v }
             if let v = tri(f.working) { s.working = v }

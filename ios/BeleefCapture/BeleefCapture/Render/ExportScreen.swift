@@ -232,6 +232,7 @@ struct ExportScreen: View {
                             ForEach(siteChoices) { Text($0.title).tag($0) }
                         }
                         .pickerStyle(.segmented)
+                        NeedsInternetNote(queued: "Satellite and the lot boundary are fetched when you're back online.")
                         if wantsPhoto || siteChoice == .photo {
                             Button {
                                 siteSetup = .photo
@@ -324,6 +325,7 @@ struct ExportScreen: View {
                 .tint(Theme.ink)
             }
             .background(Theme.paper)
+            .connectionTag()
             .navigationTitle("Export")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

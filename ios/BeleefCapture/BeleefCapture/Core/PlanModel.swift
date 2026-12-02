@@ -633,6 +633,8 @@ public struct Project: Codable, Hashable, Identifiable, Sendable {
     public var sheetSiteOffset: Point2?
     /// The site plan's size on the sheet, as a multiple of its usual size.
     public var sheetSiteScale: Double?
+    /// A site plan source chosen with no connection ("satellite" or "lot"), still to be fetched.
+    public var pendingSite: String?
 
     public var showLandSize: Bool {
         get { landSizeShown ?? false }
@@ -678,7 +680,7 @@ public struct Project: Codable, Hashable, Identifiable, Sendable {
         case agencyName, accentHex, disclaimer, calibrationScale, showFixtures, showFurniture, logo, showInternalSize
         case orientation, northStyle, northSide, showDisclaimer, sample, filmingConsent
         case landSizeShown, landSize, areaTableShown, brandID, styleOverrides, templateOff
-        case orientationFixed, sheetPlanOffset, sheetSiteOffset, sheetSiteScale
+        case orientationFixed, sheetPlanOffset, sheetSiteOffset, sheetSiteScale, pendingSite
     }
 
     /// Reads homes saved by earlier versions, which lack the newer settings.
@@ -717,6 +719,7 @@ public struct Project: Codable, Hashable, Identifiable, Sendable {
         sheetPlanOffset = try? c.decodeIfPresent(Point2.self, forKey: .sheetPlanOffset)
         sheetSiteOffset = try? c.decodeIfPresent(Point2.self, forKey: .sheetSiteOffset)
         sheetSiteScale = try? c.decodeIfPresent(Double.self, forKey: .sheetSiteScale)
+        pendingSite = try? c.decodeIfPresent(String.self, forKey: .pendingSite)
     }
 
     /// The land's area: what the user typed, otherwise the area inside the lot boundary.

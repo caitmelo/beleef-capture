@@ -1,4 +1,5 @@
 import Foundation
+import CoreLocation
 import SwiftUI
 import UIKit
 
@@ -362,6 +363,28 @@ final class ProjectStore: ObservableObject {
     }
 
     func project(_ id: UUID) -> Project? { projects.first { $0.id == id } }
+
+    /// Homes scanned with no connection have a spot but no address. Looks each one up now and fills it in,
+    /// only where the address is still blank.
+    func fillMissingAddresses() {
+        guard Connectivity.isOnline else { return }
+        let waiting = projects.filter { $0.addressLine1.isEmpty && $0.addressLine2.isEmpty && !$0.isSample
+            && $0.site.latitude != nil && $0.site.longitude != nil }
+        guard !waiting.isEmpty else { return }
+        Task { @MainActor in
+            for home in waiting {
+                guard let lat = home.site.latitude, let lon = home.site.longitude,
+                      let mark = try? await CLGeocoder().reverseGeocodeLocation(CLLocation(latitude: lat, longitude: lon)).first else { continue }
+                let line1 = [mark.subThoroughfare, mark.thoroughfare].compactMap { $0 }.joined(separator: " ")
+                let line2 = [mark.locality, mark.administrativeArea, mark.postalCode].compactMap { $0 }.joined(separator: " ")
+                guard var now = self.project(home.id), now.addressLine1.isEmpty, now.addressLine2.isEmpty,
+                      !(line1.isEmpty && line2.isEmpty) else { continue }
+                now.addressLine1 = line1
+                now.addressLine2 = line2
+                self.save(now)
+            }
+        }
+    }
 
     func save(_ project: Project) {
         var p = project

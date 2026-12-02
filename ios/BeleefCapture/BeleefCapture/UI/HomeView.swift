@@ -7,6 +7,8 @@ struct HomeView: View {
     @State private var showSettings = false
     @State private var showNoLidar = false
     @State private var recovering = false
+    /// The inspection report chosen before the scan couldn't be made (the scan has no video).
+    @State private var reportFailed = false
     @State private var canRecover = ScanViewController.hasUnsavedPartial
     @State private var confirmDelete: Project?
     @EnvironmentObject private var inspections: InspectionStore
@@ -43,6 +45,21 @@ struct HomeView: View {
                     header
                     scanCard
                     if wantsReport && preparingReport { preparingCard }
+                    if reportFailed {
+                        HStack(alignment: .top, spacing: 10) {
+                            Text("The inspection report couldn't be made from this scan. Film it from the Inspections tab.")
+                                .font(.footnote.weight(.medium)).foregroundStyle(Theme.ink)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            Button { reportFailed = false } label: {
+                                Image(systemName: "xmark").font(.system(size: 12, weight: .semibold)).frame(width: 28, height: 28)
+                            }
+                            .foregroundStyle(Theme.muted)
+                            .accessibilityLabel("Dismiss")
+                        }
+                        .padding(14)
+                        .cardStyle()
+                    }
                     if !tenantAsked {
                         // Asked once, on first run: a tenant gets the simple inspection-only app.
                         Button("I'm a tenant doing my own inspection") {
@@ -81,6 +98,7 @@ struct HomeView: View {
                 .padding(20)
             }
             .background(Theme.paper.ignoresSafeArea())
+            .connectionTag()
             .navigationDestination(for: UUID.self) { id in
                 EditorScreen(projectID: id)
                     .toolbar(.hidden, for: .tabBar)
@@ -218,12 +236,17 @@ struct HomeView: View {
 
     /// Starts the inspection report chosen before the scan, once, from the scan's video.
     private func startReport(for project: Project) {
-        guard let kind = InspectionKind(rawValue: inspectKindRaw), reportHome != project.id,
-              ProjectStore.hasVideo(project.id) else { return }
+        guard let kind = InspectionKind(rawValue: inspectKindRaw), reportHome != project.id else { return }
+        guard ProjectStore.hasVideo(project.id) else {
+            // Nothing was filmed with this scan, so there is nothing to make the report from.
+            reportFailed = true
+            return
+        }
         reportHome = project.id
         readyReport = nil
         wantsReport = false
         preparingReport = true
+        reportFailed = false
         let home = project.id
         Task { @MainActor in
             // The plan as it stands now, with any rooms renamed since.
@@ -237,6 +260,8 @@ struct HomeView: View {
             } else {
                 reportHome = nil
                 wantsReport = false
+                // Said plainly rather than nothing happening.
+                reportFailed = true
             }
         }
     }
@@ -254,8 +279,9 @@ struct HomeView: View {
         HStack(spacing: 14) {
             Image(systemName: "arrow.counterclockwise.circle.fill").font(.title2).foregroundStyle(Theme.accent)
             VStack(alignment: .leading, spacing: 2) {
-                Text("An unsaved scan is on this iPhone").font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.ink)
-                Text("The app closed before it was saved.").font(.footnote).foregroundStyle(Theme.muted)
+                Text("Recover your last scan").font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.ink)
+                Text("The app closed before it was saved. What was scanned is still on this iPhone.").font(.footnote).foregroundStyle(Theme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             Spacer()
             if recovering {
@@ -286,6 +312,8 @@ struct HomeView: View {
                 recovering = false
                 canRecover = ScanViewController.hasUnsavedPartial
                 if let result, let p = store.createProject(scanJSON: result.json, usdz: result.usdz, addressLine1: "", addressLine2: "") {
+                    // The video filmed up to the moment the app closed comes with it.
+                    ProjectStore.adoptScanVideo(for: p.id)
                     path.append(p.id)
                 }
             }

@@ -17,6 +17,17 @@ struct SitePlanScreen: View {
     @State private var mode = SiteMode.move
     @State private var loading = false
     @State private var error: String?
+    /// Said instead of an error when the choice was kept for later because there is no connection.
+    @State private var queuedNote: String?
+
+    /// With no connection the choice is remembered on the home and fetched once there is one.
+    private func queueIfOffline(_ source: String, _ what: String) -> Bool {
+        guard !Connectivity.isOnline else { return false }
+        model.editProject { $0.pendingSite = source }
+        error = nil
+        queuedNote = "Saved. \(what) will be fetched when this phone is back online, ready for you to line up."
+        return true
+    }
     @State private var photoItem: PhotosPickerItem?
     @State private var scalePoints: [Point2] = []
     @State private var askScale = false
@@ -137,6 +148,8 @@ struct SitePlanScreen: View {
 
                 if loading { ProgressView("Getting the image…").frame(maxWidth: .infinity) }
                 if let error { Text(error).foregroundStyle(.red).font(.footnote) }
+                if let queuedNote { Text(queuedNote).font(.footnote.weight(.medium)).foregroundStyle(Theme.ink) }
+                NeedsInternetNote(queued: "Choose satellite or the lot boundary now and it is fetched later. A drone photo works offline.")
             }
             .padding(20)
         }
@@ -356,6 +369,8 @@ struct SitePlanScreen: View {
     // MARK: Loading
 
     private func loadSatellite() {
+        if queueIfOffline("satellite", "The satellite image") { return }
+        queuedNote = nil
         loading = true
         error = nil
         let address = [model.project.addressLine1, model.project.addressLine2].filter { !$0.isEmpty }.joined(separator: ", ")
@@ -377,8 +392,10 @@ struct SitePlanScreen: View {
                     site.showOnPlan = true
                     mode = .move
                     loading = false
+                    if model.project.pendingSite != nil { model.editProject { $0.pendingSite = nil } }
                 }
             } catch {
+                Connectivity.note(error)
                 await MainActor.run {
                     self.error = "Couldn't find a satellite image for that address. Check the address, or use a drone photo."
                     loading = false
@@ -389,6 +406,8 @@ struct SitePlanScreen: View {
 
     /// The lot outline from the NSW land records. Any failure leaves everything as it was, with one message.
     private func loadLot() {
+        if queueIfOffline("lot", "The lot boundary") { return }
+        queuedNote = nil
         loading = true
         error = nil
         let address = [model.project.addressLine1, model.project.addressLine2].filter { !$0.isEmpty }.joined(separator: ", ")
@@ -416,6 +435,7 @@ struct SitePlanScreen: View {
                 site = next
                 image = nil
                 mode = .move
+                if model.project.pendingSite != nil { model.editProject { $0.pendingSite = nil } }
             }
         }
     }

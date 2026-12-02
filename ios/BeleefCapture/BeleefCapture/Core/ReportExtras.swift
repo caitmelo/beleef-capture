@@ -529,3 +529,48 @@ extension ConditionReport {
         return nil
     }
 }
+
+// MARK: - Reading the video later
+
+extension ConditionReport {
+    /// Brings the answers from a later reading of the video into the report as it stands now.
+    ///
+    /// `filled` is `before` after the video was read. `current` is the same report, possibly edited by
+    /// hand while that was happening. A row someone has answered or commented on in `current` is never
+    /// changed; a row still empty takes what the video gave. Photos, bubbles and the waiting note come
+    /// across too.
+    public static func merging(_ filled: ConditionReport, onto current: ConditionReport, since before: ConditionReport) -> ConditionReport {
+        var out = current
+        let phase = current.phase
+        for r in out.rooms.indices {
+            guard let fr = filled.rooms.first(where: { $0.id == out.rooms[r].id }) else { continue }
+            let br = before.rooms.first { $0.id == fr.id }
+            for i in out.rooms[r].items.indices {
+                let item = out.rooms[r].items[i]
+                guard let fi = fr.items.first(where: { $0.id == item.id }) else { continue }
+                let mine = item.state(phase)
+                let handFilled = mine.isChecked || !mine.comment.trimmingCharacters(in: .whitespaces).isEmpty
+                let was = br?.items.first { $0.id == item.id }?.state(phase)
+                let changedByVideo = was.map { $0 != fi.state(phase) } ?? true
+                guard !handFilled, changedByVideo else { continue }
+                out.rooms[r].items[i].setState(fi.state(phase), phase)
+                for p in fi.photos where !out.rooms[r].items[i].photos.contains(where: { $0.fileName == p.fileName }) {
+                    out.rooms[r].items[i].photos.append(p)
+                }
+                if filled.uncertainItems?.contains(item.id.uuidString) == true {
+                    var list = out.uncertainItems ?? []
+                    if !list.contains(item.id.uuidString) { list.append(item.id.uuidString) }
+                    out.uncertainItems = list
+                }
+            }
+        }
+        // New bubbles the reading added.
+        let had = Set((out.pins ?? []).map(\.id))
+        let added = (filled.pins ?? []).filter { !had.contains($0.id) }
+        if !added.isEmpty { out.pins = (out.pins ?? []) + added }
+        if out.roomSpans == nil { out.roomSpans = filled.roomSpans }
+        if filled.analysis != "none" { out.analysis = filled.analysis }
+        out.analysisPending = filled.analysisPending
+        return out
+    }
+}

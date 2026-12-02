@@ -285,3 +285,15 @@ The sheet picks landscape or portrait by itself (Export → Orientation → Auto
 - **Landlord.** *Landlord summary (PDF)* on a report: what changed since the last report for the address, the checks and the next inspection date.
 - **Needs a server, not built.** Sending the tenant or landlord a link: `TenantSignOff.isRemoteAvailable` is false and `TenantSignOff.link` returns nil. No button is shown for it.
 - **Removed or hidden.** Settings: Analysis server field and New plans → Template. Brand editor: Accent colour. Export: SVG. Home: "Draw a plan by hand" is under "…". Inspections: Call agent is hidden while `CallAgent.isDemo` is true. Stored values are kept.
+
+## Offline (2 Dec 2026)
+
+Everything is saved on the phone, so no connection is needed to scan, edit, export, film or fill in a report.
+
+- **Offline tag.** `Store/Connectivity.swift` watches the connection (`NWPathMonitor`). Home, editor, Export, Inspections and the report show a strip at the top when offline, or "Weak connection" for a minute after a request times out (`Connectivity.note(error)`). Internet-only actions carry a "Needs internet" caption (`NeedsInternetNote`).
+- **Analyse later.** A report whose video could not be read keeps `analysisPending` (the reason) and the stills list in `Inspections/<id>/frames.json`. Its summary card shows the reason and **Analyse now**; pending reports read themselves one at a time when the connection returns while the app is open. Rows already answered or commented on are never changed (`ConditionReport.apply(keepFilled:)`, `ConditionReport.merging`, both tested).
+- **Site plan later.** Choosing satellite or the lot boundary offline sets `Project.pendingSite`; the editor shows "Site plan is ready to line up" once online, and the fetch runs when that is tapped.
+- **Saved tick.** The editor and the report show "Saved on this phone" after each save, and both save when the app leaves the foreground.
+- **Closed mid-scan.** Every 20 seconds, and whenever a stretch ends (pause, background), every room scanned so far is written to `Documents/scan-checkpoint.json`; the scan video is written in 5-second fragments with its camera record saved every 20 seconds. The home screen offers "Recover your last scan".
+- **Closed mid-filming.** The inspection video is written in 5-second fragments and the stills list is saved as it grows. On the next launch the report is marked as having its video, ready for Analyse now.
+- **Address later.** If the address can't be looked up, the scan's coordinates are kept and the address is filled in when online, only if it is still blank.

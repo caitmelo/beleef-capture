@@ -78,6 +78,7 @@ struct TenantHome: View {
                 .padding(20)
             }
             .background(Theme.paper.ignoresSafeArea())
+            .connectionTag()
             .scrollDismissesKeyboard(.interactively)
             .navigationDestination(for: UUID.self) { id in ConditionReportScreen(reportID: id) }
             .toolbar(.hidden, for: .navigationBar)

@@ -4,6 +4,7 @@ import SwiftUI
 struct RootTabView: View {
     @EnvironmentObject private var store: ProjectStore
     @StateObject private var inspections = InspectionStore()
+    @ObservedObject private var net = Connectivity.shared
 
     /// A tenant doing their own inspection sees only that.
     @AppStorage("tenantMode") private var tenantMode = false
@@ -22,6 +23,15 @@ struct RootTabView: View {
             }
         }
         .environmentObject(inspections)
+        // Reports filmed with no connection read their video once there is one, while the app is open.
+        .onAppear {
+            inspections.analysePending()
+            store.fillMissingAddresses()
+        }
+        .onChange(of: net.cameBack) { _, _ in
+            inspections.analysePending()
+            store.fillMissingAddresses()
+        }
     }
 }
 
@@ -79,6 +89,7 @@ struct InspectionsHome: View {
                 .padding(20)
             }
             .background(Theme.paper.ignoresSafeArea())
+            .connectionTag()
             .scrollDismissesKeyboard(.interactively)
             .navigationDestination(for: UUID.self) { id in ConditionReportScreen(reportID: id) }
             .toolbar(.hidden, for: .navigationBar)
@@ -152,6 +163,9 @@ struct InspectionsHome: View {
             LabeledField(title: "Address", text: $address, placeholder: "Street address", plain: true)
             Toggle("Guide me room by room", isOn: $guided)
                 .font(.system(size: 15)).foregroundStyle(Theme.ink).tint(Theme.ink)
+            if store.analysisOn {
+                NeedsInternetNote(queued: "Film now; the report is filled in from the video when you're back online.")
+            }
             Button("Start video walk-through") {
                 if kind == .outgoing, store.ingoing(for: address) != nil { askCompare = true } else { start(comparing: nil) }
             }

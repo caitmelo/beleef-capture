@@ -572,6 +572,51 @@ final class CommandParserTests: XCTestCase {
         XCTAssertNil(f.box)
     }
 
+    func testReadingTheVideoLaterKeepsHandFilledRows() {
+        var report = ConditionReport(kind: .ingoing, address: "1 Test St")
+        let room = report.rooms[0].name
+        let first = report.rooms[0].items[0], second = report.rooms[0].items[1]
+        // The agent answered the first row by hand while offline.
+        report.rooms[0].items[0].start = ItemState(clean: .no, undamaged: .yes, working: .unset, comment: "Scuffed")
+        let findings = [
+            InspectionFinding(room: room, item: first.name, clean: true, undamaged: true),
+            InspectionFinding(room: room, item: second.name, clean: true, undamaged: false, comment: "Chip in the paint"),
+        ]
+        let matched = report.apply(findings, keepFilled: true)
+        XCTAssertEqual(matched, 1)
+        XCTAssertEqual(report.rooms[0].items[0].start.clean, .no)
+        XCTAssertEqual(report.rooms[0].items[0].start.comment, "Scuffed")
+        XCTAssertEqual(report.rooms[0].items[1].start.undamaged, .no)
+        XCTAssertEqual(report.rooms[0].items[1].start.comment, "Chip in the paint")
+    }
+
+    func testMergingALaterReadingKeepsWhatWasTypedMeanwhile() {
+        var before = ConditionReport(kind: .ingoing, address: "1 Test St")
+        before.analysisPending = "Waiting for internet"
+        let room = before.rooms[0].name
+        let a = before.rooms[0].items[0], b = before.rooms[0].items[1]
+        // The video is read: both rows get answers.
+        var filled = before
+        filled.apply([
+            InspectionFinding(room: room, item: a.name, clean: true),
+            InspectionFinding(room: room, item: b.name, clean: false, comment: "Mark on wall"),
+        ], keepFilled: true)
+        filled.analysis = "claude"
+        filled.analysisPending = nil
+        // Meanwhile the agent answered the first row and wrote a general comment.
+        var current = before
+        current.rooms[0].items[0].start = ItemState(clean: .no, undamaged: .unset, working: .unset, comment: "Dusty")
+        current.additionalComments = "Keys with the neighbour"
+        let merged = ConditionReport.merging(filled, onto: current, since: before)
+        XCTAssertEqual(merged.rooms[0].items[0].start.clean, .no)
+        XCTAssertEqual(merged.rooms[0].items[0].start.comment, "Dusty")
+        XCTAssertEqual(merged.rooms[0].items[1].start.clean, .no)
+        XCTAssertEqual(merged.rooms[0].items[1].start.comment, "Mark on wall")
+        XCTAssertEqual(merged.additionalComments, "Keys with the neighbour")
+        XCTAssertEqual(merged.analysis, "claude")
+        XCTAssertNil(merged.analysisPending)
+    }
+
     func testOutgoingKeepsStartAndFillsEnd() {
         var ingoing = ConditionReport(kind: .ingoing, address: "1 Test St")
         ingoing.rooms[0].items[1].start = ItemState(clean: .yes, undamaged: .yes, working: .yes, comment: "3 picture hooks")

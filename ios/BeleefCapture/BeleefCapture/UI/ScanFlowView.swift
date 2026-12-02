@@ -1,3 +1,4 @@
+import CoreLocation
 import SceneKit
 import SwiftUI
 
@@ -19,6 +20,9 @@ struct ScanFlowView: View {
     @State private var siteChoice: SiteChoice?
     @State private var confirmCancel = false
     @State private var line1 = ""
+    /// Where the phone was, kept even when the address couldn't be looked up (no connection).
+    @State private var placeLatitude: Double?
+    @State private var placeLongitude: Double?
     @State private var line2 = ""
     @State private var saveFailed = false
     /// The agent wants an inspection report from this walk too.
@@ -99,9 +103,11 @@ struct ScanFlowView: View {
             if alsoInspect {
                 session.video.setLive(InspectionAI.liveChecker(server: UserDefaults.standard.string(forKey: InspectionAI.serverKey) ?? ""))
             }
-            session.place.onPlace = { a, b, _ in
+            session.place.onPlace = { a, b, where_ in
                 if line1.isEmpty { line1 = a }
                 if line2.isEmpty { line2 = b }
+                placeLatitude = where_.latitude
+                placeLongitude = where_.longitude
             }
         }
     }
@@ -269,7 +275,14 @@ struct ScanFlowView: View {
         // The scan is a home now; the safety copy is no longer needed.
         ScanViewController.markPartialUsed()
         ProjectStore.adoptScanVideo(for: project.id)
-        editor = EditorModel(project: project, store: store)
+        var made = project
+        // With no address yet, the spot is kept so the address can be filled in once there is a connection.
+        if made.addressLine1.isEmpty, made.site.latitude == nil, let lat = placeLatitude, let lon = placeLongitude {
+            made.site.latitude = lat
+            made.site.longitude = lon
+            store.save(made)
+        }
+        editor = EditorModel(project: made, store: store)
         // The choices made last time are already on the plan, so later scans go straight to it.
         step = store.hasRememberedChoices ? .finished : .site
     }
@@ -292,6 +305,7 @@ struct ScanFlowView: View {
                     }
                     .disabled(line1.isEmpty)
                 }
+                NeedsInternetNote(queued: "Satellite and the lot boundary are fetched when you're back online. A drone photo works now.")
             }
         } actions: {
             Button("No site plan") { step = .options }.buttonStyle(SecondaryButton())

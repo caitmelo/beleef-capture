@@ -11,6 +11,27 @@ import UIKit
 @MainActor
 final class InspectionStore: ObservableObject {
     @Published private(set) var reports: [ConditionReport] = []
+    /// Reports open on screen right now. Their own screen reads their video, so nothing here writes under them.
+    var openReports = Set<UUID>()
+    private var readingPending = false
+
+    /// Reads the video of every report still waiting, one at a time. Called when the connection comes back.
+    func analysePending() {
+        guard !readingPending, analysisOn, Connectivity.isOnline else { return }
+        readingPending = true
+        Task { @MainActor in
+            defer { self.readingPending = false }
+            for id in self.reports.filter({ $0.analysisPending != nil && !$0.isLocked }).map(\.id) {
+                guard Connectivity.isOnline, !self.openReports.contains(id),
+                      let report = self.report(id), let pending = PendingAnalysis.load(id) else { continue }
+                let (filled, _) = await InspectionAnalysis.run(report: report, frames: pending.frames, server: self.analysisServer,
+                                                               positions: pending.positions, homeID: pending.homeID,
+                                                               track: Self.track(id), keepFilled: true)
+                guard !self.openReports.contains(id), let now = self.report(id) else { continue }
+                self.save(ConditionReport.merging(filled, onto: now, since: report))
+            }
+        }
+    }
 
     /// Where the video is analysed. Empty means the form is filled in by hand.
     @Published var analysisServer = UserDefaults.standard.string(forKey: "analysisServerURL") ?? "" {
@@ -42,7 +63,27 @@ final class InspectionStore: ObservableObject {
         liveCues = false
     }
 
-    init() { reload() }
+    init() {
+        reload()
+        recoverInterrupted()
+    }
+
+    /// A report whose filming was cut short (the app closed, the battery died) keeps the video and
+    /// stills up to that moment. It is marked as waiting so the video can be read with one tap.
+    private func recoverInterrupted() {
+        for report in reports where !report.hasVideo && report.analysisPending == nil && !report.isLocked {
+            guard FileManager.default.fileExists(atPath: Self.videoURL(report.id).path),
+                  let pending = PendingAnalysis.load(report.id), !pending.frames.isEmpty else { continue }
+            var r = report
+            r.hasVideo = true
+            r.videoSeconds = pending.frames.last?.time ?? 0
+            r.roomSpans = ConditionReport.spans(from: pending.frames.map { (time: $0.time, room: $0.room) })
+            r.analysisPending = Self.interruptedReason
+            save(r)
+        }
+    }
+
+    nonisolated static let interruptedReason = "Filming stopped before it was finished. The video up to then is here and can still be read."
 
     nonisolated static var root: URL {
         let url = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]

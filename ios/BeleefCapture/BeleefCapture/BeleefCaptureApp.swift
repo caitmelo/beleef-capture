@@ -14,6 +14,7 @@ struct BeleefCaptureApp: App {
         WindowGroup {
             RootTabView()
                 .environmentObject(store)
+                .environmentObject(Connectivity.shared)
                 .tint(Theme.ink)
                 // The app is drawn light. Without this, the phone's dark mode turns the text white on the light pages.
                 .preferredColorScheme(.light)
