@@ -418,6 +418,12 @@ final class EditorModel: ObservableObject {
             guard let i = f.rooms.firstIndex(where: { $0.id == id }) else { return }
             f.rooms[i].name = name
             f.rooms[i].kind = Floor.sectionKind(forName: name)
+            // Outdoor names draw in the outdoor style with a size; the rest stay shaded sections.
+            let outdoor = Floor.isOutdoorKind(f.rooms[i].kind)
+            if outdoor != (f.rooms[i].outdoorArea == true) {
+                f.rooms[i].outdoorArea = outdoor ? true : nil
+                f.rooms[i].showSize = outdoor
+            }
         }
     }
 

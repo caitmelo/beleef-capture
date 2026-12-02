@@ -42,10 +42,53 @@ final class ScanSession: ObservableObject {
     /// A frame just looked like it shows damage. Clears itself after a few seconds.
     @Published var damageCue = false
 
+    /// How warm the phone is. At `hot` the scan pauses itself and saves.
+    enum Heat: Equatable { case fine, warm, hot }
+    @Published var heat = Heat.fine
+    /// The camera is trying to find its place again after a pause.
+    @Published var findingPlace = false
+    /// It has been trying for a while: offer to carry on as a separate part.
+    @Published var placeLost = false
+    /// The level being scanned (0 is where the scan started), and how many there are so far.
+    @Published var level = 0
+    @Published var levelCount = 1
+    /// The level the small map shows.
+    @Published var mapLevel = 0
+    /// Between "Going upstairs" and "I'm on the next floor".
+    @Published var climbing = false
+    @Published var stairsMarked = false
+    /// An outdoor area being walked or tapped out, and the corners so far (metres, from above).
+    enum OutdoorMode: Equatable { case walk, corners }
+    @Published var outdoorMode: OutdoorMode?
+    @Published var outdoorPoints: [CGPoint] = []
+    @Published var outdoorCount = 0
+
     // Set by the view controller.
     var onComplete: () -> Void = {}
     var onResume: () -> Void = {}
     var onCancel: () -> Void = {}
+    var onPause: (String) -> Void = { _ in }
+    var onNewPart: () -> Void = {}
+    var onLevel: (Int) -> Void = { _ in }
+    var onArrived: () -> Void = {}
+    var onOutdoorStart: (OutdoorMode) -> Void = { _ in }
+    var onOutdoorCorner: () -> Void = {}
+    var onOutdoorFinish: (String?) -> Void = { _ in }
+    var onShowLevel: (Int) -> Void = { _ in }
+    /// Shows another level on the small map.
+    func showLevel(_ level: Int) { onShowLevel(level) }
+
+    /// Stops the camera so the phone can cool or the user can take a break. Everything so far is saved.
+    func pause(_ message: String = "Paused. Your scan is saved.") { onPause(message) }
+    /// The camera can't find its place: carry on as a separate part, lined up on the plan afterwards.
+    func startNewPart() { onNewPart() }
+    /// "Going upstairs" (+1) or "Going downstairs" (−1).
+    func changeLevel(_ by: Int) { onLevel(by) }
+    func arrivedOnLevel() { onArrived() }
+    func startOutdoor(_ mode: OutdoorMode) { onOutdoorStart(mode) }
+    func addOutdoorCorner() { onOutdoorCorner() }
+    /// Saves the outdoor area as this kind ("balcony", "deck", "patio", "alfresco"), or drops it with nil.
+    func finishOutdoor(_ kind: String?) { onOutdoorFinish(kind) }
 
     /// Sizes typed on the review for rooms the scanner couldn't complete, by room name.
     var enteredSizes: [String: (width: Double, depth: Double)] = [:]
@@ -76,8 +119,12 @@ final class ScanSession: ObservableObject {
         phase = preview.isEmpty ? .failed("No walls were read. Resume and walk the edge of each room.") : .review
     }
 
-    /// RoomPlan's structure, wrapped with what we know about the capture.
-    nonisolated static func wrap(structure: CapturedStructure, heading: Double?) throws -> Data {
+    /// RoomPlan's structure, wrapped with what we know about the capture. `pieces` are stretches that
+    /// lost their place and have their own axes; `notes` are the capture's own counts and extras
+    /// (outdoor areas, stair paths).
+    nonisolated static func wrap(structure: CapturedStructure, heading: Double?,
+                                 pieces: [(structure: CapturedStructure, level: Int)] = [],
+                                 notes: [String: Any] = [:]) throws -> Data {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         let body = try JSONSerialization.jsonObject(with: try encoder.encode(structure))
@@ -87,7 +134,16 @@ final class ScanSession: ObservableObject {
             "capturedAt": ISO8601DateFormatter().string(from: Date()),
         ]
         if let heading { meta["cameraFacingHeadingDeg"] = heading }
-        return try JSONSerialization.data(withJSONObject: ["structure": body, "beleef": meta])
+        for (key, value) in notes { meta[key] = value }
+        var root: [String: Any] = ["structure": body, "beleef": meta]
+        var extra: [[String: Any]] = []
+        for piece in pieces {
+            guard let data = try? encoder.encode(piece.structure),
+                  let json = try? JSONSerialization.jsonObject(with: data) else { continue }
+            extra.append(["structure": json, "level": piece.level])
+        }
+        if !extra.isEmpty { root["pieces"] = extra }
+        return try JSONSerialization.data(withJSONObject: root)
     }
 }
 
@@ -96,8 +152,15 @@ struct ScanMap: Equatable {
     struct Wall: Equatable {
         var a: CGPoint
         var b: CGPoint
+        /// Height of the wall's foot, so the map can show one level at a time.
+        var foot: CGFloat = 0
     }
     var walls: [Wall] = []
+    /// Floor height of the level to show, or nil to show every wall.
+    var floorY: CGFloat?
+    var phoneY: CGFloat = 0
+    /// An outdoor area being traced.
+    var tracing: [CGPoint] = []
     /// Wall ends that don't meet anything yet.
     var loose: [CGPoint] = []
     var phone: CGPoint?
@@ -113,7 +176,7 @@ private let scanCheckpointQueue = DispatchQueue(label: "scan.checkpoint", qos: .
 /// A single ARSession is shared by RoomPlan and an ARView that draws the LiDAR mesh as a fine
 /// white wireframe. RoomCaptureView is not used, so there are no object boxes or wall outlines.
 /// Adapted from the earlier CaptureViewController.
-final class ScanViewController: UIViewController, RoomCaptureSessionDelegate {
+final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, ARSessionDelegate {
     let session: ScanSession
     private let arSession = ARSession()
     private lazy var roomSession = RoomCaptureSession(arSession: arSession)
@@ -130,6 +193,26 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate {
     private var occlusionOn = false
 
     private var rooms: [CapturedRoom] = []
+    /// Which part each stretch belongs to. Part 0 is the scan's own axes; a later part started
+    /// after the camera lost its place has axes of its own and is fitted back when the plan is built.
+    private var roomParts: [Int] = []
+    private var part = 0
+    /// The level each part was started on.
+    private var partLevels: [Int] = [0]
+    private var breakOnNextStart = false
+    private var restartAfterEnd = false
+    private var stretches = 0
+    private var frameBreaks = 0
+    private var thermalPauses = 0
+    private var relocalised = 0
+    private var findingSince: CFTimeInterval?
+    /// Floor height of each level, from where the phone was when the user said they had arrived.
+    private var levelFloors: [Int: Float] = [:]
+    private var stairPath: [SIMD3<Float>] = []
+    private var stairPaths: [(points: [SIMD3<Float>], from: Int)] = []
+    private var outdoorPath: [SIMD3<Float>] = []
+    private var outdoorAreas: [(points: [SIMD3<Float>], level: Int, kind: String, walked: Bool)] = []
+    private var lowPower = false
     private var running = false
     private var cancelled = false
     private var lastGapCheck: CFTimeInterval = 0
@@ -187,7 +270,18 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate {
         session.onComplete = { [weak self] in self?.complete() }
         session.onResume = { [weak self] in self?.resume() }
         session.onCancel = { [weak self] in self?.cancel() }
+        session.onPause = { [weak self] message in self?.pauseByUser(message) }
+        session.onNewPart = { [weak self] in self?.startNewPart() }
+        session.onLevel = { [weak self] by in self?.beginLevelChange(by) }
+        session.onArrived = { [weak self] in self?.arrivedOnLevel() }
+        session.onOutdoorStart = { [weak self] mode in self?.startOutdoor(mode) }
+        session.onOutdoorCorner = { [weak self] in self?.addOutdoorCorner() }
+        session.onOutdoorFinish = { [weak self] kind in self?.finishOutdoor(kind) }
+        session.onShowLevel = { [weak self] level in self?.showLevel(level) }
         session.place.start()
+        // After a pause the camera must find its place again, so new rooms land where they belong.
+        // Without this ARKit starts fresh axes and the next stretch would be laid crooked over the first.
+        if arSession.delegate == nil { arSession.delegate = self }
 
         let center = NotificationCenter.default
         observers.append(center.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
@@ -196,6 +290,191 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate {
         observers.append(center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
             self?.returnFromBackground()
         })
+        observers.append(center.addObserver(forName: ProcessInfo.thermalStateDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.noteHeat()
+        })
+        noteHeat()
+    }
+
+    // MARK: ARSessionDelegate
+
+    func sessionShouldAttemptRelocalization(_ session: ARSession) -> Bool { true }
+
+    // MARK: Heat
+
+    /// Warm: do less (no wireframe, slower video, no live damage checks). Hot: pause and save.
+    private func noteHeat() {
+        let state = ProcessInfo.processInfo.thermalState
+        let heat: ScanSession.Heat = state == .critical ? .hot : (state == .serious ? .warm : .fine)
+        session.heat = heat
+        let low = heat != .fine
+        if low != lowPower {
+            lowPower = low
+            session.video.setLowPower(low)
+            if low { clearMesh() }
+        }
+        if heat == .hot, running, !completing {
+            thermalPauses += 1
+            pauseByUser("The iPhone got too hot, so the scan paused itself. Everything so far is saved.")
+        }
+    }
+
+    /// Stops the camera and RoomPlan and keeps everything scanned so far. Resuming carries on in the
+    /// same place once the camera recognises somewhere it has already seen.
+    private func pauseByUser(_ message: String) {
+        guard running, !completing else { return }
+        if ProcessInfo.processInfo.thermalState == .serious { thermalPauses += 1 }
+        interrupted = false
+        running = false
+        stopDisplayLink()
+        session.video.pause()
+        clearMesh()
+        finishOutdoor(nil)
+        // didEndWith follows and writes this stretch, with every earlier one, to disk.
+        roomSession.stop(pauseARSession: true)
+        UIApplication.shared.isIdleTimerDisabled = false
+        Task { @MainActor in
+            self.session.phase = .paused(message)
+            self.session.coach = CoachCopy.relocalize
+        }
+    }
+
+    /// The camera could not find its place. Carry on with fresh axes; the plan builder fits this part
+    /// back by the walls it shares with the rest, or keeps it apart for the user to line up.
+    private func startNewPart() {
+        breakOnNextStart = true
+        session.findingPlace = false
+        session.placeLost = false
+        findingSince = nil
+        if running {
+            restartAfterEnd = true
+            running = false
+            stopDisplayLink()
+            session.video.pause()
+            roomSession.stop(pauseARSession: false)
+        } else {
+            resume()
+        }
+    }
+
+    // MARK: Levels
+
+    private var phonePosition: SIMD3<Float>? {
+        guard let t = arSession.currentFrame?.camera.transform else { return nil }
+        return SIMD3<Float>(t.columns.3.x, t.columns.3.y, t.columns.3.z)
+    }
+
+    private func beginLevelChange(_ by: Int) {
+        guard by != 0 else { return }
+        if levelFloors[session.level] == nil, let p = phonePosition { levelFloors[session.level] = p.y - 1.4 }
+        stairPath = phonePosition.map { [$0] } ?? []
+        pendingLevelStep = by
+        session.climbing = true
+    }
+
+    private var pendingLevelStep = 0
+
+    private func arrivedOnLevel() {
+        guard session.climbing else { return }
+        session.climbing = false
+        let from = session.level
+        let to = from + pendingLevelStep
+        if let p = phonePosition {
+            stairPath.append(p)
+            levelFloors[to] = p.y - 1.4
+        }
+        if part == 0, stairPath.count >= 2 { stairPaths.append((stairPath, min(from, to))) }
+        stairPath = []
+        session.level = to
+        session.mapLevel = to
+        session.levelCount = max(session.levelCount, levelFloors.count)
+        session.stairsMarked = true
+        session.map.floorY = levelFloors[to].map { CGFloat($0) }
+    }
+
+    private func showLevel(_ level: Int) {
+        session.mapLevel = level
+        session.map.floorY = levelFloors[level].map { CGFloat($0) }
+    }
+
+    // MARK: Outdoor areas
+
+    private func startOutdoor(_ mode: ScanSession.OutdoorMode) {
+        outdoorPath = []
+        session.outdoorPoints = []
+        session.map.tracing = []
+        session.outdoorMode = mode
+        if mode == .walk, let p = phonePosition { addOutdoorPoint(p) }
+    }
+
+    private func addOutdoorPoint(_ p: SIMD3<Float>) {
+        outdoorPath.append(p)
+        let flat = CGPoint(x: CGFloat(p.x), y: CGFloat(p.z))
+        session.outdoorPoints.append(flat)
+        session.map.tracing.append(flat)
+    }
+
+    /// Adds the spot on the floor under the middle of the screen as a corner.
+    private func addOutdoorCorner() {
+        guard session.outdoorMode == .corners else { return }
+        let centre = CGPoint(x: view.bounds.midX, y: view.bounds.midY)
+        if let hit = arView.raycast(from: centre, allowing: .estimatedPlane, alignment: .horizontal).first {
+            let c = hit.worldTransform.columns.3
+            addOutdoorPoint(SIMD3<Float>(c.x, c.y, c.z))
+            return
+        }
+        // No floor found there: where the middle of the screen's line of sight meets the floor the phone is over.
+        guard let frame = arSession.currentFrame else { return }
+        let t = frame.camera.transform
+        let origin = SIMD3<Float>(t.columns.3.x, t.columns.3.y, t.columns.3.z)
+        let forward = -SIMD3<Float>(t.columns.2.x, t.columns.2.y, t.columns.2.z)
+        let floorY = origin.y - 1.4
+        guard forward.y < -0.05 else { return }
+        let k = (floorY - origin.y) / forward.y
+        guard k > 0, k < 12 else { return }
+        addOutdoorPoint(origin + forward * k)
+    }
+
+    private func finishOutdoor(_ kind: String?) {
+        defer {
+            outdoorPath = []
+            session.outdoorPoints = []
+            session.map.tracing = []
+            session.outdoorMode = nil
+        }
+        guard let kind, outdoorPath.count >= 3, part == 0 else { return }
+        outdoorAreas.append((outdoorPath, session.level, kind, session.outdoorMode == .walk))
+        session.outdoorCount = outdoorAreas.count
+    }
+
+    /// The capture's own notes for the scan file: counts, outdoor areas and stair paths.
+    private func captureNotes() -> [String: Any] {
+        var notes: [String: Any] = [
+            "stretches": stretches,
+            "frameBreaks": frameBreaks,
+            "thermalPauses": thermalPauses,
+            "relocalised": relocalised,
+        ]
+        if !outdoorAreas.isEmpty {
+            notes["outdoorAreas"] = outdoorAreas.map { area -> [String: Any] in
+                let ys = area.points.map(\.y).sorted()
+                // A walked edge is at phone height; tapped corners are on the floor already.
+                let mid = ys[ys.count / 2] - (area.walked ? 1.4 : 0)
+                let floor = levelFloors[area.level].map { Double($0) } ?? Double(mid)
+                return [
+                    "points": area.points.map { [Double($0.x), Double($0.z)] },
+                    "level": area.level,
+                    "floorY": floor,
+                    "kind": area.kind,
+                ]
+            }
+        }
+        if !stairPaths.isEmpty {
+            notes["stairPaths"] = stairPaths.map { path -> [String: Any] in
+                ["points": path.points.map { [Double($0.x), Double($0.z)] }, "fromLevel": path.from]
+            }
+        }
+        return notes
     }
 
     deinit {
@@ -233,8 +512,21 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate {
         if ARWorldTrackingConfiguration.supportsSceneReconstruction(.mesh) {
             world.sceneReconstruction = .mesh
         }
-        // Keep the world origin when resuming, so new rooms line up with the old ones.
-        arSession.run(world, options: [])
+        // Keep the world origin when resuming, so new rooms line up with the old ones. Only when the
+        // camera could not find its place does a new part start, with axes of its own.
+        if breakOnNextStart {
+            breakOnNextStart = false
+            part += 1
+            frameBreaks += 1
+            partLevels.append(session.level)
+            earlierSegments.removeAll()
+            levelFloors.removeAll()
+            session.map.floorY = nil
+            arSession.run(world, options: [.resetTracking, .removeExistingAnchors])
+        } else {
+            arSession.run(world, options: [])
+        }
+        stretches += 1
         var config = RoomCaptureSession.Configuration()
         config.isCoachingEnabled = false
         roomSession.run(configuration: config)
@@ -285,7 +577,8 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate {
             guard len > 0.0001, w.dimensions.x > 0.15 else { continue }
             let half = axis / len * (w.dimensions.x / 2)
             let a = centre - half, b = centre + half
-            segs.append(ScanMap.Wall(a: CGPoint(x: CGFloat(a.x), y: CGFloat(a.y)), b: CGPoint(x: CGFloat(b.x), y: CGFloat(b.y))))
+            segs.append(ScanMap.Wall(a: CGPoint(x: CGFloat(a.x), y: CGFloat(a.y)), b: CGPoint(x: CGFloat(b.x), y: CGFloat(b.y)),
+                                     foot: CGFloat(c.y - w.dimensions.y / 2)))
         }
         return segs
     }
@@ -412,13 +705,21 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate {
                 let segs = Self.segments(of: room.walls)
                 await MainActor.run {
                     self.rooms.append(room)
+                    self.roomParts.append(self.part)
                     // Kept on the map when scanning carries on.
                     self.earlierSegments.append(contentsOf: segs)
                     // Every stretch so far, not only the last one, is safe on disk (also when the app goes to the background).
                     if !self.cancelled { Self.saveCheckpoint(self.rooms) }
                 }
             }
-            if self.completing {
+            let again = await MainActor.run { () -> Bool in
+                let again = self.restartAfterEnd
+                self.restartAfterEnd = false
+                return again
+            }
+            if again {
+                await MainActor.run { self.resume() }
+            } else if self.completing {
                 await self.exportStructure()
             } else if let error {
                 await MainActor.run {
@@ -432,19 +733,37 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate {
 
     /// Joins every stretch of the walk into one structure, then writes JSON and USDZ.
     private func exportStructure() async {
-        let captured = await MainActor.run { self.rooms }
-        guard !captured.isEmpty else {
+        let everything = await MainActor.run { self.rooms }
+        let parts = await MainActor.run { self.roomParts }
+        let levels = await MainActor.run { self.partLevels }
+        let notes = await MainActor.run { self.captureNotes() }
+        guard !everything.isEmpty else {
             await MainActor.run { self.session.phase = .failed("Nothing was scanned yet. Resume and walk a wall.") }
             return
         }
+        // The first part that has walls is the plan's own axes. Later parts are joined on their own
+        // and fitted to it when the plan is built, never merged as if they shared its axes.
+        var groups: [Int: [CapturedRoom]] = [:]
+        for (i, room) in everything.enumerated() {
+            groups[i < parts.count ? parts[i] : 0, default: []].append(room)
+        }
+        let order = groups.keys.sorted()
+        let main = order.first { key in (groups[key] ?? []).contains { !$0.walls.isEmpty } } ?? order.first ?? 0
+        let captured = groups[main] ?? everything
         do {
             let structure = try await StructureBuilder(options: [.beautifyObjects]).capturedStructure(from: captured)
+            var pieces: [(structure: CapturedStructure, level: Int)] = []
+            for key in order where key != main {
+                guard let rooms = groups[key], rooms.contains(where: { !$0.walls.isEmpty }),
+                      let built = try? await StructureBuilder(options: [.beautifyObjects]).capturedStructure(from: rooms) else { continue }
+                pieces.append((built, key < levels.count ? levels[key] : 0))
+            }
             let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).usdz")
             try structure.export(to: tmp)
             let usdz = try? Data(contentsOf: tmp)
             try? FileManager.default.removeItem(at: tmp)
             let heading = await MainActor.run { self.heading }
-            let json = try ScanSession.wrap(structure: structure, heading: heading)
+            let json = try ScanSession.wrap(structure: structure, heading: heading, pieces: pieces, notes: notes)
             await MainActor.run {
                 self.completing = false
                 // The scan stays marked as unsaved until a home is made from it or the user discards it.
@@ -591,16 +910,15 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate {
 
     @objc private func tickMesh() {
         guard running, let frame = arSession.currentFrame else { return }
-        enableMeshIfNeeded()
         let now = CACurrentMediaTime()
-        if now - lastPhoneAt >= 0.5 {
-            lastPhoneAt = now
-            let t = frame.camera.transform
-            // The camera looks along −Z of its own axes.
-            let fx = -Double(t.columns.2.x), fz = -Double(t.columns.2.z)
-            session.map.phone = CGPoint(x: CGFloat(t.columns.3.x), y: CGFloat(t.columns.3.z))
-            if fx * fx + fz * fz > 0.04 { session.map.facing = atan2(fz, fx) }
+        notePlace(frame, now: now)
+        if lowPower {
+            // Warm phone: the map and the scan carry on, the drawn wireframe does not.
+            tickPhone(frame, now: now)
+            return
         }
+        enableMeshIfNeeded()
+        tickPhone(frame, now: now)
         if now - lastWireAt > 0.45 {
             lastWireAt = now
             let anchors = frame.anchors.compactMap { $0 as? ARMeshAnchor }
@@ -613,6 +931,43 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate {
         if now - lastWashAt > 0.22 {
             lastWashAt = now
             presentWash(frame)
+        }
+    }
+
+    /// Whether the camera knows where it is. After a pause it has to recognise somewhere already scanned.
+    private func notePlace(_ frame: ARFrame, now: CFTimeInterval) {
+        var finding = false
+        if case .limited(let reason) = frame.camera.trackingState, case .relocalizing = reason { finding = true }
+        if finding {
+            if findingSince == nil { findingSince = now }
+            if !session.findingPlace { session.findingPlace = true }
+            if let since = findingSince, now - since > 12, !session.placeLost { session.placeLost = true }
+        } else if session.findingPlace {
+            if case .normal = frame.camera.trackingState {
+                findingSince = nil
+                session.findingPlace = false
+                session.placeLost = false
+                relocalised += 1
+            }
+        }
+    }
+
+    private func tickPhone(_ frame: ARFrame, now: CFTimeInterval) {
+        if now - lastPhoneAt >= 0.5 {
+            lastPhoneAt = now
+            let t = frame.camera.transform
+            let here = SIMD3<Float>(t.columns.3.x, t.columns.3.y, t.columns.3.z)
+            session.map.phoneY = CGFloat(here.y)
+            if levelFloors[session.level] == nil, !session.climbing, trackingNormal { levelFloors[session.level] = here.y - 1.4 }
+            if session.climbing, let last = stairPath.last, simd_distance(last, here) > 0.3 { stairPath.append(here) }
+            if session.outdoorMode == .walk, let last = outdoorPath.last {
+                let flat = SIMD2<Float>(here.x - last.x, here.z - last.z)
+                if simd_length(flat) > 0.25 { addOutdoorPoint(here) }
+            }
+            // The camera looks along −Z of its own axes.
+            let fx = -Double(t.columns.2.x), fz = -Double(t.columns.2.z)
+            session.map.phone = CGPoint(x: CGFloat(t.columns.3.x), y: CGFloat(t.columns.3.z))
+            if fx * fx + fz * fz > 0.04 { session.map.facing = atan2(fz, fx) }
         }
     }
 

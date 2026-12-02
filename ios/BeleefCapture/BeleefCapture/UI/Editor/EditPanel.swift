@@ -204,6 +204,11 @@ struct EditPanel: View {
                 model.add(.text, at: at, anchor: .zero)
             }
             PanelChip(title: "Section") { start(.section) }
+            PanelChip(title: "Outdoor area") {
+                // A balcony, deck or courtyard the scan missed: drag its outline, then name it.
+                model.sectionName = "Balcony"
+                start(.section)
+            }
             PanelChip(title: "Door") { start(.door) }
             PanelChip(title: "Window") { start(.window) }
             PanelChip(title: "Fixture") {

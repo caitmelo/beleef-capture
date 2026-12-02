@@ -361,6 +361,11 @@ extension Floor {
         vertices.append(contentsOf: corners)
         var room = Room(name: name, kind: Floor.sectionKind(forName: name), vertexIDs: corners.map(\.id), showSize: false)
         room.isSection = true
+        // A balcony, deck, courtyard or terrace is an outdoor area: outdoor style, with its size.
+        if Floor.isOutdoorKind(room.kind) {
+            room.outdoorArea = true
+            room.showSize = true
+        }
         rooms.append(room)
         return room.id
     }
@@ -370,6 +375,8 @@ extension Floor {
         ("Garage", .garage), ("Carport", .garage), ("Store", .storage), ("Void", .other),
         ("Courtyard", .patio), ("Deck", .deck), ("Balcony", .balcony), ("Terrace", .alfresco), ("Other", .other),
     ]
+
+    public static func isOutdoorKind(_ kind: RoomKind) -> Bool { kind.isExternal && kind != .garage }
 
     public static func sectionKind(forName name: String) -> RoomKind {
         let n = name.trimmingCharacters(in: .whitespaces).lowercased()

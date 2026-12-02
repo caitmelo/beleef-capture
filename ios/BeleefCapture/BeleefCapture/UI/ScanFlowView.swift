@@ -29,12 +29,28 @@ struct ScanFlowView: View {
     @AppStorage("scanInspectionKind") private var inspectKindRaw = ""
     private var alsoInspect: Bool { !inspectKindRaw.isEmpty }
     @State private var marks = 0
+    // The whole-house checklist on the scan screen.
+    @State private var listOpen = false
+    @State private var groundDone = false
+    @State private var upperDone = false
+    @State private var noStairs = false
+    @State private var noOutdoor = false
+    /// 0 not answered, 1 scanned, 2 none here.
+    @State private var garage = 0
+    @State private var finishCheck = false
+    @State private var pickingOutdoor = false
+    @State private var namingOutdoor = false
 
     enum Step { case capture, address, site, options, finished }
 
     /// Nothing was estimated and the choices are already known, so there is nothing to check.
     private var skipsReview: Bool {
-        store.hasRememberedChoices && !session.preview.contains { !$0.approximateRooms.isEmpty }
+        guard store.hasRememberedChoices else { return false }
+        // Anything the user should look at brings the review up: an estimated room, a wall end left
+        // open, or an outside door with nothing beyond it and no outdoor area captured.
+        if session.preview.contains(where: { !$0.approximateRooms.isEmpty || !$0.openEnds.isEmpty }) { return false }
+        if session.outdoorCount == 0, session.preview.contains(where: { !$0.doorsToNowhere().isEmpty }) { return false }
+        return true
     }
 
     struct SiteChoice: Identifiable {
@@ -141,21 +157,37 @@ struct ScanFlowView: View {
             if case .paused(let message) = session.phase {
                 VStack(spacing: 12) {
                     Text(message).font(.headline).multilineTextAlignment(.center)
-                    Text(CoachCopy.relocalize).foregroundStyle(.secondary)
-                    Button("Resume scanning") { session.resume() }.buttonStyle(PrimaryButton())
+                        .fixedSize(horizontal: false, vertical: true)
+                    if session.heat != .fine {
+                        Text("To cool it down: take the case off, keep it out of the sun and wait a minute or two.")
+                            .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Text("When you resume, point at somewhere you already scanned so the app finds its place.")
+                        .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Button(session.heat == .hot ? "Resume anyway" : "Resume scanning") { session.resume() }.buttonStyle(PrimaryButton())
                     Button("Finish with what I have") { session.complete() }.buttonStyle(SecondaryButton())
                 }
                 .padding(20)
                 .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
                 .padding(20)
             } else {
-                VStack(spacing: 14) {
-                    HStack {
-                        ScanMiniMap(map: session.map)
+                VStack(spacing: 12) {
+                    HStack(alignment: .bottom) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            if session.levelCount > 1 { levelSwitcher }
+                            ScanMiniMap(map: session.map)
+                        }
                         Spacer()
+                        checklist
                     }
                     .padding(.horizontal, 20)
-                    if session.damageCue {
+                    if session.findingPlace {
+                        findingPlaceCard
+                    } else if session.heat == .warm {
+                        heatCard
+                    } else if session.damageCue {
                         coachPill(InspectionCue.damage.text)
                     } else if !session.coach.isEmpty {
                         coachPill(session.coach)
@@ -167,28 +199,254 @@ struct ScanFlowView: View {
                             if turn == 2 { coachPill("Point at the floor and ceiling") }
                         }
                     }
-                    if let warning = session.warning, warning != session.coach { coachPill(warning) }
-                    if alsoInspect {
-                        Button {
-                            session.video.mark()
-                            marks += 1
-                        } label: {
-                            Label(marks == 0 ? "Mark this" : "Mark this (\(marks))", systemImage: "flag.fill")
-                                .font(.system(size: 16, weight: .semibold))
-                                .foregroundStyle(.white)
-                                .frame(maxWidth: .infinity, minHeight: 50)
-                                .background(.black.opacity(0.6), in: Capsule())
+                    if let warning = session.warning, warning != session.coach, session.heat == .fine { coachPill(warning) }
+                    if session.outdoorMode != nil {
+                        outdoorControls
+                    } else if session.climbing {
+                        coachPill("Walk the stairs slowly, then tap when you're on the next floor")
+                        Button("I'm on the next floor") { session.arrivedOnLevel() }
+                            .buttonStyle(SecondaryButton())
+                            .padding(.horizontal, 20)
+                    } else if finishCheck {
+                        finishCard
+                    } else {
+                        if alsoInspect {
+                            Button {
+                                session.video.mark()
+                                marks += 1
+                            } label: {
+                                Label(marks == 0 ? "Mark this" : "Mark this (\(marks))", systemImage: "flag.fill")
+                                    .font(.system(size: 16, weight: .semibold))
+                                    .foregroundStyle(.white)
+                                    .frame(maxWidth: .infinity, minHeight: 50)
+                                    .background(.black.opacity(0.6), in: Capsule())
+                            }
+                            .padding(.horizontal, 20)
+                        }
+                        HStack(spacing: 8) {
+                            scanChip("pause.fill", "Pause") { session.pause() }
+                            scanChip("arrow.up.right", "Upstairs") { session.changeLevel(1) }
+                            if session.level > 0 { scanChip("arrow.down.right", "Downstairs") { session.changeLevel(-1) } }
+                            scanChip("sun.max", "Outdoor area") { pickingOutdoor = true }
                         }
                         .padding(.horizontal, 20)
-                    }
-                    // Never blocked: the app finishes the plan and lists what it had to estimate.
-                    Button("Finish scan") { session.complete() }
+                        if pickingOutdoor {
+                            HStack(spacing: 8) {
+                                scanChip("figure.walk", "Walk the edge") { pickingOutdoor = false; session.startOutdoor(.walk) }
+                                scanChip("scope", "Tap the corners") { pickingOutdoor = false; session.startOutdoor(.corners) }
+                                scanChip("xmark", "Cancel") { pickingOutdoor = false }
+                            }
+                            .padding(.horizontal, 20)
+                        }
+                        // Never blocked: the app finishes the plan and lists what it had to estimate.
+                        Button("Finish scan") {
+                            if missing.isEmpty { session.complete() } else { finishCheck = true }
+                        }
                         .buttonStyle(SecondaryButton())
                         .padding(.horizontal, 20)
+                    }
                 }
                 .padding(.bottom, 12)
             }
         }
+        .background {
+            // A paused scan dims, so it is plain the camera has stopped.
+            if case .paused = session.phase { Color.black.opacity(0.55).ignoresSafeArea() }
+        }
+        .onChange(of: session.wallCount) { _, count in
+            if count >= 4 {
+                if session.level == 0 { groundDone = true } else { upperDone = true }
+            }
+        }
+    }
+
+    // MARK: Whole-house checklist
+
+    /// What a whole-house scan should cover. Ticks come from the scan; a row can also be marked "none here".
+    private var checklist: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Button {
+                withAnimation(.easeInOut(duration: 0.15)) { listOpen.toggle() }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "checklist")
+                    Text("\(doneCount) of 5")
+                    Image(systemName: listOpen ? "chevron.down" : "chevron.up").font(.caption2.weight(.bold))
+                }
+                .font(.system(size: 13, weight: .semibold))
+            }
+            .buttonStyle(.plain)
+            if listOpen {
+                listRow("Ground floor", groundDone ? .done : .todo, toggle: nil)
+                listRow("Stairs", session.stairsMarked ? .done : (noStairs ? .none : .todo)) { noStairs.toggle() }
+                listRow("Upstairs", (session.levelCount > 1 && upperDone) ? .done : (noStairs ? .none : .todo), toggle: nil)
+                listRow("Outdoor areas", session.outdoorCount > 0 ? .done : (noOutdoor ? .none : .todo)) { noOutdoor.toggle() }
+                listRow("Garage", garage == 1 ? .done : (garage == 2 ? .none : .todo)) { garage = (garage + 1) % 3 }
+                Text("Tap a row to mark it as not here.").font(.system(size: 10)).opacity(0.7)
+            }
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 12).padding(.vertical, 9)
+        .background(.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .frame(maxWidth: 170, alignment: .trailing)
+    }
+
+    private enum Tick { case todo, done, none }
+
+    private func listRow(_ title: String, _ tick: Tick, toggle: (() -> Void)?) -> some View {
+        Button {
+            toggle?()
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: tick == .done ? "checkmark.circle.fill" : (tick == .none ? "minus.circle" : "circle"))
+                Text(title).strikethrough(tick == .none)
+            }
+            .font(.system(size: 13))
+            .opacity(tick == .none ? 0.6 : 1)
+        }
+        .buttonStyle(.plain)
+        .disabled(toggle == nil)
+    }
+
+    private var doneCount: Int {
+        var n = 0
+        if groundDone { n += 1 }
+        if session.stairsMarked || noStairs { n += 1 }
+        if (session.levelCount > 1 && upperDone) || noStairs { n += 1 }
+        if session.outdoorCount > 0 || noOutdoor { n += 1 }
+        if garage != 0 { n += 1 }
+        return n
+    }
+
+    /// What a whole-house scan still lacks, in plain words. Finishing is never blocked.
+    private var missing: [String] {
+        var out: [String] = []
+        if session.gapCount > 0 { out.append("\(session.gapCount) gap\(session.gapCount == 1 ? "" : "s") in the walls (red dots on the map)") }
+        if !session.stairsMarked && !noStairs { out.append("No stairs or upper floor captured. Tap Upstairs before you climb, or mark Stairs as not here.") }
+        if session.outdoorCount == 0 && !noOutdoor { out.append("No outdoor areas captured (balcony, deck, courtyard)") }
+        if garage == 0 { out.append("Garage not ticked") }
+        return out
+    }
+
+    private var finishCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Before you finish").font(.headline)
+            ForEach(missing, id: \.self) { line in
+                Label(line, systemImage: "exclamationmark.circle").font(.footnote)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            HStack(spacing: 10) {
+                Button("Keep scanning") { finishCheck = false }.buttonStyle(SecondaryButton())
+                Button("Finish anyway") { finishCheck = false; session.complete() }.buttonStyle(PrimaryButton())
+            }
+        }
+        .padding(16)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .padding(.horizontal, 20)
+    }
+
+    private var levelSwitcher: some View {
+        HStack(spacing: 6) {
+            ForEach(0..<session.levelCount, id: \.self) { level in
+                Button(level == 0 ? "G" : "\(level)") { session.showLevel(level) }
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(session.mapLevel == level ? Color.black : Color.white)
+                    .frame(width: 30, height: 26)
+                    .background(session.mapLevel == level ? Color.white : Color.black.opacity(0.6), in: Capsule())
+            }
+        }
+        .accessibilityLabel("Level shown on the map")
+    }
+
+    private func scanChip(_ symbol: String, _ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                Image(systemName: symbol)
+                Text(title).lineLimit(1).minimumScaleFactor(0.8)
+            }
+            .font(.system(size: 14, weight: .semibold))
+            .foregroundStyle(.white)
+            .padding(.horizontal, 12)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .background(.black.opacity(0.6), in: Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var heatCard: some View {
+        VStack(spacing: 10) {
+            Text("The iPhone is getting hot").font(.headline)
+            Text("Pause for a minute or two. Nothing is lost, and you carry on from where you stopped.")
+                .font(.footnote).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+            Button("Pause to cool down") { session.pause("Paused to cool down. Your scan is saved.") }.buttonStyle(PrimaryButton())
+        }
+        .padding(16)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .padding(.horizontal, 20)
+    }
+
+    private var findingPlaceCard: some View {
+        VStack(spacing: 10) {
+            Text("Point at somewhere you already scanned").font(.headline).multilineTextAlignment(.center)
+            Text("The app is finding its place so new rooms join the old ones.")
+                .font(.footnote).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+            if session.placeLost {
+                Button("Can't find it. Carry on anyway") { session.startNewPart() }.buttonStyle(SecondaryButton())
+                Text("What you scan next is kept as its own part and fitted to the plan afterwards.")
+                    .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(16)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .padding(.horizontal, 20)
+    }
+
+    /// Walking or tapping out a balcony, deck or courtyard the scanner can't see as a room.
+    private var outdoorControls: some View {
+        VStack(spacing: 10) {
+            if namingOutdoor {
+                coachPill("What is it?")
+                HStack(spacing: 8) {
+                    scanChip("square", "Balcony") { saveOutdoor("balcony") }
+                    scanChip("square", "Deck") { saveOutdoor("deck") }
+                }
+                HStack(spacing: 8) {
+                    scanChip("square", "Courtyard") { saveOutdoor("patio") }
+                    scanChip("square", "Terrace") { saveOutdoor("alfresco") }
+                }
+                .padding(.bottom, 2)
+            } else {
+                if session.outdoorMode == .walk {
+                    coachPill("Walk right round the edge, back to where you started")
+                } else {
+                    coachPill("Aim the + at each corner on the floor, then tap Add corner (\(session.outdoorPoints.count))")
+                    Button("Add corner") { session.addOutdoorCorner() }.buttonStyle(PrimaryButton())
+                }
+                HStack(spacing: 8) {
+                    scanChip("xmark", "Cancel") { session.finishOutdoor(nil) }
+                    scanChip("checkmark", "Done") {
+                        if session.outdoorPoints.count >= 3 { namingOutdoor = true } else { session.finishOutdoor(nil) }
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, 20)
+        .overlay(alignment: .top) {
+            // The aiming mark for tapping corners sits in the middle of the screen.
+            if session.outdoorMode == .corners, !namingOutdoor {
+                Image(systemName: "plus").font(.system(size: 30, weight: .light)).foregroundStyle(.white)
+                    .shadow(radius: 2)
+                    .offset(y: -UIScreen.main.bounds.height * 0.42)
+                    .allowsHitTesting(false)
+            }
+        }
+    }
+
+    private func saveOutdoor(_ kind: String) {
+        namingOutdoor = false
+        noOutdoor = false
+        session.finishOutdoor(kind)
     }
 
     private func coachPill(_ text: String) -> some View {
@@ -373,6 +631,8 @@ private struct ScanReview: View {
     }
 
     private var roomCount: Int { session.preview.reduce(0) { $0 + $1.rooms.count } }
+    private var outsideDoors: Int { session.preview.reduce(0) { $0 + $1.doorsToNowhere().count } }
+    @State private var saidNoOutdoor = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -409,6 +669,27 @@ private struct ScanReview: View {
                         }
                     }
                 }
+                if outsideDoors > 0, session.outdoorCount == 0, !saidNoOutdoor {
+                    // An outside door with nothing drawn beyond it usually opens onto a balcony or deck.
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(outsideDoors == 1 ? "Is there a balcony or deck outside this door?"
+                                               : "Is there a balcony or deck outside these \(outsideDoors) doors?")
+                            .font(.subheadline.weight(.semibold))
+                        Text("The scanner can't see outdoor areas. Walk the edge and it is added to the plan.")
+                            .font(.footnote).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
+                        HStack(spacing: 10) {
+                            Button("No") { saidNoOutdoor = true }.buttonStyle(SecondaryButton())
+                            Button("Add outdoor area") {
+                                session.coach = "Go outside, tap Outdoor area, then walk its edge"
+                                keepScanning()
+                            }
+                            .buttonStyle(PrimaryButton())
+                        }
+                    }
+                    .padding(14)
+                    .background(Color.white, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Theme.line))
+                }
                 Button("Save") { approve() }.buttonStyle(PrimaryButton())
                 Button("Keep scanning") { keepScanning() }.buttonStyle(SecondaryButton())
             }
@@ -429,7 +710,10 @@ private struct ScanReview: View {
     private var summary: String {
         let area = session.preview.reduce(0) { $0 + $1.internalArea }
         let levels = session.preview.count
-        return "\(roomCount) room\(roomCount == 1 ? "" : "s") on \(levels) level\(levels == 1 ? "" : "s"), about \(MeasureFormat.area(area)) inside. Every room has a size."
+        let open = session.preview.reduce(0) { $0 + $1.openEnds.count }
+        let tail = open == 0 ? "Every room has a size."
+            : "\(open) wall end\(open == 1 ? " is" : "s are") still open: the app won't guess a wall across a wide gap. Keep scanning there, or close it on the plan."
+        return "\(roomCount) room\(roomCount == 1 ? "" : "s") on \(levels) level\(levels == 1 ? "" : "s"), about \(MeasureFormat.area(area)) inside. \(tail)"
     }
 }
 

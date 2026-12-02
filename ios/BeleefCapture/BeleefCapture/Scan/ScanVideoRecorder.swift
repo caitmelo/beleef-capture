@@ -79,6 +79,17 @@ final class ScanVideoRecorder {
         }
     }
 
+    /// A warm phone records every other frame and stops the live damage checks.
+    func setLowPower(_ on: Bool) {
+        queue.async {
+            self.lowPower = on
+            if on { self.live = nil }
+        }
+    }
+
+    private var lowPower = false
+    private var skipNext = false
+
     /// Starts, or carries on after a pause.
     func start(session: ARSession) {
         queue.async {
@@ -150,6 +161,10 @@ final class ScanVideoRecorder {
 
     private func tick() {
         guard !failed, !finished, let frame = session?.currentFrame else { return }
+        if lowPower {
+            skipNext.toggle()
+            if skipNext { return }
+        }
         let stamp = frame.timestamp
         guard stamp != lastStamp else { return }
         if let last = lastStamp, stamp - last > 1 {

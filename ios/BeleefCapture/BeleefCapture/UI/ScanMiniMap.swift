@@ -29,12 +29,20 @@ struct ScanMiniMap: View {
         return gaps == 0 ? "Map: \(map.walls.count) walls, no gaps" : "Map: \(map.walls.count) walls, \(gaps) gaps"
     }
 
+    /// The walls of the level being shown: those standing within 1.3 m of its floor.
+    private var shownWalls: [ScanMap.Wall] {
+        guard let floor = map.floorY else { return map.walls }
+        return map.walls.filter { abs($0.foot - floor) < 1.3 }
+    }
+
     private func draw(_ context: inout GraphicsContext, size: CGSize) {
+        let walls = shownWalls
         var points: [CGPoint] = []
-        for w in map.walls {
+        for w in walls {
             points.append(w.a)
             points.append(w.b)
         }
+        points.append(contentsOf: map.tracing)
         if let phone = map.phone { points.append(phone) }
         guard let first = points.first else { return }
         var minX = first.x, maxX = first.x, minY = first.y, maxY = first.y
@@ -52,14 +60,26 @@ struct ScanMiniMap: View {
         }
 
         var wallPath = Path()
-        for w in map.walls {
+        for w in walls {
             wallPath.move(to: place(w.a))
             wallPath.addLine(to: place(w.b))
         }
         context.stroke(wallPath, with: .color(.white), style: StrokeStyle(lineWidth: large ? 3 : 2, lineCap: .round))
 
+        // An outdoor area being walked or tapped out, in green.
+        if map.tracing.count >= 2 {
+            var trace = Path()
+            trace.move(to: place(map.tracing[0]))
+            for p in map.tracing.dropFirst() { trace.addLine(to: place(p)) }
+            context.stroke(trace, with: .color(Color(red: 0.4, green: 0.9, blue: 0.5)), style: StrokeStyle(lineWidth: 2, lineCap: .round, dash: [4, 3]))
+        }
+
         let dot: CGFloat = large ? 4.5 : 3
-        for p in map.loose {
+        // Loose ends are shown for the level on the map only.
+        let looseHere = map.floorY == nil ? map.loose : map.loose.filter { p in
+            walls.contains { w in (abs(w.a.x - p.x) < 0.01 && abs(w.a.y - p.y) < 0.01) || (abs(w.b.x - p.x) < 0.01 && abs(w.b.y - p.y) < 0.01) }
+        }
+        for p in looseHere {
             let c = place(p)
             context.fill(Path(ellipseIn: CGRect(x: c.x - dot, y: c.y - dot, width: dot * 2, height: dot * 2)), with: .color(Self.red))
         }
