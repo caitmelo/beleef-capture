@@ -1,0 +1,202 @@
+import AVFoundation
+import SwiftUI
+import UIKit
+
+/// Makes a condition report from the video of a floor plan scan, so the home is only walked once.
+enum ScanInspection {
+    /// Stills from the scan's video, each placed in a room by where the camera stood on the plan.
+    struct Extracted {
+        var frames: [KeyFrame] = []
+        var positions: [Int: Point2] = [:]
+        var seconds: Double = 0
+    }
+
+    @MainActor
+    static func make(from project: Project, kind: InspectionKind, inspections: InspectionStore) async -> ConditionReport? {
+        guard ProjectStore.hasVideo(project.id) else { return nil }
+        let address = [project.addressLine1, project.addressLine2].filter { !$0.isEmpty }.joined(separator: ", ")
+        let ingoing = kind == .outgoing ? inspections.ingoing(for: address) : nil
+        var report = inspections.newReport(kind: kind, address: address, comparing: ingoing)
+
+        // The report's rooms follow the plan's rooms: Bedroom 4 or a Study get their own section.
+        var names: [UUID: String] = [:]
+        for floor in project.floors {
+            for room in floor.rooms {
+                let target = RoomLocator.reportRoom(for: room)
+                report.ensureRoom(named: target.name, like: target.like)
+                names[room.id] = report.roomIndex(named: target.name).map { report.rooms[$0].name } ?? target.name
+            }
+        }
+        let fallback = report.rooms.first?.name ?? "General"
+        let id = report.id
+        let home = project
+        let extracted = await Task.detached(priority: .userInitiated) {
+            extract(home: home, into: id, roomNames: names, fallback: fallback)
+        }.value
+        guard !extracted.frames.isEmpty else {
+            inspections.delete(id)
+            return nil
+        }
+        // One copy of the video on disk, shared by the home and the report where the file system allows.
+        let from = ProjectStore.videoURL(project.id), to = InspectionStore.videoURL(id)
+        if (try? FileManager.default.linkItem(at: from, to: to)) == nil { try? FileManager.default.copyItem(at: from, to: to) }
+        report.hasVideo = FileManager.default.fileExists(atPath: to.path)
+        report.videoSeconds = extracted.seconds
+
+        let (filled, note) = await InspectionAnalysis.run(report: report, frames: extracted.frames, server: inspections.analysisServer,
+                                                          positions: extracted.positions, homeID: project.id)
+        inspections.save(filled)
+        if let note { UserDefaults.standard.set(note, forKey: "inspectionNote-\(filled.id.uuidString)") }
+        return filled
+    }
+
+    /// A still every two seconds, plus every marked moment.
+    static func extract(home: Project, into reportID: UUID, roomNames: [UUID: String], fallback: String) -> Extracted {
+        var out = Extracted()
+        let sidecar = (try? Data(contentsOf: ProjectStore.framesURL(home.id)))
+            .flatMap { try? JSONDecoder().decode(ScanVideoRecorder.Sidecar.self, from: $0) } ?? ScanVideoRecorder.Sidecar()
+        let asset = AVURLAsset(url: ProjectStore.videoURL(home.id))
+        let generator = AVAssetImageGenerator(asset: asset)
+        generator.appliesPreferredTrackTransform = true
+        generator.maximumSize = CGSize(width: 1280, height: 1280)
+        generator.requestedTimeToleranceBefore = CMTime(seconds: 0.3, preferredTimescale: 600)
+        generator.requestedTimeToleranceAfter = CMTime(seconds: 0.3, preferredTimescale: 600)
+        let length = sidecar.duration > 0 ? sidecar.duration : (sidecar.poses.last?.time ?? 0)
+        guard length > 0 else { return out }
+        out.seconds = length
+
+        var times: [(Double, Bool)] = []
+        var t = 0.5
+        while t < length {
+            times.append((t, false))
+            t += 2
+        }
+        times += sidecar.marks.filter { $0 <= length }.map { ($0, true) }
+        times.sort { $0.0 < $1.0 }
+        // The plan may have been scaled since by a laser measurement.
+        let scale = home.calibrationScale
+
+        var lastRoom = fallback
+        for (time, marked) in times {
+            guard let cg = try? generator.copyCGImage(at: CMTime(seconds: time, preferredTimescale: 600), actualTime: nil),
+                  let data = UIImage(cgImage: cg).jpegData(compressionQuality: 0.8) else { continue }
+            let index = out.frames.count
+            do { try data.write(to: InspectionStore.frameURL(reportID, index), options: .atomic) } catch { continue }
+            if let pose = RoomLocator.pose(at: time, in: sidecar.poses) {
+                let spot = pose.point * scale
+                out.positions[index] = spot
+                if let hit = RoomLocator.planRoom(at: spot, floors: home.floors), let name = roomNames[hit.room.id] { lastRoom = name }
+            }
+            out.frames.append(KeyFrame(index: index, time: time, room: lastRoom, marked: marked))
+        }
+        return out
+    }
+}
+
+/// Asked once after a scan: the same walk can fill in a condition report.
+struct InspectionOfferSheet: View {
+    var project: Project
+    var busy: Bool
+    /// The kind chosen, or nil for "Not now".
+    var choose: (InspectionKind?) -> Void
+    @EnvironmentObject private var inspections: InspectionStore
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            if busy {
+                Text("Filling in the report").font(Theme.title(24))
+                Text(inspections.analysisOn ? "Checking walls, floors and fittings…" : "Sorting the video into rooms…").foregroundStyle(Theme.muted)
+                ProgressView().tint(Theme.ink)
+            } else {
+                Text("Need an inspection report for this home?").font(Theme.title(24))
+                Text(inspections.analysisOn
+                     ? "It's made from the video of the scan you just did. No need to film again."
+                     : "It's laid out from the video of the scan you just did, ready to fill in. Add an API key in Settings to have it filled in for you.")
+                    .foregroundStyle(Theme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button("Ingoing report") { choose(.ingoing) }.buttonStyle(PrimaryButton())
+                Button("Outgoing report") { choose(.outgoing) }.buttonStyle(SecondaryButton())
+                Button("Not now") { choose(nil) }
+                    .font(.system(size: 16, weight: .medium))
+                    .frame(maxWidth: .infinity, minHeight: 44)
+            }
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .presentationDetents([.medium])
+        .background(Theme.paper.ignoresSafeArea())
+    }
+}
+
+/// Homes whose scan saved a video, to make a report from without filming again.
+struct PreviousScanPicker: View {
+    var pick: (Project) -> Void
+    @EnvironmentObject private var projects: ProjectStore
+    @Environment(\.dismiss) private var dismiss
+
+    private var homes: [Project] { projects.projects.filter { ProjectStore.hasVideo($0.id) } }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if homes.isEmpty {
+                    Text("No scans with a video yet. Scans made from this version on keep their video.")
+                        .foregroundStyle(Theme.muted)
+                }
+                ForEach(homes) { home in
+                    Button {
+                        dismiss()
+                        pick(home)
+                    } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(home.title).font(.system(size: 16, weight: .semibold)).foregroundStyle(Theme.ink)
+                            Text(home.updatedAt.formatted(date: .abbreviated, time: .omitted)).font(.footnote).foregroundStyle(Theme.muted)
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Use a previous scan")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+        }
+    }
+}
+
+/// A small outline of the floor with a dot where the photo was taken.
+struct PlanDot: View {
+    var homeID: UUID
+    var x: Double
+    var y: Double
+
+    var body: some View {
+        if let home = ProjectStore.load(homeID) {
+            // Plan metres as they were when the report was made.
+            let spot = Point2(x, y)
+            let floor = home.floors.first { $0.room(containing: spot) != nil } ?? home.floors.first
+            if let floor, let bounds = floor.bounds {
+                Canvas { context, size in
+                    let w = max(bounds.max.x - bounds.min.x, 1), h = max(bounds.max.y - bounds.min.y, 1)
+                    let s = min((size.width - 12) / CGFloat(w), (size.height - 12) / CGFloat(h))
+                    let ox = (size.width - CGFloat(w) * s) / 2, oy = (size.height - CGFloat(h) * s) / 2
+                    func at(_ p: Point2) -> CGPoint {
+                        CGPoint(x: ox + CGFloat(p.x - bounds.min.x) * s, y: oy + CGFloat(p.y - bounds.min.y) * s)
+                    }
+                    for room in floor.rooms {
+                        let poly = floor.polygon(of: room)
+                        guard poly.count >= 3 else { continue }
+                        var path = Path()
+                        path.move(to: at(poly[0]))
+                        for p in poly.dropFirst() { path.addLine(to: at(p)) }
+                        path.closeSubpath()
+                        context.stroke(path, with: .color(.white), lineWidth: 1)
+                    }
+                    let c = at(spot)
+                    context.fill(Path(ellipseIn: CGRect(x: c.x - 5, y: c.y - 5, width: 10, height: 10)), with: .color(.white))
+                }
+                .frame(width: 120, height: 120)
+                .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .accessibilityLabel("Where this photo was taken on the floor plan")
+            }
+        }
+    }
+}

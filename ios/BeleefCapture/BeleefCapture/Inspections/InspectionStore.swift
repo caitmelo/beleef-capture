@@ -16,6 +16,31 @@ final class InspectionStore: ObservableObject {
         didSet { UserDefaults.standard.set(analysisServer, forKey: "analysisServerURL") }
     }
 
+    /// Whether a Claude API key is saved in the Keychain. The key itself is never held here.
+    @Published private(set) var hasAIKey = InspectionAI.hasKey
+    @Published var aiModel = UserDefaults.standard.string(forKey: InspectionAI.modelKey) ?? "" {
+        didSet { UserDefaults.standard.set(aiModel, forKey: InspectionAI.modelKey) }
+    }
+    @Published var liveCues = UserDefaults.standard.bool(forKey: InspectionAI.liveKey) {
+        didSet { UserDefaults.standard.set(liveCues, forKey: InspectionAI.liveKey) }
+    }
+
+    /// True when a walk-through will be read for the agent.
+    var analysisOn: Bool { hasAIKey || ServerAnalyzer.endpoint(analysisServer) != nil }
+
+    func setAIKey(_ key: String) {
+        let trimmed = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        KeychainStore.set(trimmed, for: InspectionAI.keyAccount)
+        hasAIKey = InspectionAI.hasKey
+    }
+
+    func removeAIKey() {
+        KeychainStore.remove(InspectionAI.keyAccount)
+        hasAIKey = false
+        liveCues = false
+    }
+
     init() { reload() }
 
     nonisolated static var root: URL {

@@ -1,0 +1,232 @@
+import Foundation
+import UIKit
+
+/// Talks to the Claude API (Anthropic's Messages API) straight from the phone, with the user's own key.
+/// Endpoint, headers, image blocks and limits are as documented at platform.claude.com/docs
+/// (Messages API, Vision, API versioning) in December 2026.
+enum ClaudeAPI {
+    static let endpoint = URL(string: "https://api.anthropic.com/v1/messages")!
+    /// The `anthropic-version` header. The docs list 2026-10-21 (recommended), 2023-06-01 and 2023-01-01.
+    static let version = "2026-10-21"
+    /// Balanced speed and quality, with image input.
+    static let defaultModel = "claude-sonnet-5-5"
+    /// The fastest model, for the cue while filming.
+    static let liveModel = "claude-haiku-5-5"
+
+    enum Part {
+        case text(String)
+        case jpeg(Data)
+    }
+
+    enum Failure: LocalizedError {
+        case key
+        case busy(String)
+        case other(Int, String)
+        case network
+        case empty
+
+        var errorDescription: String? {
+            switch self {
+            case .key: return "The API key wasn't accepted. Check it in Settings."
+            case .busy(let m): return m.isEmpty ? "The AI service is busy or your limit was reached. Try again shortly." : m
+            case .other(let code, let m): return m.isEmpty ? "The AI service answered \(code)." : m
+            case .network: return "The AI service couldn't be reached. Check the internet connection."
+            case .empty: return "The AI service's answer couldn't be read."
+            }
+        }
+    }
+
+    /// One request, one answer. Returns the text of the reply.
+    static func send(key: String, model: String, system: String?, parts: [Part], maxTokens: Int, timeout: TimeInterval) async throws -> String {
+        var content: [[String: Any]] = []
+        for part in parts {
+            switch part {
+            case .text(let t):
+                content.append(["type": "text", "text": t])
+            case .jpeg(let data):
+                content.append(["type": "image",
+                                "source": ["type": "base64", "media_type": "image/jpeg", "data": data.base64EncodedString()]])
+            }
+        }
+        var body: [String: Any] = [
+            "model": model.isEmpty ? defaultModel : model,
+            "max_tokens": maxTokens,
+            "messages": [["role": "user", "content": content]],
+        ]
+        if let system, !system.isEmpty { body["system"] = system }
+
+        var request = URLRequest(url: endpoint)
+        request.httpMethod = "POST"
+        request.timeoutInterval = timeout
+        request.setValue("application/json", forHTTPHeaderField: "content-type")
+        request.setValue(version, forHTTPHeaderField: "anthropic-version")
+        request.setValue(key, forHTTPHeaderField: "x-api-key")
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+
+        let data: Data, response: URLResponse
+        do {
+            (data, response) = try await URLSession.shared.data(for: request)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            if (error as? URLError)?.code == .cancelled { throw CancellationError() }
+            throw Failure.network
+        }
+        let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+        let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        guard code == 200 else {
+            let message = ((json?["error"] as? [String: Any])?["message"] as? String) ?? ""
+            switch code {
+            case 401, 403: throw Failure.key
+            case 429, 529: throw Failure.busy(message)
+            default: throw Failure.other(code, message)
+            }
+        }
+        // The reply is a list of blocks; only the text ones matter here.
+        let blocks = json?["content"] as? [[String: Any]] ?? []
+        let text = blocks.compactMap { ($0["type"] as? String) == "text" ? $0["text"] as? String : nil }.joined(separator: "\n")
+        guard !text.isEmpty else { throw Failure.empty }
+        return text
+    }
+
+    /// A tiny text-only request, to check a key before relying on it.
+    static func test(key: String, model: String) async -> String {
+        do {
+            _ = try await send(key: key, model: model, system: nil, parts: [.text("Reply with the single word OK.")],
+                               maxTokens: 16, timeout: 20)
+            return "Key works"
+        } catch {
+            return (error as? LocalizedError)?.errorDescription ?? "The key couldn't be checked."
+        }
+    }
+}
+
+/// Fills the report from the walk-through's stills, a room at a time.
+struct ClaudeAnalyzer: InspectionAnalyzer {
+    let name = "claude"
+    var key: String
+    var model: String
+    var inspectionID: UUID
+    /// Stills sent for one room. Requests with more than 20 images have stricter size rules, so stay under.
+    var framesPerRoom = 12
+
+    static let system = """
+    You are helping a property manager fill in a residential tenancy condition report from photos taken \
+    during a video walk-through of one room. Be careful and literal. Report only what is clearly visible. \
+    Never guess. If an item is not clearly shown in any photo, leave it out. Reply with JSON only.
+    """
+
+    static func prompt(room: String, kind: String, items: [String], count: Int) -> String {
+        """
+        Room: \(room). This is the \(kind) inspection. The photos above are numbered Photo 1 to Photo \(count), in the order filmed.
+
+        Items on the form for this room:
+        \(items.map { "- \($0)" }.joined(separator: "\n"))
+
+        Reply with a JSON array and nothing else. One object per item you can clearly see, using the item's exact name:
+        [{"item": "...", "clean": true|false|null, "undamaged": true|false|null, "working": true|false|null, "comment": "...", "frameIndex": 3, "box": [x, y, w, h]}]
+
+        Rules:
+        - Leave out any item that is not clearly visible. Do not include items you cannot see.
+        - Use null for anything a photo cannot show. "working" is almost always null: a photo cannot show that something works, only that it is visibly broken.
+        - "comment": at most 12 words, what and where, for example "Carpet stain near window". Use "" when there is nothing to note.
+        - "frameIndex": the number of the photo that shows it best. "box": where the mark or damage is in that photo, as fractions of its width and height from the top left, or null.
+        - Only say clean or undamaged is false when the photo clearly shows dirt, a stain, mould, a scuff, a crack, a chip, a hole or something broken. Shadows and reflections are not damage.
+        """
+    }
+
+    func analyse(frames: [KeyFrame], report: ConditionReport) async throws -> [InspectionFinding] {
+        let (findings, note) = await analysePartial(frames: frames, report: report)
+        if findings.isEmpty, let note { throw AnalysisError.server(0, note) }
+        return findings
+    }
+
+    /// Everything that could be read, and a note if some rooms failed. A wrong key stops at once.
+    func analysePartial(frames: [KeyFrame], report: ConditionReport) async -> ([InspectionFinding], String?) {
+        var all: [InspectionFinding] = []
+        var note: String?
+        for room in report.rooms {
+            let mine = Self.pick(frames.filter { $0.room == room.name }, limit: framesPerRoom)
+            guard !mine.isEmpty else { continue }
+            var parts: [ClaudeAPI.Part] = []
+            var indexes: [Int] = []
+            for f in mine {
+                guard let jpeg = ServerAnalyzer.smallJPEG(InspectionStore.frameURL(inspectionID, f.index), maxSide: 1024, quality: 0.6) else { continue }
+                indexes.append(f.index)
+                parts.append(.text("Photo \(indexes.count)" + (f.marked ? " (the agent marked this moment)" : "")))
+                parts.append(.jpeg(jpeg))
+            }
+            guard !indexes.isEmpty else { continue }
+            let items = room.items.map(\.name).filter { $0.lowercased() != "other" }
+            parts.append(.text(Self.prompt(room: room.name, kind: report.kind.rawValue, items: items, count: indexes.count)))
+            do {
+                let text = try await ClaudeAPI.send(key: key, model: model, system: Self.system, parts: parts, maxTokens: 2000, timeout: 120)
+                all += FindingParser.findings(from: text, room: room.name, items: items, photoIndexes: indexes)
+            } catch is CancellationError {
+                break
+            } catch {
+                note = (error as? LocalizedError)?.errorDescription ?? "The video couldn't be analysed."
+                if let failure = error as? ClaudeAPI.Failure, case .key = failure { break }
+            }
+        }
+        if let n = note, !all.isEmpty { note = "Some rooms couldn't be read: " + n }
+        return (all, note)
+    }
+
+    /// Every marked still, then the rest spread evenly through the room.
+    static func pick(_ frames: [KeyFrame], limit: Int) -> [KeyFrame] {
+        guard frames.count > limit else { return frames }
+        let marked = Array(frames.filter(\.marked).prefix(limit))
+        let rest = frames.filter { !$0.marked }
+        let room = limit - marked.count
+        guard room > 0, !rest.isEmpty else { return marked.sorted { $0.index < $1.index } }
+        var chosen = marked
+        for k in 0..<room {
+            chosen.append(rest[min(rest.count - 1, k * rest.count / room)])
+        }
+        var seen = Set<Int>()
+        return chosen.filter { seen.insert($0.index).inserted }.sorted { $0.index < $1.index }
+    }
+
+    /// One still while filming: is there something worth a closer look?
+    static func liveCheck(key: String, room: String, jpeg: Data) async -> ServerAnalyzer.LiveReply? {
+        let ask = """
+        This is one frame from a rental inspection video\(room.isEmpty ? "" : " in the \(room)"). Is there visible damage or dirt \
+        worth a closer look (a stain, mould, a crack, a hole, a scuff, something broken)? Ordinary wear, shadows and reflections do not count. \
+        Reply with JSON only: {"damage": true|false, "what": "a few words", "box": [x, y, w, h] or null}, the box as fractions of the frame from the top left.
+        """
+        guard let text = try? await ClaudeAPI.send(key: key, model: ClaudeAPI.liveModel, system: nil, parts: [.jpeg(jpeg), .text(ask)],
+                                                   maxTokens: 120, timeout: 8),
+              let reply = FindingParser.live(from: text) else { return nil }
+        return ServerAnalyzer.LiveReply(damage: reply.damage, box: reply.box)
+    }
+}
+
+/// The user's AI settings. The key itself lives in the Keychain and is read only when a request is made.
+enum InspectionAI {
+    static let keyAccount = "claude-api-key"
+    static let modelKey = "claudeModel"
+    static let liveKey = "claudeLiveCues"
+    static let serverKey = "analysisServerURL"
+
+    static var key: String? { KeychainStore.get(keyAccount) }
+    static var hasKey: Bool { key != nil }
+    static var model: String {
+        let m = (UserDefaults.standard.string(forKey: modelKey) ?? "").trimmingCharacters(in: .whitespaces)
+        return m.isEmpty ? ClaudeAPI.defaultModel : m
+    }
+    static var liveCues: Bool { UserDefaults.standard.bool(forKey: liveKey) }
+
+    typealias LiveCheck = @Sendable (_ room: String, _ jpeg: Data) async -> ServerAnalyzer.LiveReply?
+
+    /// What checks a frame while filming, and how many seconds to leave between checks. Nil when nothing is set up.
+    static func liveChecker(server: String) -> (check: LiveCheck, every: Double)? {
+        if liveCues, let key = key {
+            return ({ room, jpeg in await ClaudeAnalyzer.liveCheck(key: key, room: room, jpeg: jpeg) }, 4)
+        }
+        if !hasKey, ServerAnalyzer.endpoint(server) != nil {
+            return ({ room, jpeg in await ServerAnalyzer.liveCheck(server: server, room: room, jpeg: jpeg) }, 3)
+        }
+        return nil
+    }
+}

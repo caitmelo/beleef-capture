@@ -35,6 +35,10 @@ final class ScanSession: ObservableObject {
     private(set) var usdz: Data?
 
     let place = PlaceStore()
+    /// The video of this scan, for an inspection report from the same walk.
+    let video = ScanVideoRecorder()
+    /// A frame just looked like it shows damage. Clears itself after a few seconds.
+    @Published var damageCue = false
 
     // Set by the view controller.
     var onComplete: () -> Void = {}
@@ -202,6 +206,8 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate {
         var config = RoomCaptureSession.Configuration()
         config.isCoachingEnabled = false
         roomSession.run(configuration: config)
+        session.video.onDamage = { [weak self] in self?.showDamageCue() }
+        session.video.start(session: arSession)
         startDisplayLink()
         Task { @MainActor in self.session.phase = .scanning }
     }
@@ -217,6 +223,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate {
         completing = true
         running = false
         stopDisplayLink()
+        session.video.pause()
         // Keep the whole LiDAR shape for the 3D review before the drawn wireframe is cleared.
         let mesh = MeshArchive.capture(from: arSession) ?? MeshArchive.encode(cachedTriangles)
         if let mesh { session.meshData = mesh }
@@ -263,10 +270,20 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate {
         return loose
     }
 
+    private func showDamageCue() {
+        session.damageCue = true
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 4_000_000_000)
+            self?.session.damageCue = false
+        }
+    }
+
     private func cancel() {
         cancelled = true
         running = false
         stopDisplayLink()
+        // The video is finished or discarded by whoever asked for the cancel.
+        session.video.pause()
         clearMesh()
         roomSession.stop(pauseARSession: true)
         UIApplication.shared.isIdleTimerDisabled = false
@@ -278,6 +295,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate {
         interrupted = true
         running = false
         stopDisplayLink()
+        session.video.pause()
         roomSession.stop(pauseARSession: true)
         Task { @MainActor in
             self.session.phase = .paused("The screen locked. Your scan is still here.")

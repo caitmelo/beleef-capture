@@ -154,6 +154,8 @@ public enum PlanBuilder {
         public var floors: [Floor]
         /// Compass bearing of "up the page" after squaring, if the scan had a heading.
         public var planUpBearing: Double?
+        /// How a point in the scan's coordinates lands on these floors.
+        public var transform = PlanTransform()
     }
 
     public static func build(_ scan: ScanData, options: Options = Options()) -> Result {
@@ -198,7 +200,8 @@ public enum PlanBuilder {
             // makes page up point that much further anticlockwise on the compass.
             bearing = normalizeDegrees(h - angle * 180 / .pi)
         }
-        return Result(floors: floors, planUpBearing: bearing)
+        return Result(floors: floors, planUpBearing: bearing,
+                      transform: PlanTransform(angle: angle, pivot: pivot, shift: lo ?? .zero))
     }
 
     static func normalizeDegrees(_ d: Double) -> Double {

@@ -9,6 +9,19 @@ struct HomeView: View {
     @State private var recovering = false
     @State private var canRecover = ScanViewController.hasUnsavedPartial
     @State private var confirmDelete: Project?
+    @EnvironmentObject private var inspections: InspectionStore
+    @AppStorage("scanAlsoInspect") private var alsoInspect = false
+    /// The home just scanned, while asking whether it needs an inspection report.
+    @State private var offer: Project?
+    @State private var makingReport = false
+    @State private var openReport: ReportRef?
+    @State private var afterReport: UUID?
+    @State private var madeReport: ReportRef?
+
+    struct ReportRef: Identifiable {
+        var id: UUID
+        var homeID: UUID
+    }
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -51,9 +64,44 @@ struct HomeView: View {
         .fullScreenCover(isPresented: $scanning) {
             ScanFlowView { project in
                 scanning = false
-                if let project { path = [project.id] }
+                guard let project else { return }
+                // The same walk can fill in a condition report, if its video was saved.
+                afterReport = project.id
+                madeReport = nil
+                if ProjectStore.hasVideo(project.id) { offer = project } else { path = [project.id] }
             }
             .environmentObject(store)
+            .environmentObject(inspections)
+        }
+        // The report opens only once this sheet has gone: two covers can't change places in one step.
+        .sheet(item: $offer, onDismiss: {
+            if let ref = madeReport {
+                madeReport = nil
+                openReport = ref
+            } else if let id = afterReport {
+                path = [id]
+            }
+        }) { project in
+            InspectionOfferSheet(project: project, busy: makingReport) { kind in
+                afterReport = project.id
+                guard let kind else {
+                    offer = nil
+                    return
+                }
+                makingReport = true
+                Task { @MainActor in
+                    let report = await ScanInspection.make(from: project, kind: kind, inspections: inspections)
+                    makingReport = false
+                    madeReport = report.map { ReportRef(id: $0.id, homeID: project.id) }
+                    offer = nil
+                }
+            }
+            .interactiveDismissDisabled(makingReport)
+        }
+        .fullScreenCover(item: $openReport, onDismiss: { if let id = afterReport { path = [id] } }) { ref in
+            NavigationStack { ConditionReportScreen(reportID: ref.id) }
+                .environmentObject(inspections)
+                .environmentObject(store)
         }
         .sheet(isPresented: $showSettings) { SettingsView().environmentObject(store) }
         .alert("This device can't scan", isPresented: $showNoLidar) {
@@ -101,6 +149,9 @@ struct HomeView: View {
             Text("Walk the whole home in one go, room to room and up the stairs. The plan is ready to edit when you finish.")
                 .foregroundStyle(Theme.muted)
                 .fixedSize(horizontal: false, vertical: true)
+            Toggle("Also make an inspection report", isOn: $alsoInspect)
+                .font(.system(size: 15, weight: .medium))
+                .tint(Theme.ink)
             Button("Start scanning") {
                 if Device.canScan { scanning = true } else { showNoLidar = true }
             }

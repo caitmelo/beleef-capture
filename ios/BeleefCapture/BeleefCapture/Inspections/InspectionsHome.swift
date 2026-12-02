@@ -25,6 +25,9 @@ struct InspectionsHome: View {
     @State private var confirmDelete: ConditionReport?
     @State private var askCompare = false
     @State private var showServer = false
+    @State private var pickScan = false
+    @State private var making = false
+    @EnvironmentObject private var projects: ProjectStore
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -48,7 +51,8 @@ struct InspectionsHome: View {
                         }
                     }
                     Button { showServer = true } label: {
-                        Label(store.analysisServer.isEmpty ? "Set up video analysis" : "Video analysis is on", systemImage: "sparkles")
+                        Label(store.analysisOn ? "AI analysis on" : "Add an API key in Settings to fill reports in automatically", systemImage: "sparkles")
+                            .multilineTextAlignment(.center)
                             .font(.system(size: 14, weight: .medium))
                     }
                     .frame(maxWidth: .infinity)
@@ -82,10 +86,22 @@ struct InspectionsHome: View {
             Text("The report, its video and its photos will be removed from this iPhone.")
         }
         .sheet(isPresented: $showServer) { AnalysisServerSheet().environmentObject(store) }
+        .sheet(isPresented: $pickScan) {
+            PreviousScanPicker { home in
+                making = true
+                let chosen = kind
+                Task { @MainActor in
+                    let report = await ScanInspection.make(from: home, kind: chosen, inspections: store)
+                    making = false
+                    if let report { path = [report.id] }
+                }
+            }
+            .environmentObject(projects)
+        }
     }
 
     private var subtitle: String {
-        store.analysisServer.isEmpty
+        !store.analysisOn
             ? "Video the home room by room. The condition report is laid out ready to fill in, with your marked photos attached."
             : "Video the home. The condition report fills itself in, ready for you to check."
     }
@@ -104,6 +120,17 @@ struct InspectionsHome: View {
             .buttonStyle(PrimaryButton())
             .disabled(address.trimmingCharacters(in: .whitespaces).isEmpty)
             .opacity(address.trimmingCharacters(in: .whitespaces).isEmpty ? 0.4 : 1)
+            if making {
+                HStack(spacing: 10) {
+                    ProgressView().tint(Theme.ink)
+                    Text("Filling in the report from the scan…").font(.system(size: 15)).foregroundStyle(Theme.muted)
+                }
+                .frame(maxWidth: .infinity, minHeight: 44)
+            } else {
+                Button("Use a previous scan") { pickScan = true }
+                    .font(.system(size: 15, weight: .medium))
+                    .frame(maxWidth: .infinity, minHeight: 44)
+            }
         }
         .padding(20)
         .cardStyle()
@@ -153,6 +180,7 @@ struct AnalysisServerSheet: View {
     var body: some View {
         NavigationStack {
             Form {
+                AIKeySection()
                 Section {
                     TextField("https://your-review-app.example", text: $store.analysisServer)
                         .keyboardType(.URL)
@@ -161,16 +189,16 @@ struct AnalysisServerSheet: View {
                 } header: {
                     Text("Analysis server")
                 } footer: {
-                    Text("Stills from the video are sent to this address, where a vision model fills in the report and flags possible damage while you film. Leave it empty to keep everything on this iPhone and fill the report in yourself. The phone on its own sorts the video into rooms, gives filming tips and keeps your marked photos, but it can't judge condition.")
+                    Text("Only if you run your own server instead of using a key above. Without either, the phone sorts the video into rooms, gives filming tips and keeps your marked photos, but it can't judge condition, so you fill the report in yourself.")
                 }
                 if !store.analysisServer.isEmpty, ServerAnalyzer.endpoint(store.analysisServer) == nil {
                     Text("That isn't a web address.").foregroundStyle(.red)
                 }
             }
-            .navigationTitle("Video analysis")
+            .navigationTitle("AI analysis")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
-        .presentationDetents([.medium])
+        .presentationDetents([.large])
     }
 }

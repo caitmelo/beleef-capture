@@ -151,6 +151,39 @@ final class ProjectStore: ObservableObject {
     /// Builds a new editable plan from a finished scan. The raw scan and model are kept untouched,
     /// so the plan can always be rebuilt from them.
     /// `floors` is the plan as checked on the review screen (gaps closed there), when there is one.
+    nonisolated static func videoURL(_ id: UUID) -> URL { folder(id).appendingPathComponent("video.mov") }
+    nonisolated static func framesURL(_ id: UUID) -> URL { folder(id).appendingPathComponent("frames.json") }
+    nonisolated static func hasVideo(_ id: UUID) -> Bool { FileManager.default.fileExists(atPath: videoURL(id).path) }
+
+    /// Reads a home straight from disk, for screens that only need to look at it.
+    nonisolated static func load(_ id: UUID) -> Project? {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        guard let data = try? Data(contentsOf: projectURL(id)) else { return nil }
+        return try? decoder.decode(Project.self, from: data)
+    }
+
+    /// Moves the video recorded during the scan into the home's folder, and rewrites where the camera
+    /// was from the scan's coordinates to the plan's. Does nothing if no video was saved.
+    nonisolated static func adoptScanVideo(for id: UUID) {
+        let fm = FileManager.default
+        let video = ScanVideoRecorder.pendingVideoURL, side = ScanVideoRecorder.pendingSidecarURL
+        guard fm.fileExists(atPath: video.path) else { return }
+        try? fm.removeItem(at: videoURL(id))
+        do { try fm.moveItem(at: video, to: videoURL(id)) } catch { return }
+        var sidecar = (try? Data(contentsOf: side)).flatMap { try? JSONDecoder().decode(ScanVideoRecorder.Sidecar.self, from: $0) }
+            ?? ScanVideoRecorder.Sidecar()
+        if let data = try? Data(contentsOf: scanURL(id)), let scan = ScanParser.parse(data) {
+            let transform = PlanBuilder.build(scan).transform
+            sidecar.poses = sidecar.poses.map { pose in
+                let p = transform.apply(pose.point)
+                return RoomLocator.Pose(time: pose.time, x: p.x, y: p.y, heading: pose.heading + transform.angle)
+            }
+        }
+        if let data = try? JSONEncoder().encode(sidecar) { try? data.write(to: framesURL(id), options: .atomic) }
+        try? fm.removeItem(at: side)
+    }
+
     func createProject(scanJSON: Data, usdz: Data?, mesh: Data? = nil, floors: [Floor]? = nil,
                        addressLine1: String, addressLine2: String) -> Project? {
         guard let scan = ScanParser.parse(scanJSON) else { return nil }

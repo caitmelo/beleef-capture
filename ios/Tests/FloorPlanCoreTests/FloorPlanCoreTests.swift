@@ -538,4 +538,83 @@ final class CommandParserTests: XCTestCase {
         XCTAssertEqual(CuePicker.wanted(kitchen, alreadyPrompted: []), .cupboards)
         XCTAssertEqual(CuePicker.wanted(kitchen, alreadyPrompted: ["Kitchen"]), .none)
     }
+
+    func testModelReplyParsing() {
+        let items = ["walls/picture hooks", "floor coverings", "lights/power points"]
+        let reply = """
+        Here is what I can see:
+        ```json
+        [
+          {"item": "Walls/picture hooks", "clean": true, "undamaged": false, "working": null, "comment": "Scuff mark near door", "frameIndex": 2, "box": [0.1, 0.2, 0.3, 0.4]},
+          {"item": "floor coverings", "clean": null, "undamaged": null, "working": null, "comment": null},
+          {"item": "swimming pool", "clean": true},
+          {"item": "walls/picture hooks", "clean": false},
+          {"item": "lights/power points", "working": "yes", "frameIndex": 9, "box": [0.1, 0.2, 0.3, 0.4]}
+        ]
+        ```
+        """
+        let found = FindingParser.findings(from: reply, room: "Kitchen", items: items, photoIndexes: [14, 17, 21])
+        XCTAssertEqual(found.count, 2)
+        XCTAssertEqual(found[0].item, "walls/picture hooks")
+        XCTAssertEqual(found[0].clean, true)
+        XCTAssertEqual(found[0].undamaged, false)
+        XCTAssertNil(found[0].working)
+        XCTAssertEqual(found[0].comment, "Scuff mark near door")
+        // "Photo 2" is the second photo sent, which is key frame 17.
+        XCTAssertEqual(found[0].frameIndex, 17)
+        XCTAssertEqual(found[0].box ?? [], [0.1, 0.2, 0.3, 0.4])
+        XCTAssertEqual(found[1].working, true)
+        // A photo number that was never sent is ignored, and so is its box.
+        XCTAssertNil(found[1].frameIndex)
+        XCTAssertNil(found[1].box)
+        XCTAssertTrue(FindingParser.findings(from: "Sorry, I can't tell.", room: "Kitchen", items: items, photoIndexes: []).isEmpty)
+        XCTAssertTrue(FindingParser.findings(from: "[{\"item\": 3}, 7", room: "Kitchen", items: items, photoIndexes: []).isEmpty)
+
+        let live = FindingParser.live(from: "{\"damage\": true, \"what\": \"crack in tile\", \"box\": [0.4, 0.4, 0.2, 0.2]}")
+        XCTAssertEqual(live?.damage, true)
+        XCTAssertEqual(live?.what, "crack in tile")
+        XCTAssertEqual(live?.box ?? [], [0.4, 0.4, 0.2, 0.2])
+        // A box that runs off the picture is dropped rather than drawn.
+        XCTAssertNil(FindingParser.live(from: "{\"damage\": false, \"what\": \"\", \"box\": [2, 0, 1, 1]}")?.box)
+        XCTAssertNil(FindingParser.live(from: "no"))
+    }
+
+    func testFramesLandInTheRoomTheCameraStoodIn() {
+        var f = twoRooms()
+        if let i = f.rooms.firstIndex(where: { $0.kind == .bedroom }) { f.rooms[i].name = "Bedroom 3" }
+        let poses = [RoomLocator.Pose(time: 0, x: 2, y: 1.5), RoomLocator.Pose(time: 10, x: 4.5, y: 1.5)]
+        XCTAssertEqual(RoomLocator.pose(at: 1, in: poses)?.x, 2)
+        XCTAssertEqual(RoomLocator.pose(at: 9, in: poses)?.x, 4.5)
+        XCTAssertNil(RoomLocator.pose(at: 5, in: poses))
+
+        XCTAssertEqual(RoomLocator.planRoom(at: Point2(2, 1.5), floors: [f])?.room.kind, .bedroom)
+        XCTAssertEqual(RoomLocator.planRoom(at: Point2(4.5, 1.5), floors: [f])?.room.kind, .wir)
+        // Just outside the wall still counts as the nearest room; far away counts as none.
+        XCTAssertEqual(RoomLocator.planRoom(at: Point2(-0.5, 1.5), floors: [f])?.room.kind, .bedroom)
+        XCTAssertNil(RoomLocator.planRoom(at: Point2(-5, 1.5), floors: [f]))
+
+        let bed = f.rooms.first { $0.kind == .bedroom }!
+        XCTAssertEqual(RoomLocator.reportRoom(for: bed).name, "Bedroom 3")
+        XCTAssertEqual(RoomLocator.reportRoom(for: f.rooms.first { $0.kind == .wir }!).name, "Bedroom 1")
+
+        // A quarter turn about the origin, then a shift.
+        let t = PlanTransform(angle: .pi / 2, pivot: .zero, shift: Point2(-1, 0))
+        let p = t.apply(Point2(1, 0))
+        XCTAssertEqual(p.x, 1, accuracy: 1e-9)
+        XCTAssertEqual(p.y, 1, accuracy: 1e-9)
+    }
+
+    func testReportGainsRoomsFromThePlan() {
+        var report = ConditionReport(kind: .ingoing, address: "1 Test St")
+        let before = report.rooms.count
+        report.ensureRoom(named: "Study", like: "Lounge room")
+        report.ensureRoom(named: "Study", like: "Lounge room")
+        XCTAssertEqual(report.rooms.count, before + 1)
+        let study = report.rooms.first { $0.name == "Study" }!
+        let lounge = report.rooms.first { $0.name == "Lounge room" }!
+        XCTAssertEqual(study.items.map(\.name), lounge.items.map(\.name))
+        // A room the form already has is left alone.
+        report.ensureRoom(named: "Kitchen", like: "Kitchen")
+        XCTAssertEqual(report.rooms.count, before + 1)
+    }
 }

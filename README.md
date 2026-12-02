@@ -148,6 +148,29 @@ On its own the phone sorts the video into rooms, gives the filming cues and keep
 
 With an analysis server set (Settings → Inspections, or "Set up video analysis" on the Inspections tab) the app sends stills to it and fills in the rows it returns, with a photo for each. The standards and safety questions are never filled in automatically. The agent checks every row before signing: photos and video are not a substitute for an accurate written description.
 
+### AI analysis with a Claude API key
+
+Settings → Inspections → **AI analysis** (also behind the status line on the Inspections tab) has a field for a Claude API key. With a key saved the app calls the Anthropic Messages API itself, with no server in between:
+
+- **Where the key lives.** Only in the iOS Keychain on that iPhone (`kSecClassGenericPassword`, `kSecAttrAccessibleWhenUnlockedThisDeviceOnly`, so it is not in iCloud Keychain or device backups that restore elsewhere). It is never in UserDefaults, logs, `report.json` or any export, and there is no key in the app's source or bundle. **Test key** sends a tiny text-only request; **Remove key** deletes it.
+- **What is sent.** After a walk-through, up to 12 stills per room (about 1024 px, JPEG) go to Anthropic with that room's rows from the form. The model answers in JSON: clean / undamaged / working per row, a short comment, and which photo shows it. Rows it can't clearly see are left blank. Nothing is sent without a key. **When a key is set, stills from the video go to Anthropic**; tell the tenant or owner if your agency's policy needs that.
+- **Model.** `claude-sonnet-5-5` unless another is typed in the Model field.
+- **Live damage cues while filming** (off by default). One small still every 4 seconds goes to `claude-haiku-5-5`; a likely mark or crack shows "Potential damage detected. Zoom in". This uses the key continuously while filming, so it costs more.
+- **If it fails** (wrong key, rate limit, no signal) the app says so in plain words, keeps whatever rooms were already filled in, and the rest is filled in by hand.
+
+Order of preference: Claude API key, then the analysis server below, then on-device sorting only.
+
+### One recording for the floor plan and the inspection
+
+Every LiDAR scan now also saves its camera video to the home's folder (`video.mov`, HEVC, about 6 Mbit/s, no sound: roughly 45 MB per minute, so a 10-minute scan is about 450 MB) with `frames.json`, the camera's position on the plan twice a second. The video comes from the scan's own camera frames, so the room capture is not interrupted.
+
+- After a scan is saved the app asks **"Need an inspection report for this home?"** (Ingoing / Outgoing / Not now). The report's rooms come from the plan's rooms, each still is put in the room the camera was standing in, and the analysis runs as above.
+- Inspections → New inspection → **Use a previous scan** does the same for any home that has a video.
+- **Also make an inspection report** on the scan start screen adds inspection reminders in quiet moments of the scan (open the cupboards, point at the floor and ceiling), a **Mark this** button, and the live damage cue if it is on.
+- Photos made this way remember where on the plan they were taken; the photo viewer shows a small plan with a dot.
+
+Scans made before this version have no video. Duplicating a home does not copy its video.
+
 ### Inspection analysis server
 
 `web/src/app/api/inspections/analyse/route.ts` in the Next.js app. It needs a vision-capable model: set `BELEEF_LLM_API_KEY`, and `BELEEF_LLM_VISION_MODEL` (or `BELEEF_LLM_MODEL`) and `BELEEF_LLM_BASE_URL` if not the defaults. Without a key it answers 501 and the app falls back to filling in by hand. The key is never in the iPhone app.

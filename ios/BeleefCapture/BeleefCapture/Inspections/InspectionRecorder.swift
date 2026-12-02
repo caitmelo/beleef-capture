@@ -28,7 +28,9 @@ final class InspectionRecorder: NSObject, ObservableObject, AVCaptureVideoDataOu
 
     private let inspectionID: UUID
     private let roomNames: [String]
-    private let server: String
+    private let live: InspectionAI.LiveCheck?
+    private let liveEvery: Double
+    private var liveTask: Task<Void, Never>?
 
     // Touched only on frameQueue.
     private var startStamp: Double?
@@ -52,7 +54,10 @@ final class InspectionRecorder: NSObject, ObservableObject, AVCaptureVideoDataOu
     init(inspectionID: UUID, roomNames: [String], server: String) {
         self.inspectionID = inspectionID
         self.roomNames = roomNames
-        self.server = server
+        // The user's key if live cues are on, otherwise the analysis server if one is set.
+        let checker = InspectionAI.liveChecker(server: server)
+        self.live = checker?.check
+        self.liveEvery = checker?.every ?? 3
         self.currentRoom = roomNames.first ?? "General"
         super.init()
         self.room = currentRoom
@@ -113,6 +118,7 @@ final class InspectionRecorder: NSObject, ObservableObject, AVCaptureVideoDataOu
 
     /// Stops filming. `done` gets the stills and the length of the video, on the main thread.
     func stop(_ done: @escaping ([KeyFrame], Double) -> Void) {
+        frameQueue.async { self.liveTask?.cancel() }
         sessionQueue.async {
             self.finish = done
             if self.movieOutput.isRecording {
@@ -124,6 +130,7 @@ final class InspectionRecorder: NSObject, ObservableObject, AVCaptureVideoDataOu
     }
 
     func cancel() {
+        frameQueue.async { self.liveTask?.cancel() }
         sessionQueue.async {
             self.finish = nil
             if self.movieOutput.isRecording { self.movieOutput.stopRecording() }
@@ -237,15 +244,15 @@ final class InspectionRecorder: NSObject, ObservableObject, AVCaptureVideoDataOu
     }
 
     private func maybeAskServer(_ buffer: CVPixelBuffer, time: Double) {
-        guard !server.isEmpty, !liveBusy, time - lastLive >= 3, ServerAnalyzer.endpoint(server) != nil else { return }
+        guard let live, !liveBusy, time - lastLive >= liveEvery else { return }
         lastLive = time
         guard let cg = ciContext.createCGImage(CIImage(cvPixelBuffer: buffer), from: CIImage(cvPixelBuffer: buffer).extent),
               let jpeg = ServerAnalyzer.smallJPEG(UIImage(cgImage: cg)) else { return }
         liveBusy = true
-        let server = self.server, room = currentRoom
-        Task { [weak self] in
-            let reply = await ServerAnalyzer.liveCheck(server: server, room: room, jpeg: jpeg)
-            guard let self else { return }
+        let room = currentRoom
+        liveTask = Task { [weak self] in
+            let reply = await live(room, jpeg)
+            guard let self, !Task.isCancelled else { return }
             self.frameQueue.async {
                 self.liveBusy = false
                 guard let reply, reply.damage else { return }
@@ -547,7 +554,7 @@ struct InspectionRecordView: View {
 
     @MainActor private func finish() {
         let server = store.analysisServer
-        if ServerAnalyzer.endpoint(server) != nil { step = "Checking walls, floors and fittings…" }
+        if store.analysisOn { step = "Checking walls, floors and fittings…" }
         analysing = true
         let base = report
         let store = self.store

@@ -14,6 +14,9 @@ struct ScanFlowView: View {
     @State private var line1 = ""
     @State private var line2 = ""
     @State private var saveFailed = false
+    /// The agent wants an inspection report from this walk too.
+    @AppStorage("scanAlsoInspect") private var alsoInspect = false
+    @State private var marks = 0
 
     enum Step { case capture, address, site, options }
 
@@ -47,6 +50,7 @@ struct ScanFlowView: View {
         .confirmationDialog("Stop this scan?", isPresented: $confirmCancel, titleVisibility: .visible) {
             Button("Discard scan", role: .destructive) {
                 session.cancel()
+                session.video.discard()
                 // Only this explicit choice lets go of the saved scan.
                 ScanViewController.markPartialUsed()
                 done(nil)
@@ -59,6 +63,9 @@ struct ScanFlowView: View {
             if let editor { SitePlanScreen(model: editor, initial: choice.source) }
         }
         .onAppear {
+            if alsoInspect {
+                session.video.setLive(InspectionAI.liveChecker(server: UserDefaults.standard.string(forKey: InspectionAI.serverKey) ?? ""))
+            }
             session.place.onPlace = { a, b, _ in
                 if line1.isEmpty { line1 = a }
                 if line2.isEmpty { line2 = b }
@@ -104,8 +111,32 @@ struct ScanFlowView: View {
                 .padding(20)
             } else {
                 VStack(spacing: 14) {
-                    if !session.coach.isEmpty { coachPill(session.coach) }
+                    if session.damageCue {
+                        coachPill(InspectionCue.damage.text)
+                    } else if !session.coach.isEmpty {
+                        coachPill(session.coach)
+                    } else if alsoInspect {
+                        // Quiet moments are used for the inspection's own reminders.
+                        TimelineView(.periodic(from: .now, by: 9)) { ctx in
+                            let turn = Int(ctx.date.timeIntervalSince(session.startedAt) / 9) % 3
+                            if turn == 1 { coachPill(InspectionCue.cupboards.text) }
+                            if turn == 2 { coachPill("Point at the floor and ceiling") }
+                        }
+                    }
                     if let warning = session.warning, warning != session.coach { coachPill(warning) }
+                    if alsoInspect {
+                        Button {
+                            session.video.mark()
+                            marks += 1
+                        } label: {
+                            Label(marks == 0 ? "Mark this" : "Mark this (\(marks))", systemImage: "flag.fill")
+                                .font(.system(size: 16, weight: .semibold))
+                                .foregroundStyle(.white)
+                                .frame(maxWidth: .infinity, minHeight: 50)
+                                .background(.black.opacity(0.6), in: Capsule())
+                        }
+                        .padding(.horizontal, 20)
+                    }
                     // Never blocked: the app finishes the plan and lists what it had to estimate.
                     Button("Finish scan") { session.complete() }
                         .buttonStyle(SecondaryButton())
@@ -153,6 +184,8 @@ struct ScanFlowView: View {
     }
 
     private func approve() {
+        // Close the video of the walk before the camera goes, so it can become an inspection.
+        session.video.finish { _ in }
         // The camera isn't needed any more.
         session.cancel()
         step = .address
@@ -195,6 +228,7 @@ struct ScanFlowView: View {
         }
         // The scan is a home now; the safety copy is no longer needed.
         ScanViewController.markPartialUsed()
+        ProjectStore.adoptScanVideo(for: project.id)
         editor = EditorModel(project: project, store: store)
         step = .site
     }

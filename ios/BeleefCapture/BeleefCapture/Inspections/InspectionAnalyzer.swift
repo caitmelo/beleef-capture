@@ -142,28 +142,30 @@ struct ServerAnalyzer: InspectionAnalyzer {
         return try? JSONDecoder().decode(LiveReply.self, from: data)
     }
 
-    /// The frame, no wider than 768 px, as a light JPEG.
-    static func smallJPEG(_ url: URL) -> Data? {
+    /// The frame, scaled down, as a light JPEG.
+    static func smallJPEG(_ url: URL, maxSide: CGFloat = 768, quality: CGFloat = 0.55) -> Data? {
         guard let image = UIImage(contentsOfFile: url.path) else { return nil }
-        return smallJPEG(image)
+        return smallJPEG(image, maxSide: maxSide, quality: quality)
     }
 
-    static func smallJPEG(_ image: UIImage) -> Data? {
+    static func smallJPEG(_ image: UIImage, maxSide: CGFloat = 768, quality: CGFloat = 0.55) -> Data? {
         let longest = max(image.size.width, image.size.height)
         guard longest > 0 else { return nil }
-        let scale = min(1, 768 / longest)
+        let scale = min(1, maxSide / longest)
         let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         let small = UIGraphicsImageRenderer(size: size, format: format).image { _ in image.draw(in: CGRect(origin: .zero, size: size)) }
-        return small.jpegData(compressionQuality: 0.55)
+        return small.jpegData(compressionQuality: quality)
     }
 }
 
 enum InspectionAnalysis {
     /// Fills the report from the walk-through. Marked moments always become photos in their room.
     /// Returns the updated report and a note for the agent if the server could not be used.
-    static func run(report: ConditionReport, frames: [KeyFrame], server: String) async -> (ConditionReport, String?) {
+    /// `positions` gives where the camera stood on the plan for a key frame, when the video came from a scan of `homeID`.
+    static func run(report: ConditionReport, frames: [KeyFrame], server: String,
+                    positions: [Int: Point2] = [:], homeID: UUID? = nil) async -> (ConditionReport, String?) {
         var report = report
         let id = report.id
         let phase = report.phase
@@ -172,11 +174,31 @@ enum InspectionAnalysis {
         func photo(_ index: Int) -> ReportPhoto? {
             guard let frame = frames.first(where: { $0.index == index }),
                   let image = UIImage(contentsOfFile: InspectionStore.frameURL(id, index).path) else { return nil }
-            return InspectionStore.addPhoto(image, to: id, time: frame.time, phase: phase)
+            var p = InspectionStore.addPhoto(image, to: id, time: frame.time, phase: phase)
+            if let spot = positions[index] {
+                p?.planX = spot.x
+                p?.planY = spot.y
+                p?.homeID = homeID
+            }
+            return p
         }
 
         var used = Set<Int>()
-        if ServerAnalyzer.endpoint(server) != nil {
+        // The user's own key first, then an analysis server, then nothing.
+        if let key = InspectionAI.key {
+            let analyzer = ClaudeAnalyzer(key: key, model: InspectionAI.model, inspectionID: id)
+            let (findings, problem) = await analyzer.analysePartial(frames: frames, report: report)
+            var cache: [Int: ReportPhoto] = [:]
+            report.apply(findings) { index in
+                if let p = cache[index] { return p }
+                let p = photo(index)
+                cache[index] = p
+                if p != nil { used.insert(index) }
+                return p
+            }
+            report.analysis = findings.isEmpty ? "none" : "claude"
+            note = problem
+        } else if ServerAnalyzer.endpoint(server) != nil {
             do {
                 let findings = try await ServerAnalyzer(server: server, inspectionID: id).analyse(frames: frames, report: report)
                 var cache: [Int: ReportPhoto] = [:]

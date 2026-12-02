@@ -206,7 +206,7 @@ private struct ConditionReportContent: View {
 
     private var summaryDetail: String {
         let r = model.report
-        if r.analysis == "server" {
+        if r.analysis == "server" || r.analysis == "claude" {
             return "\(r.checkedCount) of \(r.itemCount) items filled in from the video. Check each one before you sign."
         }
         let left = r.itemCount - r.checkedCount
@@ -634,6 +634,13 @@ private struct PhotoViewer: View {
                 }
                 .padding(20)
                 Spacer()
+                if let home = photo.homeID, let x = photo.planX, let y = photo.planY {
+                    HStack {
+                        PlanDot(homeID: home, x: x, y: y)
+                        Spacer()
+                    }
+                    .padding(20)
+                }
             }
         }
     }

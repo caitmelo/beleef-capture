@@ -70,13 +70,22 @@ public struct ReportPhoto: Codable, Equatable, Identifiable, Sendable {
     public var time: Double?
     public var phase: ReportPhase
     public var caption: String
+    /// Where the camera stood on the floor plan, in metres, when the picture came from a scan.
+    public var planX: Double?
+    public var planY: Double?
+    /// The scanned home that plan belongs to.
+    public var homeID: UUID?
 
-    public init(id: UUID = UUID(), fileName: String, time: Double? = nil, phase: ReportPhase, caption: String = "") {
+    public init(id: UUID = UUID(), fileName: String, time: Double? = nil, phase: ReportPhase, caption: String = "",
+                planX: Double? = nil, planY: Double? = nil, homeID: UUID? = nil) {
         self.id = id
         self.fileName = fileName
         self.time = time
         self.phase = phase
         self.caption = caption
+        self.planX = planX
+        self.planY = planY
+        self.homeID = homeID
     }
 
     public var timeLabel: String {
@@ -196,7 +205,7 @@ public struct ConditionReport: Codable, Equatable, Identifiable, Sendable {
 
     public var hasVideo: Bool
     public var videoSeconds: Double
-    /// "server" when the form was filled from the video by the analysis server, otherwise "none".
+    /// "claude" or "server" when the form was filled from the video, otherwise "none".
     public var analysis: String
     /// The ingoing report this outgoing inspection was started from.
     public var comparedWith: UUID?

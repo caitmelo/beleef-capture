@@ -65,6 +65,8 @@ struct SettingsView: View {
                     }
                 }
 
+                AIKeySection()
+
                 Section {
                     TextField("Analysis server", text: $inspections.analysisServer)
                         .keyboardType(.URL)
