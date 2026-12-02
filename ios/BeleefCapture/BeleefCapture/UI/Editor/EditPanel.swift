@@ -454,10 +454,13 @@ private struct RoomPanel: View {
                         }
                     }
                 }
+                if model.project.isCommercial && !room.isSection {
+                    CommercialRoomChips(model: model, id: id, name: $name)
+                }
                 // One tap sets what kind of room this is, and names and numbers it.
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
-                        ForEach(room.isSection ? [] : RoomPanel.quickKinds) { kind in
+                        ForEach(room.isSection || model.project.isCommercial ? [] : RoomPanel.quickKinds) { kind in
                             Button {
                                 model.setRoomKind(id, kind)
                                 name = model.floor.rooms.first(where: { $0.id == id })?.name ?? name

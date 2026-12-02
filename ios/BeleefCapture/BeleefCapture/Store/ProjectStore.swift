@@ -518,6 +518,11 @@ final class ProjectStore: ObservableObject {
         project.markVoidsOverStairs()
         // A granny flat or studio that stands apart from the house becomes its own building.
         project.separateBuildings()
+        // Offices, shops and warehouses: office room names, office furniture and the lettable-area wording.
+        if PropertyType.remembered == .commercial {
+            project.setProperty(.commercial)
+            project.applyCommercialIfNeeded()
+        }
         project.createdAt = Date()
         try? scanJSON.write(to: Self.scanURL(project.id), options: .atomic)
         if let usdz { try? usdz.write(to: Self.modelURL(project.id), options: .atomic) }
@@ -565,6 +570,7 @@ final class ProjectStore: ObservableObject {
         project.loosePieces = built.loosePieces.isEmpty ? nil : built.loosePieces
         project.planUpBearing = built.planUpBearing ?? project.planUpBearing
         project.calibrationScale = 1
+        project.applyCommercialIfNeeded()
         save(project)
         return project
     }

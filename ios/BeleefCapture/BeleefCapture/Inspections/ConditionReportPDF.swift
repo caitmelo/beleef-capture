@@ -8,7 +8,7 @@ enum ConditionReportPDF {
     static let margin: CGFloat = 28
 
     static func write(_ report: ConditionReport) -> URL? {
-        let name = (report.address.isEmpty ? "Condition report" : "\(report.address) - \(report.kind.reportTitle)")
+        let name = (report.address.isEmpty ? "Condition report" : "\(report.address) - \(report.displayTitle)")
             .components(separatedBy: CharacterSet(charactersIn: "/\\:?%*|\"<>")).joined(separator: "-")
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(name).pdf")
         let data = UIGraphicsPDFRenderer(bounds: page).pdfData { ctx in
@@ -17,7 +17,8 @@ enum ConditionReportPDF {
             printer.checks()
             printer.tenantAnswers()
             printer.comparison()
-            printer.questions()
+            // The residential standards questions are not part of a commercial report.
+            if !report.isCommercial { printer.questions() }
             printer.details()
             printer.signatures()
             printer.photos()
@@ -78,10 +79,10 @@ enum ConditionReportPDF {
             ctx.beginPage()
             pageNumber += 1
             let m = ConditionReportPDF.margin, w = ConditionReportPDF.page.width
-            draw(report.kind == .periodic ? "Periodic inspection report" : "Condition report", in: CGRect(x: m, y: 20, width: 300, height: 16), font: font(12, .bold))
+            draw(report.isCommercial ? report.displayTitle : (report.kind == .periodic ? "Periodic inspection report" : "Condition report"), in: CGRect(x: m, y: 20, width: 300, height: 16), font: font(12, .bold))
             draw("Address of premises: \(report.address)", in: CGRect(x: m, y: 36, width: w - 2 * m - 220, height: 12), font: font(8.5))
             draw(heading, in: CGRect(x: w - m - 300, y: 22, width: 300, height: 12), font: font(8.5, .semibold), align: .right)
-            draw("Residential Tenancies Regulation 2019 Schedule 2: Condition report   \(pageNumber)",
+            draw(report.isCommercial ? "\(report.displayTitle)   \(pageNumber)" : "Residential Tenancies Regulation 2019 Schedule 2: Condition report   \(pageNumber)",
                  in: CGRect(x: m, y: ConditionReportPDF.page.height - 20, width: w - 2 * m, height: 10), font: font(6.5), color: grey, align: .right)
             if let stamp = ReportSeal.stamp(report) {
                 // The finalised stamp, on every page.
@@ -98,8 +99,8 @@ enum ConditionReportPDF {
         mutating func tableHeader() {
             let P = ConditionReportPDF.self
             let f = font(6, .semibold)
-            draw(report.kind == .periodic ? "Condition of premises at this inspection" : "Condition of premises at START of tenancy", in: CGRect(x: P.colStart, y: y, width: P.colEnd - P.colStart, height: 9), font: font(7, .bold), align: .center)
-            draw(report.kind == .periodic ? "" : "Condition of premises at END of tenancy", in: CGRect(x: P.colEnd, y: y, width: P.colRight - P.colEnd, height: 9), font: font(7, .bold), align: .center)
+            draw(report.kind == .periodic ? "Condition of premises at this inspection" : (report.isCommercial ? "Condition of premises at START of lease" : "Condition of premises at START of tenancy"), in: CGRect(x: P.colStart, y: y, width: P.colEnd - P.colStart, height: 9), font: font(7, .bold), align: .center)
+            draw(report.kind == .periodic ? "" : (report.isCommercial ? "Condition of premises at END of lease (make good)" : "Condition of premises at END of tenancy"), in: CGRect(x: P.colEnd, y: y, width: P.colRight - P.colEnd, height: 9), font: font(7, .bold), align: .center)
             y += 11
             for (i, t) in ["Clean", "Undam.", "Work."].enumerated() {
                 draw(t, in: CGRect(x: P.colStart + CGFloat(i) * 20, y: y, width: 20, height: 8), font: f, align: .center)
@@ -410,6 +411,11 @@ enum ConditionReportPDF {
             rows.append(row("The landlord agrees to complete that work by", report.landlordPromiseBy))
             rows.append(row("Furniture", report.furniture))
             rows.append(row("Additional comments / information", report.additionalComments))
+            if report.isCommercial {
+                // A commercial report keeps only what applies to it: no tenancy water or landlord rows.
+                rows = [row("Furniture, fittings and equipment", report.furniture),
+                        row("Additional comments / information", report.additionalComments)]
+            }
             for (label, value) in rows {
                 let h = max(14, height(value, width: w - 290, font: font(8.5)) + 6)
                 if y + h > bottom { newPage("") }

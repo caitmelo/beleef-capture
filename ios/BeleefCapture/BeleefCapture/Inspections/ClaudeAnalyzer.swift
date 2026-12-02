@@ -121,9 +121,10 @@ struct ClaudeAnalyzer: InspectionAnalyzer {
     Reply with JSON only.
     """
 
-    static func prompt(room: String, kind: String, items: [String], count: Int) -> String {
-        """
-        Room: \(room). This is the \(kind) inspection. The photos above are numbered Photo 1 to Photo \(count), in the order filmed.
+    static func prompt(room: String, kind: String, items: [String], count: Int, commercial: Bool = false) -> String {
+        let premises = commercial ? "These are commercial premises (an office, shop or warehouse), not a home. " : ""
+        return """
+        Room: \(room). \(premises)This is the \(kind) inspection. The photos above are numbered Photo 1 to Photo \(count), in the order filmed.
 
         Items on the form for this room:
         \(items.map { "- \($0)" }.joined(separator: "\n"))
@@ -166,7 +167,7 @@ struct ClaudeAnalyzer: InspectionAnalyzer {
             }
             guard !indexes.isEmpty else { continue }
             let items = room.items.map(\.name).filter { $0.lowercased() != "other" }
-            parts.append(.text(Self.prompt(room: room.name, kind: report.kind.rawValue, items: items, count: indexes.count)))
+            parts.append(.text(Self.prompt(room: room.name, kind: report.kind.rawValue, items: items, count: indexes.count, commercial: report.isCommercial)))
             do {
                 let text = try await ClaudeAPI.send(key: key, model: model, system: Self.system, parts: parts, maxTokens: 2000, timeout: 120)
                 all += FindingParser.findings(from: text, room: room.name, items: items, photoIndexes: indexes)

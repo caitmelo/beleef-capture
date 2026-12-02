@@ -29,6 +29,10 @@
 		0E414CF6772B716BF048050B /* GroundProjection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D414CF6772B716BF048050B /* GroundProjection.swift */; };
 		0EA79DFDF8261D4B570B4428 /* ShapeRecognizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DA79DFDF8261D4B570B4428 /* ShapeRecognizer.swift */; };
 		0E4688AC2B9265F4AACBBC19 /* SiteShape.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D4688AC2B9265F4AACBBC19 /* SiteShape.swift */; };
+		CC0E000400000000000000B1 /* CommercialUI.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0E000400000000000000A1 /* CommercialUI.swift */; };
+		CC0E000300000000000000B1 /* CommercialFixtureDrawing.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0E000300000000000000A1 /* CommercialFixtureDrawing.swift */; };
+		CC0E000200000000000000B1 /* CommercialReport.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0E000200000000000000A1 /* CommercialReport.swift */; };
+		CC0E000100000000000000B1 /* Commercial.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0E000100000000000000A1 /* Commercial.swift */; };
 		C1A0F2000000000000000602 /* WallMoves.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A0F2000000000000000601 /* WallMoves.swift */; };
 		C1A0F2000000000000000604 /* ReportHandoff.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A0F2000000000000000603 /* ReportHandoff.swift */; };
 		C1A0F2000000000000000606 /* ScanVideoScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A0F2000000000000000605 /* ScanVideoScreen.swift */; };
@@ -152,6 +156,10 @@
 		0D414CF6772B716BF048050B /* GroundProjection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "GroundProjection.swift"; path = "Core/GroundProjection.swift"; sourceTree = "<group>"; };
 		0DA79DFDF8261D4B570B4428 /* ShapeRecognizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ShapeRecognizer.swift"; path = "Core/ShapeRecognizer.swift"; sourceTree = "<group>"; };
 		0D4688AC2B9265F4AACBBC19 /* SiteShape.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "SiteShape.swift"; path = "Core/SiteShape.swift"; sourceTree = "<group>"; };
+		CC0E000400000000000000A1 /* CommercialUI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "CommercialUI.swift"; path = "UI/CommercialUI.swift"; sourceTree = "<group>"; };
+		CC0E000300000000000000A1 /* CommercialFixtureDrawing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "CommercialFixtureDrawing.swift"; path = "Render/CommercialFixtureDrawing.swift"; sourceTree = "<group>"; };
+		CC0E000200000000000000A1 /* CommercialReport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "CommercialReport.swift"; path = "Core/CommercialReport.swift"; sourceTree = "<group>"; };
+		CC0E000100000000000000A1 /* Commercial.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "Commercial.swift"; path = "Core/Commercial.swift"; sourceTree = "<group>"; };
 		C1A0F2000000000000000601 /* WallMoves.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "WallMoves.swift"; path = "Core/WallMoves.swift"; sourceTree = "<group>"; };
 		C1A0F2000000000000000603 /* ReportHandoff.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ReportHandoff.swift"; path = "Store/ReportHandoff.swift"; sourceTree = "<group>"; };
 		C1A0F2000000000000000605 /* ScanVideoScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ScanVideoScreen.swift"; path = "Model3D/ScanVideoScreen.swift"; sourceTree = "<group>"; };
@@ -296,6 +304,10 @@
 				0D414CF6772B716BF048050B /* GroundProjection.swift */,
 				0DA79DFDF8261D4B570B4428 /* ShapeRecognizer.swift */,
 				0D4688AC2B9265F4AACBBC19 /* SiteShape.swift */,
+				CC0E000400000000000000A1 /* CommercialUI.swift */,
+				CC0E000300000000000000A1 /* CommercialFixtureDrawing.swift */,
+				CC0E000200000000000000A1 /* CommercialReport.swift */,
+				CC0E000100000000000000A1 /* Commercial.swift */,
 				C1A0F2000000000000000601 /* WallMoves.swift */,
 				C1A0F2000000000000000603 /* ReportHandoff.swift */,
 				C1A0F2000000000000000605 /* ScanVideoScreen.swift */,
@@ -513,6 +525,10 @@
 				0E414CF6772B716BF048050B /* GroundProjection.swift in Sources */,
 				0EA79DFDF8261D4B570B4428 /* ShapeRecognizer.swift in Sources */,
 				0E4688AC2B9265F4AACBBC19 /* SiteShape.swift in Sources */,
+				CC0E000400000000000000B1 /* CommercialUI.swift in Sources */,
+				CC0E000300000000000000B1 /* CommercialFixtureDrawing.swift in Sources */,
+				CC0E000200000000000000B1 /* CommercialReport.swift in Sources */,
+				CC0E000100000000000000B1 /* Commercial.swift in Sources */,
 				C1A0F2000000000000000602 /* WallMoves.swift in Sources */,
 				C1A0F2000000000000000604 /* ReportHandoff.swift in Sources */,
 				C1A0F2000000000000000606 /* ScanVideoScreen.swift in Sources */,

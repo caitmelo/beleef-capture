@@ -242,6 +242,8 @@ public struct ConditionReport: Codable, Equatable, Identifiable, Sendable {
     /// Why the video hasn't been read yet (no connection, or the service refused), while it is still
     /// waiting to be. Nil once it has been read or when nothing is waiting.
     public var analysisPending: String?
+    /// True for a commercial condition or make-good report. Optional so older reports still load.
+    public var commercial: Bool?
 
     public var phase: ReportPhase { kind.phase }
 
@@ -551,6 +553,10 @@ public enum RoomCues {
     /// cues about light, speed and the lens are shown, and those come from the camera, not from here.
     public static func cues(for roomKind: RoomKind?, seen: Set<String> = []) -> [InspectionCue] {
         let room = roomKind ?? RoomCues.kind(fromSeen: seen)
+        // Offices, shops and warehouses have no oven or wardrobe to open: only the general reminder.
+        if UserDefaults.standard.string(forKey: PropertyType.defaultsKey) == PropertyType.commercial.rawValue {
+            return room == nil ? [] : [.ceilingFloor]
+        }
         switch room {
         case .kitchen?: return [.cupboards, .ceilingFloor]
         case .bathroom?, .ensuite?, .wc?: return [.wetArea, .ceilingFloor]

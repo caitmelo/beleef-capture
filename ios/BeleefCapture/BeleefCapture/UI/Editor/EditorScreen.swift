@@ -357,6 +357,12 @@ private struct EditorContent: View {
                 }
                 Button("Fit plan to screen", systemImage: "arrow.up.left.and.arrow.down.right") { model.fitRequest += 1 }
                 Button("Straighten all walls", systemImage: "square.dashed") { model.straightenAll() }
+                Picker(selection: Binding(get: { model.project.property }, set: { model.setProperty($0) })) {
+                    ForEach(PropertyType.allCases) { Text($0.title).tag($0) }
+                } label: {
+                    Label("Property type", systemImage: "building.2")
+                }
+                .pickerStyle(.menu)
                 if Device.canScan {
                     // A missed room is added to this plan; nothing is scanned again.
                     Button("Scan another room", systemImage: "viewfinder") {

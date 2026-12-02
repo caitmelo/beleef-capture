@@ -385,7 +385,10 @@ struct ExportScreen: View {
                         Text("Hides them on the plan without deleting anything.").font(.caption).foregroundStyle(Theme.muted)
                     }
 
-                    card("Internal size") {
+                    if model.project.isCommercial {
+                        CommercialAreaCard(model: model) { render() }
+                    }
+                    card(model.project.isCommercial ? "Area on the sheet" : "Internal size") {
                         Toggle(model.project.internalSizeText, isOn: Binding(get: { model.project.showInternalSize }, set: { v in
                             model.editProject { $0.showInternalSize = v }
                             render()
@@ -622,7 +625,7 @@ struct ExportScreen: View {
     }
 
     @ViewBuilder private var areasCard: some View {
-        if model.project.areaRows.count >= 3 {
+        if model.project.areaRows.count >= 3 && !model.project.isCommercial {
             card("Areas table") {
                 Toggle("Areas for each level", isOn: Binding(get: { model.project.showAreaTable }, set: { v in
                     model.editProject { $0.showAreaTable = v }

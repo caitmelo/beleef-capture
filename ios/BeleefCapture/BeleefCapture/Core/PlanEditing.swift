@@ -466,10 +466,13 @@ extension Floor {
         let order = rooms.indices.sorted { area(of: rooms[$0]) > area(of: rooms[$1]) }
         for i in order {
             let kind = rooms[i].kind
+            // Commercial rooms are named by their own kinds, below.
+            guard rooms[i].commercialKind == nil else { continue }
             guard rooms[i].name.isEmpty || PlanNames.isAutomatic(rooms[i].name) else { continue }
             seen[kind, default: 0] += 1
             rooms[i].name = PlanNames.name(for: kind, index: seen[kind]!, of: counts[kind]!)
         }
+        if rooms.contains(where: { $0.commercialKind != nil }) { renumberCommercialRooms() }
     }
 }
 

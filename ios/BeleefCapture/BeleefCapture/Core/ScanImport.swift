@@ -971,7 +971,7 @@ public enum FixtureSymbols {
         Item(symbol: "fan.ceiling.fill", title: "Ceiling fan", width: 1.2, depth: 1.2),
         Item(symbol: "air.conditioner.horizontal.fill", title: "Air con", width: 0.9, depth: 0.3),
         Item(symbol: "location.north.fill", title: "North arrow", width: 0.8, depth: 0.8),
-    ]
+    ] + CommercialFixtures.items
 
     public static func item(_ symbol: String) -> Item? { library.first { $0.symbol == symbol } }
 
@@ -1009,7 +1009,9 @@ public enum FixtureSymbols {
     }
 
     /// Things the agent may want to hide: beds, sofas, tables, cars, trees.
-    public static func isFurniture(_ symbol: String) -> Bool { !fixtures.contains(symbol) && symbol != "location.north.fill" }
+    public static func isFurniture(_ symbol: String) -> Bool {
+        !fixtures.contains(symbol) && !CommercialFixtures.fixed.contains(symbol) && symbol != "location.north.fill"
+    }
 
     /// RoomPlan's object categories as plan symbols.
     public static func symbol(forScanCategory c: String) -> String? {

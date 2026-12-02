@@ -181,7 +181,12 @@ final class InspectionStore: ObservableObject {
 
     /// Starts a report. An outgoing one carries over what was recorded at the start, with its photos.
     func newReport(kind: InspectionKind, address: String, comparing ingoing: ConditionReport?) -> ConditionReport {
-        guard kind == .outgoing, let ingoing else { return ConditionReport(kind: kind, address: address) }
+        guard kind == .outgoing, let ingoing else {
+            // The property type chosen before filming decides which form is used.
+            return PropertyType.remembered == .commercial
+                ? ConditionReport.commercialReport(kind: kind, address: address)
+                : ConditionReport(kind: kind, address: address)
+        }
         var r = ConditionReport.outgoing(from: ingoing)
         r.address = address
         let from = Self.subfolder(ingoing.id, "photos"), to = Self.subfolder(r.id, "photos")

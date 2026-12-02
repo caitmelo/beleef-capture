@@ -222,6 +222,10 @@ public struct Room: Codable, Hashable, Identifiable, Sendable {
     /// An area drawn by hand that was not scanned or needs no size, such as a garage under the stairs.
     /// Optional so homes saved before this existed still load.
     public var section: Bool?
+    /// What the room is in commercial premises (a `CommercialKind`), and whether it is left out of the
+    /// net lettable area. Optional so homes saved before this existed still load.
+    public var commercialKind: String?
+    public var nlaExcluded: Bool?
 
     /// A section the user has switched off: a dashed outline in the editor, left off every export.
     /// Optional so homes saved before this existed still load.
@@ -800,6 +804,10 @@ public struct Project: Codable, Hashable, Identifiable, Sendable {
     public var scanDiagnostic: ScanDiagnostic?
     /// Outside doors the user said have no balcony or deck beyond them, so the question isn't asked again.
     public var outdoorAsked: Bool?
+    /// "commercial" for offices, shops and warehouses. Nil is residential.
+    public var propertyType: String?
+    /// Which area a commercial sheet prints: nil is NLA, else "gla" or "internal".
+    public var areaBasis: String?
 
     public var showLandSize: Bool {
         get { landSizeShown ?? false }
@@ -847,6 +855,7 @@ public struct Project: Codable, Hashable, Identifiable, Sendable {
         case landSizeShown, landSize, areaTableShown, brandID, styleOverrides, templateOff
         case orientationFixed, sheetPlanOffset, sheetSiteOffset, sheetSiteScale, pendingSite, openPlanNote
         case loosePieces, scanDiagnostic, outdoorAsked
+        case propertyType, areaBasis
     }
 
     /// Reads homes saved by earlier versions, which lack the newer settings.
@@ -890,6 +899,8 @@ public struct Project: Codable, Hashable, Identifiable, Sendable {
         loosePieces = try? c.decodeIfPresent([LoosePiece].self, forKey: .loosePieces)
         scanDiagnostic = try? c.decodeIfPresent(ScanDiagnostic.self, forKey: .scanDiagnostic)
         outdoorAsked = try? c.decodeIfPresent(Bool.self, forKey: .outdoorAsked)
+        propertyType = try? c.decodeIfPresent(String.self, forKey: .propertyType)
+        areaBasis = try? c.decodeIfPresent(String.self, forKey: .areaBasis)
     }
 
     /// The land's area: what the user typed, otherwise the area inside the lot boundary.
@@ -913,6 +924,7 @@ public struct Project: Codable, Hashable, Identifiable, Sendable {
 
     /// Living area per level, then garage, outdoor and the total. Empty lines are left out.
     public var areaRows: [AreaRow] {
+        if isCommercial { return commercialAreaRows }
         var rows: [AreaRow] = []
         for floor in floors where floor.internalArea >= 0.5 {
             rows.append(AreaRow(name: floor.name.isEmpty ? Floor.defaultName(level: floor.level) : floor.name,
@@ -927,7 +939,8 @@ public struct Project: Codable, Hashable, Identifiable, Sendable {
 
     /// The line printed in the bottom right, e.g. "Internal Size : 112 m² (approx.)".
     public var internalSizeText: String {
-        "Internal Size : \(Int(internalArea.rounded())) m² (approx.)"
+        if isCommercial { return commercialSizeText }
+        return "Internal Size : \(Int(internalArea.rounded())) m² (approx.)"
     }
 
     /// The two switches for the whole plan. Switching a kind off hides every one of that kind,

@@ -132,6 +132,7 @@ struct BeforeFilmingSheet: View {
                             .padding(16)
                             .cardStyle()
                         }
+                        PropertyTypeRow()
                     }
                 }
                 .padding(20)

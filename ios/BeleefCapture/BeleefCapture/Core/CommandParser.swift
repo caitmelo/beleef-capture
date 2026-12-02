@@ -103,6 +103,13 @@ public enum CommandParser {
         "dryer": CatalogueItem(symbol: "dryer.fill", singular: "dryer", plural: "dryers", width: 0.6, depth: 0.6),
         "cupboard": CatalogueItem(symbol: "cabinet.fill", singular: "cupboard", plural: "cupboards", width: 1.2, depth: 0.6),
         "robe": CatalogueItem(symbol: "robe.builtin", singular: "robe", plural: "robes", width: 1.8, depth: 0.6),
+        "workstation": CatalogueItem(symbol: "workstation.four", singular: "workstation cluster", plural: "workstation clusters", width: 3.0, depth: 1.5),
+        "meeting table": CatalogueItem(symbol: "table.meeting", singular: "meeting table", plural: "meeting tables", width: 2.4, depth: 1.1),
+        "office chair": CatalogueItem(symbol: "chair.office", singular: "office chair", plural: "office chairs", width: 0.55, depth: 0.55),
+        "reception desk": CatalogueItem(symbol: "desk.reception", singular: "reception desk", plural: "reception desks", width: 2.2, depth: 0.8),
+        "column": CatalogueItem(symbol: "column.square", singular: "column", plural: "columns", width: 0.4, depth: 0.4),
+        "printer": CatalogueItem(symbol: "printer.office", singular: "printer", plural: "printers", width: 0.6, depth: 0.6),
+        "server rack": CatalogueItem(symbol: "rack.server", singular: "server rack", plural: "server racks", width: 0.6, depth: 1.0),
     ]
 
     /// Words people type for each catalogue item, singular and plural.
@@ -127,6 +134,14 @@ public enum CommandParser {
         "dryer": "dryer", "dryers": "dryer",
         "cupboard": "cupboard", "cupboards": "cupboard", "cabinet": "cupboard", "cabinets": "cupboard",
         "robe": "robe", "robes": "robe", "wardrobe": "robe", "wardrobes": "robe",
+        "workstation": "workstation", "workstations": "workstation", "pod": "workstation", "pods": "workstation",
+        "meeting table": "meeting table", "meeting tables": "meeting table", "boardroom table": "meeting table",
+        "conference table": "meeting table",
+        "office chair": "office chair", "office chairs": "office chair",
+        "reception desk": "reception desk", "reception desks": "reception desk", "reception counter": "reception desk",
+        "column": "column", "columns": "column", "pillar": "column", "pillars": "column", "post": "column", "posts": "column",
+        "printer": "printer", "printers": "printer", "copier": "printer", "copiers": "printer", "photocopier": "printer",
+        "server rack": "server rack", "server racks": "server rack", "rack": "server rack", "racks": "server rack",
     ]
 
     static let numberWords: [String: Int] = ["a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6]

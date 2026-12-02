@@ -134,6 +134,8 @@ enum FixtureDrawing {
             ctx.setFillColor(UIColor(red: 0.36, green: 0.62, blue: 0.33, alpha: 0.55).cgColor)
             ctx.fillEllipse(in: r)
             oval(r)
+        case _ where CommercialFixtures.symbols.contains(symbol):
+            CommercialFixtureDrawing.draw(symbol, in: r, ctx: ctx, color: color, lineWidth: lineWidth)
         default:
             // Anything else: the SF Symbol itself.
             if let image = UIImage(systemName: symbol)?.withTintColor(color, renderingMode: .alwaysOriginal) {

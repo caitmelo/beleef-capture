@@ -17,6 +17,12 @@ enum ScanInspection {
         let address = [project.addressLine1, project.addressLine2].filter { !$0.isEmpty }.joined(separator: ", ")
         let ingoing = kind == .outgoing ? inspections.ingoing(for: address) : nil
         var report = inspections.newReport(kind: kind, address: address, comparing: ingoing)
+        // A commercial plan gets the commercial form, whatever was last chosen before filming.
+        if project.isCommercial, ingoing == nil, !report.isCommercial {
+            report = ConditionReport.commercialReport(kind: kind, address: address, id: report.id)
+        } else if !project.isCommercial, ingoing == nil, report.isCommercial {
+            report = ConditionReport(kind: kind, address: address, id: report.id)
+        }
         // The permission to film was given before the scan this report is made from.
         report.consent = project.filmingConsent
 
@@ -24,11 +30,19 @@ enum ScanInspection {
         var names: [UUID: String] = [:]
         for floor in project.floors {
             for room in floor.rooms {
+                if report.isCommercial {
+                    // An office plan: each room gets its own section with office rows.
+                    let title = room.name.isEmpty ? (room.commercial?.title ?? "Office") : room.name
+                    report.ensureCommercialRoom(named: title, kind: room.commercial)
+                    names[room.id] = report.roomIndex(named: title).map { report.rooms[$0].name } ?? title
+                    continue
+                }
                 let target = RoomLocator.reportRoom(for: room)
                 report.ensureRoom(named: target.name, like: target.like)
                 names[room.id] = report.roomIndex(named: target.name).map { report.rooms[$0].name } ?? target.name
             }
         }
+        if report.isCommercial, ingoing == nil { report.dropUnusedCommercialSections() }
         let fallback = report.rooms.first?.name ?? "General"
         let id = report.id
         let home = project
