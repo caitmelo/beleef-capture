@@ -165,6 +165,7 @@ final class CaptureModel: ObservableObject {
         testMode = mode
         selectedStyles = mode ? Set(PlanStyle.allCases) : [.stone2d]
         phase = .home
+        ScanArchive.installSyntheticSampleIfMissing()
         jobs = ScanArchive.loadJobs()
         if let stored = ScanArchive.loadBrand() { brand = stored }
         UploadQueue.shared.start()
@@ -303,11 +304,61 @@ final class CaptureModel: ObservableObject {
             finishRender(id: job.id)
             return
         }
-        guard job.status == "Ready" else { return }
+        guard job.status == "Ready" || FileManager.default.fileExists(atPath: ScanArchive.jsonURL(job.id).path) else { return }
+        rebuildFromSavedScanIfNeeded()
         if planPages.isEmpty {
             planPages = FloorPlanKit.savedImages(id: job.id)
         }
         if planPages.isEmpty { regeneratePlans() }
+        phase = .job
+    }
+
+    /// Redraws the floor plan from structure.json. The USDZ, structure file, and any video stay where they are.
+    @discardableResult
+    func rebuildFromSavedScanIfNeeded() -> Bool {
+        guard let id = activeScanID else { return false }
+        let derived = planRooms.contains { !$0.polygon.isEmpty }
+        guard !derived else { return false }
+        return rebuildFromSavedScan()
+    }
+
+    @discardableResult
+    func rebuildFromSavedScan() -> Bool {
+        guard let id = activeScanID else { return false }
+        let url = ScanArchive.jsonURL(id)
+        guard let data = try? Data(contentsOf: url) else {
+            statusLine = "No saved RoomPlan structure for this job."
+            return false
+        }
+        let rebuilt = FloorPlanKit.label(ScanLayout.rooms(fromJSON: data, floor: planRooms.first?.floor ?? "Ground floor"))
+        guard !rebuilt.isEmpty else {
+            statusLine = "The saved scan is still here, but no closed rooms could be read from it."
+            return false
+        }
+        let current = ScanArchive.roomsFile(id)
+        let backup = ScanArchive.folder(id).appendingPathComponent("rooms-before-regenerate.json")
+        if FileManager.default.fileExists(atPath: current.path), !FileManager.default.fileExists(atPath: backup.path) {
+            try? FileManager.default.copyItem(at: current, to: backup)
+        }
+        planRooms = rebuilt
+        prepareGeometry()
+        statusLine = id == ScanArchive.syntheticSampleID
+            ? "Synthetic Cremorne sample redrawn. Not Belmore Rd."
+            : "Floor plan redrawn from the saved scan."
+        return true
+    }
+
+    func openSavedAndPlan(_ scan: SavedScan) {
+        openSaved(scan)
+        addressLine1 = scan.addressLine1
+        addressLine2 = scan.addressLine2
+        let stored = ScanArchive.loadRooms(id: scan.id)
+        if !stored.isEmpty { planRooms = stored }
+        guard rebuildFromSavedScanIfNeeded() || !planRooms.isEmpty else { return }
+        if jobs.first(where: { $0.id == scan.id }) == nil {
+            jobs.insert(makeJob(id: scan.id, address: scan.addressLine1, status: "Ready"), at: 0)
+        }
+        regeneratePlans()
         phase = .job
     }
 

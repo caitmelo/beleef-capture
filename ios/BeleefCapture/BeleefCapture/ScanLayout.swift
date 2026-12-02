@@ -35,11 +35,14 @@ enum ScanLayout {
         guard !faces.isEmpty else { return [] }
         return faces.enumerated().map { index, ring in
             let bounds = boundsOf(ring)
+            let measured = orientedSize(ring)
             let insideObjects = objects.filter { pointInside($0.x, $0.y, ring) }
             let section = sections.first { pointInside($0.x, $0.y, ring) }
                 ?? sections.min { distance($0.x, $0.y, ring) < distance($1.x, $1.y, ring) }
             let kinds = insideObjects.map(\.kind)
-            let kind = section?.kind ?? PlanGeometry.kind(for: kinds)
+            let fromObjects = PlanGeometry.kind(for: kinds)
+            let fromSection = section?.kind
+            let kind = (fromSection == nil || fromSection == "room") ? fromObjects : fromSection!
             let openings = (doors.map { ($0, "door") } + windows.map { ($0, "window") }).compactMap { seg, name -> PlanOpening? in
                 let mx = (seg.x1 + seg.x2) / 2
                 let my = (seg.y1 + seg.y2) / 2
@@ -56,8 +59,8 @@ enum ScanLayout {
                 floor: floor,
                 x: bounds.minX,
                 y: bounds.minY,
-                width: max(0.6, bounds.width),
-                depth: max(0.6, bounds.height),
+                width: measured.width,
+                depth: measured.depth,
                 objects: kinds,
                 confidence: PlanGeometry.confidence(objectCount: kinds.count, openWall: false),
                 polygon: ring.map { PlanPoint(x: $0.x, y: $0.y) },
@@ -65,6 +68,38 @@ enum ScanLayout {
                 fixtures: fixtures
             )
         }
+    }
+
+    /// Width and depth along the room's longest wall, not the axis-aligned box.
+    static func orientedSize(_ ring: [PlanPoint]) -> (width: Double, depth: Double, angle: CGFloat) {
+        guard ring.count >= 2 else { return (0, 0, 0) }
+        var best = 0.0
+        var ux = 1.0
+        var uy = 0.0
+        for index in ring.indices {
+            let a = ring[index]
+            let b = ring[(index + 1) % ring.count]
+            let len = hypot(b.x - a.x, b.y - a.y)
+            if len > best {
+                best = len
+                ux = (b.x - a.x) / len
+                uy = (b.y - a.y) / len
+            }
+        }
+        func span(_ x: Double, _ y: Double) -> Double {
+            var minV = Double.infinity
+            var maxV = -Double.infinity
+            for point in ring {
+                let t = point.x * x + point.y * y
+                minV = min(minV, t)
+                maxV = max(maxV, t)
+            }
+            return maxV - minV
+        }
+        let along = span(ux, uy)
+        let across = span(-uy, ux)
+        if along >= across { return (along, across, CGFloat(atan2(uy, ux))) }
+        return (across, along, CGFloat(atan2(ux, -uy)))
     }
 
     private static func boundsOf(_ ring: [PlanPoint]) -> (minX: Double, minY: Double, width: Double, height: Double) {
@@ -210,6 +245,96 @@ enum ScanLayout {
             }
         }
         return faces
+    }
+
+    /// Rebuild rooms from a saved structure.json. Does not modify the file.
+    static func rooms(fromJSON data: Data, floor: String) -> [PlanRoom] {
+        guard let root = try? JSONSerialization.jsonObject(with: data) else { return [] }
+        let structure = (root as? [String: Any])?["structure"] ?? root
+        let body = structure as? [String: Any]
+        let captured = (body?["rooms"] as? [[String: Any]]) ?? []
+        var walls: [ScanSeg] = []
+        var doors: [ScanSeg] = []
+        var windows: [ScanSeg] = []
+        var objects: [ScanMark] = []
+        var sections: [ScanSection] = []
+        for room in captured {
+            walls.append(contentsOf: segments(room["walls"]))
+            doors.append(contentsOf: segments(room["doors"]))
+            windows.append(contentsOf: segments(room["windows"]))
+            for object in room["objects"] as? [[String: Any]] ?? [] {
+                guard let point = origin(object["transform"]) else { continue }
+                let dimensions = numbers(object["dimensions"])
+                objects.append(ScanMark(
+                    kind: categoryName(object["category"]),
+                    x: point.x,
+                    y: point.z,
+                    w: dimensions.first ?? 0.6,
+                    d: dimensions.count > 2 ? dimensions[2] : 0.6
+                ))
+            }
+            for section in room["sections"] as? [[String: Any]] ?? [] {
+                let center = numbers(section["center"])
+                guard center.count >= 3, let label = section["label"] as? String else { continue }
+                sections.append(ScanSection(x: center[0], y: center[2], kind: sectionKind(label)))
+            }
+        }
+        return rooms(walls: walls, doors: doors, windows: windows, objects: objects, sections: sections, floor: floor)
+    }
+
+    private static func segments(_ value: Any?) -> [ScanSeg] {
+        (value as? [[String: Any]] ?? []).compactMap { surface in
+            guard let point = origin(surface["transform"]), let axis = xAxis(surface["transform"]) else { return nil }
+            let dimensions = numbers(surface["dimensions"])
+            guard let width = dimensions.first else { return nil }
+            let half = width / 2
+            return ScanSeg(
+                x1: point.x - axis.x * half,
+                y1: point.z - axis.z * half,
+                x2: point.x + axis.x * half,
+                y2: point.z + axis.z * half
+            )
+        }
+    }
+
+    private static func numbers(_ value: Any?) -> [Double] {
+        if let list = value as? [Double] { return list }
+        if let list = value as? [NSNumber] { return list.map(\.doubleValue) }
+        if let list = value as? [Any] { return list.compactMap { ($0 as? NSNumber)?.doubleValue } }
+        return []
+    }
+
+    private static func origin(_ value: Any?) -> (x: Double, z: Double)? {
+        let transform = numbers(value)
+        guard transform.count >= 16 else { return nil }
+        return (transform[12], transform[14])
+    }
+
+    private static func xAxis(_ value: Any?) -> (x: Double, z: Double)? {
+        let transform = numbers(value)
+        guard transform.count >= 16 else { return nil }
+        let length = hypot(transform[0], transform[2])
+        guard length > 0 else { return nil }
+        return (transform[0] / length, transform[2] / length)
+    }
+
+    private static func categoryName(_ value: Any?) -> String {
+        if let name = value as? String { return name }
+        if let object = value as? [String: Any], let name = object.keys.first { return name }
+        return "object"
+    }
+
+    private static func sectionKind(_ label: String) -> String {
+        switch label {
+        case "bathroom": return "bathroom"
+        case "bedroom": return "bedroom"
+        case "diningRoom": return "dining"
+        case "kitchen": return "kitchen"
+        case "livingRoom": return "living"
+        case "laundryRoom": return "laundry"
+        case "storage": return "wir"
+        default: return "room"
+        }
     }
 
     private static func signedArea(_ ring: [PlanPoint]) -> Double {

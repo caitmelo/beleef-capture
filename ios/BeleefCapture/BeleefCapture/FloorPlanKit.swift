@@ -271,6 +271,7 @@ enum FloorPlanKit {
         if !suburb.isEmpty {
             drawText(suburb, at: CGPoint(x: 48, y: 80), font: .systemFont(ofSize: 28, weight: .bold), color: teal, ctx: ctx)
         }
+        drawSyntheticBanner(address, at: CGPoint(x: 48, y: 112), ctx: ctx)
         stoneLogo(ctx, origin: CGPoint(x: size.width - 250, y: 36), word: brand.logoText.isEmpty ? "STONE" : brand.logoText)
 
         let planRooms = rooms.filter { $0.floor == rooms.first?.floor }
@@ -303,95 +304,7 @@ enum FloorPlanKit {
             border.stroke()
             return
         }
-        ctx.saveGState()
-        let path = UIBezierPath()
-        path.move(to: CGPoint(x: rect.minX + rect.width * 0.15, y: rect.minY))
-        path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY + rect.height * 0.08))
-        path.addLine(to: CGPoint(x: rect.maxX - 8, y: rect.maxY))
-        path.addLine(to: CGPoint(x: rect.minX, y: rect.maxY - rect.height * 0.05))
-        path.close()
-        path.addClip()
-        let centre = CGPoint(x: rect.midX, y: rect.midY - rect.height * 0.08)
-        let lawnColors = [
-            UIColor(red: 212.0 / 255.0, green: 245.0 / 255.0, blue: 110.0 / 255.0, alpha: 1).cgColor,
-            UIColor(red: 155.0 / 255.0, green: 199.0 / 255.0, blue: 28.0 / 255.0, alpha: 1).cgColor,
-            UIColor(red: 95.0 / 255.0, green: 143.0 / 255.0, blue: 36.0 / 255.0, alpha: 1).cgColor,
-        ] as CFArray
-        let stops: [CGFloat] = [0, 0.42, 1]
-        if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: lawnColors, locations: stops) {
-            ctx.drawRadialGradient(gradient, startCenter: centre, startRadius: 0, endCenter: centre, endRadius: rect.height * 0.62, options: [])
-        }
-        ctx.setFillColor(UIColor(red: 126.0 / 255.0, green: 174.0 / 255.0, blue: 50.0 / 255.0, alpha: 0.035).cgColor)
-        var bandY = rect.minY
-        var odd = false
-        while bandY < rect.maxY {
-            if odd { ctx.fill(CGRect(x: rect.minX, y: bandY, width: rect.width, height: 18)) }
-            odd.toggle()
-            bandY += 18
-        }
-        let drive = UIBezierPath()
-        drive.move(to: CGPoint(x: rect.minX + rect.width * 0.1, y: rect.maxY - 14))
-        drive.addCurve(
-            to: CGPoint(x: rect.midX - 6, y: rect.maxY - 72),
-            controlPoint1: CGPoint(x: rect.minX + rect.width * 0.28, y: rect.maxY - 46),
-            controlPoint2: CGPoint(x: rect.midX - 24, y: rect.maxY - 64)
-        )
-        UIColor(red: 0.91, green: 0.87, blue: 0.78, alpha: 1).setStroke()
-        drive.lineWidth = 16
-        drive.lineCapStyle = .round
-        drive.stroke()
-        let tones = [
-            UIColor(red: 58.0 / 255.0, green: 170.0 / 255.0, blue: 66.0 / 255.0, alpha: 1),
-            UIColor(red: 46.0 / 255.0, green: 148.0 / 255.0, blue: 54.0 / 255.0, alpha: 1),
-            UIColor(red: 76.0 / 255.0, green: 188.0 / 255.0, blue: 80.0 / 255.0, alpha: 1),
-        ]
-        func canopy(_ center: CGPoint, _ radius: CGFloat, _ tone: Int) {
-            UIColor(red: 36.0 / 255.0, green: 64.0 / 255.0, blue: 20.0 / 255.0, alpha: 0.2).setFill()
-            UIBezierPath(ovalIn: CGRect(x: center.x - radius * 0.85, y: center.y + radius * 0.42, width: radius * 1.7, height: radius * 0.5)).fill()
-            tones[tone % tones.count].setFill()
-            UIBezierPath(ovalIn: CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2)).fill()
-        }
-        let edge: [(CGFloat, CGFloat, CGFloat)] = [
-            (0.2, 0.05, 10), (0.28, 0.09, 7), (0.16, 0.14, 8),
-            (0.08, 0.28, 9), (0.05, 0.4, 7), (0.07, 0.55, 11),
-            (0.1, 0.72, 8), (0.18, 0.9, 9), (0.32, 0.94, 7),
-            (0.5, 0.93, 10), (0.7, 0.9, 8), (0.86, 0.78, 9),
-            (0.92, 0.58, 7), (0.9, 0.36, 11), (0.82, 0.16, 8),
-            (0.62, 0.08, 9),
-        ]
-        for (index, spot) in edge.enumerated() {
-            let origin = CGPoint(x: rect.minX + rect.width * spot.0, y: rect.minY + rect.height * spot.1)
-            canopy(origin, spot.2, index)
-            canopy(CGPoint(x: origin.x + 12, y: origin.y + 6), spot.2 * 0.72, index + 1)
-        }
-        let features: [(CGFloat, CGFloat, CGFloat)] = [(0.4, 0.22, 14), (0.68, 0.3, 12), (0.28, 0.48, 11), (0.74, 0.55, 10)]
-        for (index, spot) in features.enumerated() {
-            canopy(CGPoint(x: rect.minX + rect.width * spot.0, y: rect.minY + rect.height * spot.1), spot.2, index)
-        }
-        let house = CGRect(x: rect.midX - 34, y: rect.maxY - 96, width: 68, height: 42)
-        ctx.saveGState()
-        UIBezierPath(rect: house).addClip()
-        UIColor(white: 0.96, alpha: 1).setFill()
-        ctx.fill(house)
-        UIColor(white: 0.55, alpha: 1).setStroke()
-        ctx.setLineWidth(0.7)
-        var hatch = house.minX - house.height
-        while hatch < house.maxX {
-            ctx.move(to: CGPoint(x: hatch, y: house.maxY))
-            ctx.addLine(to: CGPoint(x: hatch + house.height, y: house.minY))
-            ctx.strokePath()
-            hatch += 4
-        }
-        ctx.restoreGState()
-        UIColor.black.setStroke()
-        let housePath = UIBezierPath(rect: house)
-        housePath.lineWidth = 1.2
-        housePath.stroke()
-        drawText("RESIDENCE", at: CGPoint(x: house.midX - 28, y: house.midY - 4), font: .systemFont(ofSize: 8, weight: .semibold), color: .black, ctx: ctx)
-        ctx.restoreGState()
-        tree.setStroke()
-        ctx.setLineWidth(2)
-        path.stroke()
+        drawFootprintSite(ctx, rect: rect, rooms: rooms)
     }
 
     // MARK: Ausrealty 2D
@@ -405,7 +318,8 @@ enum FloorPlanKit {
                 drawText(brand.logoText, at: CGPoint(x: size.width - 220, y: 8), font: .systemFont(ofSize: 14, weight: .bold), color: .black, ctx: ctx)
             }
             cursorY = site.maxY + 28
-            drawText("SITE PLAN (NOT TO SCALE)", at: CGPoint(x: size.width / 2 - 110, y: cursorY - 22), font: .systemFont(ofSize: 13, weight: .bold), color: .black, ctx: ctx)
+            drawSyntheticBanner(address, at: CGPoint(x: 48, y: 8), ctx: ctx)
+            drawText("BUILDING FOOTPRINT — ROOF AND SITE BOUNDARY UNKNOWN", at: CGPoint(x: 48, y: cursorY - 22), font: .systemFont(ofSize: 13, weight: .bold), color: .black, ctx: ctx)
         }
         let floors = Dictionary(grouping: rooms, by: \.floor)
         let names = floors.keys.sorted()
@@ -428,72 +342,14 @@ enum FloorPlanKit {
     }
 
     private static func drawAusrealtySite(_ ctx: CGContext, rect: CGRect, rooms: [PlanRoom], address: String, photo: UIImage?) {
+        _ = address
         if let photo {
             drawPhoto(photo, in: rect.insetBy(dx: 6, dy: 6))
             UIColor.black.setStroke()
             UIBezierPath(rect: rect).stroke()
             return
         }
-        UIColor(white: 0.94, alpha: 1).setFill()
-        UIBezierPath(rect: rect).fill()
-        let lot = rect.insetBy(dx: 28, dy: 22)
-        UIColor.black.setStroke()
-        let lotPath = UIBezierPath(rect: lot)
-        lotPath.lineWidth = 1.4
-        lotPath.stroke()
-        let indoors = rooms.filter { !$0.outdoor }
-        let footprint = union(indoors.isEmpty ? rooms : indoors)
-        guard footprint.width > 0.2, footprint.height > 0.2 else { return }
-        let fit = min((lot.width * 0.62) / footprint.width, (lot.height * 0.72) / footprint.height)
-        let origin = CGPoint(
-            x: lot.minX + lot.width * 0.08,
-            y: lot.midY - footprint.height * fit / 2
-        )
-        func map(_ x: Double, _ y: Double) -> CGPoint {
-            CGPoint(x: origin.x + CGFloat(x - footprint.minX) * fit, y: origin.y + CGFloat(y - footprint.minY) * fit)
-        }
-        let house = UIBezierPath()
-        for room in indoors.isEmpty ? rooms : indoors {
-            let pts: [CGPoint]
-            if room.polygon.count >= 3 {
-                pts = room.polygon.map { map($0.x, $0.y) }
-            } else {
-                pts = [map(room.x, room.y), map(room.x + room.width, room.y), map(room.x + room.width, room.y + room.depth), map(room.x, room.y + room.depth)]
-            }
-            guard let first = pts.first else { continue }
-            house.move(to: first)
-            for point in pts.dropFirst() { house.addLine(to: point) }
-            house.close()
-        }
-        UIColor.white.setFill()
-        house.fill()
-        house.lineWidth = 2.2
-        house.stroke()
-        let bounds = house.bounds
-        drawText("Residence", at: CGPoint(x: bounds.midX - 36, y: bounds.midY - 8), font: .systemFont(ofSize: 15, weight: .semibold), color: .black, ctx: ctx)
-        let drive = CGRect(x: bounds.maxX + 18, y: bounds.minY + 8, width: max(70, lot.maxX - bounds.maxX - 36), height: max(48, bounds.height * 0.55))
-        if drive.maxX < lot.maxX - 8 {
-            UIColor(white: 0.86, alpha: 1).setFill()
-            let drivePath = UIBezierPath(rect: drive)
-            drivePath.lineWidth = 1.2
-            drivePath.fill()
-            drivePath.stroke()
-            drawText("Driveway", at: CGPoint(x: drive.midX - 28, y: drive.midY - 8), font: .systemFont(ofSize: 12), color: .black, ctx: ctx)
-        }
-        let street = address.components(separatedBy: ",").first ?? address
-        if !street.isEmpty {
-            drawText(street, at: CGPoint(x: lot.midX - 70, y: lot.maxY - 16), font: .systemFont(ofSize: 11, weight: .semibold), color: .black, ctx: ctx)
-        }
-        var plant = 0
-        let step: CGFloat = 34
-        var x = lot.minX + 16
-        while x < lot.maxX - 16 {
-            shrub(ctx, center: CGPoint(x: x, y: lot.minY + 8))
-            shrub(ctx, center: CGPoint(x: x, y: lot.maxY - 22))
-            x += step
-            plant += 1
-            if plant > 40 { break }
-        }
+        drawFootprintSite(ctx, rect: rect, rooms: rooms)
     }
 
     // MARK: Stone 3D
@@ -665,7 +521,7 @@ enum FloorPlanKit {
                     glass.stroke()
                 }
             }
-            let fixtures = room.fixtures.isEmpty ? defaultFixtures(room) : room.fixtures
+            let fixtures = room.fixtures
             for fixture in fixtures {
                 let center = map(fixture.x, fixture.y)
                 let w = max(10, CGFloat(fixture.w) * scale)
@@ -674,49 +530,55 @@ enum FloorPlanKit {
                 drawFixtureSymbol(ctx, kind: fixture.kind, box: box)
             }
         }
-        let font = surveyFont(rooms: rooms, scale: scale)
+        let font = surveyFont(rooms: rooms, scale: scale, uppercase: uppercase)
         let dimFont = UIFont.systemFont(ofSize: font, weight: .medium)
         let nameFont = UIFont.systemFont(ofSize: font, weight: .bold)
         for room in rooms {
-            let cx = room.polygon.isEmpty ? room.x + room.width / 2 : room.polygon.map(\.x).reduce(0, +) / Double(room.polygon.count)
-            let cy = room.polygon.isEmpty ? room.y + room.depth / 2 : room.polygon.map(\.y).reduce(0, +) / Double(room.polygon.count)
+            let ring = room.polygon
+            let measured = ring.count >= 3 ? ScanLayout.orientedSize(ring) : (width: room.width, depth: room.depth, angle: CGFloat(0))
+            let cx = ring.isEmpty ? room.x + room.width / 2 : ring.map(\.x).reduce(0, +) / Double(ring.count)
+            let cy = ring.isEmpty ? room.y + room.depth / 2 : ring.map(\.y).reduce(0, +) / Double(ring.count)
             let title = uppercase ? room.name.uppercased() : room.name
-            let dim = String(format: "%.1f x %.1fm", room.width, room.depth)
+            guard !title.isEmpty else { continue }
+            let dim = String(format: "%.1f x %.1fm", measured.width, measured.depth)
             let titleWidth = (title as NSString).size(withAttributes: [.font: nameFont]).width
             let dimWidth = (dim as NSString).size(withAttributes: [.font: dimFont]).width
             let origin = map(cx, cy)
-            drawText(title, at: CGPoint(x: origin.x - titleWidth / 2, y: origin.y - font - 2), font: nameFont, color: .black, ctx: ctx)
-            drawText(dim, at: CGPoint(x: origin.x - dimWidth / 2, y: origin.y + 2), font: dimFont, color: .darkGray, ctx: ctx)
+            var angle = measured.angle
+            if angle > .pi / 2 { angle -= .pi }
+            if angle < -.pi / 2 { angle += .pi }
+            ctx.saveGState()
+            ctx.translateBy(x: origin.x, y: origin.y)
+            ctx.rotate(by: angle)
+            drawText(title, at: CGPoint(x: -titleWidth / 2, y: -font - 2), font: nameFont, color: .black, ctx: ctx)
+            drawText(dim, at: CGPoint(x: -dimWidth / 2, y: 2), font: dimFont, color: .darkGray, ctx: ctx)
+            ctx.restoreGState()
         }
     }
 
-    private static func surveyFont(rooms: [PlanRoom], scale: CGFloat) -> CGFloat {
-        let longest = rooms.map { room -> Int in
-            let dim = String(format: "%.1f x %.1fm", room.width, room.depth)
-            return max(room.name.count, dim.count)
-        }.max() ?? 8
-        let tight = rooms.map { min($0.width, $0.depth) }.min() ?? 2
-        var size: CGFloat = 20
-        while size > 11 {
-            if CGFloat(longest) * size * 0.62 <= CGFloat(tight) * scale * 0.8 { return size }
+    private static func surveyFont(rooms: [PlanRoom], scale: CGFloat, uppercase: Bool) -> CGFloat {
+        var size: CGFloat = 18
+        while size > 8 {
+            let fits = rooms.allSatisfy { room -> Bool in
+                let ring = room.polygon
+                let measured = ring.count >= 3 ? ScanLayout.orientedSize(ring) : (width: room.width, depth: room.depth, angle: CGFloat(0))
+                let title = uppercase ? room.name.uppercased() : room.name
+                if title.isEmpty { return true }
+                let dim = String(format: "%.1f x %.1fm", measured.width, measured.depth)
+                let nameFont = UIFont.systemFont(ofSize: size, weight: .bold)
+                let dimFont = UIFont.systemFont(ofSize: size, weight: .medium)
+                let width = max(
+                    (title as NSString).size(withAttributes: [.font: nameFont]).width,
+                    (dim as NSString).size(withAttributes: [.font: dimFont]).width
+                )
+                let along = CGFloat(max(measured.width, measured.depth)) * scale - 12
+                let across = CGFloat(min(measured.width, measured.depth)) * scale - 12
+                return width <= along && size * 2.3 <= across
+            }
+            if fits { return size }
             size -= 0.5
         }
-        return 11
-    }
-
-    private static func defaultFixtures(_ room: PlanRoom) -> [PlanFixture] {
-        let x = room.x + room.width * 0.5
-        let y = room.y + min(0.7, room.depth * 0.25)
-        switch room.kind {
-        case "bedroom": return [PlanFixture(kind: "bed", x: x, y: y, w: min(1.6, room.width * 0.55), d: min(2.0, room.depth * 0.45))]
-        case "kitchen": return [PlanFixture(kind: "stove", x: room.x + 0.5, y: room.y + 0.4, w: 0.7, d: 0.6)]
-        case "bathroom": return [PlanFixture(kind: "toilet", x: room.x + 0.4, y: room.y + 0.45, w: 0.4, d: 0.6)]
-        case "laundry": return [PlanFixture(kind: "washer", x: room.x + 0.5, y: room.y + 0.45, w: 0.6, d: 0.6)]
-        case "living": return [PlanFixture(kind: "sofa", x: x, y: room.y + 0.6, w: min(2.2, room.width * 0.5), d: 0.8)]
-        case "dining": return [PlanFixture(kind: "table", x: x, y: room.y + room.depth * 0.55, w: 1.2, d: 0.8)]
-        case "garage": return [PlanFixture(kind: "car", x: room.x + room.width * 0.3, y: room.y + room.depth * 0.55, w: 1.6, d: 3.2), PlanFixture(kind: "car", x: room.x + room.width * 0.7, y: room.y + room.depth * 0.55, w: 1.6, d: 3.2)]
-        default: return []
-        }
+        return 8
     }
 
     private static func drawFixtureSymbol(_ ctx: CGContext, kind: String, box: CGRect) {
@@ -785,58 +647,23 @@ enum FloorPlanKit {
     }
 
     private static func drawOpeningSymbols(_ ctx: CGContext, room: PlanRoom, box: CGRect) {
-        guard !room.outdoor else { return }
-        UIColor.black.setStroke()
-        let radius = min(28, box.width * 0.28)
-        let hinge = CGPoint(x: box.minX + 4, y: box.maxY)
-        let swing = UIBezierPath()
-        swing.addArc(withCenter: hinge, radius: radius, startAngle: -.pi / 2, endAngle: 0, clockwise: true)
-        swing.move(to: hinge)
-        swing.addLine(to: CGPoint(x: hinge.x + radius, y: hinge.y))
-        swing.lineWidth = 1.2
-        swing.stroke()
-        let window = UIBezierPath()
-        let y = box.minY + 3
-        window.move(to: CGPoint(x: box.minX + box.width * 0.28, y: y))
-        window.addLine(to: CGPoint(x: box.minX + box.width * 0.72, y: y))
-        window.move(to: CGPoint(x: box.minX + box.width * 0.28, y: y + 3))
-        window.addLine(to: CGPoint(x: box.minX + box.width * 0.72, y: y + 3))
-        window.lineWidth = 1.4
-        window.stroke()
-        _ = ctx
+        _ = (ctx, room, box)
     }
 
     private static func fixture(_ ctx: CGContext, room: PlanRoom, box: CGRect) {
         UIColor.black.setStroke()
-        if room.objects.contains("toilet") || room.kind == "bathroom" || room.name == "WC" || room.name == "Ensuite" {
+        let names = room.objects.map { $0.lowercased() }
+        if names.contains(where: { $0.contains("toilet") }) {
             let oval = CGRect(x: box.midX - 8, y: box.maxY - 28, width: 16, height: 16)
             UIBezierPath(ovalIn: oval).stroke()
         }
-        if room.objects.contains("stove") || room.kind == "kitchen" {
+        if names.contains(where: { $0.contains("stove") || $0.contains("oven") }) {
             let stove = CGRect(x: box.minX + 10, y: box.minY + 10, width: 22, height: 16)
             UIBezierPath(rect: stove).stroke()
         }
-        if room.garage {
+        if names.contains(where: { $0.contains("car") }) {
             let car = CGRect(x: box.midX - 28, y: box.midY - 16, width: 56, height: 28)
             UIBezierPath(roundedRect: car, cornerRadius: 8).stroke()
-        }
-        if room.objects.contains("door") {
-            let radius = min(36, box.width * 0.35)
-            let origin = CGPoint(x: box.minX + 8, y: box.maxY - 8)
-            let swing = UIBezierPath()
-            swing.addArc(withCenter: origin, radius: radius, startAngle: .pi, endAngle: .pi * 1.5, clockwise: false)
-            swing.move(to: origin)
-            swing.addLine(to: CGPoint(x: origin.x, y: origin.y - radius))
-            swing.lineWidth = 1.5
-            swing.stroke()
-        }
-        if room.objects.contains("window") {
-            let line = UIBezierPath()
-            let y = box.minY + 4
-            line.move(to: CGPoint(x: box.minX + box.width * 0.25, y: y))
-            line.addLine(to: CGPoint(x: box.minX + box.width * 0.75, y: y))
-            line.lineWidth = 3
-            line.stroke()
         }
     }
 
@@ -898,24 +725,80 @@ enum FloorPlanKit {
         head.stroke()
     }
 
-    private static func shrub(_ ctx: CGContext, center: CGPoint) {
-        UIColor.darkGray.setStroke()
-        UIBezierPath(ovalIn: CGRect(x: center.x, y: center.y, width: 14, height: 14)).stroke()
-        let cross = UIBezierPath()
-        cross.move(to: CGPoint(x: center.x + 7, y: center.y + 2))
-        cross.addLine(to: CGPoint(x: center.x + 7, y: center.y + 12))
-        cross.move(to: CGPoint(x: center.x + 2, y: center.y + 7))
-        cross.addLine(to: CGPoint(x: center.x + 12, y: center.y + 7))
-        cross.stroke()
+    /// The outline of the scanned rooms. This is not a measured roof and not a lot.
+    private static func drawFootprintSite(_ ctx: CGContext, rect: CGRect, rooms: [PlanRoom]) {
+        UIColor(white: 0.96, alpha: 1).setFill()
+        UIBezierPath(rect: rect).fill()
+        UIColor(white: 0.75, alpha: 1).setStroke()
+        let frame = UIBezierPath(rect: rect)
+        frame.lineWidth = 1
+        frame.stroke()
+        let note = "Scan-derived building footprint. Roof and site boundary unknown."
+        drawText(note, at: CGPoint(x: rect.minX + 8, y: rect.maxY - 18), font: .systemFont(ofSize: 11, weight: .medium), color: .darkGray, ctx: ctx)
+        let inner = rect.insetBy(dx: 16, dy: 22)
+        let indoors = rooms.filter { !$0.outdoor }
+        let source = indoors.isEmpty ? rooms : indoors
+        let bounds = union(source)
+        guard bounds.width > 0.2, bounds.height > 0.2 else { return }
+        let fit = min(inner.width / bounds.width, (inner.height - 8) / bounds.height)
+        func map(_ x: Double, _ y: Double) -> CGPoint {
+            CGPoint(
+                x: inner.midX + CGFloat(x - bounds.midX) * fit,
+                y: inner.midY + CGFloat(y - bounds.midY) * fit - 6
+            )
+        }
+        let house = UIBezierPath()
+        for room in source {
+            let pts: [CGPoint]
+            if room.polygon.count >= 3 {
+                pts = room.polygon.map { map($0.x, $0.y) }
+            } else {
+                pts = [
+                    map(room.x, room.y),
+                    map(room.x + room.width, room.y),
+                    map(room.x + room.width, room.y + room.depth),
+                    map(room.x, room.y + room.depth),
+                ]
+            }
+            guard let first = pts.first else { continue }
+            house.move(to: first)
+            for point in pts.dropFirst() { house.addLine(to: point) }
+            house.close()
+        }
+        UIColor.white.setFill()
+        house.fill()
+        UIColor.black.setStroke()
+        house.lineWidth = 1.6
+        house.stroke()
+        _ = ctx
+    }
+
+    private static func drawSyntheticBanner(_ address: String, at point: CGPoint, ctx: CGContext) {
+        let folded = address.lowercased()
+        guard folded.contains("synthetic") || folded.contains("sample") else { return }
+        drawText(
+            "SYNTHETIC TEST SAMPLE — not a real property. Not 166 Belmore Rd.",
+            at: point,
+            font: .systemFont(ofSize: 15, weight: .bold),
+            color: UIColor(red: 0.54, green: 0.11, blue: 0.11, alpha: 1),
+            ctx: ctx
+        )
     }
 
     private static func union(_ rooms: [PlanRoom]) -> CGRect {
-        guard let first = rooms.first else { return .zero }
-        var rect = CGRect(x: first.x, y: first.y, width: first.width, height: first.depth)
-        for room in rooms.dropFirst() {
-            rect = rect.union(CGRect(x: room.x, y: room.y, width: room.width, height: room.depth))
+        var rect = CGRect.null
+        for room in rooms {
+            if room.polygon.count >= 3 {
+                for point in room.polygon {
+                    let dot = CGRect(x: point.x, y: point.y, width: 0, height: 0)
+                    rect = rect.isNull ? dot : rect.union(dot)
+                }
+            } else {
+                let box = CGRect(x: room.x, y: room.y, width: room.width, height: room.depth)
+                rect = rect.isNull ? box : rect.union(box)
+            }
         }
-        return rect
+        return rect.isNull ? .zero : rect
     }
 
     private static func drawText(_ text: String, at point: CGPoint, font: UIFont, color: UIColor, ctx: CGContext) {

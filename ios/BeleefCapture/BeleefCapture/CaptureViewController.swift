@@ -714,8 +714,6 @@ final class CaptureViewController: UIViewController, RoomCaptureSessionDelegate 
         case .diningRoom: return "dining"
         case .kitchen: return "kitchen"
         case .livingRoom: return "living"
-        case .laundryRoom: return "laundry"
-        case .storage: return "wir"
         case .unidentified: return "room"
         @unknown default: return "room"
         }

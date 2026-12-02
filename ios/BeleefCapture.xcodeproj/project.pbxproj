@@ -24,6 +24,7 @@
 		B1EEF0000000000000000038 /* PlanGeometry.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF0000000000000000037 /* PlanGeometry.swift */; };
 		B1EEF000000000000000003A /* ScanLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF0000000000000000039 /* ScanLayout.swift */; };
 		B1EEF0000000000000000032 /* PreviewRoom.usdz in Resources */ = {isa = PBXBuildFile; fileRef = B1EEF0000000000000000031 /* PreviewRoom.usdz */; };
+		B1EEF000000000000000003C /* cremorne-roomplan.json in Resources */ = {isa = PBXBuildFile; fileRef = B1EEF000000000000000003B /* cremorne-roomplan.json */; };
 		B1EEF0000000000000000028 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = B1EEF0000000000000000019 /* PrivacyInfo.xcprivacy */; };
 		B1EEF0000000000000000029 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B1EEF000000000000000001A /* Assets.xcassets */; };
 /* End PBXBuildFile section */
@@ -51,6 +52,7 @@
 		B1EEF0000000000000000037 /* PlanGeometry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlanGeometry.swift; sourceTree = "<group>"; };
 		B1EEF0000000000000000039 /* ScanLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScanLayout.swift; sourceTree = "<group>"; };
 		B1EEF0000000000000000031 /* PreviewRoom.usdz */ = {isa = PBXFileReference; lastKnownFileType = file.usdz; path = PreviewRoom.usdz; sourceTree = "<group>"; };
+		B1EEF000000000000000003B /* cremorne-roomplan.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; name = cremorne-roomplan.json; path = ../../../samples/cremorne-roomplan.json; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -93,6 +95,7 @@
 				B1EEF0000000000000000037 /* PlanGeometry.swift */,
 				B1EEF0000000000000000039 /* ScanLayout.swift */,
 				B1EEF0000000000000000031 /* PreviewRoom.usdz */,
+				B1EEF000000000000000003B /* cremorne-roomplan.json */,
 				B1EEF0000000000000000019 /* PrivacyInfo.xcprivacy */,
 				B1EEF000000000000000001A /* Assets.xcassets */,
 				B1EEF0000000000000000016 /* Info.plist */,
@@ -168,6 +171,7 @@
 				B1EEF0000000000000000028 /* PrivacyInfo.xcprivacy in Resources */,
 				B1EEF0000000000000000029 /* Assets.xcassets in Resources */,
 				B1EEF0000000000000000032 /* PreviewRoom.usdz in Resources */,
+				B1EEF000000000000000003C /* cremorne-roomplan.json in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -237,7 +241,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 202611061800;
+				CURRENT_PROJECT_VERSION = 202611091200;
 				DEVELOPMENT_TEAM = "";
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = BeleefCapture/BeleefCapture/Info.plist;
@@ -276,7 +280,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 202611061800;
+				CURRENT_PROJECT_VERSION = 202611091200;
 				DEVELOPMENT_TEAM = "";
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = BeleefCapture/BeleefCapture/Info.plist;

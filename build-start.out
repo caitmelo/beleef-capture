@@ -1,4 +1,0 @@
-It looks like you haven't initialized the git repository yet.
-EAS requires you to use a git repository for your project.
-Input is required, but stdin is not readable. Failed to display prompt: Would you like us to run 'git init' in /workspace/beleef-capture-build for you?
-    Error: build command failed.

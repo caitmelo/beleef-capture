@@ -114,10 +114,28 @@ platform :ios do
       UI.success("Registered bundle id #{bundle_id}")
     end
 
+    p12 = ENV["DIST_P12"].to_s.strip
+    profile = ENV["PROFILE"].to_s.strip
+    password = ENV["DIST_P12_PASSWORD"].to_s
+    if p12.empty? || profile.empty? || !File.file?(p12) || !File.file?(profile)
+      UI.user_error!("Refusing to create a distribution certificate. Set DIST_P12, DIST_P12_PASSWORD, and PROFILE to the existing 30 Oct 2026 App Store cert (85BF9C4F48) and its Beleef Capture profile.")
+    end
+    sh("security", "import", p12, "-P", password, "-A", "-T", "/usr/bin/codesign", "-T", "/usr/bin/security", log: false)
+    # setup_ci makes fastlane_tmp_keychain with an empty password. Without this, codesign fails with errSecInternalComponent.
+    sh("security", "set-key-partition-list", "-S", "apple-tool:,apple:,codesign:", "-s", "-k", "", File.expand_path("~/Library/Keychains/fastlane_tmp_keychain-db"), log: false) if ENV["CI"]
+    profile_name = sh("security", "cms", "-D", "-i", profile).match(/<key>Name<\/key>\s*<string>([^<]+)<\/string>/m)&.captures&.first
+    profile_uuid = sh("security", "cms", "-D", "-i", profile).match(/<key>UUID<\/key>\s*<string>([^<]+)<\/string>/m)&.captures&.first
+    UI.user_error!("The provisioning profile has no name or UUID.") if profile_name.to_s.empty? || profile_uuid.to_s.empty?
+    profiles_dir = File.expand_path("~/Library/MobileDevice/Provisioning Profiles")
+    FileUtils.mkdir_p(profiles_dir)
+    FileUtils.cp(profile, File.join(profiles_dir, "#{profile_uuid}.mobileprovision"))
+
     update_code_signing_settings(
-      use_automatic_signing: true,
+      use_automatic_signing: false,
       path: "BeleefCapture.xcodeproj",
       team_id: team_id,
+      code_sign_identity: "Apple Distribution",
+      profile_name: profile_name,
       targets: ["BeleefCapture"]
     )
 
@@ -133,19 +151,19 @@ platform :ios do
       sh("plutil", "-replace", "BeleefUploadURL", "-string", upload_url, "BeleefCapture/BeleefCapture/Info.plist")
     end
 
-    quoted_key_path = key_path.gsub('"', '\"')
-    auth = "-allowProvisioningUpdates -authenticationKeyPath \"#{quoted_key_path}\" -authenticationKeyID #{key_id} -authenticationKeyIssuerID #{issuer_id}"
     gym(
       project: "BeleefCapture.xcodeproj",
       scheme: "BeleefCapture",
       configuration: "Release",
       export_method: "app-store",
       export_team_id: team_id,
-      xcargs: auth,
       export_options: {
         method: "app-store-connect",
-        signingStyle: "automatic",
+        signingStyle: "manual",
         teamID: team_id,
+        provisioningProfiles: {
+          bundle_id => profile_name
+        },
         uploadSymbols: true,
         manageAppVersionAndBuildNumber: false
       },

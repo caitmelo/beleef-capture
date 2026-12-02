@@ -159,6 +159,44 @@ enum ScanArchive {
         try? data.write(to: roomsFile(id), options: .atomic)
     }
 
+    static let syntheticSampleID = "sample-cremorne-synthetic"
+
+    /// Copies the bundled synthetic Cremorne structure once. Never replaces a scan that is already on the phone.
+    static func installSyntheticSampleIfMissing() {
+        let destination = folder(syntheticSampleID)
+        if FileManager.default.fileExists(atPath: destination.path) { return }
+        guard let bundled = Bundle.main.url(forResource: "cremorne-roomplan", withExtension: "json"),
+              let structure = try? Data(contentsOf: bundled),
+              let object = try? JSONSerialization.jsonObject(with: structure) else { return }
+        try? FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
+        let wrapped: [String: Any] = [
+            "structure": object,
+            "beleef": [
+                "addressLine1": "SAMPLE synthetic — 42 Willoughby Road, Cremorne",
+                "addressLine2": "Not a real scan. Not 166 Belmore Rd.",
+                "captureMethod": "synthetic-roomplan-json",
+                "source": "samples/cremorne-roomplan.json",
+                "actualScan": false,
+            ],
+        ]
+        if let data = try? JSONSerialization.data(withJSONObject: wrapped, options: [.sortedKeys]) {
+            try? data.write(to: jsonURL(syntheticSampleID), options: .atomic)
+        }
+        let note = """
+        SYNTHETIC sample. Source: samples/cremorne-roomplan.json.
+        This is not a LiDAR scan and it is not 166 Belmore Rd, Riverwood.
+        There is no capture video. Use it only to exercise scan JSON -> floor plan.
+        """
+        try? Data(note.utf8).write(to: destination.appendingPathComponent("SOURCE.txt"), options: .atomic)
+        upsert(SavedScan(
+            id: syntheticSampleID,
+            createdAt: "2026-10-12T23:40:00Z",
+            addressLine1: "SAMPLE synthetic — 42 Willoughby Road, Cremorne",
+            addressLine2: "Not a real scan. Not Belmore Rd.",
+            uploadState: "sample"
+        ))
+    }
+
     static func loadRooms(id: String) -> [PlanRoom] {
         guard let data = try? Data(contentsOf: roomsFile(id)),
               let rooms = try? JSONDecoder().decode([PlanRoom].self, from: data) else { return [] }

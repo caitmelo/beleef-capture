@@ -188,7 +188,7 @@ private struct HomePage: View {
                         .textCase(.uppercase)
                     ForEach(model.savedScans) { scan in
                         Button {
-                            model.openSaved(scan)
+                            model.openSavedAndPlan(scan)
                         } label: {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(scan.addressLine1)
@@ -755,6 +755,9 @@ private struct JobView: View {
                         Button("Edit") { model.editing = true }
                         Button("Details") { model.phase = .details }
                         Button("Download again") { model.regeneratePlans() }
+                        Button("Redraw from scan") {
+                            if model.rebuildFromSavedScan() { model.regeneratePlans() }
+                        }
                         if let id = model.activeScanID, page < model.planPages.count {
                             let style = model.planPages[page].0
                             ShareLink(item: ScanArchive.folder(id).appendingPathComponent("plan-\(style.rawValue).pdf")) { Text("PDF") }
@@ -919,6 +922,14 @@ private struct SavedScanView: View {
             if let id = model.activeScanID, FileManager.default.fileExists(atPath: ScanArchive.usdzURL(id).path) {
                 ModelPreview(url: ScanArchive.usdzURL(id))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            if let id = model.activeScanID {
+                Button("Make floor plan from this scan") {
+                    let scan = model.savedScans.first { $0.id == id } ?? SavedScan(id: id, createdAt: "", addressLine1: model.addressLine1, addressLine2: model.addressLine2, uploadState: "saved")
+                    model.openSavedAndPlan(scan)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(.black)
             }
             Button("Home") { model.backHome() }
                 .buttonStyle(.borderedProminent)
