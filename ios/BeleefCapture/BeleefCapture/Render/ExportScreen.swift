@@ -58,7 +58,11 @@ struct ExportScreen: View {
     }
 
     private var hasSite: Bool { model.project.site.source != .none }
-    private var logo: UIImage? { model.store.logo }
+    /// This home's own logo if it has one, otherwise the one saved for every plan.
+    private var logo: UIImage? { homeLogo ?? model.store.logo }
+    @State private var homeLogo: UIImage?
+    /// On: the logo, its corner and size become the default for future scans. Off: this home only.
+    @State private var saveLogoForFuture = true
 
     @State private var logoItem: PhotosPickerItem?
     @State private var wantsPhoto = false
@@ -119,6 +123,13 @@ struct ExportScreen: View {
                         }
                         .pickerStyle(.segmented)
                         if model.project.northStyle != .none {
+                            Picker("Position", selection: Binding(get: { model.project.northSide }, set: { side in
+                                model.editProject { $0.northSide = side }
+                                render()
+                            })) {
+                                ForEach(NorthSide.allCases) { Text($0.title).tag($0) }
+                            }
+                            .pickerStyle(.segmented)
                             HStack(spacing: 10) {
                                 Text("Direction").font(.footnote).foregroundStyle(Theme.muted)
                                 Slider(value: Binding(get: { northDegrees }, set: { setNorth($0) }), in: -180...180, step: 1,
@@ -187,6 +198,8 @@ struct ExportScreen: View {
                             Text(logo == nil ? "Upload logo" : "Change logo").frame(maxWidth: .infinity)
                         }
                         .buttonStyle(.bordered)
+                        Toggle("Save this for future scans", isOn: Binding(get: { saveLogoForFuture }, set: { setSaveLogoForFuture($0) }))
+                            .font(.subheadline)
                     }
 
                     Group {
@@ -237,6 +250,8 @@ struct ExportScreen: View {
                 template = model.project.template
                 includeSite = model.project.site.showOnPlan
                 placement = model.project.logo ?? model.store.logoPlacement
+                homeLogo = model.store.homeLogo(model.project.id)
+                saveLogoForFuture = homeLogo == nil
                 disclaimerText = model.project.disclaimer
                 render()
                 drawSiteIfNeeded()
@@ -252,7 +267,14 @@ struct ExportScreen: View {
                 Task {
                     if let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data) {
                         await MainActor.run {
-                            model.store.setLogo(image)
+                            if saveLogoForFuture {
+                                model.store.setLogo(image)
+                                model.store.setHomeLogo(nil, for: model.project.id)
+                                homeLogo = nil
+                            } else {
+                                model.store.setHomeLogo(image, for: model.project.id)
+                                homeLogo = model.store.homeLogo(model.project.id)
+                            }
                             render()
                         }
                     }
@@ -373,7 +395,29 @@ struct ExportScreen: View {
     private func saveLogo() {
         let p = placement
         model.editProject { $0.logo = p }
+        if saveLogoForFuture { model.store.logoPlacement = p }
         writeFiles()
+    }
+
+    /// On: this home's logo, corner and size become the default for new homes.
+    /// Off: a copy of the logo is kept with this home, so later changes elsewhere don't touch it.
+    private func setSaveLogoForFuture(_ on: Bool) {
+        saveLogoForFuture = on
+        let id = model.project.id
+        if on {
+            if let own = homeLogo {
+                model.store.setLogo(own)
+                model.store.setHomeLogo(nil, for: id)
+                homeLogo = nil
+            }
+            model.store.logoPlacement = placement
+        } else if let current = logo {
+            model.store.setHomeLogo(current, for: id)
+            homeLogo = model.store.homeLogo(id)
+        }
+        let p = placement
+        model.editProject { $0.logo = p }
+        render()
     }
 
     private func input(withLogo: Bool) -> SheetRenderer.Input {

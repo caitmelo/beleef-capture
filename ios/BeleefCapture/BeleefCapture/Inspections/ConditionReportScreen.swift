@@ -242,23 +242,22 @@ private struct ConditionReportContent: View {
     private func looseRow(_ room: Binding<ReportRoom>) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("Marked in this room. Hold one to put it on an item.").font(.caption).foregroundStyle(Theme.muted)
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(room.wrappedValue.loosePhotos) { photo in
-                        PhotoThumb(reportID: model.id, photo: photo)
-                            .contextMenu {
-                                ForEach(room.wrappedValue.items) { item in
-                                    Button(item.title) {
-                                        guard let i = room.wrappedValue.items.firstIndex(where: { $0.id == item.id }) else { return }
-                                        room.wrappedValue.items[i].photos.append(photo)
-                                        room.wrappedValue.loosePhotos.removeAll { $0.id == photo.id }
-                                    }
-                                }
-                                Button("Remove", systemImage: "trash", role: .destructive) {
+            // Wraps onto new lines: nothing on this screen scrolls sideways.
+            FlowLayout(spacing: 8) {
+                ForEach(room.wrappedValue.loosePhotos) { photo in
+                    PhotoThumb(reportID: model.id, photo: photo)
+                        .contextMenu {
+                            ForEach(room.wrappedValue.items) { item in
+                                Button(item.title) {
+                                    guard let i = room.wrappedValue.items.firstIndex(where: { $0.id == item.id }) else { return }
+                                    room.wrappedValue.items[i].photos.append(photo)
                                     room.wrappedValue.loosePhotos.removeAll { $0.id == photo.id }
                                 }
                             }
-                    }
+                            Button("Remove", systemImage: "trash", role: .destructive) {
+                                room.wrappedValue.loosePhotos.removeAll { $0.id == photo.id }
+                            }
+                        }
                 }
             }
         }
@@ -369,16 +368,18 @@ struct TriPill: View {
     var allowsNA = false
     /// "No" is the answer that needs attention (true for Clean, false for "any pests?").
     var noIsBad = true
+    /// Stretch to share a row equally with its neighbours.
+    var fills = false
 
     var body: some View {
         Button { value = value.next(allowsNA: allowsNA) } label: {
             Text(label)
                 .font(.system(size: 11, weight: .semibold))
                 .lineLimit(1)
-                .minimumScaleFactor(0.8)
+                .minimumScaleFactor(0.7)
                 .foregroundStyle(foreground)
-                .padding(.horizontal, 9)
-                .frame(minWidth: 52, minHeight: 30)
+                .padding(.horizontal, fills ? 4 : 9)
+                .frame(minWidth: fills ? 0 : 52, maxWidth: fills ? .infinity : nil, minHeight: 30)
                 .background(background, in: Capsule())
                 .overlay(Capsule().stroke(Theme.muted.opacity(value == .unset ? 0.5 : 0), style: StrokeStyle(lineWidth: 1, dash: [3, 3])))
         }
@@ -413,13 +414,14 @@ private struct ItemRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            TextField("Item", text: $item.name)
+            // The name has its own line and wraps; the three answers share the row beneath equally.
+            TextField("Item", text: $item.name, axis: .vertical)
                 .font(.system(size: 14, weight: .medium))
+                .lineLimit(1...3)
             HStack(spacing: 6) {
-                TriPill(value: state.clean, yes: "Clean", no: "Not clean", unset: "Clean?")
-                TriPill(value: state.undamaged, yes: "Undamaged", no: "Damaged", unset: "Damage?")
-                TriPill(value: state.working, yes: "Working", no: "Not working", unset: "Working?")
-                Spacer(minLength: 0)
+                TriPill(value: state.clean, yes: "Clean", no: "Not clean", unset: "Clean?", fills: true)
+                TriPill(value: state.undamaged, yes: "Undamaged", no: "Damaged", unset: "Damage?", fills: true)
+                TriPill(value: state.working, yes: "Working", no: "Not working", unset: "Working?", fills: true)
             }
             if phase == .end, item.start.isChecked || !item.start.comment.isEmpty {
                 Text("At start: \(startSummary)").font(.caption).foregroundStyle(Theme.muted)

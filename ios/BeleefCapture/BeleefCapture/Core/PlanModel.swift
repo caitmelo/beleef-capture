@@ -522,6 +522,13 @@ public enum NorthStyle: String, Codable, CaseIterable, Identifiable, Sendable {
     }
 }
 
+/// Which bottom corner of the sheet the north symbol sits in.
+public enum NorthSide: String, Codable, CaseIterable, Identifiable, Sendable {
+    case left, right
+    public var id: String { rawValue }
+    public var title: String { self == .left ? "Bottom left" : "Bottom right" }
+}
+
 public struct Project: Codable, Hashable, Identifiable, Sendable {
     public var id: UUID
     public var addressLine1: String
@@ -550,6 +557,8 @@ public struct Project: Codable, Hashable, Identifiable, Sendable {
     /// A3 landscape or portrait.
     public var orientation: SheetOrientation
     public var northStyle: NorthStyle
+    /// The north symbol only ever sits in a bottom corner of the sheet.
+    public var northSide: NorthSide
     /// The disclaimer strip along the bottom of the sheet.
     public var showDisclaimer: Bool
 
@@ -576,13 +585,14 @@ public struct Project: Codable, Hashable, Identifiable, Sendable {
         self.showInternalSize = true
         self.orientation = .landscape
         self.northStyle = .arrow
+        self.northSide = .left
         self.showDisclaimer = true
     }
 
     enum CodingKeys: String, CodingKey {
         case id, addressLine1, addressLine2, createdAt, updatedAt, floors, site, planUpBearing, template
         case agencyName, accentHex, disclaimer, calibrationScale, showFixtures, showFurniture, logo, showInternalSize
-        case orientation, northStyle, showDisclaimer
+        case orientation, northStyle, northSide, showDisclaimer
     }
 
     /// Reads homes saved by earlier versions, which lack the newer settings.
@@ -607,6 +617,7 @@ public struct Project: Codable, Hashable, Identifiable, Sendable {
         showInternalSize = try c.decodeIfPresent(Bool.self, forKey: .showInternalSize) ?? true
         orientation = try c.decodeIfPresent(SheetOrientation.self, forKey: .orientation) ?? .landscape
         northStyle = try c.decodeIfPresent(NorthStyle.self, forKey: .northStyle) ?? .arrow
+        northSide = try c.decodeIfPresent(NorthSide.self, forKey: .northSide) ?? .left
         showDisclaimer = try c.decodeIfPresent(Bool.self, forKey: .showDisclaimer) ?? true
     }
 

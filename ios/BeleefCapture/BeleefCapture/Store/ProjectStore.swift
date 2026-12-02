@@ -87,6 +87,19 @@ final class ProjectStore: ObservableObject {
     nonisolated static func modelURL(_ id: UUID) -> URL { folder(id).appendingPathComponent("model.usdz") }
     nonisolated static func meshURL(_ id: UUID) -> URL { folder(id).appendingPathComponent("mesh.bin") }
     nonisolated static func siteURL(_ id: UUID) -> URL { folder(id).appendingPathComponent("site.jpg") }
+    /// A logo used on this home only ("Save this for future scans" switched off).
+    nonisolated static func homeLogoURL(_ id: UUID) -> URL { folder(id).appendingPathComponent("logo.png") }
+
+    func homeLogo(_ id: UUID) -> UIImage? { UIImage(contentsOfFile: Self.homeLogoURL(id).path) }
+
+    /// Saves or clears the logo kept with one home.
+    func setHomeLogo(_ image: UIImage?, for id: UUID) {
+        if let image, let data = image.resized(maxSide: 1200).pngData() {
+            try? data.write(to: Self.homeLogoURL(id), options: .atomic)
+        } else {
+            try? FileManager.default.removeItem(at: Self.homeLogoURL(id))
+        }
+    }
 
     private static let encoder: JSONEncoder = {
         let e = JSONEncoder()

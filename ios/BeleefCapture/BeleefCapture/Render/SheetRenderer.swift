@@ -42,6 +42,10 @@ enum SheetRenderer {
         if let keepClear = internalSizeRect(p), r.intersects(keepClear.insetBy(dx: -6, dy: -6)) {
             r.origin.y = keepClear.minY - 10 - h
         }
+        // In the same corner as the north symbol, the logo is stacked above it.
+        if let north = northRect(p), r.intersects(north.insetBy(dx: -6, dy: -6)) {
+            r.origin.y = north.minY - 10 - h
+        }
         return r
     }
 
@@ -58,6 +62,30 @@ enum SheetRenderer {
         // Bottom right, just above the disclaimer strip.
         let y = pageSize.height - disclaimerHeight(p) - 12 - size.height
         return CGRect(x: pageSize.width - m - size.width, y: y, width: size.width, height: size.height)
+    }
+
+    /// Radius that holds the north symbol and its "N" at any rotation.
+    static let northRadius: CGFloat = 56
+
+    /// The square the north symbol is drawn in: a bottom corner only, or nil when it isn't shown.
+    /// Left: in the bottom-left margin, above the disclaimer strip. Right: above the internal size line.
+    static func northRect(_ p: Project) -> CGRect? {
+        guard p.planUpBearing != nil, p.northStyle != .none else { return nil }
+        let pageSize = page(p)
+        let m: CGFloat = 48, r = northRadius
+        var bottom = pageSize.height - disclaimerHeight(p) - 8
+        if p.northSide == .right, let size = internalSizeRect(p) { bottom = size.minY - 8 }
+        let x = p.northSide == .left ? m : pageSize.width - m - 2 * r
+        return CGRect(x: x, y: bottom - 2 * r, width: 2 * r, height: 2 * r)
+    }
+
+    /// Height kept clear at the bottom of the page (above the disclaimer) for the address line,
+    /// scale bar, internal size and north symbol. The plan and site blocks never enter it.
+    static func footerHeight(_ p: Project) -> CGFloat {
+        let base: CGFloat = 130
+        guard let north = northRect(p) else { return base }
+        let B = page(p).height - disclaimerHeight(p)
+        return max(base, B - north.minY + 10)
     }
 
     static func pdf(_ input: Input) -> Data {
@@ -99,9 +127,10 @@ enum SheetRenderer {
         // Header. The black and white plan puts the address along the bottom instead.
         if !mono {
             let line1 = p.addressLine1.isEmpty ? "Floor plan" : p.addressLine1 + (p.addressLine2.isEmpty ? "" : ",")
-            text(line1, at: CGPoint(x: m, y: 40), font: .systemFont(ofSize: 30, weight: .regular), color: ink)
+            // About 20% smaller than before, so it sits well clear of the plan.
+            text(line1, at: CGPoint(x: m, y: 40), font: .systemFont(ofSize: 24, weight: .regular), color: ink)
             if !p.addressLine2.isEmpty {
-                text(p.addressLine2, at: CGPoint(x: m, y: 76), font: .systemFont(ofSize: 30, weight: .bold), color: accent)
+                text(p.addressLine2, at: CGPoint(x: m, y: 69), font: .systemFont(ofSize: 24, weight: .bold), color: accent)
             }
         }
         if let logo = input.logo {
@@ -113,8 +142,10 @@ enum SheetRenderer {
         // Areas.
         // The site is a drawing made from the photo. The photo itself never goes on the sheet.
         let showSite = input.includeSite && p.site.source != .none
-        let top: CGFloat = mono ? 56 : 140
-        let footer: CGFloat = 130
+        // The address ends near y 98 (two 29 pt lines from 40). The plan starts two line heights below.
+        let top: CGFloat = mono ? 56 : 160
+        let footer = footerHeight(p)
+        let north = northRect(p)
         let contentH = B - top - footer
         let planRect: CGRect, siteRect: CGRect
         if portrait {
@@ -140,7 +171,9 @@ enum SheetRenderer {
         // Footer: address (black and white plan), internal size, scale, north, disclaimer.
         if mono, !p.addressLine1.isEmpty {
             let address = [p.addressLine1, p.addressLine2].filter { !$0.isEmpty }.joined(separator: ", ")
-            text(address, at: CGPoint(x: m, y: B - 44), font: .systemFont(ofSize: 26, weight: .regular), color: ink)
+            // Moves right of the north symbol when that sits bottom left.
+            let addressX = (p.northSide == .left && north != nil) ? m + 2 * northRadius + 16 : m
+            text(address, at: CGPoint(x: addressX, y: B - 44), font: .systemFont(ofSize: 21, weight: .regular), color: ink)
         }
         if let r = internalSizeRect(p) {
             // Bottom right, always worded the same: "Internal Size : 112 m² (approx.)".
@@ -148,9 +181,9 @@ enum SheetRenderer {
         }
         // On the black and white plan the address runs along the bottom, so the scale bar sits above it.
         if drawnScale > 0 { scaleBar(pointsPerMetre: drawnScale, at: CGPoint(x: W * 0.4, y: mono ? B - 76 : B - 48), ink: ink, ctx: ctx) }
-        if let up = p.planUpBearing, p.northStyle != .none {
-            // Above the internal size line, bottom right.
-            northArrow(at: CGPoint(x: W - m - 34, y: B - 78), bearingOfPageUp: up, style: p.northStyle,
+        if let up = p.planUpBearing, let north {
+            // A bottom corner only, in space the plan and site blocks leave clear.
+            northArrow(at: CGPoint(x: north.midX, y: north.midY), bearingOfPageUp: up, style: p.northStyle,
                        accent: mono ? ink : accent, ink: ink, ctx: ctx)
         }
         if strip > 0 {

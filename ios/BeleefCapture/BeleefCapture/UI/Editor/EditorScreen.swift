@@ -241,7 +241,7 @@ private struct EditorContent: View {
             .accessibilityLabel("More")
 
             Button { openExport() } label: {
-                Text("Export").font(.system(size: 15, weight: .semibold))
+                Text("Next").font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(.white)
                     .padding(.horizontal, 14).frame(height: 34)
                     .background(Theme.ink, in: Capsule())

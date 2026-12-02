@@ -168,12 +168,22 @@ struct PlanDot: View {
     var x: Double
     var y: Double
 
+    /// The level the photo was taken on, and its extent.
+    private var located: (floor: Floor, lo: Point2, hi: Point2)? {
+        guard let home = ProjectStore.load(homeID) else { return nil }
+        // Plan metres as they were when the report was made.
+        let spot = Point2(x, y)
+        guard let floor = home.floors.first(where: { $0.room(containing: spot) != nil }) ?? home.floors.first,
+              let b = floor.bounds else { return nil }
+        return (floor, b.min, b.max)
+    }
+
     var body: some View {
-        if let home = ProjectStore.load(homeID) {
-            // Plan metres as they were when the report was made.
-            let spot = Point2(x, y)
-            let floor = home.floors.first { $0.room(containing: spot) != nil } ?? home.floors.first
-            if let floor, let bounds = floor.bounds {
+        Group {
+            if let found = located {
+                let floor = found.floor
+                let spot = Point2(x, y)
+                let bounds = (min: found.lo, max: found.hi)
                 Canvas { context, size in
                     let w = max(bounds.max.x - bounds.min.x, 1), h = max(bounds.max.y - bounds.min.y, 1)
                     let s = min((size.width - 12) / CGFloat(w), (size.height - 12) / CGFloat(h))
