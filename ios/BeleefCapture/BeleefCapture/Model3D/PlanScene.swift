@@ -101,21 +101,28 @@ enum PlanScene {
             root.addChildNode(node)
         }
 
-        // Walls, broken around doors and windows.
+        // Walls, broken around doors and windows. Ordinary walls on a level share one height (the
+        // middle one scanned) so their tops are even; only a balustrade keeps its own low height.
+        let fullHeights = floor.walls.filter { !$0.isDivider && !$0.isLow }.map(\.height).sorted()
+        let levelHeight = fullHeights.isEmpty ? 2.7 : fullHeights[fullHeights.count / 2]
         for wall in floor.walls where !wall.isDivider {
             guard case let (a, b)? = floor.ends(of: wall) else { continue }
             let len = a.distance(to: b)
             guard len > 0.02 else { continue }
             let d = (b - a) / len
-            let height = options.wallHeight.map { min($0, wall.height) } ?? wall.height
+            let scanned = wall.isLow ? wall.height : levelHeight
+            let height = options.wallHeight.map { min($0, scanned) } ?? scanned
             let yaw = -Float(atan2(d.y, d.x))
             let isDoorway = floor.openings.contains { $0.wallID == wall.id && $0.kind == .opening && $0.width >= len - 0.01 }
 
             func piece(from s: Double, to e: Double, bottom: Double, top: Double, mat material: SCNMaterial? = nil) {
                 guard e - s > 0.005, top - bottom > 0.005 else { return }
-                let mat = material ?? wallMat
-                let box = SCNBox(width: CGFloat(e - s), height: CGFloat(top - bottom), length: CGFloat(wall.thickness), chamferRadius: 0)
-                box.materials = [mat, mat, mat, mat, capMat, mat]   // dark top, like a plan cut
+                // A wall of glass is a thin see-through pane, top included.
+                let pane = wall.isGlass && material == nil
+                let mat = material ?? (pane ? glass : wallMat)
+                let box = SCNBox(width: CGFloat(e - s), height: CGFloat(top - bottom),
+                                 length: CGFloat(pane ? min(wall.thickness, 0.03) : wall.thickness), chamferRadius: 0)
+                box.materials = pane ? [mat] : [mat, mat, mat, mat, capMat, mat]   // dark top, like a plan cut
                 let node = SCNNode(geometry: box)
                 let mid = a + d * ((s + e) / 2)
                 node.position = SCNVector3(Float(mid.x), Float(elevation + (bottom + top) / 2), Float(mid.y))

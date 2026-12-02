@@ -109,10 +109,13 @@ final class ScanSession: ObservableObject {
         self.usdz = usdz
         // On disk straight away, so nothing is lost if the app closes before the home is saved.
         ScanViewController.savePending(json: json, usdz: usdz)
-        var floors = ScanParser.parse(json).map { PlanBuilder.build($0).floors } ?? []
+        let built = ScanParser.parse(json).map { PlanBuilder.build($0) }
+        var floors = built?.floors ?? []
         // The app finishes the plan itself, so every room has a size before anyone leaves the house.
         for i in floors.indices {
             floors[i].completePlan()
+            // What the LiDAR mesh saw settles inside from outside: balconies, glass, voids.
+            built?.applyMesh(to: &floors[i])
             // A size typed on the review survives scanning a bit more.
             for (name, size) in enteredSizes {
                 guard let room = floors[i].rooms.first(where: { ApproximateText.name($0) == name && $0.isApproximate }) else { continue }
@@ -130,7 +133,7 @@ final class ScanSession: ObservableObject {
     /// lost their place and have their own axes; `notes` are the capture's own counts and extras
     /// (outdoor areas, stair paths).
     nonisolated static func wrap(structure: CapturedStructure, heading: Double?,
-                                 pieces: [(structure: CapturedStructure, level: Int)] = [],
+                                 pieces: [(structure: CapturedStructure, level: Int, extras: [String: Any])] = [],
                                  notes: [String: Any] = [:]) throws -> Data {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
@@ -147,7 +150,9 @@ final class ScanSession: ObservableObject {
         for piece in pieces {
             guard let data = try? encoder.encode(piece.structure),
                   let json = try? JSONSerialization.jsonObject(with: data) else { continue }
-            extra.append(["structure": json, "level": piece.level])
+            var item: [String: Any] = ["structure": json, "level": piece.level]
+            for (key, value) in piece.extras { item[key] = value }
+            extra.append(item)
         }
         if !extra.isEmpty { root["pieces"] = extra }
         return try JSONSerialization.data(withJSONObject: root)
@@ -198,6 +203,9 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
     private var meshAttempts = 0
     private var lastMeshAttempt: TimeInterval = 0
     private var occlusionOn = false
+    private var askedForLabels = false
+    /// The floor-plan grid of floor, ceiling and glass, read from the mesh as the scan goes.
+    private let meshGrid = MeshGridRecorder()
 
     private var rooms: [CapturedRoom] = []
     /// Which part each stretch belongs to. Part 0 is the scan's own axes; a later part started
@@ -218,7 +226,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
     private var stairPath: [SIMD3<Float>] = []
     private var stairPaths: [(points: [SIMD3<Float>], from: Int)] = []
     private var outdoorPath: [SIMD3<Float>] = []
-    private var outdoorAreas: [(points: [SIMD3<Float>], level: Int, kind: String, walked: Bool)] = []
+    private var outdoorAreas: [(points: [SIMD3<Float>], level: Int, kind: String, walked: Bool, part: Int)] = []
     private var lowPower = false
     private var running = false
     private var cancelled = false
@@ -446,11 +454,11 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
     /// Two taps make a glass wall: it is kept with the scan and built into the plan as a wall of glass.
     private func finishGlassIfDone() {
         guard session.outdoorMode == .glass, outdoorPath.count >= 2 else { return }
-        if part == 0 { glassWalls.append((outdoorPath[0], outdoorPath[1], session.level)) }
+        glassWalls.append((outdoorPath[0], outdoorPath[1], session.level, part))
         finishOutdoor(nil)
     }
 
-    private var glassWalls: [(a: SIMD3<Float>, b: SIMD3<Float>, level: Int)] = []
+    private var glassWalls: [(a: SIMD3<Float>, b: SIMD3<Float>, level: Int, part: Int)] = []
 
     private func finishOutdoor(_ kind: String?) {
         defer {
@@ -459,9 +467,42 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
             session.map.tracing = []
             session.outdoorMode = nil
         }
-        guard let kind, outdoorPath.count >= 3, part == 0 else { return }
-        outdoorAreas.append((outdoorPath, session.level, kind, session.outdoorMode == .walk))
+        guard let kind, outdoorPath.count >= 3 else { return }
+        outdoorAreas.append((outdoorPath, session.level, kind, session.outdoorMode == .walk, part))
         session.outdoorCount = outdoorAreas.count
+    }
+
+    /// The part whose axes the scan file's main structure is in. Set when the scan is exported.
+    private var mainPart = 0
+
+    /// Outdoor areas and glass marked while one part of the scan was being walked, in that part's own axes.
+    private func extras(forPart wanted: Int) -> [String: Any] {
+        var out: [String: Any] = [:]
+        let areas = outdoorAreas.filter { $0.part == wanted }
+        if !areas.isEmpty {
+            out["outdoorAreas"] = areas.map { area -> [String: Any] in
+                let ys = area.points.map(\.y).sorted()
+                // A walked edge is at phone height; tapped corners are on the floor already.
+                let mid = ys[ys.count / 2] - (area.walked ? 1.4 : 0)
+                let floor = levelFloors[area.level].map { Double($0) } ?? Double(mid)
+                var item: [String: Any] = [
+                    "points": area.points.map { [Double($0.x), Double($0.z)] },
+                    "level": area.level,
+                    "kind": area.kind,
+                ]
+                // Heights only mean something in the scan's first axes.
+                if wanted == 0 { item["floorY"] = floor }
+                return item
+            }
+        }
+        let glass = glassWalls.filter { $0.part == wanted }
+        if !glass.isEmpty {
+            out["glassWalls"] = glass.map { g -> [String: Any] in
+                ["points": [[Double(g.a.x), Double(g.a.z)], [Double(g.b.x), Double(g.b.z)]],
+                 "level": g.level, "floorY": Double(min(g.a.y, g.b.y))]
+            }
+        }
+        return out
     }
 
     /// The capture's own notes for the scan file: counts, outdoor areas and stair paths.
@@ -472,26 +513,8 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
             "thermalPauses": thermalPauses,
             "relocalised": relocalised,
         ]
-        if !outdoorAreas.isEmpty {
-            notes["outdoorAreas"] = outdoorAreas.map { area -> [String: Any] in
-                let ys = area.points.map(\.y).sorted()
-                // A walked edge is at phone height; tapped corners are on the floor already.
-                let mid = ys[ys.count / 2] - (area.walked ? 1.4 : 0)
-                let floor = levelFloors[area.level].map { Double($0) } ?? Double(mid)
-                return [
-                    "points": area.points.map { [Double($0.x), Double($0.z)] },
-                    "level": area.level,
-                    "floorY": floor,
-                    "kind": area.kind,
-                ]
-            }
-        }
-        if !glassWalls.isEmpty {
-            notes["glassWalls"] = glassWalls.map { g -> [String: Any] in
-                ["points": [[Double(g.a.x), Double(g.a.z)], [Double(g.b.x), Double(g.b.z)]],
-                 "level": g.level, "floorY": Double(min(g.a.y, g.b.y))]
-            }
-        }
+        if let grid = meshGrid.snapshot() { notes["meshGrid"] = grid }
+        for (key, value) in extras(forPart: mainPart) { notes[key] = value }
         if !stairPaths.isEmpty {
             notes["stairPaths"] = stairPaths.map { path -> [String: Any] in
                 ["points": path.points.map { [Double($0.x), Double($0.z)] }, "fromLevel": path.from]
@@ -526,13 +549,20 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         completing = false
         meshAttempts = 0
         // A fresh scan starts its own safety copy.
-        if rooms.isEmpty { Self.clearCheckpoint() }
+        if rooms.isEmpty {
+            Self.clearCheckpoint()
+            meshGrid.reset()
+        }
         lastCheckpoint = CACurrentMediaTime()
         UIApplication.shared.isIdleTimerDisabled = true
         UIDevice.current.isBatteryMonitoringEnabled = true
         let world = ARWorldTrackingConfiguration()
         world.planeDetection = [.horizontal, .vertical]
-        if ARWorldTrackingConfiguration.supportsSceneReconstruction(.mesh) {
+        // With labels where the phone can give them: floor, ceiling, window and door are how the
+        // app tells a balcony from a bedroom and finds glass.
+        if ARWorldTrackingConfiguration.supportsSceneReconstruction(.meshWithClassification) {
+            world.sceneReconstruction = .meshWithClassification
+        } else if ARWorldTrackingConfiguration.supportsSceneReconstruction(.mesh) {
             world.sceneReconstruction = .mesh
         }
         // Keep the world origin when resuming, so new rooms line up with the old ones. Only when the
@@ -736,7 +766,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
             // Every 20 seconds what has been scanned so far goes to disk, so closing the app loses very little.
             if self.running, now - self.lastCheckpoint >= 20 {
                 self.lastCheckpoint = now
-                Self.saveCheckpoint(self.rooms + [room])
+                Self.saveCheckpoint(self.rooms + [room], parts: self.roomParts + [self.part], levels: self.partLevels)
             }
             if let frame {
                 self.noteHeading(frame)
@@ -766,7 +796,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
                     // Kept on the map when scanning carries on.
                     self.earlierSegments.append(contentsOf: segs)
                     // Every stretch so far, not only the last one, is safe on disk (also when the app goes to the background).
-                    if !self.cancelled { Self.saveCheckpoint(self.rooms) }
+                    if !self.cancelled { Self.saveCheckpoint(self.rooms, parts: self.roomParts, levels: self.partLevels) }
                 }
             }
             let again = await MainActor.run { () -> Bool in
@@ -793,7 +823,6 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         let everything = await MainActor.run { self.rooms }
         let parts = await MainActor.run { self.roomParts }
         let levels = await MainActor.run { self.partLevels }
-        let notes = await MainActor.run { self.captureNotes() }
         guard !everything.isEmpty else {
             await MainActor.run { self.session.phase = .failed("Nothing was scanned yet. Resume and walk a wall.") }
             return
@@ -807,13 +836,19 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         let order = groups.keys.sorted()
         let main = order.first { key in (groups[key] ?? []).contains { !$0.walls.isEmpty } } ?? order.first ?? 0
         let captured = groups[main] ?? everything
+        let notes = await MainActor.run { () -> [String: Any] in
+            self.mainPart = main
+            return self.captureNotes()
+        }
         do {
             let structure = try await StructureBuilder(options: [.beautifyObjects]).capturedStructure(from: captured)
-            var pieces: [(structure: CapturedStructure, level: Int)] = []
+            var pieces: [(structure: CapturedStructure, level: Int, extras: [String: Any])] = []
             for key in order where key != main {
                 guard let rooms = groups[key], rooms.contains(where: { !$0.walls.isEmpty }),
                       let built = try? await StructureBuilder(options: [.beautifyObjects]).capturedStructure(from: rooms) else { continue }
-                pieces.append((built, key < levels.count ? levels[key] : 0))
+                // Outdoor areas and glass marked during this part travel with it, in its own axes.
+                let extras = await MainActor.run { self.extras(forPart: key) }
+                pieces.append((built, key < levels.count ? levels[key] : 0, extras))
             }
             let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).usdz")
             try structure.export(to: tmp)
@@ -969,6 +1004,10 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         guard running, let frame = arSession.currentFrame else { return }
         let now = CACurrentMediaTime()
         notePlace(frame, now: now)
+        // Only while the scan is in its own first axes: a later part has axes of its own.
+        if part == 0 {
+            meshGrid.ingest(frame.anchors.compactMap { $0 as? ARMeshAnchor }, now: now, every: lowPower ? 3 : 1)
+        }
         if lowPower {
             // Warm phone: the map and the scan carry on, the drawn wireframe does not.
             tickPhone(frame, now: now)
@@ -1031,6 +1070,15 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
     /// If RoomPlan hasn't turned on the LiDAR mesh, add it to the same session's configuration.
     private func enableMeshIfNeeded() {
         guard let config = arSession.configuration as? ARWorldTrackingConfiguration else { return }
+        // RoomPlan's own mesh has no labels. Ask once for the labelled one.
+        if !askedForLabels, config.sceneReconstruction.contains(.mesh),
+           !config.sceneReconstruction.contains(.meshWithClassification),
+           ARWorldTrackingConfiguration.supportsSceneReconstruction(.meshWithClassification) {
+            askedForLabels = true
+            config.sceneReconstruction.insert(.meshWithClassification)
+            arSession.run(config, options: [])
+            return
+        }
         if config.sceneReconstruction.contains(.mesh) || !cachedTriangles.isEmpty {
             if !occlusionOn {
                 arView.environment.sceneUnderstanding.options = [.occlusion]
@@ -1042,7 +1090,12 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         guard meshAttempts < 3, now - lastMeshAttempt > 1.5 else { return }
         meshAttempts += 1
         lastMeshAttempt = now
-        config.sceneReconstruction.insert(.mesh)
+        if ARWorldTrackingConfiguration.supportsSceneReconstruction(.meshWithClassification) {
+            config.sceneReconstruction.insert(.meshWithClassification)
+            askedForLabels = true
+        } else {
+            config.sceneReconstruction.insert(.mesh)
+        }
         arSession.run(config, options: [])
     }
 
@@ -1101,17 +1154,33 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
     }
 
     /// Writes every stretch scanned so far, off the main thread. The newest write wins.
-    nonisolated static func saveCheckpoint(_ rooms: [CapturedRoom]) {
+    nonisolated private static var checkpointPartsURL: URL {
+        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("scan-checkpoint-parts.json")
+    }
+
+    /// Which part of the walk each saved stretch belongs to, and the level each part started on.
+    private struct CheckpointParts: Codable {
+        var parts: [Int]
+        var levels: [Int]
+    }
+
+    nonisolated static func saveCheckpoint(_ rooms: [CapturedRoom], parts: [Int] = [], levels: [Int] = []) {
         guard !rooms.isEmpty else { return }
         scanCheckpointQueue.async {
             guard let data = try? JSONEncoder().encode(rooms) else { return }
             try? data.write(to: checkpointURL, options: .atomic)
+            if let side = try? JSONEncoder().encode(CheckpointParts(parts: parts, levels: levels)) {
+                try? side.write(to: checkpointPartsURL, options: .atomic)
+            }
             try? FileManager.default.removeItem(at: usedMark)
         }
     }
 
     nonisolated static func clearCheckpoint() {
-        scanCheckpointQueue.async { try? FileManager.default.removeItem(at: checkpointURL) }
+        scanCheckpointQueue.async {
+            try? FileManager.default.removeItem(at: checkpointURL)
+            try? FileManager.default.removeItem(at: checkpointPartsURL)
+        }
     }
 
     nonisolated static func savePartial(_ data: CapturedRoomData) {
@@ -1150,6 +1219,30 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
             && !fm.fileExists(atPath: usedMark.path)
     }
 
+    /// Joins saved stretches the way a finished scan does: the first part with walls is the plan's
+    /// own axes, and a part that lost its place stays a piece of its own, fitted when the plan is built.
+    nonisolated private static func joinParts(_ rooms: [CapturedRoom]) async
+        -> (structure: CapturedStructure, pieces: [(structure: CapturedStructure, level: Int, extras: [String: Any])])? {
+        let side = (try? Data(contentsOf: checkpointPartsURL)).flatMap { try? JSONDecoder().decode(CheckpointParts.self, from: $0) }
+        let parts = side?.parts ?? []
+        let levels = side?.levels ?? []
+        var groups: [Int: [CapturedRoom]] = [:]
+        for (i, room) in rooms.enumerated() {
+            groups[i < parts.count ? parts[i] : 0, default: []].append(room)
+        }
+        let order = groups.keys.sorted()
+        let main = order.first { key in (groups[key] ?? []).contains { !$0.walls.isEmpty } } ?? order.first ?? 0
+        guard let first = groups[main],
+              let structure = try? await StructureBuilder(options: [.beautifyObjects]).capturedStructure(from: first) else { return nil }
+        var pieces: [(structure: CapturedStructure, level: Int, extras: [String: Any])] = []
+        for key in order where key != main {
+            guard let group = groups[key], group.contains(where: { !$0.walls.isEmpty }),
+                  let built = try? await StructureBuilder(options: [.beautifyObjects]).capturedStructure(from: group) else { continue }
+            pieces.append((built, key < levels.count ? levels[key] : 0, [:]))
+        }
+        return (structure, pieces)
+    }
+
     /// Rebuilds the last scan if the app closed before it was saved.
     nonisolated static func recoverPartial() async -> (json: Data, usdz: Data?)? {
         // The whole finished scan, if the app closed after scanning but before the home was saved.
@@ -1161,8 +1254,9 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         // Everything scanned up to the last 20-second safety copy, if the app closed in the middle of a scan.
         if let saved = try? Data(contentsOf: checkpointURL),
            let rooms = try? JSONDecoder().decode([CapturedRoom].self, from: saved), !rooms.isEmpty,
-           let structure = try? await StructureBuilder(options: [.beautifyObjects]).capturedStructure(from: rooms),
-           let json = try? ScanSession.wrap(structure: structure, heading: nil) {
+           let joined = await joinParts(rooms),
+           let json = try? ScanSession.wrap(structure: joined.structure, heading: nil, pieces: joined.pieces) {
+            let structure = joined.structure
             let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).usdz")
             try? structure.export(to: tmp)
             let usdz = try? Data(contentsOf: tmp)

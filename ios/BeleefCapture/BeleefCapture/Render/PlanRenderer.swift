@@ -215,7 +215,7 @@ enum PlanRenderer {
 
     /// Room names and sizes, where the layout placed them.
     static func drawRoomLabels(_ layout: PlanLayout) {
-        for label in layout.roomLabels { drawLines(label.lines, centeredAt: label.center) }
+        for label in layout.roomLabels { drawLines(label.lines, centeredAt: label.center, rotation: label.turn) }
     }
 
     static func drawLines(_ lines: [(String, UIFont, UIColor)], centeredAt c: CGPoint, rotation: CGFloat = 0) {

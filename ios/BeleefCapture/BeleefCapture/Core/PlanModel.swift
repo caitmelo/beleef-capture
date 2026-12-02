@@ -232,6 +232,8 @@ public struct Room: Codable, Hashable, Identifiable, Sendable {
     public var outdoorArea: Bool?
     public var isOutdoorArea: Bool { isSection && outdoorArea == true }
     /// Open to the level below (a void over the stairs or a double-height room). Not counted as floor area.
+    /// How far the printed name is turned, radians clockwise. Nil prints it level.
+    public var nameTurn: Double?
     public var voidSpace: Bool?
     public var isVoid: Bool { voidSpace == true || (isSection && kind == .other && name.trimmingCharacters(in: .whitespaces).lowercased() == "void") }
 
@@ -356,6 +358,9 @@ public struct Floor: Codable, Hashable, Identifiable, Sendable {
     public var icons: [PlacedIcon]
     public var labels: [TextLabel]
     public var dimensions: [DimensionLine]
+    /// What the app worked out from the LiDAR mesh (a balcony, glass, a void) and is waiting for a
+    /// keep-or-remove on. Nil until the mesh has been looked at. Optional so older homes still load.
+    public var checks: [PlanCheck]? = nil
 
     public init(id: UUID = UUID(), name: String, level: Int = 0, vertices: [Vertex] = [], walls: [Wall] = [],
                 openings: [Opening] = [], rooms: [Room] = [], icons: [PlacedIcon] = [],

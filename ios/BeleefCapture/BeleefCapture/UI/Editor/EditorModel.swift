@@ -860,6 +860,21 @@ final class EditorModel: ObservableObject {
         if let new = made.rooms.last { selection = .room(new); showPopover = true }
     }
 
+    /// What the scan's mesh added to the plan and still wants a yes or no on.
+    var meshChecks: [PlanChecksBox.Row] { PlanChecksBox.rows(in: project.floors) }
+
+    func resolveCheck(_ row: PlanChecksBox.Row, keep: Bool) {
+        guard project.floors.indices.contains(row.floor) else { return }
+        editProject { project in
+            if keep {
+                project.floors[row.floor].keepCheck(row.id)
+            } else {
+                project.floors[row.floor].removeCheck(row.id)
+            }
+        }
+        selection = nil
+    }
+
     func dismissOpenPlanNote() {
         setQuietly { $0.openPlanNote = nil }
     }

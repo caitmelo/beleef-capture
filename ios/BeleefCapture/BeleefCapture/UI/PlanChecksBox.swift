@@ -1,0 +1,52 @@
+import SwiftUI
+
+/// One row for each thing the app worked out from the scan's mesh and already put on the plan:
+/// "Balcony outside Bed 2", "Glass wall here", "Void over the stairs". One tap keeps or removes it.
+struct PlanChecksBox: View {
+    struct Row: Identifiable {
+        var id: UUID
+        var floor: Int
+        var text: String
+    }
+
+    var rows: [Row]
+    var keep: (Row) -> Void
+    var remove: (Row) -> Void
+
+    static func rows(in floors: [Floor]) -> [Row] {
+        var out: [Row] = []
+        for (i, floor) in floors.enumerated() {
+            for check in floor.checks ?? [] {
+                let level = floors.count > 1 ? " · \(floor.name)" : ""
+                out.append(Row(id: check.id, floor: i, text: check.text + level))
+            }
+        }
+        return out
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(rows.count == 1 ? "Found from the scan: check this one" : "Found from the scan: check these")
+                .font(.subheadline.weight(.semibold))
+            ForEach(rows) { row in
+                HStack(spacing: 8) {
+                    Text(row.text).font(.footnote).foregroundStyle(Theme.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                    Button("Remove") { remove(row) }
+                        .font(.footnote.weight(.semibold)).foregroundStyle(Theme.muted)
+                        .padding(.horizontal, 10).frame(height: 32)
+                        .background(Theme.paper, in: Capsule())
+                    Button("Keep") { keep(row) }
+                        .font(.footnote.weight(.semibold)).foregroundStyle(Color.white)
+                        .padding(.horizontal, 12).frame(height: 32)
+                        .background(Theme.ink, in: Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(14)
+        .background(Color.white, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Theme.line))
+    }
+}

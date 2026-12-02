@@ -55,6 +55,7 @@ struct ScanFlowView: View {
         // open, or an outside door with nothing beyond it and no outdoor area captured.
         if session.preview.contains(where: { !$0.approximateRooms.isEmpty || !$0.openEnds.isEmpty }) { return false }
         if session.outdoorCount == 0, session.preview.contains(where: { !$0.doorsToNowhere().isEmpty }) { return false }
+        if session.preview.contains(where: { !($0.checks ?? []).isEmpty }) { return false }
         return true
     }
 
@@ -670,6 +671,7 @@ private struct ScanReview: View {
 
     private var roomCount: Int { session.preview.reduce(0) { $0 + $1.rooms.count } }
     private var outsideDoors: Int { session.preview.reduce(0) { $0 + $1.doorsToNowhere().count } }
+    private var meshChecks: [PlanChecksBox.Row] { PlanChecksBox.rows(in: session.preview) }
     @State private var saidNoOutdoor = false
 
     var body: some View {
@@ -706,6 +708,16 @@ private struct ScanReview: View {
                             fixing = Fix(id: id, floor: floor, name: room.name)
                         }
                     }
+                }
+                if !meshChecks.isEmpty {
+                    // What the mesh showed: already on the plan, one tap to keep or take off.
+                    PlanChecksBox(rows: meshChecks, keep: { row in
+                        guard session.preview.indices.contains(row.floor) else { return }
+                        session.preview[row.floor].keepCheck(row.id)
+                    }, remove: { row in
+                        guard session.preview.indices.contains(row.floor) else { return }
+                        session.preview[row.floor].removeCheck(row.id)
+                    })
                 }
                 if outsideDoors > 0, session.outdoorCount == 0, !saidNoOutdoor {
                     // An outside door with nothing drawn beyond it usually opens onto a balcony or deck.

@@ -506,6 +506,17 @@ private struct RoomPanel: View {
                     PanelChip(title: room.showSize ? "Hide size" : "Show size") {
                         model.edit { f in if let i = f.rooms.firstIndex(where: { $0.id == id }) { f.rooms[i].showSize.toggle() } }
                     }
+                    // Level, on its side one way, on its side the other, level again. Or drag the round handle.
+                    PanelChip(title: "Turn name") {
+                        model.edit { f in
+                            guard let i = f.rooms.firstIndex(where: { $0.id == id }) else { return }
+                            switch f.rooms[i].nameTurn {
+                            case nil: f.rooms[i].nameTurn = -Double.pi / 2
+                            case .some(let t) where t < 0: f.rooms[i].nameTurn = Double.pi / 2
+                            default: f.rooms[i].nameTurn = nil
+                            }
+                        }
+                    }
                     if !room.isSection {
                         // Open plan: an unprinted line gives each part its own name and size.
                         PanelChip(title: "Split room") { model.outsideSplit = false; model.closePanel(); model.tool = .divider }
@@ -695,8 +706,14 @@ private struct IconSizeRow: View {
     let id: UUID
     @State private var length = ""
     @State private var depth = ""
+    @State private var angle = ""
 
     private var icon: PlacedIcon? { model.floor.icons.first { $0.id == id } }
+    private func degrees(_ radians: Double) -> String {
+        var d = (radians * 180 / Double.pi).rounded().truncatingRemainder(dividingBy: 360)
+        if d < 0 { d += 360 }
+        return String(Int(d))
+    }
     private func text(_ v: Double) -> String { String(format: "%.2f", v) }
 
     var body: some View {
@@ -706,18 +723,26 @@ private struct IconSizeRow: View {
                 HStack(alignment: .bottom, spacing: 8) {
                     PanelField(label: "Length m", text: $length, decimal: true).frame(width: 96)
                     PanelField(label: "Depth m", text: $depth, decimal: true).frame(width: 96)
+                    PanelField(label: "Angle °", text: $angle, decimal: true).frame(width: 70)
                     Spacer(minLength: 0)
                     SaveButton {
                         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
                         let l = MetresField.parse(length), d = MetresField.parse(depth)
-                        model.edit { $0.setIconSize(id, length: l, depth: d) }
+                        let turn = Double(angle.replacingOccurrences(of: ",", with: ".").trimmingCharacters(in: .whitespaces))
+                        model.edit { f in
+                            f.setIconSize(id, length: l, depth: d)
+                            if let turn, turn.isFinite, let i = f.icons.firstIndex(where: { $0.id == id }) {
+                                f.icons[i].rotation = turn * Double.pi / 180
+                            }
+                        }
                     }
                 }
                 Text("Or drag a round grip on the plan to stretch it. It snaps to walls and to what's beside it.")
                     .font(.caption).foregroundStyle(Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            .onAppear { length = text(long); depth = text(short) }
+            .onAppear { length = text(long); depth = text(short); angle = degrees(icon.rotation) }
+            .onChange(of: icon.rotation) { _, v in angle = degrees(v) }
             // Dragging a grip changes the size: keep the boxes in step.
             .onChange(of: long) { _, v in length = text(v) }
             .onChange(of: short) { _, v in depth = text(v) }
@@ -758,11 +783,15 @@ private struct LabelPanel: View {
     @ObservedObject var model: EditorModel
     let id: UUID
     @State private var text = ""
+    @State private var angle = ""
 
     var body: some View {
         if model.floor.labels.contains(where: { $0.id == id }) {
             VStack(alignment: .leading, spacing: 10) {
-                PanelField(label: "Text", text: $text)
+                HStack(alignment: .bottom, spacing: 8) {
+                    PanelField(label: "Text", text: $text)
+                    PanelField(label: "Angle °", text: $angle, decimal: true).frame(width: 70)
+                }
                 HStack(spacing: 8) {
                     PanelChip(title: "Turn 45°") { update { $0.rotation += .pi / 4; if $0.rotation >= 2 * .pi - 0.01 { $0.rotation = 0 } } }
                     PanelChip(title: "S") { update { $0.size = 0.2 } }
@@ -772,12 +801,22 @@ private struct LabelPanel: View {
                     Spacer(minLength: 0)
                     SaveButton {
                         let t = text.trimmingCharacters(in: .whitespaces)
-                        if !t.isEmpty { update { $0.text = t } }
+                        let turn = Double(angle.replacingOccurrences(of: ",", with: ".").trimmingCharacters(in: .whitespaces))
+                        update { label in
+                            if !t.isEmpty { label.text = t }
+                            if let turn, turn.isFinite { label.rotation = turn * Double.pi / 180 }
+                        }
                         model.closePanel()
                     }
                 }
             }
-            .onAppear { text = model.floor.labels.first { $0.id == id }?.text ?? "" }
+            .onAppear {
+                let label = model.floor.labels.first { $0.id == id }
+                text = label?.text ?? ""
+                var d = ((label?.rotation ?? 0) * 180 / Double.pi).rounded().truncatingRemainder(dividingBy: 360)
+                if d < 0 { d += 360 }
+                angle = String(Int(d))
+            }
         }
     }
 

@@ -44,6 +44,7 @@ final class PlanCanvasView: UIView, UIGestureRecognizerDelegate {
         /// The round handle above a fixture, shape or text: dragged round to turn it.
         case iconTurn(UUID)
         case labelTurn(UUID)
+        case roomTurn(UUID)
     }
     private var drag: Drag?
     private var draft: (Point2, Point2)?
@@ -187,6 +188,10 @@ final class PlanCanvasView: UIView, UIGestureRecognizerDelegate {
         case .label(let id)?:
             guard let label = model.floor.labels.first(where: { $0.id == id }) else { return }
             turnGrip(at: turnHandle(for: label), from: label.position, ctx: ctx)
+        case .room(let id)?:
+            // A room's name can be turned too.
+            guard let room = model.floor.rooms.first(where: { $0.id == id }) else { return }
+            turnGrip(at: turnHandle(for: room, in: model.floor), from: roomLabelPoint(room, model.floor), ctx: ctx)
         case .wall(let id)?:
             guard let w = model.floor.wall(id), !w.isDivider, case let (a, b)? = model.floor.ends(of: w) else { return }
             // The whole run that will move is outlined, with its corners as small dots.
@@ -247,6 +252,12 @@ final class PlanCanvasView: UIView, UIGestureRecognizerDelegate {
         return icon.position + up * (icon.depth / 2 + Double(30 / viewport.scale))
     }
 
+    private func turnHandle(for room: Room, in floor: Floor) -> Point2 {
+        let turn = room.nameTurn ?? 0
+        let up = Point2(sin(turn), -cos(turn))
+        return roomLabelPoint(room, floor) + up * Double(46 / viewport.scale)
+    }
+
     private func turnHandle(for label: TextLabel) -> Point2 {
         let up = Point2(sin(label.rotation), -cos(label.rotation))
         return label.position + up * (label.size + Double(30 / viewport.scale))
@@ -298,6 +309,14 @@ final class PlanCanvasView: UIView, UIGestureRecognizerDelegate {
             y += step
         }
         ctx.strokePath()
+    }
+
+    /// When the finger now on the plan first touched it.
+    private var touchDownAt: TimeInterval = 0
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        if let t = touches.first { touchDownAt = t.timestamp }
+        super.touchesBegan(touches, with: event)
     }
 
     // MARK: Zoom and pan
@@ -399,6 +418,13 @@ final class PlanCanvasView: UIView, UIGestureRecognizerDelegate {
                     guard let i = f.icons.firstIndex(where: { $0.id == id }) else { return }
                     f.icons[i].rotation = self.turnAngle(centre: f.icons[i].position, to: p)
                 }
+            case .roomTurn(let id):
+                let centre = model.floor.rooms.first { $0.id == id }.map { self.roomLabelPoint($0, model.floor) }
+                model.dragEdit { f in
+                    guard let centre, let i = f.rooms.firstIndex(where: { $0.id == id }) else { return }
+                    let angle = self.turnAngle(centre: centre, to: p)
+                    f.rooms[i].nameTurn = abs(angle) < 0.01 ? nil : angle
+                }
             case .labelTurn(let id):
                 model.dragEdit { f in
                     guard let i = f.labels.firstIndex(where: { $0.id == id }) else { return }
@@ -449,6 +475,10 @@ final class PlanCanvasView: UIView, UIGestureRecognizerDelegate {
                turnHandle(for: label).distance(to: p) <= tol * 0.9 {
                 return .labelTurn(id)
             }
+            if case .room(let id)? = model.selection, let room = floor.rooms.first(where: { $0.id == id }),
+               turnHandle(for: room, in: floor).distance(to: p) <= tol * 0.9 {
+                return .roomTurn(id)
+            }
             if case .icon(let id)? = model.selection, let icon = floor.icons.first(where: { $0.id == id }),
                let h = floor.iconHandles(icon).min(by: { $0.point.distance(to: p) < $1.point.distance(to: p) }),
                h.point.distance(to: p) <= tol * 0.9 {
@@ -472,7 +502,10 @@ final class PlanCanvasView: UIView, UIGestureRecognizerDelegate {
                p.distance(to: a) > tol, p.distance(to: b) > tol {
                 let n = (b - a).normalized.perpendicular
                 let speed = (heading.x * heading.x + heading.y * heading.y).squareRoot()
-                if speed > 1, abs(Double(heading.x) * n.x + Double(heading.y) * n.y) / Double(speed) > 0.8 {
+                // The finger has to rest on the wall for a moment first, so a quick pan across a wall
+                // never moves it by accident.
+                let held = ProcessInfo.processInfo.systemUptime - touchDownAt
+                if held >= 0.15, speed > 1, abs(Double(heading.x) * n.x + Double(heading.y) * n.y) / Double(speed) > 0.8 {
                     model.selection = .wall(w.id)
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
                     return .wall(w.id, base: floor, from: p)

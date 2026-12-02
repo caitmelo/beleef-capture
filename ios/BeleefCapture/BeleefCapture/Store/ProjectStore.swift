@@ -484,8 +484,11 @@ final class ProjectStore: ObservableObject {
         guard !built.floors.isEmpty else { return nil }
         // Every room gets a size: the app closes what the scanner left open and marks those rooms.
         var openPlan: [String] = []
+        // A copy to read the mesh grid from while the floors are being changed.
+        let meshPass = built
         for i in built.floors.indices {
             built.floors[i].completePlan()
+            meshPass.applyMesh(to: &built.floors[i])
             // A big kitchen, dining and living space gets its own names and sizes, with no wall drawn.
             openPlan += built.floors[i].tidyOpenPlan()
         }
@@ -549,6 +552,7 @@ final class ProjectStore: ObservableObject {
         var closures: [Double] = []
         for i in project.floors.indices where !project.floors[i].walls.isEmpty {
             project.floors[i].completePlan(log: &closures)
+            built.applyMesh(to: &project.floors[i])
             _ = project.floors[i].tidyOpenPlan()
         }
         var record = built.diagnostic

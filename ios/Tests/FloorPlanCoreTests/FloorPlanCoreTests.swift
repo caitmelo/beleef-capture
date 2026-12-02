@@ -1920,4 +1920,96 @@ final class CommandParserTests: XCTestCase {
         XCTAssertTrue(shown.contains(.wardrobe))
         XCTAssertLessThanOrEqual(longest, 4.5)
     }
+
+    // MARK: Inside and outside from the mesh
+
+    /// A 4 x 4.2 m space as the scanner saw it through a glass door: 4 x 3 m of bedroom under a
+    /// ceiling and a 4 x 1.2 m strip beyond with floor but open sky.
+    private func roomWithBalconyGrid(glassOnLine: Bool) -> (Floor, MeshGrid) {
+        var f = Floor(name: "First Floor", level: 1)
+        let pts = [Point2(0, 0), Point2(4, 0), Point2(4, 4.2), Point2(0, 4.2)]
+        for i in pts.indices { _ = f.addWall(from: pts[i], to: pts[(i + 1) % pts.count], snap: 0.01) }
+        f.adoptNewRooms()
+        f.renumberRooms()
+        let cols = 40, rows = 42
+        var flags = [UInt8](repeating: 0, count: cols * rows)
+        for r in 0..<rows {
+            for c in 0..<cols {
+                var v = MeshGrid.floor
+                if r < 30 { v |= MeshGrid.ceiling }
+                if glassOnLine, r == 30 { v |= MeshGrid.glass }
+                flags[r * cols + c] = v
+            }
+        }
+        let level = MeshGrid.Level(floorY: 0, minX: 0, minZ: 0, cols: cols, rows: rows, flags: flags,
+                                   tops: [UInt8](repeating: 0, count: cols * rows))
+        return (f, MeshGrid(cell: 0.1, levels: [level]))
+    }
+
+    func testOpenSkyBeyondALineBecomesABalcony() {
+        var (f, grid) = roomWithBalconyGrid(glassOnLine: true)
+        XCTAssertEqual(f.rooms.count, 1)
+        let out = MeshGridPass.apply(to: &f, grid: grid, level: grid.levels[0], transform: PlanTransform(), upper: false)
+        XCTAssertEqual(out.balconies, 1)
+        XCTAssertEqual(f.rooms.count, 2)
+        let balcony = f.rooms.first { $0.kind == .balcony }
+        XCTAssertNotNil(balcony)
+        if let balcony {
+            XCTAssertEqual(f.area(of: balcony), 4.8, accuracy: 0.7)
+        }
+        let inner = f.rooms.first { $0.kind != .balcony }
+        if let inner { XCTAssertEqual(f.area(of: inner), 12.0, accuracy: 0.7) }
+        // The line between them is glass, and it waits for a keep or remove.
+        let check = f.checks?.first
+        XCTAssertEqual(check?.kind, "balcony")
+        XCTAssertEqual(check.flatMap { $0.wallID }.flatMap { f.wall($0) }?.isGlass, true)
+        // Internal size no longer counts the balcony.
+        XCTAssertEqual(f.internalArea, 12.0, accuracy: 0.7)
+        // A second pass changes nothing.
+        let again = MeshGridPass.apply(to: &f, grid: grid, level: grid.levels[0], transform: PlanTransform(), upper: false)
+        XCTAssertEqual(again.balconies, 0)
+        // "Remove" puts the one room back.
+        if let id = check?.id { f.removeCheck(id) }
+        XCTAssertEqual(f.rooms.filter { !$0.isSection }.count, 1)
+        XCTAssertEqual(f.checks?.count, 0)
+    }
+
+    func testNoCeilingAnywhereIsNotTrusted() {
+        // The user never pointed the phone up: nothing may be called outside.
+        var (f, grid) = roomWithBalconyGrid(glassOnLine: false)
+        for i in grid.levels[0].flags.indices { grid.levels[0].flags[i] = MeshGrid.floor }
+        let out = MeshGridPass.apply(to: &f, grid: grid, level: grid.levels[0], transform: PlanTransform(), upper: false)
+        XCTAssertEqual(out.balconies, 0)
+        XCTAssertEqual(f.rooms.count, 1)
+    }
+
+    func testMeshColumnsMakeALevelAndSurviveTheScanFile() {
+        var columns = MeshColumns()
+        for ix in 0..<30 {
+            for iz in 0..<30 {
+                let x = Double(ix) * 0.1 + 0.05, z = Double(iz) * 0.1 + 0.05
+                columns.add(x: x, y: 0.02, z: z, kind: .floor)
+                if iz < 20 { columns.add(x: x, y: 2.6, z: z, kind: .down) }
+            }
+        }
+        // A balustrade 1 m high along the far edge.
+        for ix in 0..<30 {
+            for h in stride(from: 0.1, through: 0.9, by: 0.2) {
+                columns.add(x: Double(ix) * 0.1 + 0.05, y: h, z: 2.95, kind: .upright)
+            }
+        }
+        let grid = columns.grid()
+        XCTAssertEqual(grid?.levels.count, 1)
+        guard let grid, let level = grid.levels.first else { return }
+        XCTAssertEqual(level.floorY, 0, accuracy: 0.2)
+        XCTAssertTrue(level.bits(5, 5, reach: 0) & MeshGrid.ceiling != 0)
+        XCTAssertTrue(level.bits(5, 25, reach: 0) & MeshGrid.ceiling == 0)
+        XCTAssertTrue(level.bits(5, 25, reach: 0) & MeshGrid.floor != 0)
+        XCTAssertEqual(level.top(5, 29), 1.0, accuracy: 0.25)
+        // Through the scan file and back.
+        let back = MeshGrid(json: grid.json)
+        XCTAssertEqual(back, grid)
+        XCTAssertEqual(PlanTransform(angle: 0.3, pivot: Point2(2, 1), shift: Point2(-1, 4)).unapply(
+            PlanTransform(angle: 0.3, pivot: Point2(2, 1), shift: Point2(-1, 4)).apply(Point2(3.5, -2))).x, 3.5, accuracy: 1e-9)
+    }
 }

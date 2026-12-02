@@ -17,6 +17,7 @@
 		B1EEF10000000000000A0022 /* PlanMerge.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF10000000000000A0021 /* PlanMerge.swift */; };
 		0A66F3AEA822C9E45F2663DC /* Dividers.swift in Sources */ = {isa = PBXBuildFile; fileRef = E05650F50A66F3AEA822C9E4 /* Dividers.swift */; };
 		692AE23D47118E5A511B8EA7 /* ScanCleanup.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8ADBC6E7360FEC70EE80F344 /* ScanCleanup.swift */; };
+		C7A1000100000000000000B1 /* MeshGrid.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7A1000100000000000000A1 /* MeshGrid.swift */; };
 		C1A0F2000000000000000602 /* WallMoves.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A0F2000000000000000601 /* WallMoves.swift */; };
 		C1A0F2000000000000000604 /* ReportHandoff.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A0F2000000000000000603 /* ReportHandoff.swift */; };
 		C1A0F2000000000000000606 /* ScanVideoScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A0F2000000000000000605 /* ScanVideoScreen.swift */; };
@@ -71,6 +72,7 @@
 		B1EEF1000000000000000148 /* AddressLocator.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF1000000000000000147 /* AddressLocator.swift */; };
 		B1EEF100000000000000014A /* LidarMesh.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF1000000000000000149 /* LidarMesh.swift */; };
 		B1EEF100000000000000014C /* MeshArchive.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF100000000000000014B /* MeshArchive.swift */; };
+		C7A1000200000000000000B1 /* MeshGridRecorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7A1000200000000000000A1 /* MeshGridRecorder.swift */; };
 		B1EEF100000000000000014E /* ScanCoach.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF100000000000000014D /* ScanCoach.swift */; };
 		B1EEF1000000000000000150 /* ScanEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF100000000000000014F /* ScanEngine.swift */; };
 		B1EEF1000000000000000152 /* ScanVideoRecorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF1000000000000000151 /* ScanVideoRecorder.swift */; };
@@ -92,6 +94,7 @@
 		B1EEF1000000000000000307 /* ProblemReport.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF1000000000000000306 /* ProblemReport.swift */; };
 		B1EEF1000000000000000305 /* HelpView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF1000000000000000304 /* HelpView.swift */; };
 		B1EEF1000000000000000303 /* ScanMiniMap.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF1000000000000000302 /* ScanMiniMap.swift */; };
+		C7A1000300000000000000B1 /* PlanChecksBox.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7A1000300000000000000A1 /* PlanChecksBox.swift */; };
 		B1EEF10000000000000A0032 /* AddRoomScan.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF10000000000000A0031 /* AddRoomScan.swift */; };
 		B1EEF0000000000000000028 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = B1EEF0000000000000000019 /* PrivacyInfo.xcprivacy */; };
 		B1EEF0000000000000000029 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B1EEF000000000000000001A /* Assets.xcassets */; };
@@ -126,6 +129,7 @@
 		B1EEF10000000000000A0021 /* PlanMerge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "PlanMerge.swift"; path = "Core/PlanMerge.swift"; sourceTree = "<group>"; };
 		E05650F50A66F3AEA822C9E4 /* Dividers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "Dividers.swift"; path = "Core/Dividers.swift"; sourceTree = "<group>"; };
 		8ADBC6E7360FEC70EE80F344 /* ScanCleanup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ScanCleanup.swift"; path = "Core/ScanCleanup.swift"; sourceTree = "<group>"; };
+		C7A1000100000000000000A1 /* MeshGrid.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "MeshGrid.swift"; path = "Core/MeshGrid.swift"; sourceTree = "<group>"; };
 		C1A0F2000000000000000601 /* WallMoves.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "WallMoves.swift"; path = "Core/WallMoves.swift"; sourceTree = "<group>"; };
 		C1A0F2000000000000000603 /* ReportHandoff.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ReportHandoff.swift"; path = "Store/ReportHandoff.swift"; sourceTree = "<group>"; };
 		C1A0F2000000000000000605 /* ScanVideoScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ScanVideoScreen.swift"; path = "Model3D/ScanVideoScreen.swift"; sourceTree = "<group>"; };
@@ -180,6 +184,7 @@
 		B1EEF1000000000000000147 /* AddressLocator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "AddressLocator.swift"; path = "Scan/AddressLocator.swift"; sourceTree = "<group>"; };
 		B1EEF1000000000000000149 /* LidarMesh.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "LidarMesh.swift"; path = "Scan/LidarMesh.swift"; sourceTree = "<group>"; };
 		B1EEF100000000000000014B /* MeshArchive.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "MeshArchive.swift"; path = "Scan/MeshArchive.swift"; sourceTree = "<group>"; };
+		C7A1000200000000000000A1 /* MeshGridRecorder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "MeshGridRecorder.swift"; path = "Scan/MeshGridRecorder.swift"; sourceTree = "<group>"; };
 		B1EEF100000000000000014D /* ScanCoach.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ScanCoach.swift"; path = "Scan/ScanCoach.swift"; sourceTree = "<group>"; };
 		B1EEF100000000000000014F /* ScanEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ScanEngine.swift"; path = "Scan/ScanEngine.swift"; sourceTree = "<group>"; };
 		B1EEF1000000000000000151 /* ScanVideoRecorder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ScanVideoRecorder.swift"; path = "Scan/ScanVideoRecorder.swift"; sourceTree = "<group>"; };
@@ -201,6 +206,7 @@
 		B1EEF1000000000000000306 /* ProblemReport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ProblemReport.swift"; path = "UI/ProblemReport.swift"; sourceTree = "<group>"; };
 		B1EEF1000000000000000304 /* HelpView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "HelpView.swift"; path = "UI/HelpView.swift"; sourceTree = "<group>"; };
 		B1EEF1000000000000000302 /* ScanMiniMap.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ScanMiniMap.swift"; path = "UI/ScanMiniMap.swift"; sourceTree = "<group>"; };
+		C7A1000300000000000000A1 /* PlanChecksBox.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "PlanChecksBox.swift"; path = "UI/PlanChecksBox.swift"; sourceTree = "<group>"; };
 		B1EEF10000000000000A0031 /* AddRoomScan.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "AddRoomScan.swift"; path = "UI/AddRoomScan.swift"; sourceTree = "<group>"; };
 		B1EEF0000000000000000016 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		B1EEF0000000000000000019 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = "PrivacyInfo.xcprivacy"; sourceTree = "<group>"; };
@@ -256,6 +262,7 @@
 				B1EEF10000000000000A0021 /* PlanMerge.swift */,
 				E05650F50A66F3AEA822C9E4 /* Dividers.swift */,
 				8ADBC6E7360FEC70EE80F344 /* ScanCleanup.swift */,
+				C7A1000100000000000000A1 /* MeshGrid.swift */,
 				C1A0F2000000000000000601 /* WallMoves.swift */,
 				C1A0F2000000000000000603 /* ReportHandoff.swift */,
 				C1A0F2000000000000000605 /* ScanVideoScreen.swift */,
@@ -310,6 +317,7 @@
 				B1EEF1000000000000000147 /* AddressLocator.swift */,
 				B1EEF1000000000000000149 /* LidarMesh.swift */,
 				B1EEF100000000000000014B /* MeshArchive.swift */,
+				C7A1000200000000000000A1 /* MeshGridRecorder.swift */,
 				B1EEF100000000000000014D /* ScanCoach.swift */,
 				B1EEF100000000000000014F /* ScanEngine.swift */,
 				B1EEF1000000000000000151 /* ScanVideoRecorder.swift */,
@@ -331,6 +339,7 @@
 				B1EEF1000000000000000306 /* ProblemReport.swift */,
 				B1EEF1000000000000000304 /* HelpView.swift */,
 				B1EEF1000000000000000302 /* ScanMiniMap.swift */,
+				C7A1000300000000000000A1 /* PlanChecksBox.swift */,
 				B1EEF10000000000000A0031 /* AddRoomScan.swift */,
 				B1EEF0000000000000000019 /* PrivacyInfo.xcprivacy */,
 				B1EEF000000000000000001A /* Assets.xcassets */,
@@ -459,6 +468,7 @@
 				B1EEF10000000000000A0022 /* PlanMerge.swift in Sources */,
 				0A66F3AEA822C9E45F2663DC /* Dividers.swift in Sources */,
 				692AE23D47118E5A511B8EA7 /* ScanCleanup.swift in Sources */,
+				C7A1000100000000000000B1 /* MeshGrid.swift in Sources */,
 				C1A0F2000000000000000602 /* WallMoves.swift in Sources */,
 				C1A0F2000000000000000604 /* ReportHandoff.swift in Sources */,
 				C1A0F2000000000000000606 /* ScanVideoScreen.swift in Sources */,
@@ -513,6 +523,7 @@
 				B1EEF1000000000000000148 /* AddressLocator.swift in Sources */,
 				B1EEF100000000000000014A /* LidarMesh.swift in Sources */,
 				B1EEF100000000000000014C /* MeshArchive.swift in Sources */,
+				C7A1000200000000000000B1 /* MeshGridRecorder.swift in Sources */,
 				B1EEF100000000000000014E /* ScanCoach.swift in Sources */,
 				B1EEF1000000000000000150 /* ScanEngine.swift in Sources */,
 				B1EEF1000000000000000152 /* ScanVideoRecorder.swift in Sources */,
@@ -534,6 +545,7 @@
 				B1EEF1000000000000000307 /* ProblemReport.swift in Sources */,
 				B1EEF1000000000000000305 /* HelpView.swift in Sources */,
 				B1EEF1000000000000000303 /* ScanMiniMap.swift in Sources */,
+				C7A1000300000000000000B1 /* PlanChecksBox.swift in Sources */,
 				B1EEF10000000000000A0032 /* AddRoomScan.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

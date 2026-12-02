@@ -96,6 +96,10 @@ private struct EditorContent: View {
                     }
                     .buttonStyle(.plain)
                 }
+                if !model.meshChecks.isEmpty, model.tool == .select, model.panel == nil {
+                    PlanChecksBox(rows: model.meshChecks, keep: { model.resolveCheck($0, keep: true) },
+                                  remove: { model.resolveCheck($0, keep: false) })
+                }
                 if let note = model.project.openPlanNote, model.tool == .select, model.panel == nil {
                     // Said once after a scan split an open-plan space by itself.
                     HStack(alignment: .top, spacing: 8) {

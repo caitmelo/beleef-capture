@@ -10,6 +10,8 @@ struct PlanLayout {
         /// The text block, in view points.
         var rect: CGRect
         var lines: [(String, UIFont, UIColor)]
+        /// Radians clockwise: a name the user turned.
+        var turn: CGFloat = 0
     }
 
     var roomLabels: [RoomLabel] = []
@@ -135,8 +137,17 @@ extension PlanRenderer {
             if room.isHiddenOnPlan && !options.editing { continue }
             let poly = floor.polygon(of: room)
             guard poly.count >= 3 else { continue }
-            guard let placed = placeRoomLabel(room, poly: poly, floor: floor, vp: vp, style: style, options: options,
+            guard var placed = placeRoomLabel(room, poly: poly, floor: floor, vp: vp, style: style, options: options,
                                               obstacles: obstacles) else { continue }
+            if let turn = room.nameTurn, abs(turn) > 0.01 {
+                placed.turn = CGFloat(turn)
+                // Standing on its side, the block is as wide as it was tall.
+                let quarter = abs(abs(turn).truncatingRemainder(dividingBy: Double.pi) - Double.pi / 2) < 0.4
+                if quarter {
+                    let r = placed.rect
+                    placed.rect = CGRect(x: placed.center.x - r.height / 2, y: placed.center.y - r.width / 2, width: r.height, height: r.width)
+                }
+            }
             layout.roomLabels.append(placed)
             obstacles.rects.append(placed.rect.insetBy(dx: -2, dy: -2))
         }

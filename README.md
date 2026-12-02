@@ -325,3 +325,7 @@ Everything is saved on the phone, so no connection is needed to scan, edit, expo
 - **Scan record:** `Project.scanDiagnostic` keeps counts of stretches, lost places, heat pauses, walls squared, level moves and each gap closed; "Report a problem" includes it.
 - **Editor:** a selected wall is its whole straight run (`Floor.run(of:)`, `moveRun`), glass walls (`Wall.material`), shapes and skylights (icons with `shape.*` symbols), turn handles, voids, "Part of this is outside".
 - **Checks off the phone:** `check/mirror.py` (sample: 10 rooms, 144.8 m² against 144.9 m² true, every room within 0.4%) and `check/cleanup_check.py` (square joins, squaring, stretch fitting).
+
+### Inside, outside and glass from the LiDAR mesh
+
+While scanning, `Scan/MeshGridRecorder.swift` reads the ARKit mesh (labelled where the phone supports `meshWithClassification`) into a 10 cm floor-plan grid per level: floor, ceiling above, glass (window/door faces), and how tall things stand. It is saved in the scan file as `beleef.meshGrid`. After the plan is completed, `MeshGridPass` (`Core/MeshGrid.swift`, pure and tested) uses it to: split a room where the ceiling stops and make the outer part a balcony (out of Internal Size), put a glass wall where glass was seen and no wall was, mark walls under 1.3 m as balustrades, and draw a void where an upper floor has no floor. Each result is applied and listed once on the review and in the editor with **Keep / Remove** (`Floor.checks`). Nothing is called outside unless ceilings were captured over at least 40% of that level's floor.

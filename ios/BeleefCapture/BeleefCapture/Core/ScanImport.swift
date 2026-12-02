@@ -58,6 +58,8 @@ public struct ScanData: Sendable {
     public var capture = ScanCaptureNotes()
     /// Floor heights found from the walls, lowest first. Filled in when the plan is built.
     public var floorHeights: [Double] = []
+    /// What the LiDAR mesh saw of floors, ceilings and glass, if the scan kept it.
+    public var meshGrid: MeshGrid?
 
     public var stories: [Int] { Array(Set(surfaces.filter { $0.kind == .wall }.map(\.story))).sorted() }
 }
@@ -70,27 +72,12 @@ public enum ScanParser {
         var scan = ScanData()
         if let meta = root["beleef"] as? [String: Any] {
             scan.startHeading = number(meta["cameraFacingHeadingDeg"])
+            scan.meshGrid = MeshGrid(json: meta["meshGrid"])
             scan.capture.stretches = (meta["stretches"] as? NSNumber)?.intValue
             scan.capture.frameBreaks = (meta["frameBreaks"] as? NSNumber)?.intValue
             scan.capture.thermalPauses = (meta["thermalPauses"] as? NSNumber)?.intValue
             scan.capture.relocalised = (meta["relocalised"] as? NSNumber)?.intValue
-            for item in meta["outdoorAreas"] as? [[String: Any]] ?? [] {
-                let pts = points(item["points"])
-                guard pts.count >= 3 else { continue }
-                scan.outdoor.append(ScanOutdoor(points: pts, story: (item["level"] as? NSNumber)?.intValue ?? 0,
-                                                floorY: number(item["floorY"]), kind: item["kind"] as? String ?? "balcony"))
-            }
-            // Glass the user marked with two taps: the scanner can't see it, so it comes as a wall of its own.
-            for item in meta["glassWalls"] as? [[String: Any]] ?? [] {
-                let pts = points(item["points"])
-                guard pts.count == 2, pts[0].distance(to: pts[1]) >= 0.3 else { continue }
-                let floorY = number(item["floorY"]) ?? 0
-                var glass = ScanSurface(kind: .wall, center: (pts[0] + pts[1]) / 2, axis: (pts[1] - pts[0]).normalized,
-                                        width: pts[0].distance(to: pts[1]), height: 2.4, centerY: floorY + 1.2,
-                                        story: (item["level"] as? NSNumber)?.intValue ?? 0)
-                glass.glass = true
-                scan.surfaces.append(glass)
-            }
+            readExtras(meta, into: &scan)
             for item in meta["stairPaths"] as? [[String: Any]] ?? [] {
                 let pts = points(item["points"])
                 guard pts.count >= 2 else { continue }
@@ -104,9 +91,36 @@ public enum ScanParser {
             var piece = ScanData()
             read(structure, into: &piece)
             piece.pieceLevel = (item["level"] as? NSNumber)?.intValue ?? 0
+            // What was marked while this piece was walked comes along in the piece's own axes.
+            readExtras(item, into: &piece)
+            for i in piece.outdoor.indices {
+                piece.outdoor[i].floorY = nil
+                piece.outdoor[i].story = 0
+            }
             if piece.surfaces.contains(where: { $0.kind == .wall }) { scan.pieces.append(piece) }
         }
         return scan.surfaces.contains(where: { $0.kind == .wall }) ? scan : nil
+    }
+
+    /// Outdoor areas and glass the user marked, from the scan's own notes or from one of its pieces.
+    static func readExtras(_ meta: [String: Any], into scan: inout ScanData) {
+        for item in meta["outdoorAreas"] as? [[String: Any]] ?? [] {
+            let pts = points(item["points"])
+            guard pts.count >= 3 else { continue }
+            scan.outdoor.append(ScanOutdoor(points: pts, story: (item["level"] as? NSNumber)?.intValue ?? 0,
+                                            floorY: number(item["floorY"]), kind: item["kind"] as? String ?? "balcony"))
+        }
+        // Glass the user marked with two taps: the scanner can't see it, so it comes as a wall of its own.
+        for item in meta["glassWalls"] as? [[String: Any]] ?? [] {
+            let pts = points(item["points"])
+            guard pts.count == 2, pts[0].distance(to: pts[1]) >= 0.3 else { continue }
+            let floorY = number(item["floorY"]) ?? 0
+            var glass = ScanSurface(kind: .wall, center: (pts[0] + pts[1]) / 2, axis: (pts[1] - pts[0]).normalized,
+                                    width: pts[0].distance(to: pts[1]), height: 2.4, centerY: floorY + 1.2,
+                                    story: (item["level"] as? NSNumber)?.intValue ?? 0)
+            glass.glass = true
+            scan.surfaces.append(glass)
+        }
     }
 
     /// A list of [x, z] pairs.
@@ -224,6 +238,18 @@ public enum PlanBuilder {
         /// the level it belongs on. The user lines these up by hand; they are never laid over the plan.
         public var loosePieces: [LoosePiece] = []
         public var diagnostic = ScanDiagnostic()
+        /// The mesh grid from the scan and each floor's height in the scan's axes, for the inside/outside pass.
+        public var meshGrid: MeshGrid?
+        public var floorYs: [Int: Double] = [:]
+
+        /// Runs the inside/outside pass on a finished floor of this scan (after the plan is completed).
+        /// Does nothing without a mesh grid or when the floor has had its pass.
+        @discardableResult
+        public func applyMesh(to floor: inout Floor) -> MeshGridPass.Outcome {
+            guard let grid = meshGrid, let y = floorYs[floor.level], let level = grid.level(nearFloorY: y) else { return MeshGridPass.Outcome() }
+            let lowest = floorYs.values.min() ?? y
+            return MeshGridPass.apply(to: &floor, grid: grid, level: level, transform: transform, upper: y > lowest + 1.5)
+        }
     }
 
     public static func build(_ input: ScanData, options: Options = Options()) -> Result {
@@ -252,6 +278,7 @@ public enum PlanBuilder {
             for i in piece.surfaces.indices { piece.surfaces[i].story += lift }
             for i in piece.objects.indices { piece.objects[i].story += lift }
             for i in piece.sections.indices { piece.sections[i].story += lift }
+            for i in piece.outdoor.indices { piece.outdoor[i].story = piece.stories.first ?? 0 }
             let levels = Set(piece.stories)
             var base = scan.surfaces.filter { levels.contains($0.story) }
             if base.filter({ $0.kind == .wall }).count < 2 { base = scan.surfaces }
@@ -260,6 +287,8 @@ public enum PlanBuilder {
                 scan.surfaces += piece.surfaces
                 scan.objects += piece.objects
                 scan.sections += piece.sections
+                // Balconies and decks walked during this piece land with it.
+                scan.outdoor += piece.outdoor
                 fitted += 1
                 notes.append(String(format: "Piece fitted: turned %.0f°, %.1f m of wall matched", fit.angle * 180 / Double.pi, fit.matched))
             } else {
@@ -336,9 +365,12 @@ public enum PlanBuilder {
         let pivot = walls.isEmpty ? Point2.zero : walls.map(\.center).reduce(.zero, +) / Double(walls.count)
 
         var floors: [Floor] = []
+        var floorYs: [Int: Double] = [:]
         for story in stories {
             var floor = buildFloor(scan: scan, story: story, options: options)
             guard !floor.walls.isEmpty else { continue }
+            let bottoms = walls.filter { $0.story == story }.map { $0.centerY - $0.height / 2 }.sorted()
+            let floorY = bottoms.isEmpty ? nil : bottoms[bottoms.count / 2]
             // Walls but no closed rooms: the scan left bigger gaps. Try reaching further, and keep
             // whichever attempt closes the most rooms. A scan that already closes is left as it is.
             if floor.rooms.isEmpty {
@@ -351,6 +383,7 @@ public enum PlanBuilder {
                 }
             }
             if angle != 0 { floor.rotate(by: angle, about: pivot) }
+            if let floorY { floorYs[floor.level] = floorY }
             floors.append(floor)
         }
         // Start the drawing near the origin, keeping floors registered to each other.
@@ -369,8 +402,11 @@ public enum PlanBuilder {
             // makes page up point that much further anticlockwise on the compass.
             bearing = normalizeDegrees(h - angle * 180 / .pi)
         }
-        return Result(floors: floors, planUpBearing: bearing,
-                      transform: PlanTransform(angle: angle, pivot: pivot, shift: lo ?? .zero))
+        var result = Result(floors: floors, planUpBearing: bearing,
+                            transform: PlanTransform(angle: angle, pivot: pivot, shift: lo ?? .zero))
+        result.meshGrid = scan.meshGrid
+        result.floorYs = floorYs
+        return result
     }
 
     static func normalizeDegrees(_ d: Double) -> Double {
