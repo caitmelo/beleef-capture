@@ -142,4 +142,23 @@ final class FloorPlanCoreTests: XCTestCase {
         XCTAssertEqual(floor.rooms.filter { $0.kind == .bedroom }.count, 3)
         XCTAssertTrue(floor.rooms.contains { $0.name == "Bed 1" })
     }
+
+    /// Every wall in the sample pulled back 30 cm at both ends, so no corner meets.
+    /// The gap closing must still find all ten rooms (check/mirror.py gives 142.2 m²).
+    func testSampleScanWithGapsStillFindsRooms() throws {
+        let here = URL(fileURLWithPath: #filePath)
+        let samples = here.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("samples")
+        var scan = try XCTUnwrap(ScanParser.parse(try Data(contentsOf: samples.appendingPathComponent("cremorne-roomplan.json"))))
+        scan.surfaces = scan.surfaces.compactMap { s in
+            guard s.kind == .wall else { return s }
+            guard s.width > 0.9 else { return nil }
+            var t = s
+            t.width -= 0.6
+            return t
+        }
+        let floor = try XCTUnwrap(PlanBuilder.build(scan).floors.first)
+        XCTAssertEqual(floor.rooms.count, 10)
+        XCTAssertEqual(floor.internalArea + floor.externalArea, 144.9, accuracy: 144.9 * 0.04)
+    }
 }

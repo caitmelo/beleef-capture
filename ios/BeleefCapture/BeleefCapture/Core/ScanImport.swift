@@ -139,8 +139,14 @@ public enum PlanBuilder {
         public var junctionTolerance = 0.2
         /// Turn the plan so the main walls run square to the page. Lengths are unchanged.
         public var squareToPage = true
-        /// Put fixtures (toilet, bath, sink, stove…) on the plan. Furniture is left off.
+        /// Wall ends that stop this short of meeting another wall are joined to it.
+        public var gapReach = 1.2
+        /// Gaps in a straight run of wall up to this wide become open doorways, so the room closes.
+        public var doorwayBridge = 1.8
+        /// Put fixtures (toilet, bath, sink, stove…) on the plan.
         public var includeFixtures = true
+        /// Put furniture (beds, sofas, tables, desks…) on the plan. Shown or hidden later with a toggle.
+        public var includeFurniture = true
         public init() {}
     }
 
@@ -250,18 +256,32 @@ public enum PlanBuilder {
             segs = out
         }
 
-        // 3. Drop duplicates.
+        // 3. Join walls that stop short of each other, so rooms close.
+        var bridges: [(Int, Int)] = []
+        closeGaps(&corners, &segs, &bridges, reach: options.gapReach, bridge: options.doorwayBridge)
+
+        // 4. Drop duplicates.
         var seen = Set<String>()
+        var bridgeWalls: [UUID] = []
+        let bridgeKeys = Set(bridges.map { $0.0 < $0.1 ? "\($0.0)-\($0.1)" : "\($0.1)-\($0.0)" })
         for (a, b) in segs {
             let key = a < b ? "\(a)-\(b)" : "\(b)-\(a)"
             if seen.contains(key) { continue }
             seen.insert(key)
-            floor.walls.append(Wall(start: corners[a].id, end: corners[b].id, height: height))
+            let wall = Wall(start: corners[a].id, end: corners[b].id, height: height)
+            floor.walls.append(wall)
+            if bridgeKeys.contains(key) { bridgeWalls.append(wall.id) }
         }
         floor.vertices = corners
         floor.pruneVertices()
+        // A bridged gap is an open doorway: a wall that is all opening.
+        for id in bridgeWalls {
+            guard let w = floor.wall(id) else { continue }
+            let len = floor.length(of: w)
+            floor.openings.append(Opening(wallID: id, kind: .opening, offset: len / 2, width: len))
+        }
 
-        // 4. Doors, windows and openings onto their walls.
+        // 5. Doors, windows and openings onto their walls.
         for s in scan.surfaces where s.kind != .wall && s.story == story {
             let kind: OpeningKind
             switch s.kind {
@@ -277,7 +297,7 @@ public enum PlanBuilder {
             floor.openings.append(Opening(wallID: w.id, kind: kind, offset: t, width: width, height: s.height, sill: sill))
         }
 
-        // 5. Rooms from the enclosed areas, named from RoomPlan's room types and what's inside.
+        // 6. Rooms from the enclosed areas, named from RoomPlan's room types and what's inside.
         let objects = scan.objects.filter { $0.story == story }
         let sections = scan.sections.filter { $0.story == story }
         for ring in PlanTopology.faces(vertices: floor.vertices, walls: floor.walls) {
@@ -292,15 +312,221 @@ public enum PlanBuilder {
         }
         floor.renumberRooms()
 
-        // 6. Fixtures.
-        if options.includeFixtures {
-            for o in objects {
-                guard let symbol = FixtureSymbols.symbol(forScanCategory: o.category) else { continue }
+        // 7. Fixtures and furniture.
+        for o in objects {
+            guard let symbol = FixtureSymbols.symbol(forScanCategory: o.category) else { continue }
+            let furniture = FixtureSymbols.isFurniture(symbol)
+            if furniture ? options.includeFurniture : options.includeFixtures {
                 floor.icons.append(PlacedIcon(symbol: symbol, position: o.center, rotation: o.rotation,
                                               width: max(0.3, o.width), depth: max(0.3, o.depth)))
             }
         }
         return floor
+    }
+
+    /// Joins dangling wall ends so rooms close. Mirrors check/mirror.py `closegaps` and `tidy`.
+    ///
+    /// Repeatedly makes the single shortest join available: two ends meeting at a corner, an end
+    /// snapping to a corner just ahead of it, or an end running on to meet a wall. Then straight
+    /// runs with a gap become open doorways, loose stubs are dropped, and the graph is tidied.
+    static func closeGaps(_ corners: inout [Vertex], _ segs: inout [(Int, Int)], _ bridges: inout [(Int, Int)],
+                          reach: Double, bridge: Double) {
+        func uniq(_ ss: [(Int, Int)]) -> [(Int, Int)] {
+            var seen = Set<Int>()
+            var out: [(Int, Int)] = []
+            for (a, b) in ss where a != b {
+                let key = min(a, b) * 1_000_003 + max(a, b)
+                if seen.insert(key).inserted { out.append((a, b)) }
+            }
+            return out
+        }
+        func degree() -> [Int: Int] {
+            var d: [Int: Int] = [:]
+            for (a, b) in segs { d[a, default: 0] += 1; d[b, default: 0] += 1 }
+            return d
+        }
+        func dangling() -> [(v: Int, dir: Point2)] {
+            let d = degree()
+            var out: [(Int, Point2)] = []
+            for (a, b) in segs {
+                if d[a] == 1 { out.append((a, (corners[a].position - corners[b].position).normalized)) }
+                if d[b] == 1 { out.append((b, (corners[b].position - corners[a].position).normalized)) }
+            }
+            return out
+        }
+        func merge(_ from: Int, into to: Int) {
+            segs = uniq(segs.map { ($0.0 == from ? to : $0.0, $0.1 == from ? to : $0.1) })
+        }
+        let overshoot = 0.3
+        segs = uniq(segs)
+
+        enum Join { case corner(Int, Int, Point2), vertex(Int, Int), wall(Int, Int, Point2) }
+        for _ in 0..<400 {
+            let ends = dangling()
+            var verts = Set<Int>()
+            for (a, b) in segs { verts.insert(a); verts.insert(b) }
+            var best: (cost: Double, join: Join)?
+            func offer(_ cost: Double, _ join: Join) {
+                if best == nil || cost < best!.cost { best = (cost, join) }
+            }
+            for i in ends.indices {
+                let (u, du) = ends[i]
+                let pu = corners[u].position
+                for j in (i + 1)..<max(i + 1, ends.count) {
+                    let (v, dv) = ends[j]
+                    guard u != v, abs(du.cross(dv)) > 0.3 else { continue }
+                    let pv = corners[v].position
+                    let den = du.cross(dv)
+                    let t = (pv - pu).cross(dv) / den
+                    let s = (pv - pu).cross(du) / den
+                    if t >= -overshoot, t <= reach, s >= -overshoot, s <= reach {
+                        offer(abs(t) + abs(s), .corner(u, v, pu + du * t))
+                    }
+                }
+                for k in verts where k != u {
+                    let g = corners[k].position - pu
+                    let t = g.dot(du), perp = abs(g.cross(du))
+                    if t >= -overshoot, t <= reach, perp <= 0.35 { offer(abs(t) + perp, .vertex(u, k)) }
+                }
+                for (n, seg) in segs.enumerated() where seg.0 != u && seg.1 != u {
+                    let a = corners[seg.0].position
+                    let e = corners[seg.1].position - a
+                    let den = du.cross(e)
+                    guard abs(den) > 1e-6 else { continue }
+                    let len = e.length
+                    let t = (a - pu).cross(e) / den
+                    let s = (a - pu).cross(du) / den
+                    if t >= -overshoot, t <= reach, s >= 0.15 / len, s <= 1 - 0.15 / len {
+                        offer(abs(t), .wall(u, n, pu + du * t))
+                    }
+                }
+            }
+            guard let pick = best else { break }
+            switch pick.join {
+            case .corner(let u, let v, let x):
+                corners[u].position = x
+                merge(v, into: u)
+            case .vertex(let u, let k):
+                merge(u, into: k)
+            case .wall(let u, let n, let x):
+                let seg = segs[n]
+                corners[u].position = x
+                segs[n] = (seg.0, u)
+                segs.append((u, seg.1))
+                segs = uniq(segs)
+            }
+        }
+
+        // A gap in a straight run of wall becomes an open doorway.
+        let ends = dangling()
+        var bridged = Set<Int>()
+        for i in ends.indices {
+            for j in (i + 1)..<max(i + 1, ends.count) {
+                let (u, du) = ends[i], (v, dv) = ends[j]
+                guard !bridged.contains(u), !bridged.contains(v), du.dot(dv) < -0.95 else { continue }
+                let gap = corners[v].position - corners[u].position
+                let along = gap.dot(du), across = abs(gap.cross(du))
+                guard along > 0.05, along <= bridge, across < 0.15 else { continue }
+                bridged.insert(u); bridged.insert(v)
+                segs.append((u, v))
+                bridges.append((u, v))
+            }
+        }
+
+        // Short loose stubs are scan noise.
+        var changed = true
+        while changed {
+            changed = false
+            let d = degree()
+            segs.removeAll { seg in
+                let short = corners[seg.0].position.distance(to: corners[seg.1].position) < 0.25
+                if short && (d[seg.0] == 1 || d[seg.1] == 1) { changed = true; return true }
+                return false
+            }
+        }
+
+        tidy(&corners, &segs, &bridges)
+    }
+
+    /// Merges near-duplicate corners, splits walls at T junctions and crossings, and drops duplicates.
+    static func tidy(_ corners: inout [Vertex], _ segs: inout [(Int, Int)], _ bridges: inout [(Int, Int)],
+                     merge tol: Double = 0.12, junction jt: Double = 0.2) {
+        // Merge corners closer than `tol`.
+        var parent = Array(corners.indices)
+        func find(_ i: Int) -> Int {
+            var i = i
+            while parent[i] != i { parent[i] = parent[parent[i]]; i = parent[i] }
+            return i
+        }
+        var used = Set<Int>()
+        for (a, b) in segs { used.insert(a); used.insert(b) }
+        let list = used.sorted()
+        for x in list.indices {
+            for y in (x + 1)..<max(x + 1, list.count) where corners[list[x]].position.distance(to: corners[list[y]].position) <= tol {
+                let a = find(list[x]), b = find(list[y])
+                if a != b { parent[b] = a }
+            }
+        }
+        segs = segs.map { (find($0.0), find($0.1)) }.filter { $0.0 != $0.1 }
+        bridges = bridges.map { (find($0.0), find($0.1)) }.filter { $0.0 != $0.1 }
+
+        for _ in 0..<10 {
+            // T junctions.
+            var changed = false
+            var verts = Set<Int>()
+            for (a, b) in segs { verts.insert(a); verts.insert(b) }
+            var out: [(Int, Int)] = []
+            for (a, b) in segs {
+                let pa = corners[a].position, pb = corners[b].position
+                let len = pa.distance(to: pb)
+                var best: (Int, Double)?
+                for k in verts where k != a && k != b {
+                    let t = Geometry.projectedOffset(of: corners[k].position, onto: pa, pb)
+                    guard t > jt, t < len - jt else { continue }
+                    let on = pa + (pb - pa).normalized * t
+                    guard corners[k].position.distance(to: on) <= jt else { continue }
+                    if best == nil || t < best!.1 { best = (k, t) }
+                }
+                if case let (k, t)? = best {
+                    corners[k].position = pa + (pb - pa).normalized * t
+                    out.append((a, k))
+                    out.append((k, b))
+                    changed = true
+                } else {
+                    out.append((a, b))
+                }
+            }
+            segs = out
+            if changed { continue }
+
+            // Proper crossings.
+            var found: (Int, Int, Point2)?
+            search: for i in segs.indices {
+                for j in (i + 1)..<max(i + 1, segs.count) {
+                    let (a, b) = segs[i], (c, d) = segs[j]
+                    guard Set([a, b, c, d]).count == 4 else { continue }
+                    let r = corners[b].position - corners[a].position
+                    let q = corners[d].position - corners[c].position
+                    let den = r.cross(q)
+                    guard abs(den) > 1e-9 else { continue }
+                    let w = corners[c].position - corners[a].position
+                    let t = w.cross(q) / den, u = w.cross(r) / den
+                    if t > 0.02, t < 0.98, u > 0.02, u < 0.98 {
+                        found = (i, j, corners[a].position + r * t)
+                        break search
+                    }
+                }
+            }
+            guard case let (i, j, x)? = found else { break }
+            corners.append(Vertex(position: x))
+            let k = corners.count - 1
+            let (a, b) = segs[i], (c, d) = segs[j]
+            segs = segs.enumerated().filter { $0.offset != i && $0.offset != j }.map(\.element)
+                + [(a, k), (k, b), (c, k), (k, d)]
+        }
+
+        var seen = Set<Int>()
+        segs = segs.filter { seen.insert(min($0.0, $0.1) * 1_000_003 + max($0.0, $0.1)).inserted }
     }
 
     static func bestWall(for s: ScanSurface, in floor: Floor) -> Wall? {
@@ -412,9 +638,25 @@ public enum FixtureSymbols {
 
     public static func item(_ symbol: String) -> Item? { library.first { $0.symbol == symbol } }
 
-    /// Fixtures that belong on a listing plan. Furniture from the scan is left off.
+    /// Built-in fittings. Everything else in the library is furniture.
+    public static let fixtures: Set<String> = [
+        "toilet.fill", "bathtub.fill", "shower.fill", "sink.fill", "stove.fill", "oven.fill", "refrigerator.fill",
+        "dishwasher.fill", "washer.fill", "dryer.fill", "fireplace.fill", "stairs", "air.conditioner.horizontal.fill",
+        "fan.ceiling.fill",
+    ]
+
+    /// Things the agent may want to hide: beds, sofas, tables, cars, trees.
+    public static func isFurniture(_ symbol: String) -> Bool { !fixtures.contains(symbol) && symbol != "location.north.fill" }
+
+    /// RoomPlan's object categories as plan symbols.
     public static func symbol(forScanCategory c: String) -> String? {
         switch c {
+        case "bed": return "bed.double.fill"
+        case "sofa": return "sofa.fill"
+        case "table": return "table.furniture.fill"
+        case "chair": return "chair.fill"
+        case "television": return "tv.fill"
+        case "storage": return "cabinet.fill"
         case "toilet": return "toilet.fill"
         case "bathtub": return "bathtub.fill"
         case "sink": return "sink.fill"
