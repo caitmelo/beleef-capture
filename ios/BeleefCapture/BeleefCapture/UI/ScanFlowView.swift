@@ -34,6 +34,8 @@ struct ScanFlowView: View {
     @State private var nextCueAt = Date.distantPast
     @State private var cueCounts: [String: Int] = [:]
     private let cueClock = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+    /// The last thing named outside with "Mark here", shown for a moment as confirmation.
+    @State private var yardMarked: String?
     // The whole-house checklist on the scan screen.
     @State private var listOpen = false
     @State private var groundDone = false
@@ -226,6 +228,32 @@ struct ScanFlowView: View {
                             }
                             .padding(.horizontal, 20)
                         }
+                        if session.outside, session.outdoorMode == nil {
+                            // Outside: the yard is being recorded by itself. Naming things as you pass is optional.
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 6) {
+                                    HStack(spacing: 5) {
+                                        Image(systemName: "sun.max.fill")
+                                        Text(yardMarked.map { "\($0) marked" } ?? "Outside · recording the yard")
+                                    }
+                                    .font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
+                                    .padding(.horizontal, 10).padding(.vertical, 7)
+                                    .background(.black.opacity(0.6), in: Capsule())
+                                    ForEach(["Pool", "Garden bed", "Shed", "Paving", "Driveway", "Other"], id: \.self) { kind in
+                                        Button {
+                                            session.markYard(kind)
+                                            yardMarked = kind
+                                        } label: {
+                                            Text(kind).font(.system(size: 12)).foregroundStyle(.white)
+                                                .padding(.horizontal, 10).padding(.vertical, 7)
+                                                .background(.black.opacity(0.45), in: Capsule())
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
+                                }
+                                .padding(.horizontal, 20)
+                            }
+                        }
                         HStack(spacing: 8) {
                             scanChip("pause.fill", "Pause") { session.pause() }
                             scanChip("arrow.up.right", "Upstairs") { session.changeLevel(1) }
@@ -301,7 +329,7 @@ struct ScanFlowView: View {
             } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "checklist")
-                    Text("\(doneCount) of 5")
+                    Text("\(doneCount) of 6")
                     Image(systemName: listOpen ? "chevron.down" : "chevron.up").font(.caption2.weight(.bold))
                 }
                 .font(.system(size: 13, weight: .semibold))
@@ -313,6 +341,7 @@ struct ScanFlowView: View {
                 listRow("Upstairs", (session.levelCount > 1 && upperDone) ? .done : (noStairs ? .none : .todo), toggle: nil)
                 listRow("Outdoor areas", session.outdoorCount > 0 ? .done : (noOutdoor ? .none : .todo)) { noOutdoor.toggle() }
                 listRow("Garage", garage == 1 ? .done : (garage == 2 ? .none : .todo)) { garage = (garage + 1) % 3 }
+                listRow("Back at the front door", session.backAtStart ? .done : .todo, toggle: nil)
                 Text("Tap a row to mark it as not here.").font(.system(size: 10)).opacity(0.7)
                 // Rarely needed: the app finds most glass doors itself.
                 Button("Mark glass…") { session.startOutdoor(.glass) }
@@ -349,6 +378,7 @@ struct ScanFlowView: View {
         if (session.levelCount > 1 && upperDone) || noStairs { n += 1 }
         if session.outdoorCount > 0 || noOutdoor { n += 1 }
         if garage != 0 { n += 1 }
+        if session.backAtStart { n += 1 }
         return n
     }
 
@@ -359,6 +389,7 @@ struct ScanFlowView: View {
         if !session.stairsMarked && !noStairs { out.append("No stairs or upper floor captured. Tap Upstairs before you climb, or mark Stairs as not here.") }
         if session.outdoorCount == 0 && !noOutdoor { out.append("No outdoor areas captured (balcony, deck, courtyard)") }
         if garage == 0 { out.append("Garage not ticked") }
+        if !session.backAtStart { out.append("You haven't come back to where you started. Finishing at the front door makes the plan more accurate.") }
         return out
     }
 
@@ -572,6 +603,9 @@ struct ScanFlowView: View {
         // The scan is a home now; the safety copy is no longer needed.
         ScanViewController.markPartialUsed()
         ProjectStore.adoptScanVideo(for: project.id)
+        // What was recorded outside becomes the yard on the site plan, in the background.
+        ProjectStore.adoptOutdoor(for: project.id)
+        YardBuilder.shared.run(project.id, store: store)
         var made = project
         // With no address yet, the spot is kept so the address can be filled in once there is a connection.
         if made.addressLine1.isEmpty, made.site.latitude == nil, let lat = placeLatitude, let lon = placeLongitude {

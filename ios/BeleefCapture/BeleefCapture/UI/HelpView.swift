@@ -2,7 +2,7 @@ import SwiftUI
 
 // MARK: - How to scan
 
-/// The three cards shown before the first scan and in Settings → Help.
+/// The cards shown before a scan (until "Don't show this again" is ticked) and in Settings → Help.
 struct ScanGuideCards: View {
     private struct Card: Identifiable {
         var id: Int
@@ -12,13 +12,15 @@ struct ScanGuideCards: View {
     }
 
     private let cards = [
-        Card(id: 1, symbol: "figure.walk", title: "Walk slowly along each wall",
-             detail: "Point the iPhone at the wall from floor to ceiling and keep moving at a slow, steady pace."),
-        Card(id: 2, symbol: "lightbulb", title: "Open doors and turn on lights",
+        Card(id: 1, symbol: "door.left.hand.open", title: "Start and finish at the front door",
+             detail: "Start inside at the front door. Walk every room on every floor, then come back to the front door. Do outside last: the yard, balconies and any other building, like a granny flat. Just keep walking and filming outside; the yard is recorded by itself."),
+        Card(id: 2, symbol: "figure.walk", title: "Walk slowly along each wall",
+             detail: "Point the iPhone at the wall from floor to ceiling and keep moving at a slow, steady pace. Outside, walk along fences and around pools and garden beds."),
+        Card(id: 3, symbol: "lightbulb", title: "Open doors and turn on lights",
              detail: "Do this before you start, so you can walk the whole home in one go."),
-        Card(id: 3, symbol: "map", title: "Finish when the map shows no red dots",
+        Card(id: 4, symbol: "map", title: "Finish when the map shows no red dots",
              detail: "The small map shows the walls so far. A red dot is a wall end the scanner hasn't joined up yet."),
-        Card(id: 4, symbol: "stairs", title: "More than one floor, balconies and decks",
+        Card(id: 5, symbol: "stairs", title: "More than one floor, balconies and decks",
              detail: "Tap Upstairs before you climb and again when you arrive, so each floor is kept apart. For a balcony, deck or courtyard tap Outdoor area and walk its edge: the scanner can't see a space with no walls. If the iPhone gets hot, tap Pause and carry on when it has cooled. The app puts a wall back under glass doors by itself; if it misses one, open the checklist and tap Mark glass."),
     ]
 
@@ -60,14 +62,31 @@ struct BeforeFilmingSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var onGuide = true
     @State private var ticked = false
+    /// "Don't show this again" on the how-to-scan card. The card is always in Settings → Help.
+    @AppStorage("hideScanGuide") private var hideGuide = false
+    /// A scan shows the route card until the user says not to; an inspection only the first time.
+    private var wantsGuide: Bool { purpose == "scan" ? !skipGuide : showGuide }
+    /// Read once as the sheet opens, so ticking the box doesn't flip the page under the finger.
+    @State private var skipGuide = UserDefaults.standard.bool(forKey: "hideScanGuide")
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    if showGuide && onGuide {
+                    if wantsGuide && onGuide {
                         Text("How to scan").font(Theme.title(28))
                         ScanGuideCards()
+                        if purpose == "scan" {
+                            Button { hideGuide.toggle() } label: {
+                                HStack(spacing: 10) {
+                                    Image(systemName: hideGuide ? "checkmark.square.fill" : "square").font(.system(size: 20))
+                                    Text("Don't show this again").font(.system(size: 15))
+                                    Spacer(minLength: 0)
+                                }
+                                .foregroundStyle(Theme.ink)
+                            }
+                            .buttonStyle(.plain)
+                        }
                     } else {
                         Text("Before you film").font(Theme.title(28))
                         Text("This \(purpose) records video inside the property. The video stays on this iPhone unless you share it.")
@@ -120,7 +139,7 @@ struct BeforeFilmingSheet: View {
             .background(Theme.paper.ignoresSafeArea())
             .safeAreaInset(edge: .bottom) {
                 Group {
-                    if showGuide && onGuide {
+                    if wantsGuide && onGuide {
                         Button("Next") { onGuide = false }.buttonStyle(PrimaryButton())
                     } else {
                         Button("Start filming") {

@@ -252,6 +252,7 @@ struct EditPanel: View {
                 model.add(.text, at: at, anchor: .zero)
             }
             PanelChip(title: "Section") { start(.section) }
+            PanelChip(title: "Select area") { model.startLasso() }
             PanelChip(title: "Shape") { addShape("shape.rect") }
             PanelChip(title: "Circle") { addShape("shape.ellipse") }
             PanelChip(title: "Line") { addShape("shape.line") }
@@ -300,6 +301,7 @@ struct EditPanel: View {
         FlowLayout(spacing: 8) {
             PanelChip(title: "Straighten all") { model.closePanel(); model.straightenAll() }
             PanelChip(title: "Site plan") { model.closePanel(); open(.site) }
+            PanelChip(title: "Yard") { model.closePanel(); model.request = .yard }
             PanelChip(title: "Logo") { model.closePanel(); open(.logo) }
             PanelChip(title: "3D walk-through") { model.closePanel(); open(.model3D) }
             PanelChip(title: "Draw wall") { model.closePanel(); model.tool = .wall }

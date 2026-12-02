@@ -2012,4 +2012,211 @@ final class CommandParserTests: XCTestCase {
         XCTAssertEqual(PlanTransform(angle: 0.3, pivot: Point2(2, 1), shift: Point2(-1, 4)).unapply(
             PlanTransform(angle: 0.3, pivot: Point2(2, 1), shift: Point2(-1, 4)).apply(Point2(3.5, -2))).x, 3.5, accuracy: 1e-9)
     }
+
+    // MARK: Yard capture and select-and-type
+
+    private func roughPath(_ corners: [Point2], steps: Int = 20) -> [Point2] {
+        var out: [Point2] = []
+        for i in corners.indices {
+            let a = corners[i], b = corners[(i + 1) % corners.count]
+            for k in 0..<steps {
+                let t = Double(k) / Double(steps)
+                // A small, repeatable wobble.
+                let w = 0.03 * sin(Double(i * steps + k) * 1.7)
+                out.append(Point2(a.x + (b.x - a.x) * t + w, a.y + (b.y - a.y) * t - w))
+            }
+        }
+        return out
+    }
+
+    func testFingerDrawnShapesBecomeCleanOnes() {
+        // A wobbly box becomes a level rectangle of about the right size.
+        guard case .rect(let c, let w, let h, let turn)? = ShapeRecognizer.recognise(roughPath([Point2(0, 0), Point2(4, 0.2), Point2(4.1, 2), Point2(0.1, 2.1)])) else {
+            return XCTFail("expected a rectangle")
+        }
+        XCTAssertEqual(turn, 0)
+        XCTAssertEqual(w, 4, accuracy: 0.3)
+        XCTAssertEqual(h, 2, accuracy: 0.3)
+        XCTAssertEqual(c.x, 2.05, accuracy: 0.2)
+
+        // A rough ring becomes a circle; a stretched one an oval.
+        let ring = (0..<40).map { i -> Point2 in
+            let t = Double(i) / 40 * 2 * .pi
+            return Point2(3 * cos(t) + 0.05 * sin(7 * t), 3 * sin(t) + 0.05 * cos(5 * t))
+        }
+        guard case .circle(_, let r)? = ShapeRecognizer.recognise(ring) else { return XCTFail("expected a circle") }
+        XCTAssertEqual(r, 3, accuracy: 0.2)
+        let oval = (0..<40).map { i -> Point2 in
+            let t = Double(i) / 40 * 2 * .pi
+            return Point2(4 * cos(t), 2 * sin(t))
+        }
+        guard case .ellipse(_, let ow, let oh)? = ShapeRecognizer.recognise(oval) else { return XCTFail("expected an oval") }
+        XCTAssertEqual(ow, 8, accuracy: 0.2)
+        XCTAssertEqual(oh, 4, accuracy: 0.2)
+
+        // An open stroke is a line; an L is a six-cornered outline; a scribble too short is nothing.
+        let stroke = (0..<30).map { Point2(Double($0) * 0.2, Double($0) * 0.01) }
+        guard case .line? = ShapeRecognizer.recognise(stroke) else { return XCTFail("expected a line") }
+        guard case .polygon(let l)? = ShapeRecognizer.recognise(roughPath([Point2(0, 0), Point2(4, 0), Point2(4, 2), Point2(2, 2), Point2(2, 4), Point2(0, 4)])) else {
+            return XCTFail("expected an outline")
+        }
+        XCTAssertEqual(l.count, 6)
+        XCTAssertNil(ShapeRecognizer.recognise([Point2(0, 0), Point2(0, 0)]))
+    }
+
+    func testGroundProjectionRoundTrip() {
+        // A camera 1.5 m up, looking along −z, tipped 40° down.
+        let p = 40 * Double.pi / 180
+        let cam = GroundCamera(position: Vec3(1, 1.5, 2), right: Vec3(1, 0, 0), up: Vec3(0, cos(p), -sin(p)), back: Vec3(0, sin(p), cos(p)),
+                               fx: 500, fy: 500, cx: 320, cy: 240, width: 640, height: 480)
+        guard let hit = cam.pixel(x: 1.3, z: 0.4, groundY: 0) else { return XCTFail("point should be in view") }
+        XCTAssertEqual(hit.u, 388.5, accuracy: 1)
+        XCTAssertEqual(hit.v, 267.5, accuracy: 1)
+        guard let back = cam.ground(u: hit.u, v: hit.v, groundY: 0) else { return XCTFail("ray should meet the ground") }
+        XCTAssertEqual(back.x, 1.3, accuracy: 1e-6)
+        XCTAssertEqual(back.z, 0.4, accuracy: 1e-6)
+        // Behind the camera, or beyond the reach, is not in the picture.
+        XCTAssertNil(cam.pixel(x: 1, z: 4, groundY: 0))
+        XCTAssertNil(cam.pixel(x: 1, z: -9, groundY: 0, maxRange: 4))
+        // A ray at the horizon never lands.
+        let level = GroundCamera(position: Vec3(0, 1.5, 0), right: Vec3(1, 0, 0), up: Vec3(0, 1, 0), back: Vec3(0, 0, 1),
+                                 fx: 500, fy: 500, cx: 320, cy: 240, width: 640, height: 480)
+        XCTAssertNil(level.ground(u: 320, v: 240, groundY: 0))
+    }
+
+    func testMosaicGridAndPlanTransform() {
+        let grid = MosaicGrid.fit(path: [Point2(0, 0), Point2(10, 5)], reach: 4, scale: 0.025)!
+        XCTAssertEqual(grid.origin.x, -4, accuracy: 1e-9)
+        XCTAssertEqual(Double(grid.width), 720, accuracy: 1)
+        XCTAssertEqual(Double(grid.height), 520, accuracy: 1)
+        let cell = grid.cell(Point2(0, 0))!
+        XCTAssertEqual(cell.col, 160)
+        XCTAssertEqual(cell.row, 160)
+        XCTAssertEqual(grid.point(col: 160, row: 160).x, 0.0125, accuracy: 1e-9)
+        XCTAssertNil(grid.cell(Point2(-5, 0)))
+        // A long walk is made coarser, never bigger than asked.
+        let long = MosaicGrid.fit(path: [Point2(0, 0), Point2(200, 0)], reach: 4, scale: 0.025, maxSide: 2400)!
+        XCTAssertLessThanOrEqual(long.width, 2400)
+        XCTAssertGreaterThan(long.scale, 0.025)
+        // Plan → scan undoes scan → plan.
+        let t = PlanTransform(angle: 0.4, pivot: Point2(2, -1), shift: Point2(-3, 5))
+        let q = t.unapply(t.apply(Point2(7.5, -2.25)))
+        XCTAssertEqual(q.x, 7.5, accuracy: 1e-9)
+        XCTAssertEqual(q.y, -2.25, accuracy: 1e-9)
+    }
+
+    func testOutdoorRules() {
+        // A ceiling means inside, whatever else; open sky for a moment means outside.
+        XCTAssertFalse(OutdoorRules.isOutside(ceiling: true, secondsWithoutWalls: 30, wasOutside: true))
+        XCTAssertFalse(OutdoorRules.isOutside(ceiling: false, secondsWithoutWalls: 0.5, wasOutside: false))
+        XCTAssertTrue(OutdoorRules.isOutside(ceiling: false, secondsWithoutWalls: 2, wasOutside: false))
+        XCTAssertTrue(OutdoorRules.isOutside(ceiling: nil, secondsWithoutWalls: 7, wasOutside: false))
+        XCTAssertFalse(OutdoorRules.isOutside(ceiling: nil, secondsWithoutWalls: 3, wasOutside: false))
+        // Back at the front door only after having gone somewhere.
+        XCTAssertFalse(OutdoorRules.backAtStart(start: Vec3(0, 1.4, 0), here: Vec3(0.5, 1.4, 0.2), farthest: 2))
+        XCTAssertTrue(OutdoorRules.backAtStart(start: Vec3(0, 1.4, 0), here: Vec3(0.5, 1.4, 0.2), farthest: 9))
+        XCTAssertFalse(OutdoorRules.backAtStart(start: Vec3(0, 1.4, 0), here: Vec3(0.5, 4.2, 0.2), farthest: 9))
+        // The ground is where most of the low points are, not the odd one.
+        var ys = [Double](repeating: 0.02, count: 40) + [-0.6, 0.9, 1.2]
+        ys += (0..<10).map { 0.03 + Double($0) * 0.002 }
+        XCTAssertEqual(OutdoorRules.groundHeight(samples: ys, cameraY: 1.5), 0.03, accuracy: 0.06)
+        XCTAssertEqual(OutdoorRules.groundHeight(samples: [], cameraY: 1.5), 0.1, accuracy: 1e-9)
+        // A fence with a corner is two straight runs.
+        var cells: [Point2] = (0..<30).map { Point2(Double($0) * 0.2, 0) }
+        cells += (1..<20).map { Point2(5.8, Double($0) * 0.2) }
+        let runs = LineFit.segments(cells)
+        XCTAssertEqual(runs.count, 2)
+    }
+
+    func testYardWordsAndShapeCommands() {
+        XCTAssertEqual(YardWords.match("pool here")?.kind, .pool)
+        XCTAssertEqual(YardWords.match("add a garden bed with a border")?.kind, .garden)
+        XCTAssertEqual(YardWords.match("add a garden bed with a border")?.border, 0.3)
+        XCTAssertEqual(YardWords.match("oval plunge pool")?.form, .ellipse)
+        XCTAssertEqual(YardWords.match("oval plunge pool")?.label, "Plunge Pool")
+        XCTAssertEqual(YardWords.match("pavers")?.kind, .pavers)
+        XCTAssertEqual(YardWords.match("a pond")?.kind, .pond)
+        XCTAssertNil(YardWords.match("something odd"))
+        XCTAssertEqual(ShapeCommand.parse("make this oval"), .form(.ellipse))
+        XCTAssertEqual(ShapeCommand.parse("add a 30 cm border"), .border(0.3))
+        XCTAssertEqual(ShapeCommand.parse("make it 4 by 8"), .size(4, 8))
+        XCTAssertEqual(ShapeCommand.parse("rename to plunge pool"), .rename("Plunge pool"))
+        XCTAssertEqual(ShapeCommand.parse("remove"), .remove)
+
+        // A rectangle can be resized, turned into an oval and given an edge, and keeps its place.
+        var pool = SiteFeature.make(kind: .pool, form: .rect, center: Point2(10, 5), width: 6, height: 3)
+        XCTAssertEqual(Geometry.area(pool.polygon), 18, accuracy: 1e-6)
+        ShapeCommand.size(4, 8).apply(to: &pool)
+        XCTAssertEqual(pool.width, 4, accuracy: 1e-9)
+        XCTAssertEqual(Geometry.area(pool.polygon), 32, accuracy: 1e-6)
+        ShapeCommand.form(.ellipse).apply(to: &pool)
+        XCTAssertEqual(Geometry.area(pool.polygon), Double.pi * 2 * 4, accuracy: 0.3)
+        XCTAssertEqual(pool.middle.x, 10, accuracy: 0.01)
+        ShapeCommand.border(0.3).apply(to: &pool)
+        XCTAssertLessThan(Geometry.area(pool.inset(by: 0.3)), Geometry.area(pool.polygon))
+        pool.translate(by: Point2(1, 0))
+        XCTAssertEqual(pool.frame?[0] ?? 0, 11, accuracy: 1e-9)
+    }
+
+    func testYardParserReadsTheAIsReply() {
+        // The picture is 400 × 400 cells of 2.5 cm starting at (−2, −2); it was sent at half size.
+        let grid = MosaicGrid(origin: Point2(-2, -2), scale: 0.025, width: 400, height: 400)
+        let reply = """
+        Here you go:
+        {"features":[
+          {"type":"pool","points":[[40,40],[120,41],[121,80],[40,80]],"confidence":0.9},
+          {"type":"fence","shape":"line","points":[[0,10],[190,12]],"confidence":0.5},
+          {"type":"tree","center":[150,150],"radius":20,"confidence":0.8},
+          {"type":"unicorn","points":[[1,1],[2,2],[3,1]],"confidence":0.9},
+          {"type":"lawn","points":[[1,1],[2,1],[2,2]],"confidence":0.9},
+          {"type":"deck","points":[[10,100],[60,100],[60,160],[10,160]],"confidence":0.1}
+        ]}
+        """
+        let upright = (a: Point2(-2, -1.3), b: Point2(8, -1.3))
+        let found = YardParser.features(from: reply, grid: grid, sentScale: 2, uprights: [upright])
+        XCTAssertEqual(found.map(\.kind), [.pool, .fence, .tree])
+        // The pool is 80 × 40 sent pixels = 4 × 2 m, squared up into a true rectangle.
+        XCTAssertEqual(found[0].form, .rect)
+        XCTAssertEqual(found[0].width, 4, accuracy: 0.15)
+        XCTAssertEqual(found[0].height, 2, accuracy: 0.15)
+        XCTAssertNil(found[0].check)
+        // The fence is pulled onto the upright the laser measured, and is marked to be checked.
+        XCTAssertTrue(found[1].isLine)
+        XCTAssertEqual(found[1].polygon[0].y, -1.3, accuracy: 1e-6)
+        XCTAssertEqual(found[1].check, true)
+        XCTAssertEqual(found[2].radius ?? 0, 1, accuracy: 1e-6)
+        // What the user made is kept when the yard is read again.
+        var mine = SiteFeature.make(kind: .pool, form: .rect, center: found[0].middle, width: 3, height: 2)
+        mine.isManual = true
+        let merged = YardParser.merge(found, into: [mine, found[2]])
+        XCTAssertEqual(merged.filter { $0.kind == .pool }.count, 1)
+        XCTAssertEqual(merged.first { $0.kind == .pool }?.id, mine.id)
+        XCTAssertEqual(YardParser.features(from: "no json here", grid: grid).count, 0)
+    }
+
+    func testAGrannyFlatBecomesItsOwnBuilding() {
+        var f = Floor(name: "Ground Floor")
+        func box(_ x: Double, _ y: Double, _ w: Double, _ h: Double) {
+            let pts = [Point2(x, y), Point2(x + w, y), Point2(x + w, y + h), Point2(x, y + h)]
+            for i in pts.indices { _ = f.addWall(from: pts[i], to: pts[(i + 1) % pts.count], snap: 0.01) }
+        }
+        box(0, 0, 10, 8)      // the house
+        box(14, 10, 5, 4)     // a granny flat 4 m away
+        box(10.5, 0, 1, 1)    // a tiny thing right beside the house stays with it
+        _ = f.addRoom(at: Point2(5, 4), kind: .living)
+        _ = f.addRoom(at: Point2(16, 12), kind: .bedroom)
+        var project = Project(floors: [f])
+        XCTAssertEqual(project.separateBuildings(), 1)
+        XCTAssertEqual(project.floors.count, 2)
+        XCTAssertEqual(project.floors[1].building, "Granny Flat")
+        XCTAssertEqual(project.floors[1].walls.count, 4)
+        XCTAssertEqual(project.floors[1].rooms.count, 1)
+        XCTAssertEqual(project.floors[0].rooms.count, 1)
+        XCTAssertEqual(project.floors[0].walls.count, 8)
+        XCTAssertEqual(project.levelTitle(project.floors[0]), "Main House · Ground Floor")
+        project.renameBuilding("Granny Flat", to: "Studio")
+        XCTAssertEqual(project.floors[1].name, "Studio")
+        // Running it again finds nothing new.
+        XCTAssertEqual(project.separateBuildings(), 0)
+    }
 }

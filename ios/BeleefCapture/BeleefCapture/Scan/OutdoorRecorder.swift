@@ -1,0 +1,287 @@
+import ARKit
+import CoreImage
+import UIKit
+import simd
+
+/// Records what the phone sees outside during a scan: where it walked, stills for the overhead
+/// picture, and fences, walls and steps the laser measured nearby. It starts and stops by itself.
+/// Nothing here can stop or slow the scan: all the work is on its own queue and every failure is quiet.
+final class OutdoorRecorder {
+    /// Files of the scan in progress. Moved into the home's folder when the home is made.
+    static var pendingFolder: URL {
+        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("pending-outdoor", isDirectory: true)
+    }
+
+    static var trackURL: URL { pendingFolder.appendingPathComponent("track.json") }
+
+    private let queue = DispatchQueue(label: "beleef.outdoor", qos: .utility)
+    private let ci = CIContext(options: [.useSoftwareRenderer: false])
+    private var track = OutdoorTrack()
+    private var began = Date()
+    private var wired = false
+    private var busy = false
+
+    // Read and written on the main thread.
+    private(set) var outside = false
+    private var lastTick: CFTimeInterval = 0
+    private var lastWallCount = -1
+    private var wallsChangedAt: CFTimeInterval = 0
+    private var ceiling: Bool?
+    private var start: SIMD3<Float>?
+    private var farthest: Float = 0
+    private var arrived = false
+    private var lastKey: GroundCamera?
+    private var lastSave: CFTimeInterval = 0
+    private var lastMeshAt: CFTimeInterval = 0
+    private var lastPosition = SIMD3<Float>(0, 0, 0)
+    private var keyCount = 0
+
+    // Only on `queue`.
+    private struct Cell {
+        var low: Float = .greatestFiniteMagnitude
+        var high: Float = -.greatestFiniteMagnitude
+        var upright = 0
+        var ground: Float = .greatestFiniteMagnitude
+        var flat = 0
+    }
+    private var cells: [Int64: Cell] = [:]
+    private let cellSize: Float = 0.2
+
+    init() {
+        let fm = FileManager.default
+        try? fm.removeItem(at: Self.pendingFolder)
+        try? fm.createDirectory(at: Self.pendingFolder, withIntermediateDirectories: true)
+    }
+
+    /// Called from the scan's own tick, on the main thread. Does its own pacing.
+    @MainActor
+    func tick(_ frame: ARFrame, now: CFTimeInterval, session: ScanSession, tracking: Bool) {
+        if !wired {
+            wired = true
+            session.onYardMark = { [weak self] kind in self?.mark(kind) }
+        }
+        guard now - lastTick >= 0.5 else { return }
+        lastTick = now
+        let t = frame.camera.transform
+        let here = SIMD3<Float>(t.columns.3.x, t.columns.3.y, t.columns.3.z)
+        lastPosition = here
+        guard tracking else { return }
+
+        // Back at the front door.
+        if start == nil { start = here }
+        if let start {
+            farthest = max(farthest, simd_distance(SIMD2(start.x, start.z), SIMD2(here.x, here.z)))
+            let back = OutdoorRules.backAtStart(start: vec(start), here: vec(here), farthest: Double(farthest))
+            if back, !arrived {
+                arrived = true
+                session.backAtStart = true
+                queue.async { self.track.backAtStart = true }
+            }
+        }
+
+        // Inside or outside.
+        if session.wallCount != lastWallCount {
+            lastWallCount = session.wallCount
+            wallsChangedAt = now
+        }
+        if wallsChangedAt == 0 { wallsChangedAt = now }
+        let quiet = now - wallsChangedAt
+        let nowOutside = OutdoorRules.isOutside(ceiling: ceiling, secondsWithoutWalls: quiet, wasOutside: outside)
+        if nowOutside != outside {
+            outside = nowOutside
+            session.outside = nowOutside
+        }
+
+        // The laser's mesh, about once a second: is there a ceiling, and what stands nearby.
+        if now - lastMeshAt >= 1.0, !busy {
+            lastMeshAt = now
+            let anchors = frame.anchors.compactMap { $0 as? ARMeshAnchor }.filter { a in
+                let p = a.transform.columns.3
+                return simd_distance(SIMD3<Float>(p.x, p.y, p.z), here) < 7
+            }
+            let keep = outside
+            busy = true
+            queue.async { [weak self] in
+                guard let self else { return }
+                let found = self.readMesh(anchors, around: here, keep: keep)
+                DispatchQueue.main.async {
+                    self.ceiling = found
+                    self.busy = false
+                }
+            }
+        }
+
+        guard outside else { return }
+        let time = Date().timeIntervalSince(began)
+        let pose = OutdoorTrack.Pose(time: time, x: Double(here.x), y: Double(here.y), z: Double(here.z))
+        queue.async { self.track.poses.append(pose) }
+
+        // A still, after half a metre or a turn.
+        let camera = Self.camera(frame, width: 640)
+        if keyCount < 900, OutdoorRules.needsKey(last: lastKey, now: camera) {
+            lastKey = camera
+            keyCount += 1
+            let image = frame.capturedImage
+            let depth = frame.sceneDepth?.depthMap
+            let full = frame.camera.imageResolution
+            let name = String(format: "k%04d.jpg", keyCount)
+            queue.async { [weak self] in self?.keep(image: image, depth: depth, camera: camera, fullWidth: full.width, name: name) }
+        }
+
+        if now - lastSave > 5 {
+            lastSave = now
+            save()
+        }
+    }
+
+    /// Drops a named point where the phone is.
+    func mark(_ kind: String) {
+        let p = lastPosition
+        queue.async {
+            self.track.marks.append(OutdoorTrack.Mark(kind: kind, x: Double(p.x), z: Double(p.z)))
+            self.write()
+        }
+    }
+
+    /// Writes the record to disk. Safe to call at any time.
+    func save() {
+        queue.async { self.write() }
+    }
+
+    private func vec(_ v: SIMD3<Float>) -> Vec3 { Vec3(Double(v.x), Double(v.y), Double(v.z)) }
+
+    /// The camera for a still `width` pixels wide, from the frame's own camera.
+    static func camera(_ frame: ARFrame, width: CGFloat) -> GroundCamera {
+        let t = frame.camera.transform
+        let k = frame.camera.intrinsics
+        let size = frame.camera.imageResolution
+        let s = Double(width / max(size.width, 1))
+        func v(_ c: SIMD4<Float>) -> Vec3 { Vec3(Double(c.x), Double(c.y), Double(c.z)) }
+        return GroundCamera(position: v(t.columns.3), right: v(t.columns.0), up: v(t.columns.1), back: v(t.columns.2),
+                            fx: Double(k.columns.0.x) * s, fy: Double(k.columns.1.y) * s,
+                            cx: Double(k.columns.2.x) * s, cy: Double(k.columns.2.y) * s,
+                            width: Double(size.width) * s, height: Double(size.height) * s)
+    }
+
+    // MARK: On the queue
+
+    private func keep(image: CVPixelBuffer, depth: CVPixelBuffer?, camera: GroundCamera, fullWidth: CGFloat, name: String) {
+        let scale = CGFloat(camera.width) / max(fullWidth, 1)
+        let small = CIImage(cvPixelBuffer: image).transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let data = ci.jpegRepresentation(of: small, colorSpace: space, options: [:]) else { return }
+        do { try data.write(to: Self.pendingFolder.appendingPathComponent(name), options: .atomic) } catch { return }
+        let ground = depth.map { Self.groundHeight(depth: $0, camera: camera) } ?? camera.position.y - 1.4
+        track.keys.append(OutdoorTrack.Key(file: name, camera: camera, groundY: ground))
+    }
+
+    /// The ground's height from the depth picture: where most of the points below the phone lie.
+    private static func groundHeight(depth: CVPixelBuffer, camera: GroundCamera) -> Double {
+        guard CVPixelBufferGetPixelFormatType(depth) == kCVPixelFormatType_DepthFloat32 else { return camera.position.y - 1.4 }
+        CVPixelBufferLockBaseAddress(depth, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(depth, .readOnly) }
+        guard let base = CVPixelBufferGetBaseAddress(depth) else { return camera.position.y - 1.4 }
+        let w = CVPixelBufferGetWidth(depth), h = CVPixelBufferGetHeight(depth), row = CVPixelBufferGetBytesPerRow(depth)
+        guard w > 8, h > 8 else { return camera.position.y - 1.4 }
+        var ys: [Double] = []
+        ys.reserveCapacity(600)
+        var j = 2
+        while j < h {
+            var i = 2
+            while i < w {
+                let d = Double(base.advanced(by: j * row + i * 4).assumingMemoryBound(to: Float32.self).pointee)
+                if d.isFinite, d > 0.3, d < 5 {
+                    let u = (Double(i) + 0.5) / Double(w) * camera.width, v = (Double(j) + 0.5) / Double(h) * camera.height
+                    let xc = (u - camera.cx) / camera.fx * d, yc = -(v - camera.cy) / camera.fy * d
+                    ys.append(camera.position.y + camera.right.y * xc + camera.up.y * yc - camera.back.y * d)
+                }
+                i += 8
+            }
+            j += 8
+        }
+        return OutdoorRules.groundHeight(samples: ys, cameraY: camera.position.y)
+    }
+
+    /// Looks at the mesh near the phone. Returns whether there is a ceiling overhead (nil when the
+    /// laser sees too little to say). When `keep` is set, also remembers upright things and ground heights.
+    private func readMesh(_ anchors: [ARMeshAnchor], around here: SIMD3<Float>, keep: Bool) -> Bool? {
+        guard !anchors.isEmpty else { return nil }
+        let triangles = LidarMesh.triangles(from: anchors, limit: 5000)
+        guard triangles.count > 40 else { return nil }
+        var overhead = 0, near = 0
+        for t in triangles {
+            let c = (t.a + t.b + t.c) / 3
+            let flat = simd_distance(SIMD2(c.x, c.z), SIMD2(here.x, here.z))
+            if flat < 3 { near += 1 }
+            if flat < 2.2, c.y > here.y + 0.5, abs(t.normal.y) > 0.7 { overhead += 1 }
+            guard keep, flat < 5.5 else { continue }
+            let key = Int64(Int32((c.x / cellSize).rounded(.down))) << 32 | Int64(UInt32(bitPattern: Int32((c.z / cellSize).rounded(.down))))
+            var cell = cells[key] ?? Cell()
+            if abs(t.normal.y) < 0.3 {
+                cell.upright += 1
+                cell.low = min(cell.low, min(t.a.y, min(t.b.y, t.c.y)))
+                cell.high = max(cell.high, max(t.a.y, max(t.b.y, t.c.y)))
+            } else if abs(t.normal.y) > 0.9, c.y < here.y - 0.5 {
+                cell.flat += 1
+                cell.ground = min(cell.ground, c.y)
+            }
+            cells[key] = cell
+        }
+        if cells.count > 60_000 { cells.removeAll() } // a runaway scan never grows without limit
+        guard near > 25 else { return nil }
+        return overhead >= 6
+    }
+
+    /// Straight pieces from the remembered cells: uprights (fences, walls) and steps in the ground.
+    private func lines() -> [OutdoorTrack.Line] {
+        func split(_ key: Int64) -> (Int, Int) { (Int(Int32(truncatingIfNeeded: key >> 32)), Int(Int32(truncatingIfNeeded: key))) }
+        func centre(_ c: (Int, Int)) -> Point2 { Point2((Double(c.0) + 0.5) * Double(cellSize), (Double(c.1) + 0.5) * Double(cellSize)) }
+        var out: [OutdoorTrack.Line] = []
+
+        var uprightCells: [(Int, Int)] = []
+        var heights: [LineFit.Key: Double] = [:]
+        for (key, cell) in cells where cell.upright >= 2 && cell.high - cell.low >= 0.6 {
+            let c = split(key)
+            uprightCells.append(c)
+            heights[LineFit.Key(c: c.0, r: c.1)] = Double(cell.high - cell.low)
+        }
+        for group in LineFit.groups(uprightCells) where group.count >= 5 {
+            let hs = group.compactMap { heights[LineFit.Key(c: $0.0, r: $0.1)] }.sorted()
+            let height = hs.isEmpty ? 1 : hs[hs.count / 2]
+            for seg in LineFit.segments(group.map(centre)) {
+                out.append(OutdoorTrack.Line(ax: seg.a.x, az: seg.a.y, bx: seg.b.x, bz: seg.b.y, kind: "upright", height: height))
+            }
+        }
+
+        var stepCells: [(Int, Int)] = []
+        var drops: [LineFit.Key: Double] = [:]
+        for (key, cell) in cells where cell.flat >= 2 {
+            let c = split(key)
+            var biggest: Float = 0
+            for (dc, dr) in [(1, 0), (0, 1)] {
+                let other = Int64(Int32(c.0 + dc)) << 32 | Int64(UInt32(bitPattern: Int32(c.1 + dr)))
+                if let n = cells[other], n.flat >= 2 { biggest = max(biggest, abs(n.ground - cell.ground)) }
+            }
+            if biggest >= 0.12, biggest <= 1.5 {
+                stepCells.append(c)
+                drops[LineFit.Key(c: c.0, r: c.1)] = Double(biggest)
+            }
+        }
+        for group in LineFit.groups(stepCells) where group.count >= 5 {
+            let ds = group.compactMap { drops[LineFit.Key(c: $0.0, r: $0.1)] }.sorted()
+            let drop = ds.isEmpty ? 0.2 : ds[ds.count / 2]
+            for seg in LineFit.segments(group.map(centre)) {
+                out.append(OutdoorTrack.Line(ax: seg.a.x, az: seg.a.y, bx: seg.b.x, bz: seg.b.y, kind: "step", height: drop))
+            }
+        }
+        return Array(out.prefix(300))
+    }
+
+    private func write() {
+        guard !track.isEmpty else { return }
+        var copy = track
+        copy.lines = lines()
+        guard let data = try? JSONEncoder().encode(copy) else { return }
+        try? data.write(to: Self.trackURL, options: .atomic)
+    }
+}

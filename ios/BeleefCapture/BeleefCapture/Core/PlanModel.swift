@@ -361,6 +361,9 @@ public struct Floor: Codable, Hashable, Identifiable, Sendable {
     /// What the app worked out from the LiDAR mesh (a balcony, glass, a void) and is waiting for a
     /// keep-or-remove on. Nil until the mesh has been looked at. Optional so older homes still load.
     public var checks: [PlanCheck]? = nil
+    /// Which building this level belongs to when the home has more than one ("Granny Flat").
+    /// Nil is the main house.
+    public var building: String?
 
     public init(id: UUID = UUID(), name: String, level: Int = 0, vertices: [Vertex] = [], walls: [Wall] = [],
                 openings: [Opening] = [], rooms: [Room] = [], icons: [PlacedIcon] = [],
@@ -390,18 +393,35 @@ public struct Floor: Codable, Hashable, Identifiable, Sendable {
 
 public enum SiteSource: String, Codable, Sendable {
     /// `lot` is the boundary from the NSW land records: no photo, just the outline.
-    case none, satellite, photo, lot
+    /// `walk` is the yard as recorded on the walk outside during the scan: no outside image needed.
+    case none, satellite, photo, lot, walk
 }
 
 /// The site photo sits under the plan. Its scale and position map pixels to metres.
 /// One thing drawn on the site plan: a driveway, a pool, a garden bed, a tree.
 public enum SiteFeatureKind: String, Codable, CaseIterable, Identifiable, Sendable {
     case lawn, garden, tree, driveway, paving, pool, deck, shed, other
+    // Added with the yard capture. Old homes never hold these, and an unknown kind reads as `other`.
+    case pond, spa, pavers, concrete, gravel, path, fence, retainingWall, hedge, cabana, pergola, tank, clothesline, building
 
     public var id: String { rawValue }
 
     public var title: String {
         switch self {
+        case .pond: return "Pond"
+        case .spa: return "Spa"
+        case .pavers: return "Pavers"
+        case .concrete: return "Concrete"
+        case .gravel: return "Gravel"
+        case .path: return "Path"
+        case .fence: return "Fence"
+        case .retainingWall: return "Retaining wall"
+        case .hedge: return "Hedge"
+        case .cabana: return "Cabana"
+        case .pergola: return "Pergola"
+        case .tank: return "Water tank"
+        case .clothesline: return "Clothesline"
+        case .building: return "Building"
         case .lawn: return "Lawn"
         case .garden: return "Garden"
         case .tree: return "Tree"
@@ -421,6 +441,11 @@ public enum SiteFeatureKind: String, Codable, CaseIterable, Identifiable, Sendab
         case .pool: return "Pool"
         case .deck: return "Deck"
         case .shed: return "Shed"
+        case .pond: return "Pond"
+        case .spa: return "Spa"
+        case .cabana: return "Cabana"
+        case .pergola: return "Pergola"
+        case .tank: return "Tank"
         default: return nil
         }
     }
@@ -437,6 +462,18 @@ public struct SiteFeature: Codable, Hashable, Identifiable, Sendable {
     public var label: String?
     /// Added or changed by the user. Kept when the photo is read again.
     public var isManual: Bool
+    /// How the outline is made: "rect", "ellipse", "circle", "polygon" or "line". Nil is a plain outline.
+    public var shape: String?
+    /// For rect, ellipse and circle: centre x, centre y, width, height, in plan metres.
+    public var frame: [Double]?
+    /// Radians, clockwise, for a shape with a frame.
+    public var turn: Double?
+    /// Width of an edge band (a pool's coping, a bed's edging), in metres. Nil or 0 is none.
+    public var border: Double?
+    /// False hides the name on the drawing.
+    public var showLabel: Bool?
+    /// Found by reading the walk and not yet looked at by the user.
+    public var check: Bool?
 
     public init(id: UUID = UUID(), kind: SiteFeatureKind, polygon: [Point2] = [], center: Point2? = nil,
                 radius: Double? = nil, label: String? = nil, isManual: Bool = false) {
@@ -452,12 +489,18 @@ public struct SiteFeature: Codable, Hashable, Identifiable, Sendable {
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
-        kind = try c.decodeIfPresent(SiteFeatureKind.self, forKey: .kind) ?? .other
+        kind = (try? c.decodeIfPresent(SiteFeatureKind.self, forKey: .kind)) ?? .other
         polygon = try c.decodeIfPresent([Point2].self, forKey: .polygon) ?? []
         center = try c.decodeIfPresent(Point2.self, forKey: .center)
         radius = try c.decodeIfPresent(Double.self, forKey: .radius)
         label = try c.decodeIfPresent(String.self, forKey: .label)
         isManual = try c.decodeIfPresent(Bool.self, forKey: .isManual) ?? false
+        shape = try? c.decodeIfPresent(String.self, forKey: .shape)
+        frame = try? c.decodeIfPresent([Double].self, forKey: .frame)
+        turn = try? c.decodeIfPresent(Double.self, forKey: .turn)
+        border = try? c.decodeIfPresent(Double.self, forKey: .border)
+        showLabel = try? c.decodeIfPresent(Bool.self, forKey: .showLabel)
+        check = try? c.decodeIfPresent(Bool.self, forKey: .check)
     }
 
     public var isTree: Bool { kind == .tree && center != nil }
@@ -476,12 +519,15 @@ public struct SiteFeature: Codable, Hashable, Identifiable, Sendable {
     public mutating func translate(by d: Point2) {
         polygon = polygon.map { $0 + d }
         if let c = center { center = c + d }
+        if var f = frame, f.count == 4 { f[0] += d.x; f[1] += d.y; frame = f }
     }
 
     public mutating func scale(by s: Double) {
         polygon = polygon.map { $0 * s }
         if let c = center { center = c * s }
         if let r = radius { radius = r * s }
+        if let f = frame { frame = f.map { $0 * s } }
+        if let b = border { border = b * s }
     }
 }
 
@@ -507,6 +553,15 @@ public struct SitePlan: Codable, Hashable, Sendable {
     /// The lot from the land records, in metres east and south of the home's coordinate. The boundary
     /// is this outline placed with `center` and `rotation`, so it can be dragged and turned.
     public var lotLocal: [Point2]? = nil
+    /// The overhead picture made from the walk outside: file name in the home's folder, metres per
+    /// pixel, and the plan position of its top-left corner. It is already in the plan's axes.
+    public var walkImage: String? = nil
+    public var walkScale: Double? = nil
+    public var walkOrigin: Point2? = nil
+    /// Layers switched off on the site screen ("lot", "photo", "walk", "shapes").
+    public var hiddenLayers: [String]? = nil
+    /// Why the yard has not been read yet ("offline" or a failure line). Nil when read or not wanted.
+    public var yardPending: String? = nil
 
     public init(source: SiteSource = .none, imageFileName: String? = nil, metresPerPixel: Double = 0.05,
                 center: Point2 = .zero, rotation: Double = 0, boundary: [Point2] = [],
@@ -537,6 +592,11 @@ public struct SitePlan: Codable, Hashable, Sendable {
         showOnPlan = try c.decodeIfPresent(Bool.self, forKey: .showOnPlan) ?? true
         features = try c.decodeIfPresent([SiteFeature].self, forKey: .features) ?? []
         lotLocal = try c.decodeIfPresent([Point2].self, forKey: .lotLocal)
+        walkImage = try? c.decodeIfPresent(String.self, forKey: .walkImage)
+        walkScale = try? c.decodeIfPresent(Double.self, forKey: .walkScale)
+        walkOrigin = try? c.decodeIfPresent(Point2.self, forKey: .walkOrigin)
+        hiddenLayers = try? c.decodeIfPresent([String].self, forKey: .hiddenLayers)
+        yardPending = try? c.decodeIfPresent(String.self, forKey: .yardPending)
     }
 
     /// Puts the land-records lot where `center` and `rotation` say. Does nothing for a traced boundary.
@@ -550,7 +610,16 @@ public struct SitePlan: Codable, Hashable, Sendable {
         if boundary.count >= 3 { return boundary }
         guard let b = houseBounds else { return nil }
         let pad = Point2((b.max.x - b.min.x) * 0.6, (b.max.y - b.min.y) * 0.6)
-        let lo = b.min - pad, hi = b.max + pad
+        var lo = b.min - pad, hi = b.max + pad
+        // With no boundary, the block grows to hold whatever was found in the yard.
+        for f in features {
+            var pts = f.polygon
+            if let c = f.center, let r = f.radius { pts += [Point2(c.x - r, c.y - r), Point2(c.x + r, c.y + r)] }
+            for p in pts {
+                lo = Point2(min(lo.x, p.x - 1), min(lo.y, p.y - 1))
+                hi = Point2(max(hi.x, p.x + 1), max(hi.y, p.y + 1))
+            }
+        }
         return [lo, Point2(hi.x, lo.y), hi, Point2(lo.x, hi.y)]
     }
 
@@ -777,6 +846,7 @@ public struct Project: Codable, Hashable, Identifiable, Sendable {
         case orientation, northStyle, northSide, showDisclaimer, sample, filmingConsent
         case landSizeShown, landSize, areaTableShown, brandID, styleOverrides, templateOff
         case orientationFixed, sheetPlanOffset, sheetSiteOffset, sheetSiteScale, pendingSite, openPlanNote
+        case loosePieces, scanDiagnostic, outdoorAsked
     }
 
     /// Reads homes saved by earlier versions, which lack the newer settings.
@@ -817,6 +887,9 @@ public struct Project: Codable, Hashable, Identifiable, Sendable {
         sheetSiteScale = try? c.decodeIfPresent(Double.self, forKey: .sheetSiteScale)
         pendingSite = try? c.decodeIfPresent(String.self, forKey: .pendingSite)
         openPlanNote = try? c.decodeIfPresent(String.self, forKey: .openPlanNote)
+        loosePieces = try? c.decodeIfPresent([LoosePiece].self, forKey: .loosePieces)
+        scanDiagnostic = try? c.decodeIfPresent(ScanDiagnostic.self, forKey: .scanDiagnostic)
+        outdoorAsked = try? c.decodeIfPresent(Bool.self, forKey: .outdoorAsked)
     }
 
     /// The land's area: what the user typed, otherwise the area inside the lot boundary.

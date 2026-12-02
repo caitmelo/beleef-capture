@@ -71,6 +71,14 @@ final class ScanSession: ObservableObject {
     @Published var outdoorCount = 0
 
     // Set by the view controller.
+    /// True while the phone is outside: the yard is being recorded for the site plan.
+    @Published var outside = false
+    /// True once the phone has come back to where the scan began.
+    @Published var backAtStart = false
+    var onYardMark: (String) -> Void = { _ in }
+    /// Names what the phone is standing at outside ("Pool", "Shed").
+    func markYard(_ kind: String) { onYardMark(kind) }
+
     var onComplete: () -> Void = {}
     var onResume: () -> Void = {}
     var onCancel: () -> Void = {}
@@ -207,6 +215,8 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
     /// The floor-plan grid of floor, ceiling and glass, read from the mesh as the scan goes.
     private let meshGrid = MeshGridRecorder()
 
+    /// Records the yard while the phone is outside.
+    private let yard = OutdoorRecorder()
     private var rooms: [CapturedRoom] = []
     /// Which part each stretch belongs to. Part 0 is the scan's own axes; a later part started
     /// after the camera lost its place has axes of its own and is fitted back when the plan is built.
@@ -599,6 +609,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         }
         completing = true
         running = false
+        yard.save()
         stopDisplayLink()
         session.video.pause()
         // Keep the whole LiDAR shape for the 3D review before the drawn wireframe is cleared.
@@ -1008,6 +1019,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         if part == 0 {
             meshGrid.ingest(frame.anchors.compactMap { $0 as? ARMeshAnchor }, now: now, every: lowPower ? 3 : 1)
         }
+        yard.tick(frame, now: now, session: session, tracking: trackingNormal)
         if lowPower {
             // Warm phone: the map and the scan carry on, the drawn wireframe does not.
             tickPhone(frame, now: now)

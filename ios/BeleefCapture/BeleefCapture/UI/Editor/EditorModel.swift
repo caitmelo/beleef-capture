@@ -44,7 +44,7 @@ enum EditorTool: String, CaseIterable, Identifiable {
 
 /// Screens the type bar can open.
 enum EditorRequest: Equatable {
-    case export, site, siteSatellite, sitePhoto, model3D
+    case export, site, siteSatellite, sitePhoto, model3D, yard
 }
 
 /// What the type bar says when it needs help: a line of text and things to tap.
@@ -123,6 +123,14 @@ final class EditorModel: ObservableObject {
     /// A screen the type bar asked for; the editor opens it and clears this.
     @Published var request: EditorRequest?
 
+    /// True while the user is drawing around an area with a finger ("+" → Select area).
+    @Published var lassoing = false
+    /// The area just drawn, waiting to be told what it is.
+    @Published var area: ShapeRecognizer.Result?
+    /// How the canvas is showing the plan right now, so a finger position can be turned into a plan position.
+    var liveViewport = PlanViewport(scale: 40, offset: .zero)
+    private var yardWatch: NSObjectProtocol?
+
     let store: ProjectStore
     private var undoStack: [Project] = []
     private var redoStack: [Project] = []
@@ -141,7 +149,14 @@ final class EditorModel: ObservableObject {
         if self.project.floors.contains(where: { $0.needsClosing }), self.project.completePlans() {
             store.save(self.project)
         }
+        // The yard is read in the background after a scan; when it lands, this plan takes it in.
+        let id = project.id
+        yardWatch = NotificationCenter.default.addObserver(forName: .yardChanged, object: nil, queue: .main) { [weak self] note in
+            guard (note.object as? UUID) == id else { return }
+            Task { @MainActor in self?.adoptYard() }
+        }
     }
+
 
     /// Rooms whose size is an estimate, across every level.
     var approximateRooms: [(floor: Int, room: Room)] { project.approximateRooms }
@@ -599,6 +614,8 @@ final class EditorModel: ObservableObject {
     @discardableResult
     func run(_ text: String) -> Bool {
         help = nil
+        // An area was just selected: the words say what goes there.
+        if let done = runArea(text) { return done }
         closePanel()
         let command = CommandParser.parse(text)
         // A room that isn't there: ask which one, and re-run the same sentence with the answer.

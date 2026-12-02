@@ -474,7 +474,7 @@ enum SheetRenderer {
             options.minimumFontSize = 6
             PlanRenderer.draw(floor, in: ctx, viewport: vp, style: style, options: options)
             if boxes.count > 1 || floors.count == 1 {
-                let name = floor.name.uppercased()
+                let name = floor.sheetCaption.uppercased()
                 let a = NSAttributedString(string: name, attributes: [
                     .font: captionFont, .foregroundColor: ink, .kern: 1.2,
                 ])
@@ -496,7 +496,7 @@ enum SheetRenderer {
             let size = CGSize(width: img.size.width * s, height: img.size.height * s)
             img.draw(in: CGRect(x: cell.midX - size.width / 2, y: cell.midY - size.height / 2, width: size.width, height: size.height))
             if images.count > 1, floors.indices.contains(i) {
-                let a = NSAttributedString(string: floors[i].name.uppercased(), attributes: [
+                let a = NSAttributedString(string: floors[i].sheetCaption.uppercased(), attributes: [
                     .font: UIFont.systemFont(ofSize: 13, weight: .medium), .foregroundColor: ink, .kern: 1.2,
                 ])
                 a.draw(at: CGPoint(x: cell.midX - a.size().width / 2, y: cell.maxY + 8))
@@ -508,7 +508,7 @@ enum SheetRenderer {
 
     /// The site plan as a drawing in the sheet's own style, in its own block beside or under the floor plan.
     static func drawSite(_ p: Project, template: PlanTemplate, in rect: CGRect, ctx: CGContext) {
-        SiteRenderer.draw(site: p.site, house: SiteRenderer.house(p), template: template, in: rect, ctx: ctx)
+        SiteRenderer.draw(site: p.site, house: SiteRenderer.house(p), others: SiteRenderer.others(p), template: template, in: rect, ctx: ctx)
     }
 
     // MARK: Furniture of the sheet

@@ -13,6 +13,7 @@ struct FinishedPlanStep: View {
     @State private var working = true
     @State private var showSettings = false
     @State private var siteSetup = false
+    @State private var showYard = false
 
     private var pageSize: CGSize {
         let p = model.project
@@ -37,6 +38,9 @@ struct FinishedPlanStep: View {
                         Button("Done") { close() }.font(.system(size: 17, weight: .semibold))
                     }
                     AccuracyTag(accuracy: model.project.accuracy)
+                    // What the walk outside found for the site plan. Never in the way of sharing.
+                    YardRow(model: model) { showYard = true }
+                        .sheet(isPresented: $showYard) { YardScreen(model: model) }
                     ZStack {
                         Color.white
                         if let preview { Image(uiImage: preview).resizable().scaledToFit() }

@@ -53,21 +53,52 @@ enum SiteRenderer {
             case .deck: return deck
             case .shed: return shed
             case .other: return other
+            default: return SiteRenderer.extraFill(kind, mono: isMono)
             }
         }
+
+        /// The black and white palette is the one with a white block.
+        var isMono: Bool { lot == UIColor.white }
     }
 
     /// The level the house is drawn from: the one nearest the ground.
     static func house(_ project: Project) -> Floor? {
-        project.floors.filter { !$0.walls.isEmpty || !$0.rooms.isEmpty }.min { abs($0.level) < abs($1.level) }
+        let main = project.floors.filter { $0.building == nil && (!$0.walls.isEmpty || !$0.rooms.isEmpty) }
+        let pool = main.isEmpty ? project.floors.filter { !$0.walls.isEmpty || !$0.rooms.isEmpty } : main
+        return pool.min { abs($0.level) < abs($1.level) }
+    }
+
+    /// The other buildings on the block (a granny flat, a studio): the lowest level of each.
+    static func others(_ project: Project) -> [Floor] {
+        var out: [Floor] = []
+        for name in project.buildingNames {
+            guard let name else { continue }
+            let levels = project.floors.filter { $0.building == name && (!$0.walls.isEmpty || !$0.rooms.isEmpty) }
+            if let lowest = levels.min(by: { abs($0.level) < abs($1.level) }) { out.append(lowest) }
+        }
+        return out
+    }
+
+    /// The box around the house and every other building.
+    static func bounds(house: Floor?, others: [Floor]) -> (min: Point2, max: Point2)? {
+        var box = house?.bounds
+        for o in others {
+            guard let b = o.bounds else { continue }
+            if let a = box {
+                box = (Point2(Swift.min(a.min.x, b.min.x), Swift.min(a.min.y, b.min.y)), Point2(Swift.max(a.max.x, b.max.x), Swift.max(a.max.y, b.max.y)))
+            } else {
+                box = b
+            }
+        }
+        return box
     }
 
     /// Space kept under the drawing for its caption.
     static let captionHeight: CGFloat = 34
 
     /// How the block fits a rectangle. Nil when there is neither a boundary nor a house to frame.
-    static func viewport(site: SitePlan, house: Floor?, in rect: CGRect) -> PlanViewport? {
-        guard let lot = site.lot(houseBounds: house?.bounds) else { return nil }
+    static func viewport(site: SitePlan, house: Floor?, others: [Floor] = [], in rect: CGRect) -> PlanViewport? {
+        guard let lot = site.lot(houseBounds: bounds(house: house, others: others)) else { return nil }
         let lo = Point2(lot.map(\.x).min() ?? 0, lot.map(\.y).min() ?? 0)
         let hi = Point2(lot.map(\.x).max() ?? 0, lot.map(\.y).max() ?? 0)
         let area = CGRect(x: rect.minX, y: rect.minY, width: rect.width, height: max(10, rect.height - captionHeight))
@@ -91,6 +122,7 @@ enum SiteRenderer {
             case .shed: return 5
             case .pool: return 6
             case .tree: return 7
+            default: return SiteRenderer.extraRank(k)
             }
         }
         return features.enumerated().sorted { a, b in
@@ -100,10 +132,10 @@ enum SiteRenderer {
     }
 
     /// Draws the site into `rect`. `selected` outlines one feature, for the correction screen.
-    static func draw(site: SitePlan, house: Floor?, template: PlanTemplate, in rect: CGRect, ctx: CGContext,
+    static func draw(site: SitePlan, house: Floor?, others: [Floor] = [], template: PlanTemplate, in rect: CGRect, ctx: CGContext,
                      selected: UUID? = nil, showCaption: Bool = true) {
-        guard let lot = site.lot(houseBounds: house?.bounds),
-              let vp = viewport(site: site, house: house, in: rect) else { return }
+        guard let lot = site.lot(houseBounds: bounds(house: house, others: others)),
+              let vp = viewport(site: site, house: house, others: others, in: rect) else { return }
         let pal = Palette.make(template)
         UIGraphicsPushContext(ctx)
         defer { UIGraphicsPopContext() }
@@ -121,6 +153,11 @@ enum SiteRenderer {
         for f in drawOrder(site.features) {
             if f.isTree, let c = f.center, let r = f.radius {
                 drawTree(at: vp.screen(c), radius: CGFloat(r) * vp.scale, pal: pal, ctx: ctx)
+                continue
+            }
+            // Fences, edged pools, pavers, decks and the rest of the yard shapes draw themselves.
+            if drawsItself(f) {
+                drawShape(f, vp: vp, pal: pal, ctx: ctx)
                 continue
             }
             guard f.polygon.count >= 3 else { continue }
@@ -145,9 +182,12 @@ enum SiteRenderer {
 
         var placed: [CGRect] = []
         if let house { placed.append(contentsOf: drawHouse(house, vp: vp, pal: pal, ctx: ctx)) }
+        for other in others {
+            placed.append(contentsOf: drawHouse(other, vp: vp, pal: pal, ctx: ctx, name: (other.building ?? "Building").uppercased()))
+        }
 
         // Labels, where they fit without touching each other.
-        for f in drawOrder(site.features).reversed() where !f.isTree {
+        for f in drawOrder(site.features).reversed() where !f.isTree && !f.isLine && f.labelShown {
             guard let label = (f.label ?? f.kind.defaultLabel), f.polygon.count >= 3 else { continue }
             let xs = f.polygon.map { vp.screen($0).x }, ys = f.polygon.map { vp.screen($0).y }
             let box = CGRect(x: xs.min() ?? 0, y: ys.min() ?? 0, width: (xs.max() ?? 0) - (xs.min() ?? 0),
@@ -213,7 +253,7 @@ enum SiteRenderer {
 
     /// The scanned footprint: white, a heavy outline, 45° hatching in colour, and its name.
     /// Returns the rectangles its lettering took.
-    static func drawHouse(_ house: Floor, vp: PlanViewport, pal: Palette, ctx: CGContext) -> [CGRect] {
+    static func drawHouse(_ house: Floor, vp: PlanViewport, pal: Palette, ctx: CGContext, name: String = "RESIDENCE") -> [CGRect] {
         var rings = house.rooms.map { house.polygon(of: $0) }.filter { $0.count >= 3 }
         if rings.isEmpty, let b = house.bounds {
             rings = [[b.min, Point2(b.max.x, b.min.y), b.max, Point2(b.min.x, b.max.y)]]
@@ -251,7 +291,7 @@ enum SiteRenderer {
         // Name on a white patch, in the biggest room so it sits inside the house.
         let biggest = rings.max { Geometry.area($0) < Geometry.area($1) } ?? rings[0]
         let centre = vp.screen(Geometry.centroid(biggest))
-        let a = NSAttributedString(string: "RESIDENCE", attributes: [
+        let a = NSAttributedString(string: name, attributes: [
             .font: PlanStyle.roomNameFont(max(6, min(9, box.width / 9))), .foregroundColor: pal.ink, .kern: 0.6,
         ])
         let size = a.size()
@@ -290,7 +330,7 @@ enum SiteRenderer {
         return UIGraphicsImageRenderer(size: size, format: format).image { c in
             UIColor.white.setFill()
             c.fill(CGRect(origin: .zero, size: size))
-            draw(site: project.site, house: house(project), template: template,
+            draw(site: project.site, house: house(project), others: others(project), template: template,
                  in: CGRect(origin: .zero, size: size).insetBy(dx: 8, dy: 8), ctx: c.cgContext)
         }
     }

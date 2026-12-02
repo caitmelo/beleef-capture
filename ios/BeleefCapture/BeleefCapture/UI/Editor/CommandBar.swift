@@ -12,7 +12,7 @@ struct CommandBar: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            TextField("Tap anything to edit, or type a change", text: $text)
+            TextField(model.area != nil ? "What goes here?" : "Tap anything to edit, or type a change", text: $text)
                 .font(.system(size: 15))
                 .foregroundStyle(Theme.ink)
                 .focused(focused)

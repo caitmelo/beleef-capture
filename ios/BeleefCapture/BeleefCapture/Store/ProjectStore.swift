@@ -516,6 +516,8 @@ final class ProjectStore: ObservableObject {
         // A part of the scan that couldn't be placed waits to be lined up by hand.
         project.loosePieces = built.loosePieces.isEmpty ? nil : built.loosePieces
         project.markVoidsOverStairs()
+        // A granny flat or studio that stands apart from the house becomes its own building.
+        project.separateBuildings()
         project.createdAt = Date()
         try? scanJSON.write(to: Self.scanURL(project.id), options: .atomic)
         if let usdz { try? usdz.write(to: Self.modelURL(project.id), options: .atomic) }

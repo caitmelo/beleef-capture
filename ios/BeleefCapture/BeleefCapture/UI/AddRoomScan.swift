@@ -6,6 +6,9 @@ struct AddRoomScan: View {
     @ObservedObject var model: EditorModel
     /// A part of the first scan that couldn't be placed by itself: skip the camera and go straight to lining it up.
     var waiting: LoosePiece? = nil
+    /// Set to add what is scanned as a separate building (a granny flat, a studio) with this name,
+    /// placed where it is lined up, in place of joining it to the level being edited.
+    var asBuilding: String? = nil
     var close: () -> Void
     @StateObject private var session = ScanSession()
     @State private var piece: Floor?
@@ -190,6 +193,16 @@ struct AddRoomScan: View {
                 }
                 Button("Add to plan") {
                     let a = angle, o = offset
+                    if let asBuilding {
+                        // Its own level, in its own building, where it was placed beside the house.
+                        var level = Floor(name: asBuilding, level: 0)
+                        level.building = asBuilding
+                        _ = level.merge(piece, angle: a, offset: o)
+                        model.editProject { $0.floors.append(level) }
+                        model.show("\(asBuilding) added. It has its own plan and shows on the site plan.")
+                        close()
+                        return
+                    }
                     model.edit { _ = $0.merge(piece, angle: a, offset: o) }
                     if let waiting { model.placedLoosePiece(waiting.id) }
                     model.show(waiting == nil ? "Room added." : "Added to the plan.")

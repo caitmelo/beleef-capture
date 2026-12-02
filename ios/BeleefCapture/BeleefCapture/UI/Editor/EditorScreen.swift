@@ -25,6 +25,7 @@ private struct EditorContent: View {
     @State private var showScanVideo = false
     @State private var confirmRebuild = false
     @State private var addingRoom = false
+    @State private var addingBuilding = false
     @State private var liningUp: LoosePiece?
     @State private var confirmDeleteFloor = false
     @State private var renamingFloor = false
@@ -35,7 +36,7 @@ private struct EditorContent: View {
     @ObservedObject private var net = Connectivity.shared
 
     enum Sheet: String, Identifiable {
-        case details, site, siteSatellite, siteLot, sitePhoto, model3D, icons, branding, problem
+        case details, site, siteSatellite, siteLot, sitePhoto, model3D, icons, branding, problem, yard
         var id: String { rawValue }
     }
 
@@ -54,6 +55,7 @@ private struct EditorContent: View {
                                  onRoomTap: { model.watchingRoom = RoomVideoTarget(roomID: $0) })
                 } else {
                     PlanCanvas(model: model)
+                        .overlay { AreaSelectOverlay(model: model) }
                 }
             }
             .ignoresSafeArea(edges: .bottom)
@@ -79,6 +81,10 @@ private struct EditorContent: View {
                     }
                     .buttonStyle(.plain)
                     .disabled(net.state == .offline)
+                }
+                if model.tool == .select, model.panel == nil, !model.lassoing, model.area == nil {
+                    // What the walk outside found, or that it is still waiting to be read.
+                    YardRow(model: model) { sheet = .yard }
                 }
                 if let piece = model.waitingPiece, model.tool == .select, model.panel == nil {
                     // Part of the scan lost its place and couldn't be matched to the rest. It is never
@@ -202,6 +208,7 @@ private struct EditorContent: View {
             case .model3D: ModelScreen(model: model)
             case .branding: SettingsView().environmentObject(model.store)
             case .problem: ProblemReportSheet(project: model.project)
+            case .yard: YardScreen(model: model)
             case .icons:
                 IconPicker { symbol in
                     if let p = model.addPoint, let anchor = model.popoverAnchor {
@@ -223,6 +230,9 @@ private struct EditorContent: View {
         .fullScreenCover(isPresented: $addingRoom) {
             AddRoomScan(model: model) { addingRoom = false }
         }
+        .fullScreenCover(isPresented: $addingBuilding) {
+            AddRoomScan(model: model, asBuilding: BuildingNames.automatic(model.project.buildingNames.count - 1)) { addingBuilding = false }
+        }
         .fullScreenCover(item: $liningUp) { piece in
             AddRoomScan(model: model, waiting: piece) { liningUp = nil }
         }
@@ -241,7 +251,13 @@ private struct EditorContent: View {
             TextField("Name", text: $floorName)
             Button("Save") {
                 let name = floorName
-                model.edit { $0.name = name }
+                let old = model.floor.name
+                // Renaming a separate building's level renames the building too.
+                if let building = model.floor.building, building == old {
+                    model.editProject { $0.renameBuilding(building, to: name) }
+                } else {
+                    model.edit { $0.name = name }
+                }
             }
             Button("Cancel", role: .cancel) {}
         }
@@ -254,6 +270,7 @@ private struct EditorContent: View {
             case .siteSatellite: sheet = .siteSatellite
             case .sitePhoto: sheet = .sitePhoto
             case .model3D: sheet = .model3D
+            case .yard: sheet = .yard
             }
         }
         .onDisappear { model.saveNow() }
@@ -312,10 +329,19 @@ private struct EditorContent: View {
             Menu {
                 ForEach(Array(model.project.floors.enumerated()), id: \.element.id) { i, f in
                     Button { model.floorIndex = i } label: {
-                        if i == model.floorIndex { Label(f.name, systemImage: "checkmark") } else { Text(f.name) }
+                        // With more than one building, each level says which building it is in.
+                        let title = model.project.levelTitle(f)
+                        if i == model.floorIndex { Label(title, systemImage: "checkmark") } else { Text(title) }
                     }
                 }
                 Divider()
+                if let building = model.floor.building {
+                    Menu("This building is a…") {
+                        ForEach(BuildingNames.choices.filter { $0 != "Other" }, id: \.self) { name in
+                            Button(name) { model.editProject { $0.renameBuilding(building, to: name) } }
+                        }
+                    }
+                }
                 Button("Rename this level", systemImage: "pencil") { floorName = model.floor.name; renamingFloor = true }
                 Button("Add a level", systemImage: "plus") { model.addFloor() }
                 if model.project.floors.count > 1 {
@@ -336,6 +362,11 @@ private struct EditorContent: View {
                     Button("Scan another room", systemImage: "viewfinder") {
                         model.saveNow()
                         addingRoom = true
+                    }
+                    // A granny flat or studio scanned later: placed beside the house, with its own plan.
+                    Button("Add building", systemImage: "house.lodge") {
+                        model.saveNow()
+                        addingBuilding = true
                     }
                 }
                 if model.store.hasScan(model.project.id) {

@@ -306,6 +306,8 @@ struct HomeView: View {
                 if let result, let p = store.createProject(scanJSON: result.json, usdz: result.usdz, addressLine1: "", addressLine2: "") {
                     // The video filmed up to the moment the app closed comes with it.
                     ProjectStore.adoptScanVideo(for: p.id)
+                    ProjectStore.adoptOutdoor(for: p.id)
+                    YardBuilder.shared.run(p.id, store: store)
                     path.append(p.id)
                 }
             }
