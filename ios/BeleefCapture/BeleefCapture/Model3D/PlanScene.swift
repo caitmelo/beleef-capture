@@ -2,11 +2,10 @@ import Metal
 import SceneKit
 import UIKit
 
-/// Builds a clean 3D model from the edited plan: walls with real openings, coloured floors,
-/// timber doors, glass windows and simple fixtures. Plan (x, y) becomes scene (x, z); y is up.
+/// Builds a furnished 3D model from the edited plan: walls with real openings and dark tops,
+/// timber, tile and paver floors, timber doors, glass windows, and furniture shown with
+/// top-down photos. Plan (x, y) becomes scene (x, z); y is up.
 enum PlanScene {
-    static let storeyHeight: Double = 3.0
-
     struct Built {
         var scene: SCNScene
         var center: SCNVector3
@@ -15,15 +14,24 @@ enum PlanScene {
         var solids: [(Point2, Point2)]
     }
 
-    static func build(_ floor: Floor, template: PlanTemplate, elevation: Double = 0,
-                      showFixtures: Bool = true, showFurniture: Bool = true) -> Built {
+    struct Options {
+        var template: PlanTemplate = .iso3D
+        var showFixtures = true
+        var showFurniture = true
+
+        static func forProject(_ p: Project, template: PlanTemplate? = nil) -> Options {
+            Options(template: template ?? p.template, showFixtures: p.showFixtures, showFurniture: p.showFurniture)
+        }
+    }
+
+    static func build(_ floor: Floor, options: Options = Options(), elevation: Double = 0) -> Built {
         let scene = SCNScene()
         scene.background.contents = UIColor.white
         let root = scene.rootNode
         var solids: [(Point2, Point2)] = []
 
         let wallMat = material(UIColor(white: 0.97, alpha: 1))
-        let capMat = material(UIColor(white: 0.08, alpha: 1))
+        let capMat = material(UIColor(white: 0.06, alpha: 1))
         let timber = material(UIColor(red: 0.66, green: 0.49, blue: 0.32, alpha: 1))
         let glass = material(UIColor(red: 0.72, green: 0.88, blue: 0.95, alpha: 0.45))
         glass.transparencyMode = .dualLayer
@@ -37,8 +45,9 @@ enum PlanScene {
             for p in poly.dropFirst() { path.addLine(to: CGPoint(x: p.x, y: p.y)) }
             path.close()
             let shape = SCNShape(path: path, extrusionDepth: 0.02)
-            let color = PlanStyle.colourFill(room.kind) ?? UIColor(white: 0.93, alpha: 1)
-            shape.materials = [material(template == .mono ? UIColor(white: room.kind.isExternal ? 0.86 : 0.97, alpha: 1) : color)]
+            let xs = poly.map(\.x), ys = poly.map(\.y)
+            let size = CGSize(width: (xs.max()! - xs.min()!), height: (ys.max()! - ys.min()!))
+            shape.materials = [floorMaterial(room.kind, template: options.template, size: size)]
             let node = SCNNode(geometry: shape)
             // Path (x, y) → scene (x, 0, y).
             node.eulerAngles.x = .pi / 2
@@ -54,10 +63,11 @@ enum PlanScene {
             let d = (b - a) / len
             let height = wall.height
             let yaw = -Float(atan2(d.y, d.x))
+            let isDoorway = floor.openings.contains { $0.wallID == wall.id && $0.kind == .opening && $0.width >= len - 0.01 }
 
             func piece(from s: Double, to e: Double, bottom: Double, top: Double, mat material: SCNMaterial? = nil) {
-                let mat = material ?? wallMat
                 guard e - s > 0.005, top - bottom > 0.005 else { return }
+                let mat = material ?? wallMat
                 let box = SCNBox(width: CGFloat(e - s), height: CGFloat(top - bottom), length: CGFloat(wall.thickness), chamferRadius: 0)
                 box.materials = [mat, mat, mat, mat, capMat, mat]   // dark top, like a plan cut
                 let node = SCNNode(geometry: box)
@@ -66,6 +76,9 @@ enum PlanScene {
                 node.eulerAngles.y = yaw
                 root.addChildNode(node)
             }
+
+            // An open doorway bridged by the scan import: no wall at all, not even a lintel.
+            if isDoorway { continue }
 
             let openings = floor.openings.filter { $0.wallID == wall.id }.sorted { $0.offset < $1.offset }
             var cursor = 0.0
@@ -77,14 +90,17 @@ enum PlanScene {
                 }
                 let head = min(height, o.sill + o.height)
                 piece(from: s, to: e, bottom: head, top: height)
-                if o.kind == .window {
+                switch o.kind {
+                case .window:
                     piece(from: s, to: e, bottom: 0, top: o.sill)
                     piece(from: s, to: e, bottom: o.sill, top: head, mat: glass)
                     solids.append((a + d * s, a + d * e))
-                } else if o.kind == .door || o.kind == .doubleDoor {
+                case .door, .doubleDoor:
                     addDoorLeaves(o, wall: wall, a: a, d: d, elevation: elevation, material: timber, to: root)
-                } else if o.kind == .slidingDoor {
+                case .slidingDoor:
                     piece(from: s, to: (s + e) / 2, bottom: 0, top: head, mat: glass)
+                case .opening:
+                    break
                 }
                 cursor = max(cursor, e)
             }
@@ -94,33 +110,25 @@ enum PlanScene {
             }
         }
 
-        // Fixtures as simple solids.
-        let fixtureMat = material(UIColor(white: 0.99, alpha: 1))
+        // Fixtures and furniture.
         for icon in floor.icons {
-            guard FixtureSymbols.isFurniture(icon.symbol) ? showFurniture : showFixtures else { continue }
-            let h = fixtureHeight(icon.symbol)
-            guard h > 0 else { continue }
-            let box = SCNBox(width: CGFloat(icon.width), height: CGFloat(h), length: CGFloat(icon.depth), chamferRadius: 0.03)
-            box.materials = [icon.symbol == "bed.double.fill" ? material(UIColor(white: 0.93, alpha: 1)) : fixtureMat]
-            let node = SCNNode(geometry: box)
-            node.position = SCNVector3(Float(icon.position.x), Float(elevation + h / 2), Float(icon.position.y))
-            node.eulerAngles.y = -Float(icon.rotation)
-            root.addChildNode(node)
+            guard FixtureSymbols.isFurniture(icon.symbol) ? options.showFurniture : options.showFixtures else { continue }
+            if let node = furnitureNode(icon, elevation: elevation) { root.addChildNode(node) }
         }
 
         // Light.
         let ambient = SCNNode()
         ambient.light = SCNLight()
         ambient.light?.type = .ambient
-        ambient.light?.intensity = 650
+        ambient.light?.intensity = 700
         root.addChildNode(ambient)
         let sun = SCNNode()
         sun.light = SCNLight()
         sun.light?.type = .directional
-        sun.light?.intensity = 650
+        sun.light?.intensity = 600
         sun.light?.castsShadow = true
         sun.light?.shadowMode = .deferred
-        sun.light?.shadowColor = UIColor.black.withAlphaComponent(0.25)
+        sun.light?.shadowColor = UIColor.black.withAlphaComponent(0.22)
         sun.eulerAngles = SCNVector3(-Float.pi / 3, Float.pi / 5, 0)
         root.addChildNode(sun)
 
@@ -128,6 +136,186 @@ enum PlanScene {
         let center = SCNVector3(Float((b.min.x + b.max.x) / 2), Float(elevation + 1.2), Float((b.min.y + b.max.y) / 2))
         let radius = Float(max(b.max.x - b.min.x, b.max.y - b.min.y) / 2)
         return Built(scene: scene, center: center, radius: max(radius, 2), solids: solids)
+    }
+
+    // MARK: Furniture
+
+    /// Top-down photo for a symbol, from the bundled cutouts.
+    static func cutoutName(_ symbol: String) -> String? {
+        switch symbol {
+        case "bed.double.fill": return "cutout-bed"
+        case "sofa.fill": return "cutout-sofa"
+        case "table.furniture.fill": return "cutout-dining-table"
+        case "chair.fill": return "cutout-dining-chair"
+        case "toilet.fill": return "cutout-toilet"
+        case "bathtub.fill": return "cutout-bath"
+        case "sink.fill": return "cutout-vanity"
+        case "stove.fill": return "cutout-cooktop"
+        case "tree.fill": return "cutout-plant"
+        default: return nil
+        }
+    }
+
+    private static var cutoutCache: [String: UIImage] = [:]
+
+    private static func cutout(_ name: String) -> UIImage? {
+        if let hit = cutoutCache[name] { return hit }
+        let image = UIImage(named: name)
+        cutoutCache[name] = image
+        return image
+    }
+
+    static func furnitureNode(_ icon: PlacedIcon, elevation: Double) -> SCNNode? {
+        let h = fixtureHeight(icon.symbol)
+        guard h > 0 else { return nil }
+        let node = SCNNode()
+        node.position = SCNVector3(Float(icon.position.x), Float(elevation), Float(icon.position.y))
+        node.eulerAngles.y = -Float(icon.rotation)
+
+        // A soft block for the body.
+        let body = SCNBox(width: CGFloat(icon.width * 0.96), height: CGFloat(h), length: CGFloat(icon.depth * 0.96), chamferRadius: 0.03)
+        body.materials = [material(UIColor(white: 0.96, alpha: 1))]
+        let bodyNode = SCNNode(geometry: body)
+        bodyNode.position = SCNVector3(0, Float(h / 2), 0)
+        node.addChildNode(bodyNode)
+
+        // The photo on top, back edge to the wall.
+        if let name = cutoutName(icon.symbol), let image = cutout(name) {
+            let plane = SCNPlane(width: CGFloat(icon.width), height: CGFloat(icon.depth))
+            let m = SCNMaterial()
+            m.diffuse.contents = image
+            m.lightingModel = .constant
+            m.transparencyMode = .aOne
+            m.isDoubleSided = true
+            plane.materials = [m]
+            let top = SCNNode(geometry: plane)
+            top.eulerAngles.x = -.pi / 2
+            top.position = SCNVector3(0, Float(h) + 0.005, 0)
+            node.addChildNode(top)
+        }
+        return node
+    }
+
+    static func fixtureHeight(_ symbol: String) -> Double {
+        switch symbol {
+        case "toilet.fill": return 0.42
+        case "bathtub.fill": return 0.55
+        case "shower.fill": return 0.05
+        case "sink.fill", "stove.fill", "oven.fill", "dishwasher.fill", "washer.fill", "dryer.fill", "cabinet.fill": return 0.88
+        case "refrigerator.fill": return 1.8
+        case "bed.double.fill": return 0.5
+        case "sofa.fill": return 0.8
+        case "table.furniture.fill": return 0.75
+        case "chair.fill": return 0.85
+        case "tv.fill": return 0.6
+        case "fireplace.fill": return 1.1
+        case "stairs": return 0.2
+        case "car.fill": return 1.4
+        case "tree.fill": return 1.2
+        default: return 0
+        }
+    }
+
+    // MARK: Materials
+
+    static func material(_ color: UIColor) -> SCNMaterial {
+        let m = SCNMaterial()
+        m.diffuse.contents = color
+        m.lightingModel = .physicallyBased
+        m.roughness.contents = 0.85
+        m.isDoubleSided = true
+        return m
+    }
+
+    enum Surface { case timber, tile, paver, plain }
+
+    static func surface(for kind: RoomKind) -> Surface {
+        switch kind {
+        case .bathroom, .ensuite, .wc, .laundry, .kitchen: return .tile
+        case .alfresco, .patio, .deck, .balcony, .garage: return .paver
+        default: return .timber
+        }
+    }
+
+    /// Floors repeat a small texture once per metre (tiles) or every two metres (timber).
+    static func floorMaterial(_ kind: RoomKind, template: PlanTemplate, size: CGSize) -> SCNMaterial {
+        let m = SCNMaterial()
+        m.lightingModel = .physicallyBased
+        m.roughness.contents = 0.8
+        m.isDoubleSided = true
+        guard template == .iso3D else {
+            m.diffuse.contents = template == .mono
+                ? UIColor(white: kind.isExternal ? 0.86 : 0.97, alpha: 1)
+                : (PlanStyle.colourFill(kind) ?? UIColor(white: 0.97, alpha: 1))
+            return m
+        }
+        let surface = surface(for: kind)
+        let repeatEvery: CGFloat = surface == .timber ? 2 : 1
+        m.diffuse.contents = texture(surface)
+        m.diffuse.wrapS = .repeat
+        m.diffuse.wrapT = .repeat
+        m.diffuse.contentsTransform = SCNMatrix4MakeScale(Float(max(size.width, 0.5) / repeatEvery),
+                                                          Float(max(size.height, 0.5) / repeatEvery), 1)
+        return m
+    }
+
+    private static var textureCache: [String: UIImage] = [:]
+
+    static func texture(_ s: Surface) -> UIImage {
+        let key = "\(s)"
+        if let hit = textureCache[key] { return hit }
+        let size = CGSize(width: 256, height: 256)
+        let image = UIGraphicsImageRenderer(size: size).image { ctx in
+            let cg = ctx.cgContext
+            switch s {
+            case .timber:
+                // Warm planks, staggered joints.
+                let base = UIColor(red: 0.93, green: 0.84, blue: 0.62, alpha: 1)
+                base.setFill()
+                cg.fill(CGRect(origin: .zero, size: size))
+                let rows = 8
+                let h = size.height / CGFloat(rows)
+                for r in 0..<rows {
+                    let shade = CGFloat((r * 37) % 7) / 7 * 0.06
+                    UIColor(red: 0.93 - shade, green: 0.84 - shade, blue: 0.62 - shade, alpha: 1).setFill()
+                    cg.fill(CGRect(x: 0, y: CGFloat(r) * h, width: size.width, height: h))
+                    UIColor(white: 0.55, alpha: 0.25).setStroke()
+                    cg.setLineWidth(1)
+                    cg.stroke(CGRect(x: 0, y: CGFloat(r) * h, width: size.width, height: h))
+                    let joint = CGFloat((r * 97) % 256)
+                    cg.move(to: CGPoint(x: joint, y: CGFloat(r) * h))
+                    cg.addLine(to: CGPoint(x: joint, y: CGFloat(r + 1) * h))
+                    cg.strokePath()
+                }
+            case .tile:
+                UIColor(red: 0.80, green: 0.90, blue: 0.91, alpha: 1).setFill()
+                cg.fill(CGRect(origin: .zero, size: size))
+                UIColor(white: 1, alpha: 0.9).setStroke()
+                cg.setLineWidth(3)
+                for i in 0...4 {
+                    let v = CGFloat(i) * size.width / 4
+                    cg.move(to: CGPoint(x: v, y: 0)); cg.addLine(to: CGPoint(x: v, y: size.height))
+                    cg.move(to: CGPoint(x: 0, y: v)); cg.addLine(to: CGPoint(x: size.width, y: v))
+                }
+                cg.strokePath()
+            case .paver:
+                UIColor(white: 0.62, alpha: 1).setFill()
+                cg.fill(CGRect(origin: .zero, size: size))
+                UIColor(white: 0.5, alpha: 1).setStroke()
+                cg.setLineWidth(2)
+                for i in 0...2 {
+                    let v = CGFloat(i) * size.width / 2
+                    cg.move(to: CGPoint(x: v, y: 0)); cg.addLine(to: CGPoint(x: v, y: size.height))
+                    cg.move(to: CGPoint(x: 0, y: v)); cg.addLine(to: CGPoint(x: size.width, y: v))
+                }
+                cg.strokePath()
+            case .plain:
+                UIColor(white: 0.95, alpha: 1).setFill()
+                cg.fill(CGRect(origin: .zero, size: size))
+            }
+        }
+        textureCache[key] = image
+        return image
     }
 
     private static func addDoorLeaves(_ o: Opening, wall: Wall, a: Point2, d: Point2, elevation: Double,
@@ -150,32 +338,7 @@ enum PlanScene {
         }
     }
 
-    static func fixtureHeight(_ symbol: String) -> Double {
-        switch symbol {
-        case "toilet.fill": return 0.42
-        case "bathtub.fill": return 0.55
-        case "sink.fill", "stove.fill", "oven.fill", "dishwasher.fill", "washer.fill", "dryer.fill", "cabinet.fill": return 0.88
-        case "refrigerator.fill": return 1.8
-        case "bed.double.fill": return 0.5
-        case "sofa.fill": return 0.8
-        case "table.furniture.fill": return 0.75
-        case "chair.fill": return 0.85
-        case "tv.fill": return 0.6
-        case "fireplace.fill": return 1.1
-        case "stairs": return 0.2
-        case "car.fill": return 1.4
-        default: return 0
-        }
-    }
-
-    static func material(_ color: UIColor) -> SCNMaterial {
-        let m = SCNMaterial()
-        m.diffuse.contents = color
-        m.lightingModel = .physicallyBased
-        m.roughness.contents = 0.85
-        m.isDoubleSided = true
-        return m
-    }
+    // MARK: Cameras
 
     /// Fixed isometric camera, as on a 3D listing plan.
     static func isoCamera(for built: Built) -> SCNNode {
@@ -193,8 +356,8 @@ enum PlanScene {
     }
 
     /// Renders the iso view to an image for the 3D template.
-    static func snapshot(_ floor: Floor, template: PlanTemplate, size: CGSize) -> UIImage? {
-        let built = build(floor, template: template)
+    static func snapshot(_ floor: Floor, options: Options, size: CGSize) -> UIImage? {
+        let built = build(floor, options: options)
         let renderer = SCNRenderer(device: MTLCreateSystemDefaultDevice(), options: nil)
         renderer.scene = built.scene
         let cam = isoCamera(for: built)

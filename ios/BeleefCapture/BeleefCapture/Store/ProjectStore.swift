@@ -23,9 +23,41 @@ final class ProjectStore: ObservableObject {
         didSet { UserDefaults.standard.set(defaultTemplateRaw, forKey: "defaultTemplate") }
     }
 
+    /// The agency logo, uploaded once in Settings and used on every plan.
+    @Published private(set) var logo: UIImage? = UIImage(contentsOfFile: ProjectStore.logoURL.path)
+    /// Where the logo goes on new plans.
+    @Published var logoPlacement: LogoPlacement = ProjectStore.loadLogoPlacement() {
+        didSet {
+            if let data = try? JSONEncoder().encode(logoPlacement) { UserDefaults.standard.set(data, forKey: "logoPlacement") }
+        }
+    }
+
     init() {
         migrateOldScans()
         reload()
+    }
+
+    nonisolated static var logoURL: URL {
+        let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Branding", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir.appendingPathComponent("logo.png")
+    }
+
+    nonisolated private static func loadLogoPlacement() -> LogoPlacement {
+        guard let data = UserDefaults.standard.data(forKey: "logoPlacement"),
+              let p = try? JSONDecoder().decode(LogoPlacement.self, from: data) else { return .corner(.topRight) }
+        return p
+    }
+
+    func setLogo(_ image: UIImage?) {
+        if let image, let data = image.resized(maxSide: 1200).pngData() {
+            try? data.write(to: Self.logoURL, options: .atomic)
+            logo = UIImage(data: data)
+        } else {
+            try? FileManager.default.removeItem(at: Self.logoURL)
+            logo = nil
+        }
     }
 
     // MARK: Files

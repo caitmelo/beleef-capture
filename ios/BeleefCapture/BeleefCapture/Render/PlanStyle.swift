@@ -10,6 +10,8 @@ struct PlanStyle {
     var sizeText: UIColor
     var accent: UIColor
     var uppercaseLabels: Bool
+    /// Room names are this much bigger than the base size (black and white plans use larger type).
+    var labelScale: CGFloat = 1
     var labelFont: (CGFloat) -> UIFont
     var sizeFont: (CGFloat) -> UIFont
     var fill: (RoomKind) -> UIColor?
@@ -27,12 +29,13 @@ struct PlanStyle {
                 sizeText: .black,
                 accent: accent,
                 uppercaseLabels: false,
+                labelScale: 1.3,
                 labelFont: { UIFont.systemFont(ofSize: $0, weight: .regular) },
                 sizeFont: { UIFont.systemFont(ofSize: $0, weight: .regular) },
-                fill: { kind in kind.isExternal ? UIColor(white: 0.88, alpha: 1) : nil }
+                fill: { kind in (kind.isExternal && kind != .garage) ? UIColor(white: 0.88, alpha: 1) : nil }
             )
         case .colour, .iso3D:
-            // Warm fills by room type, small uppercase labels.
+            // White rooms, tinted outdoor areas, small uppercase labels.
             return PlanStyle(
                 paper: .white,
                 wall: UIColor(white: 0.07, alpha: 1),
@@ -44,11 +47,22 @@ struct PlanStyle {
                 uppercaseLabels: true,
                 labelFont: { UIFont.systemFont(ofSize: $0, weight: .medium) },
                 sizeFont: { UIFont.systemFont(ofSize: $0, weight: .regular) },
-                fill: { kind in PlanStyle.colourFill(kind) }
+                fill: { kind in PlanStyle.outdoorTint(kind) }
             )
         }
     }
 
+    /// The 2D colour plan: interiors stay white, outdoor areas are tinted.
+    static func outdoorTint(_ kind: RoomKind) -> UIColor? {
+        switch kind {
+        case .deck: return UIColor(red: 0.91, green: 0.83, blue: 0.76, alpha: 1)       // warm timber
+        case .alfresco, .patio: return UIColor(white: 0.85, alpha: 1)
+        case .balcony: return UIColor(red: 0.90, green: 0.92, blue: 0.86, alpha: 1)    // soft green-grey
+        default: return nil
+        }
+    }
+
+    /// Floor colours for the 3D model in colour.
     static func colourFill(_ kind: RoomKind) -> UIColor? {
         switch kind {
         case .bedroom, .study, .wir: return UIColor(red: 0.96, green: 0.91, blue: 0.78, alpha: 1)    // warm sand

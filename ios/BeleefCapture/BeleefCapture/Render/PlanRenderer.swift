@@ -142,11 +142,10 @@ enum PlanRenderer {
             guard poly.count >= 3 else { continue }
             let c = vp.screen(Geometry.centroid(poly) + room.labelOffset)
             let name = style.uppercaseLabels ? room.name.uppercased() : room.name
-            let nameSize = fontSize(0.24, vp: vp, options: options)
+            let nameSize = fontSize(0.24 * style.labelScale, vp: vp, options: options)
             var lines: [(String, UIFont, UIColor)] = [(name, style.labelFont(nameSize), style.label)]
             if options.showRoomSizes, room.showSize, let s = floor.size(of: room) {
-                let text = String(format: "%.1f x %.1f m", s.length, s.width)
-                lines.append((text, style.sizeFont(fontSize(0.2, vp: vp, options: options)), style.sizeText))
+                lines.append((PlanText.size(s.length, s.width), style.sizeFont(fontSize(0.2 * style.labelScale, vp: vp, options: options)), style.sizeText))
             }
             drawLines(lines, centeredAt: c)
         }

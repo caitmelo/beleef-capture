@@ -90,8 +90,8 @@ private struct RoomMenu: View {
                         if !custom.isEmpty, !matches.contains(where: { $0.name.lowercased() == custom.lowercased() }) {
                             row("Use “\(custom)”", checked: false) { use(custom) }
                         }
-                        ForEach(matches, id: \.name) { item in
-                            row(item.name, checked: room.name == item.name) { use(item.name) }
+                        ForEach(matches.map { $0.name }, id: \.self) { name in
+                            row(name, checked: room.name == name) { use(name) }
                         }
                     }
                 }

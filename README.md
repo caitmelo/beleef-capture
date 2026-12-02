@@ -88,13 +88,14 @@ Open `ios/BeleefCapture.xcodeproj` in Xcode 15 or 16. Scheme `BeleefCapture`, bu
 
 Everything happens on the phone. Nothing waits on the network.
 
-1. **Scan.** One continuous RoomPlan walk for the whole home, stairs and upper levels included. A fine white LiDAR wireframe shows what has been seen. Finish shows the plan; Keep scanning adds to the same walk.
-2. **Plan.** The scan becomes walls that share corners, with doors and windows on them and rooms traced from the enclosed areas. Rooms are named from RoomPlan's room types and what is inside (Bed 1, Bath, Kitchen…). Each storey is its own level.
-3. **Edit.** Everything is editable: type an exact wall length (the far side moves with it so corners stay square), drag corners, add or split walls, add and move doors and windows, make rooms from closed walls, rename and retype rooms, place fixtures, add text and measurements. Undo and redo cover every change.
-4. **Calibrate.** Enter one laser-measured wall and the whole home is scaled to match.
-5. **Site plan.** Apple Maps satellite imagery for the address, placed to scale and turned to the plan's north, or a drone photo scaled with two taps. Trace the lot boundary for the lot area.
-6. **3D.** A model built from the edited plan, with an orbit view and a first-person walk-through (thumbstick to walk, drag to look, walls stop you).
-7. **Export.** A3 landscape sheet in 2D colour, 2D black and white, or 3D, with areas, north arrow, scale bar and disclaimer, as PDF or PNG.
+1. **Scan.** One continuous RoomPlan walk for the whole home, stairs and upper levels included. A fine white LiDAR wireframe shows what has been seen.
+2. **Check the scan.** Finish opens a 3D review: the raw LiDAR shape, RoomPlan's model, or the plan. It warns if walls didn't join or no rooms were found. Keep scanning adds to the same walk.
+3. **Address, site plan, and what's shown.** Then the address, a site plan (Apple Maps satellite to scale, a drone photo scaled with two taps, or none), and two toggles: fixtures (toilet, bath, basin, cooktop…) and furniture (beds, sofas, tables and desks…).
+4. **Plan.** Walls share corners; walls that stop short are joined, and gaps in a straight wall become open doorways, so rooms close. Rooms are traced from the enclosed areas and named from RoomPlan's room types and what is inside.
+5. **Edit.** Tap anything to change it in a small menu where you tapped: pick a room name from the list or type your own, type an exact wall length (everything past the moving end follows, so corners stay square), flip a door, rotate a fixture. Press and hold an empty spot to add a room name, text, door, window or fixture. Drag to move. Undo and redo cover every change.
+6. **Calibrate.** Enter one laser-measured wall and the whole home is scaled to match.
+7. **3D.** A furnished model built from the edited plan (timber, tile and paver floors, furniture photos from `processor/assets/cutouts`), with an orbit view, a first-person walk, and a walk-through video rendered on the phone as a 1080p MP4.
+8. **Export.** A3 sheet in 2D colour, 2D black and white, or 3D, with internal, external, garage and total areas, north arrow, scale bar, disclaimer and your logo (uploaded once in Settings, draggable per plan), as PDF or PNG.
 
 North comes from the compass on the first steady frame of the scan, corrected for which way the camera faced.
 
@@ -110,7 +111,7 @@ Code layout under `ios/BeleefCapture/BeleefCapture`:
 
 Scans saved by the previous version of the app are imported as editable homes on first launch.
 
-Tests for `Core/` (including every Cremorne room within 2%) run on a Mac:
+Tests for `Core/` (every Cremorne room within 2%, and all ten rooms still found with every wall pulled back 30 cm) run on a Mac:
 
 ```bash
 cd ios && swift test

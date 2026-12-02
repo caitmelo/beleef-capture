@@ -12,6 +12,17 @@ enum SheetRenderer {
         var siteImage: UIImage?
         /// 3D renders, one per floor, for the 3D template.
         var isoImages: [UIImage] = []
+        /// The agency logo, and where it sits on the page.
+        var logo: UIImage?
+        var logoPlacement = LogoPlacement.corner(.topRight)
+    }
+
+    /// The logo's rectangle on the page.
+    static func logoRect(_ image: UIImage, _ placement: LogoPlacement) -> CGRect {
+        let w = CGFloat(placement.width) * pageSize.width
+        let h = w * image.size.height / max(image.size.width, 1)
+        return CGRect(x: CGFloat(placement.x) * pageSize.width - w / 2, y: CGFloat(placement.y) * pageSize.height - h / 2,
+                      width: w, height: h)
     }
 
     static func pdf(_ input: Input) -> Data {
@@ -45,18 +56,25 @@ enum SheetRenderer {
         ctx.setFillColor(UIColor.white.cgColor)
         ctx.fill(CGRect(origin: .zero, size: pageSize))
 
-        // Header.
-        let line1 = p.addressLine1.isEmpty ? "Floor plan" : p.addressLine1 + (p.addressLine2.isEmpty ? "" : ",")
-        text(line1, at: CGPoint(x: m, y: 40), font: .systemFont(ofSize: 30, weight: .regular), color: ink)
-        if !p.addressLine2.isEmpty {
-            text(p.addressLine2, at: CGPoint(x: m, y: 76), font: .systemFont(ofSize: 30, weight: .bold), color: mono ? ink : accent)
+        // Header. The black and white plan puts the address along the bottom instead.
+        if !mono {
+            let line1 = p.addressLine1.isEmpty ? "Floor plan" : p.addressLine1 + (p.addressLine2.isEmpty ? "" : ",")
+            text(line1, at: CGPoint(x: m, y: 40), font: .systemFont(ofSize: 30, weight: .regular), color: ink)
+            if !p.addressLine2.isEmpty {
+                text(p.addressLine2, at: CGPoint(x: m, y: 76), font: .systemFont(ofSize: 30, weight: .bold), color: accent)
+            }
         }
-        if !p.agencyName.isEmpty { wordmark(p.agencyName, rightEdge: W - m, top: 40, mono: mono, ctx: ctx) }
+        if let logo = input.logo {
+            logo.draw(in: logoRect(logo, input.logoPlacement))
+        } else if !p.agencyName.isEmpty {
+            wordmark(p.agencyName, rightEdge: W - m, top: 40, mono: mono, ctx: ctx)
+        }
 
         // Areas.
         let showSite = input.includeSite && input.siteImage != nil && p.site.source != .none
-        let planRect = CGRect(x: m, y: 140, width: (showSite ? W * 0.64 : W - 2 * m) - m, height: H - 140 - 150)
-        let siteRect = CGRect(x: W * 0.66, y: 150, width: W * 0.34 - m, height: H - 150 - 170)
+        let top: CGFloat = mono ? 56 : 140
+        let planRect = CGRect(x: m, y: top, width: (showSite ? W * 0.64 : W - 2 * m) - m, height: H - top - 150)
+        let siteRect = CGRect(x: W * 0.66, y: top + 10, width: W * 0.34 - m, height: H - top - 180)
 
         let floors = p.floors.filter { !$0.walls.isEmpty || !$0.rooms.isEmpty }
         var drawnScale: CGFloat = 0
@@ -68,22 +86,33 @@ enum SheetRenderer {
         if showSite, let img = input.siteImage { drawSite(p, image: img, in: siteRect, ctx: ctx, ink: ink) }
 
         // Footer: areas, scale, north, disclaimer.
-        let areaFont = UIFont.systemFont(ofSize: 22, weight: .regular)
-        let rows: [(String, Double)] = [("INTERNAL:", p.internalArea), ("EXTERNAL:", p.externalArea)].filter { $0.1 > 0.05 }
-        var y = H - 132
-        for (label, value) in rows {
-            text(label, at: CGPoint(x: m, y: y), font: areaFont, color: ink)
-            text(String(format: "%.0f sqm", value.rounded()), at: CGPoint(x: m + 130, y: y), font: areaFont, color: ink)
-            y += 28
+        if mono {
+            // "Internal Area : 177 m²" bottom right, address bottom left.
+            let area = String(format: "Internal Area :  %.0f m²", p.internalArea.rounded())
+            let a = NSAttributedString(string: area, attributes: [.font: UIFont.systemFont(ofSize: 18, weight: .bold), .foregroundColor: ink])
+            a.draw(at: CGPoint(x: W - m - a.size().width, y: H - 80))
+            if !p.addressLine1.isEmpty {
+                let address = [p.addressLine1, p.addressLine2].filter { !$0.isEmpty }.joined(separator: ", ")
+                text(address, at: CGPoint(x: m, y: H - 92), font: .systemFont(ofSize: 26, weight: .regular), color: ink)
+            }
+        } else {
+            let areaFont = UIFont.systemFont(ofSize: 18, weight: .regular)
+            var rows: [(String, Double)] = [("Internal Area:", p.internalArea), ("External Area:", p.externalArea),
+                                            ("Garage Area:", p.garageArea)].filter { $0.1 > 0.05 }
+            if rows.count > 1 { rows.append(("Total Area:", p.totalArea)) }
+            var y = H - 60 - CGFloat(rows.count) * 22
+            for (label, value) in rows {
+                text(label, at: CGPoint(x: m, y: y), font: areaFont, color: ink)
+                let v = NSAttributedString(string: String(format: "%.0f sqm", value.rounded()),
+                                           attributes: [.font: areaFont, .foregroundColor: ink])
+                v.draw(at: CGPoint(x: m + 200 - v.size().width, y: y))
+                y += 22
+            }
         }
-        if rows.count > 1 {
-            text("TOTAL:", at: CGPoint(x: m, y: y), font: .systemFont(ofSize: 22, weight: .semibold), color: ink)
-            text(String(format: "%.0f sqm", (p.internalArea + p.externalArea).rounded()), at: CGPoint(x: m + 130, y: y),
-                 font: .systemFont(ofSize: 22, weight: .semibold), color: ink)
-        }
-        if drawnScale > 0 { scaleBar(pointsPerMetre: drawnScale, at: CGPoint(x: W * 0.36, y: H - 120), ink: ink, ctx: ctx) }
+        if drawnScale > 0 { scaleBar(pointsPerMetre: drawnScale, at: CGPoint(x: W * 0.4, y: H - 96), ink: ink, ctx: ctx) }
         if let up = p.planUpBearing {
-            northArrow(at: CGPoint(x: W - m - 34, y: H - 120), bearingOfPageUp: up, accent: mono ? ink : accent, ink: ink, ctx: ctx)
+            northArrow(at: CGPoint(x: W - m - 34, y: mono ? H - 150 : H - 110), bearingOfPageUp: up,
+                       accent: mono ? ink : accent, ink: ink, ctx: ctx)
         }
         let disclaimer = NSAttributedString(string: p.disclaimer, attributes: [
             .font: UIFont.systemFont(ofSize: 11, weight: .regular), .foregroundColor: UIColor(white: 0.25, alpha: 1),
@@ -110,6 +139,7 @@ enum SheetRenderer {
                         (rect.height - caption) / CGFloat(maxH + 0.6))
         let usedW = CGFloat(totalW) * scale + gap * CGFloat(boxes.count - 1)
         var x = rect.minX + (rect.width - usedW) / 2
+        let captionFont = style.uppercaseLabels ? UIFont.systemFont(ofSize: 13, weight: .medium) : UIFont.systemFont(ofSize: 15, weight: .bold)
         for (floor, lo, hi) in boxes {
             let w = CGFloat(hi.x - lo.x + 1) * scale
             let h = CGFloat(hi.y - lo.y) * scale
@@ -124,7 +154,7 @@ enum SheetRenderer {
             if boxes.count > 1 || floors.count == 1 {
                 let name = floor.name.uppercased()
                 let a = NSAttributedString(string: name, attributes: [
-                    .font: UIFont.systemFont(ofSize: 13, weight: .medium), .foregroundColor: ink, .kern: 1.2,
+                    .font: captionFont, .foregroundColor: ink, .kern: 1.2,
                 ])
                 let s = a.size()
                 a.draw(at: CGPoint(x: x + w / 2 - s.width / 2, y: top + h + 14))

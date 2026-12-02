@@ -5,6 +5,7 @@ struct ModelScreen: View {
     @ObservedObject var model: EditorModel
     @Environment(\.dismiss) private var dismiss
     @State private var mode = Mode.overview
+    @State private var showVideo = false
 
     enum Mode: String, CaseIterable, Identifiable {
         case overview = "3D view"
@@ -17,10 +18,10 @@ struct ModelScreen: View {
             ZStack(alignment: .bottom) {
                 switch mode {
                 case .overview:
-                    OverviewView(floor: model.floor, template: model.project.template)
+                    OverviewView(floor: model.floor, options: .forProject(model.project, template: .iso3D))
                         .ignoresSafeArea(edges: .bottom)
                 case .walk:
-                    WalkView(floor: model.floor, template: model.project.template)
+                    WalkView(floor: model.floor, options: .forProject(model.project, template: .iso3D))
                         .ignoresSafeArea(edges: .bottom)
                 }
                 Text(mode == .overview
@@ -41,6 +42,9 @@ struct ModelScreen: View {
                     .frame(width: 240)
                 }
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+                ToolbarItem(placement: .bottomBar) {
+                    Button { showVideo = true } label: { Label("Make a walk-through video", systemImage: "video") }
+                }
                 if model.project.floors.count > 1 {
                     ToolbarItem(placement: .cancellationAction) {
                         Menu(model.floor.name) {
@@ -52,14 +56,20 @@ struct ModelScreen: View {
                 }
             }
             .navigationBarTitleDisplayMode(.inline)
+            .sheet(isPresented: $showVideo) {
+                ScrollView { WalkthroughVideoSection(model: model).padding(20) }
+                    .background(Theme.paper)
+                    .presentationDetents([.medium])
+            }
         }
+        .tint(Theme.ink)
     }
 }
 
 /// Orbitable model, starting from the listing's isometric angle.
 private struct OverviewView: UIViewRepresentable {
     var floor: Floor
-    var template: PlanTemplate
+    var options: PlanScene.Options
 
     func makeUIView(context: Context) -> SCNView {
         let view = SCNView()
@@ -72,19 +82,20 @@ private struct OverviewView: UIViewRepresentable {
     }
 
     func updateUIView(_ view: SCNView, context: Context) {
-        if context.coordinator.floor != floor || context.coordinator.template != template { configure(view) }
+        let key = "\(options.showFixtures)\(options.showFurniture)"
+        if context.coordinator.floor != floor || context.coordinator.key != key { configure(view) }
         context.coordinator.floor = floor
-        context.coordinator.template = template
+        context.coordinator.key = key
     }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
     final class Coordinator {
         var floor: Floor?
-        var template: PlanTemplate?
+        var key = ""
     }
 
     private func configure(_ view: SCNView) {
-        let built = PlanScene.build(floor, template: template)
+        let built = PlanScene.build(floor, options: options)
         let camera = PlanScene.isoCamera(for: built)
         camera.camera?.usesOrthographicProjection = false
         camera.camera?.fieldOfView = 35
@@ -98,16 +109,16 @@ private struct OverviewView: UIViewRepresentable {
 /// First-person walk at eye height, with a thumbstick and drag-to-look. Walls stop you; doorways don't.
 private struct WalkView: UIViewRepresentable {
     var floor: Floor
-    var template: PlanTemplate
+    var options: PlanScene.Options
 
     func makeUIView(context: Context) -> WalkSceneView {
         let view = WalkSceneView()
-        view.load(floor, template: template)
+        view.load(floor, options: options)
         return view
     }
 
     func updateUIView(_ view: WalkSceneView, context: Context) {
-        if view.floor != floor { view.load(floor, template: template) }
+        if view.floor != floor { view.load(floor, options: options) }
     }
 }
 
@@ -170,9 +181,9 @@ final class WalkSceneView: UIView {
         if move == .zero { stickKnob.frame = CGRect(x: 32, y: 32, width: 56, height: 56) }
     }
 
-    func load(_ floor: Floor, template: PlanTemplate) {
+    func load(_ floor: Floor, options: PlanScene.Options) {
         self.floor = floor
-        let built = PlanScene.build(floor, template: template)
+        let built = PlanScene.build(floor, options: options)
         solids = built.solids
         let cam = SCNCamera()
         cam.fieldOfView = 72
