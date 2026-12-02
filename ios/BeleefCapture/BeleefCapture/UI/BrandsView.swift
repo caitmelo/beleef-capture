@@ -99,10 +99,10 @@ struct BrandEditor: View {
             }
 
             Section {
-                if let logo {
+                if let currentLogo = logo {
                     HStack {
                         Spacer()
-                        Image(uiImage: logo).resizable().scaledToFit().frame(maxHeight: 90)
+                        Image(uiImage: currentLogo).resizable().scaledToFit().frame(maxHeight: 90)
                         Spacer()
                     }
                     .listRowBackground(Color.white)
