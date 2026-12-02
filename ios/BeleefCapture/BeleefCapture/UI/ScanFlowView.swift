@@ -542,6 +542,10 @@ private struct ScanSceneView: UIViewRepresentable {
         view.backgroundColor = .white
         view.antialiasingMode = .multisampling4X
         view.allowsCameraControl = true
+        // A turntable: it spins and tilts but can never be rolled over or taken under the floor.
+        view.defaultCameraController.interactionMode = .orbitTurntable
+        view.defaultCameraController.minimumVerticalAngle = 15
+        view.defaultCameraController.maximumVerticalAngle = 85
         view.autoenablesDefaultLighting = true
         view.defaultCameraController.interactionMode = .orbitTurntable
         load(into: view)

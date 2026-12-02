@@ -1,5 +1,6 @@
 import Metal
 import SceneKit
+import simd
 import UIKit
 
 /// Builds a furnished 3D model from the edited plan: walls with real openings and dark tops,
@@ -157,7 +158,7 @@ enum PlanScene {
 
         // Fixtures and furniture.
         for icon in floor.icons {
-            guard FixtureSymbols.isFurniture(icon.symbol) ? options.showFurniture : options.showFixtures else { continue }
+            guard icon.isShown(fixtures: options.showFixtures, furniture: options.showFurniture) else { continue }
             if let node = furnitureNode(icon, elevation: elevation) { root.addChildNode(node) }
         }
 
@@ -405,14 +406,19 @@ enum PlanScene {
 
     /// Moves a camera to look at the home from `yaw`, 55° down.
     static func place(_ node: SCNNode, around built: Built, yaw: Float, pitchDegrees: Double? = nil) {
-        let degrees = Float(min(max(pitchDegrees ?? 55, 25), 85))
+        // Always above the floor and never past straight down, so the model can't end up upside down.
+        let degrees = Float(OrbitMath.clampPitch(pitchDegrees ?? 55))
         let pitch: Float = degrees * .pi / 180
         let dist = max(built.radius, 2) * 4
         let horizontal = dist * cos(pitch)
         node.position = SCNVector3(built.center.x + horizontal * sin(yaw),
                                    built.center.y + dist * sin(pitch),
                                    built.center.z + horizontal * cos(yaw))
-        node.look(at: built.center)
+        // Turn, then tilt, with no roll: "up" on screen is always up in the home. (look(at:) can
+        // roll the camera over when it is nearly overhead.)
+        let turn = simd_quatf(angle: yaw, axis: SIMD3<Float>(0, 1, 0))
+        let tilt = simd_quatf(angle: -pitch, axis: SIMD3<Float>(1, 0, 0))
+        node.simdOrientation = turn * tilt
     }
 
     /// Renders the iso view to an image for the 3D template.

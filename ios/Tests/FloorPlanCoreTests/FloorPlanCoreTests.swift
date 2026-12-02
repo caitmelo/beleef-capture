@@ -1504,4 +1504,106 @@ final class CommandParserTests: XCTestCase {
         XCTAssertEqual(steps.count, r.rooms.count)
         XCTAssertTrue(steps[0].prompt.hasPrefix("Now film the \(r.rooms[0].name.lowercased()): "))
     }
+
+    // MARK: Moving, lining up and straightening walls
+
+    /// Two rooms side by side: 0…4 and 4…8 across, 3 deep, with the right room's top wall 0.5 lower.
+    private func steppedPair() -> Floor {
+        var f = Floor(name: "Ground")
+        let ring: [Point2] = [Point2(0, 0), Point2(4, 0), Point2(4, 0.5), Point2(8, 0.5), Point2(8, 3), Point2(0, 3)]
+        for i in ring.indices { _ = f.addWall(from: ring[i], to: ring[(i + 1) % ring.count], snap: 0.01) }
+        _ = f.addWall(from: Point2(4, 0.5), to: Point2(4, 3), snap: 0.01)
+        f.adoptNewRooms()
+        return f
+    }
+
+    private func wallBetween(_ f: Floor, _ a: Point2, _ b: Point2) -> Wall? {
+        f.walls.first { w in
+            guard let e = f.ends(of: w) else { return false }
+            return (e.0.distance(to: a) < 0.01 && e.1.distance(to: b) < 0.01) || (e.0.distance(to: b) < 0.01 && e.1.distance(to: a) < 0.01)
+        }
+    }
+
+    func testMovingAWallKeepsItParallelAndSnapsLevelWithAnother() {
+        var f = steppedPair()
+        guard let low = wallBetween(f, Point2(4, 0.5), Point2(8, 0.5)), let e = f.ends(of: low) else { return XCTFail("no wall") }
+        let n = (e.1 - e.0).normalized.perpendicular
+        // The other top wall is 0.5 m away: a drag to within 5 cm of it snaps exactly onto its line.
+        let wanted = n.y < 0 ? 0.47 : -0.47
+        let lined = f.wallAlignment(for: low.id, offset: wanted, tolerance: 0.05)
+        XCTAssertNotNil(lined)
+        XCTAssertEqual(abs(lined?.offset ?? 0), 0.5, accuracy: 1e-9)
+        XCTAssertTrue(f.moveWall(low.id, by: lined?.offset ?? 0))
+        guard let moved = f.wall(low.id), let m = f.ends(of: moved) else { return XCTFail("wall lost") }
+        // Still level, and now on the plan's top line.
+        XCTAssertEqual(m.0.y, 0, accuracy: 1e-9)
+        XCTAssertEqual(m.1.y, 0, accuracy: 1e-9)
+        XCTAssertEqual(abs(m.1.x - m.0.x), 4, accuracy: 1e-9)
+        // No wall was left crooked, and the step that is no longer there has gone.
+        for w in f.walls {
+            guard let q = f.ends(of: w) else { continue }
+            XCTAssertTrue(abs(q.0.x - q.1.x) < 1e-9 || abs(q.0.y - q.1.y) < 1e-9)
+            XCTAssertGreaterThan(q.0.distance(to: q.1), 0.01)
+        }
+        XCTAssertEqual(f.rooms.count, 2)
+        XCTAssertEqual(f.internalArea, 24, accuracy: 1e-6)
+    }
+
+    func testMovingAWallPartWayStretchesItsNeighbours() {
+        var f = steppedPair()
+        guard let low = wallBetween(f, Point2(4, 0.5), Point2(8, 0.5)), let e = f.ends(of: low) else { return XCTFail("no wall") }
+        let n = (e.1 - e.0).normalized.perpendicular
+        XCTAssertTrue(f.moveWall(low.id, by: n.y < 0 ? 0.2 : -0.2))
+        guard let moved = f.wall(low.id), let m = f.ends(of: moved) else { return XCTFail("wall lost") }
+        XCTAssertEqual(m.0.y, 0.3, accuracy: 1e-9)
+        XCTAssertEqual(m.1.y, 0.3, accuracy: 1e-9)
+        XCTAssertEqual(f.openEnds.count, 0)
+    }
+
+    func testStraightenSquaresACrookedWallAndKeepsItsJoins() {
+        var f = Floor(name: "Ground")
+        // A 5 x 3 room whose top wall dips 12 cm at one end.
+        let ring: [Point2] = [Point2(0, 0), Point2(5, 0.12), Point2(5, 3), Point2(0, 3)]
+        for i in ring.indices { _ = f.addWall(from: ring[i], to: ring[(i + 1) % ring.count], snap: 0.01) }
+        guard let top = wallBetween(f, ring[0], ring[1]) else { return XCTFail("no wall") }
+        XCTAssertEqual(f.straighten(only: top.id), 1)
+        guard let now = f.wall(top.id), let e = f.ends(of: now) else { return XCTFail("wall lost") }
+        XCTAssertEqual(e.0.y, e.1.y, accuracy: 1e-9)
+        // Its neighbours still meet it: four walls, no loose ends.
+        XCTAssertEqual(f.walls.count, 4)
+        XCTAssertEqual(f.openEnds.count, 0)
+        // Straight walls are left alone.
+        XCTAssertEqual(f.straighten(within: 5), 0)
+    }
+
+    func testAddingACupboardAddsOneThingAndItStretchesToTheWall() {
+        var f = box(0, 0, 4, 3)
+        let before = f.icons.count
+        var cupboard = PlacedIcon(symbol: "cabinet.fill", position: Point2(1, 0.4), width: 1.2, depth: 0.6)
+        // Fixtures are switched off: the new one is pinned so it shows, and nothing else comes back.
+        if !cupboard.isShown(fixtures: false, furniture: true) { cupboard.pinned = true }
+        f.icons.append(cupboard)
+        XCTAssertEqual(f.icons.count, before + 1)
+        XCTAssertTrue(cupboard.isShown(fixtures: false, furniture: true))
+        XCTAssertFalse(PlacedIcon(symbol: "toilet.fill", position: .zero, width: 0.4, depth: 0.7).isShown(fixtures: false, furniture: true))
+        // Drag its right side to within a few centimetres of the right wall: it snaps onto the wall's face.
+        XCTAssertTrue(f.resizeIcon(cupboard.id, alongWidth: true, positive: true, to: Point2(3.9, 0.4), snap: 0.1))
+        guard let wall = f.walls.first, let now = f.icons.first(where: { $0.id == cupboard.id }) else { return XCTFail("lost") }
+        XCTAssertEqual(now.position.x + now.width / 2, 4 - wall.thickness / 2, accuracy: 1e-6)
+        // Its left side has not moved, and neither has its depth.
+        XCTAssertEqual(now.position.x - now.width / 2, 0.4, accuracy: 1e-6)
+        XCTAssertEqual(now.depth, 0.6, accuracy: 1e-9)
+        // Fill the gap takes the other side to the left wall too.
+        XCTAssertTrue(f.fillGap(withIcon: cupboard.id))
+        guard let filled = f.icons.first(where: { $0.id == cupboard.id }) else { return XCTFail("lost") }
+        XCTAssertEqual(filled.width, 4 - wall.thickness, accuracy: 1e-6)
+    }
+
+    func testTheModelCannotBeTiltedUnderTheFloorOrOverTheTop() {
+        XCTAssertEqual(OrbitMath.clampPitch(-40), 15)
+        XCTAssertEqual(OrbitMath.clampPitch(200), 85)
+        XCTAssertEqual(OrbitMath.clampPitch(55), 55)
+        XCTAssertEqual(OrbitMath.wrapYaw(-90), 270)
+        XCTAssertEqual(OrbitMath.wrapYaw(725), 5)
+    }
 }

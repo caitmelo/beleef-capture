@@ -3,7 +3,19 @@ import SwiftUI
 
 struct ExportScreen: View {
     @ObservedObject var model: EditorModel
+    /// True when this screen is the next page after the plan (pushed, with a back button), not a sheet.
+    var pushed = false
+    /// Leaves the whole floor-plan flow and goes back to the list of homes.
+    var goHome: (() -> Void)?
     @Environment(\.dismiss) private var dismiss
+    @ObservedObject private var handoff = ReportHandoff.shared
+    /// The inspection report chosen before the scan, opened as the next page.
+    @State private var nextReport: ReportHandoff.Ref?
+    /// Next was tapped while the report was still being made; it opens as soon as it is ready.
+    @State private var waitingForReport = false
+    /// How much of the screen the pinned preview takes. Drag the handle under it to change it.
+    @State private var previewFraction: CGFloat = 0.42
+    @State private var previewFractionStart: CGFloat?
     @State private var template: PlanTemplate = .colour
     @State private var includeSite = true
     @State private var preview: UIImage?
@@ -133,12 +145,84 @@ struct ExportScreen: View {
         model.project.orientationFixed == true ? model.project.orientation.rawValue : "auto"
     }
 
-    var body: some View { exportBody }
+    var body: some View {
+        if pushed {
+            exportBody
+                .toolbar(.visible, for: .navigationBar)
+                .toolbar(.hidden, for: .tabBar)
+                .navigationDestination(item: $nextReport) { ref in
+                    ConditionReportScreen(reportID: ref.id).toolbar(.hidden, for: .tabBar)
+                }
+        } else {
+            NavigationStack { exportBody }
+        }
+    }
+
+    /// An inspection report was chosen for this home before the scan, so the next page is that report.
+    private var reportIsNext: Bool { pushed && handoff.homeID == model.project.id }
+
+    private func finish() {
+        commitDisclaimer(); commitLand()
+        guard pushed else { dismiss(); return }
+        if reportIsNext {
+            if let ref = handoff.ready {
+                openReport(ref)
+            } else if handoff.preparing {
+                waitingForReport = true
+            } else {
+                goHome?()
+            }
+        } else if let goHome {
+            goHome()
+        } else {
+            dismiss()
+        }
+    }
+
+    private func openReport(_ ref: ReportHandoff.Ref) {
+        waitingForReport = false
+        handoff.clear()
+        nextReport = ref
+    }
+
+    /// The sheet stays in view at the top while the options scroll underneath.
+    private var pinnedPreview: some View {
+        VStack(spacing: 8) {
+            sheetPreview
+                .frame(maxWidth: .infinity)
+                .frame(height: UIScreen.main.bounds.height * previewFraction)
+            layoutControls
+            Capsule().fill(Theme.muted.opacity(0.45)).frame(width: 40, height: 5)
+                .frame(maxWidth: .infinity).frame(height: 18)
+                .contentShape(Rectangle())
+                .gesture(
+                    DragGesture(minimumDistance: 2)
+                        .onChanged { v in
+                            let start = previewFractionStart ?? previewFraction
+                            if previewFractionStart == nil { previewFractionStart = previewFraction }
+                            let moved = start + v.translation.height / UIScreen.main.bounds.height
+                            previewFraction = min(max(moved, 0.16), 0.6)
+                        }
+                        .onEnded { _ in previewFractionStart = nil }
+                )
+                .accessibilityLabel("Drag to resize the preview")
+        }
+        .padding(.horizontal, 16).padding(.top, 10)
+        .background(Theme.paper)
+        .overlay(alignment: .bottom) { Rectangle().fill(Theme.line).frame(height: 1) }
+    }
 
     private var exportBody: some View {
-        NavigationStack {
+        VStack(spacing: 0) {
+            pinnedPreview
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
+                    if waitingForReport {
+                        HStack(spacing: 10) {
+                            ProgressView().tint(Theme.ink)
+                            Text("Preparing the inspection report…").font(.footnote.weight(.semibold))
+                        }
+                    }
                     Group {
                         if model.store.hasScan(model.project.id) {
                             AccuracyTag(accuracy: model.project.accuracy)
@@ -156,9 +240,6 @@ struct ExportScreen: View {
                         ForEach(PlanTemplate.allCases) { Text($0.title).tag($0) }
                     }
                     .pickerStyle(.segmented)
-
-                    sheetPreview
-                    layoutControls
 
                     HStack(spacing: 12) {
                         if let pdfURL {
@@ -290,6 +371,20 @@ struct ExportScreen: View {
                     }
 
                     Group {
+                    card("Fixtures and furniture") {
+                        Toggle("Fixtures", isOn: Binding(get: { model.project.showFixtures }, set: { v in
+                            model.setShow(fixtures: v)
+                            render()
+                        }))
+                        .font(.subheadline)
+                        Toggle("Furniture", isOn: Binding(get: { model.project.showFurniture }, set: { v in
+                            model.setShow(furniture: v)
+                            render()
+                        }))
+                        .font(.subheadline)
+                        Text("Hides them on the plan without deleting anything.").font(.caption).foregroundStyle(Theme.muted)
+                    }
+
                     card("Internal size") {
                         Toggle(model.project.internalSizeText, isOn: Binding(get: { model.project.showInternalSize }, set: { v in
                             model.editProject { $0.showInternalSize = v }
@@ -331,7 +426,9 @@ struct ExportScreen: View {
             .navigationTitle("Export")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("Done") { commitDisclaimer(); commitLand(); dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(reportIsNext ? "Next" : "Done") { finish() }.fontWeight(.semibold)
+                }
                 ToolbarItemGroup(placement: .keyboard) {
                     Spacer()
                     Button("Done") {
@@ -367,6 +464,13 @@ struct ExportScreen: View {
                 render()
             }
             .onChange(of: includeSite) { _, _ in render() }
+            .onChange(of: handoff.ready) { _, ready in
+                if waitingForReport, let ready { openReport(ready) }
+            }
+            .onChange(of: handoff.preparing) { _, preparing in
+                // The report could not be made: stop waiting and go back to the homes, where it says why.
+                if waitingForReport, !preparing, handoff.ready == nil { waitingForReport = false; goHome?() }
+            }
             // What was chosen here is where the next scan starts.
             .onDisappear { model.store.rememberChoices(from: model.project) }
             .onChange(of: disclaimerFocused) { _, focused in if !focused { commitDisclaimer() } }
@@ -407,6 +511,7 @@ struct ExportScreen: View {
                 SitePlanScreen(model: model, startInPreview: true)
             }
         }
+        .background(Theme.paper.ignoresSafeArea())
     }
 
 

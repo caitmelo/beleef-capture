@@ -213,6 +213,11 @@ public struct Room: Codable, Hashable, Identifiable, Sendable {
     /// Optional so homes saved before this existed still load.
     public var section: Bool?
 
+    /// A section the user has switched off: a dashed outline in the editor, left off every export.
+    /// Optional so homes saved before this existed still load.
+    public var hidden: Bool?
+    public var isHiddenOnPlan: Bool { isSection && hidden == true }
+
     public var isSection: Bool {
         get { section ?? false }
         set { section = newValue ? true : nil }
@@ -245,6 +250,15 @@ public struct PlacedIcon: Codable, Hashable, Identifiable, Sendable {
     /// Width and depth on the plan, in metres.
     public var width: Double
     public var depth: Double
+    /// Added by hand while its kind was switched off, so it shows whatever the Fixtures and
+    /// Furniture switches say. Optional so homes saved before this existed still load.
+    public var pinned: Bool?
+
+    /// Whether this icon is drawn under the plan's two switches.
+    public func isShown(fixtures: Bool, furniture: Bool) -> Bool {
+        if pinned == true { return true }
+        return FixtureSymbols.isFurniture(symbol) ? furniture : fixtures
+    }
 
     public init(id: UUID = UUID(), symbol: String, position: Point2, rotation: Double = 0, width: Double, depth: Double) {
         self.id = id
@@ -793,9 +807,22 @@ public struct Project: Codable, Hashable, Identifiable, Sendable {
         "Internal Size : \(Int(internalArea.rounded())) m² (approx.)"
     }
 
+    /// The two switches for the whole plan. Switching a kind off hides every one of that kind,
+    /// including ones added by hand while it was already off.
+    public mutating func setShow(fixtures: Bool? = nil, furniture: Bool? = nil) {
+        if let fixtures { showFixtures = fixtures }
+        if let furniture { showFurniture = furniture }
+        for f in floors.indices {
+            for i in floors[f].icons.indices where floors[f].icons[i].pinned == true {
+                let isFurniture = FixtureSymbols.isFurniture(floors[f].icons[i].symbol)
+                if (isFurniture && furniture != nil) || (!isFurniture && fixtures != nil) { floors[f].icons[i].pinned = nil }
+            }
+        }
+    }
+
     /// Whether an icon is shown under this plan's two toggles.
     public func shows(_ icon: PlacedIcon) -> Bool {
-        FixtureSymbols.isFurniture(icon.symbol) ? showFurniture : showFixtures
+        icon.isShown(fixtures: showFixtures, furniture: showFurniture)
     }
 
     public static let defaultDisclaimer =

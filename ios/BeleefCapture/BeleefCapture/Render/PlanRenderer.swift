@@ -135,7 +135,18 @@ enum PlanRenderer {
             let poly = floor.polygon(of: room)
             guard poly.count >= 3 else { continue }
             let path = polygonPath(poly, vp)
-            if room.isSection {
+            if room.isHiddenOnPlan {
+                // Switched off: a dashed outline while editing, nothing at all on a finished plan.
+                if options.editing {
+                    ctx.saveGState()
+                    ctx.addPath(path)
+                    ctx.setStrokeColor(style.thinLine.withAlphaComponent(0.6).cgColor)
+                    ctx.setLineWidth(1)
+                    ctx.setLineDash(phase: 0, lengths: [5, 4])
+                    ctx.strokePath()
+                    ctx.restoreGState()
+                }
+            } else if room.isSection {
                 // A hand-drawn section reads apart from the white rooms: dark grey, mid grey in black and white.
                 ctx.addPath(path)
                 ctx.setFillColor(style.sectionFill.cgColor)
@@ -344,7 +355,7 @@ enum PlanRenderer {
 
     static func drawIcons(_ floor: Floor, ctx: CGContext, vp: PlanViewport, style: PlanStyle, options: PlanDrawOptions) {
         for icon in floor.icons {
-            guard FixtureSymbols.isFurniture(icon.symbol) ? options.showFurniture : options.showFixtures else { continue }
+            guard icon.isShown(fixtures: options.showFixtures, furniture: options.showFurniture) else { continue }
             let c = vp.screen(icon.position)
             let w = CGFloat(icon.width) * vp.scale, h = CGFloat(icon.depth) * vp.scale
             ctx.saveGState()

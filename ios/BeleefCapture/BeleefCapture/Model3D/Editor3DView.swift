@@ -44,6 +44,16 @@ final class Editor3DSceneView: UIView {
     private(set) var floor: Floor?
     private(set) var key = ""
     var onRoomTap: ((UUID) -> Void)?
+    private let resetButton = UIButton(type: .system)
+
+    /// Back to the view the model opens in. Also a double tap.
+    @objc private func resetView() {
+        yaw = PlanScene.defaultYaw
+        pitch = 55
+        zoom = 1
+        slide = .zero
+        aim()
+    }
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -60,7 +70,21 @@ final class Editor3DSceneView: UIView {
         twoFinger.maximumNumberOfTouches = 2
         scnView.addGestureRecognizer(twoFinger)
         scnView.addGestureRecognizer(UIPinchGestureRecognizer(target: self, action: #selector(onPinch(_:))))
-        scnView.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(onTap(_:))))
+        let tap = UITapGestureRecognizer(target: self, action: #selector(onTap(_:)))
+        let doubleTap = UITapGestureRecognizer(target: self, action: #selector(resetView))
+        doubleTap.numberOfTapsRequired = 2
+        tap.require(toFail: doubleTap)
+        scnView.addGestureRecognizer(tap)
+        scnView.addGestureRecognizer(doubleTap)
+        resetButton.setTitle("Reset view", for: .normal)
+        resetButton.titleLabel?.font = .systemFont(ofSize: 13, weight: .semibold)
+        resetButton.setTitleColor(UIColor(white: 0.07, alpha: 1), for: .normal)
+        resetButton.backgroundColor = .white
+        resetButton.layer.cornerRadius = 15
+        resetButton.layer.borderWidth = 1
+        resetButton.layer.borderColor = UIColor(white: 0.85, alpha: 1).cgColor
+        resetButton.addTarget(self, action: #selector(resetView), for: .touchUpInside)
+        addSubview(resetButton)
         isAccessibilityElement = true
         accessibilityLabel = "3D model of this level. Drag to turn and tilt it, pinch to zoom, slide with two fingers to move it. Tap a room to watch its video."
     }
@@ -70,6 +94,8 @@ final class Editor3DSceneView: UIView {
     override func layoutSubviews() {
         super.layoutSubviews()
         scnView.frame = bounds
+        let size = resetButton.sizeThatFits(CGSize(width: 200, height: 30))
+        resetButton.frame = CGRect(x: 12, y: 10, width: size.width + 24, height: 30)
     }
 
     func load(_ floor: Floor, options: PlanScene.Options) {
@@ -146,8 +172,11 @@ final class Editor3DSceneView: UIView {
             pitchAtStart = pitch
         case .changed:
             let t = g.translation(in: self)
-            yaw = yawAtStart - Float(t.x) * 0.01
-            pitch = min(max(pitchAtStart + Double(t.y) * 0.25, 25), 85)
+            // Measured from where the drag began, so nothing builds up; the turn wraps, the tilt is held
+            // between 15° above the floor and 85° (looking almost straight down).
+            let turned = OrbitMath.wrapYaw(Double(yawAtStart) * 180 / .pi - Double(t.x) * 0.5)
+            yaw = Float(turned * .pi / 180)
+            pitch = OrbitMath.clampPitch(pitchAtStart + Double(t.y) * 0.25)
             aim()
         default:
             break

@@ -262,7 +262,7 @@ extension Floor {
 
     /// After vertices move, keeps each door and window where it was (or where `moving` puts it),
     /// measured along its wall's new line.
-    private mutating func reproject(openingsFrom before: Floor, moving: (Point2) -> Point2) {
+    mutating func reproject(openingsFrom before: Floor, moving: (Point2) -> Point2) {
         for i in openings.indices {
             let o = openings[i]
             guard let oldCenter = before.center(of: o),

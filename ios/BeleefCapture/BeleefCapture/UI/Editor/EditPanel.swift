@@ -64,7 +64,11 @@ struct EditPanel: View {
         case .room(let id): RoomPanel(model: model, id: id).id(id)
         case .wall(let id): WallPanel(model: model, id: id).id(id)
         case .opening(let id): openingChips(id)
-        case .icon(let id): iconChips(id)
+        case .icon(let id):
+            VStack(alignment: .leading, spacing: 10) {
+                IconSizeRow(model: model, id: id).id(id)
+                iconChips(id)
+            }
         case .label(let id): LabelPanel(model: model, id: id).id(id)
         case .vertex(let id): vertexChips(id)
         case .dimension:
@@ -142,6 +146,12 @@ struct EditPanel: View {
                     PanelChip(title: "Pantry") { updateIcon(id) { $0.symbol = "pantry.builtin" } }
                     PanelChip(title: "Store") { updateIcon(id) { $0.symbol = "store.builtin" } }
                 }
+                // Stretches it along its long side to the walls or fittings either end.
+                PanelChip(title: "Fill the gap") {
+                    var grew = false
+                    model.edit { grew = $0.fillGap(withIcon: id) }
+                    if !grew { model.show("There's no gap to fill either end. Drag a round grip to stretch it.") }
+                }
                 PanelChip(title: "Rotate") { updateIcon(id) { $0.rotation += .pi / 2 } }
                 PanelChip(title: "Bigger") { updateIcon(id) { $0.width *= 1.1; $0.depth *= 1.1 } }
                 PanelChip(title: "Smaller") { updateIcon(id) { $0.width *= 0.9; $0.depth *= 0.9 } }
@@ -211,7 +221,20 @@ struct EditPanel: View {
     }
 
     private var moreChips: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            // Hide every fixture or every piece of furniture at once. Nothing is deleted.
+            HStack(spacing: 16) {
+                Toggle("Fixtures", isOn: Binding(get: { model.project.showFixtures }, set: { model.setShow(fixtures: $0) }))
+                Toggle("Furniture", isOn: Binding(get: { model.project.showFurniture }, set: { model.setShow(furniture: $0) }))
+            }
+            .font(.system(size: 14))
+            moreButtons
+        }
+    }
+
+    private var moreButtons: some View {
         FlowLayout(spacing: 8) {
+            PanelChip(title: "Straighten all") { model.closePanel(); model.straightenAll() }
             PanelChip(title: "Site plan") { model.closePanel(); open(.site) }
             PanelChip(title: "Logo") { model.closePanel(); open(.logo) }
             PanelChip(title: "3D walk-through") { model.closePanel(); open(.model3D) }
@@ -389,6 +412,16 @@ private struct RoomPanel: View {
                     // The part of the scan video filmed in this room.
                     PanelChip(title: "Watch video") { model.watchingRoom = RoomVideoTarget(roomID: id) }
                 }
+                if room.isSection {
+                    Toggle("Show on plan", isOn: Binding(get: { !room.isHiddenOnPlan }, set: { on in
+                        model.edit { f in if let i = f.rooms.firstIndex(where: { $0.id == id }) { f.rooms[i].hidden = on ? nil : true } }
+                    }))
+                    .font(.system(size: 14))
+                    if room.isHiddenOnPlan {
+                        Text("Hidden: a dashed outline here, and left off the finished plan.")
+                            .font(.caption).foregroundStyle(Theme.muted)
+                    }
+                }
                 HStack(spacing: 8) {
                     PanelChip(title: room.showSize ? "Hide size" : "Show size") {
                         model.edit { f in if let i = f.rooms.firstIndex(where: { $0.id == id }) { f.rooms[i].showSize.toggle() } }
@@ -434,6 +467,9 @@ private struct WallPanel: View {
     @State private var length = ""
     @State private var calibrating = false
     @State private var trueLength = 0.0
+    /// The "Move" row: how far to shift the wall sideways, in metres.
+    @State private var moving = false
+    @State private var moveBy = ""
 
     private var wallEnds: (Point2, Point2)? {
         guard let wall = model.floor.wall(id) else { return nil }
@@ -470,6 +506,18 @@ private struct WallPanel: View {
                         model.closePanel()
                     }
                 }
+                if moving {
+                    HStack(alignment: .bottom, spacing: 8) {
+                        PanelField(label: "Move by m", text: $moveBy, decimal: true).frame(width: 110)
+                        PanelChip(title: moveLabels.0) { applyMove(-1) }
+                        PanelChip(title: moveLabels.1) { applyMove(1) }
+                        Spacer(minLength: 0)
+                    }
+                } else {
+                    Text("Drag the wall to move it. It stays straight and snaps level with other walls.")
+                        .font(.caption).foregroundStyle(Theme.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 if model.floor.wall(id)?.isAssumed == true {
                     Text("The app filled this wall in. Check it against the house, then confirm or type its length.")
                         .font(.footnote)
@@ -483,6 +531,12 @@ private struct WallPanel: View {
                             model.closePanel()
                         }
                     }
+                    PanelChip(title: "Move") { moving.toggle() }
+                    PanelChip(title: "Line up with…") {
+                        model.liningUp = id
+                        model.show("Tap the wall to line this one up with.")
+                    }
+                    PanelChip(title: "Straighten") { model.straighten(wall: id) }
                     PanelChip(title: "This is exact") { trueLength = MetresField.parse(length) ?? current; calibrating = true }
                     PanelChip(title: "Split") {
                         model.edit { _ = $0.splitWall(id, at: (a + b) / 2) }
@@ -501,6 +555,58 @@ private struct WallPanel: View {
                     model.closePanel()
                 }
             }
+        }
+    }
+}
+
+private extension WallPanel {
+    /// Which way each Move button goes on the page, from how the wall lies.
+    var moveLabels: (String, String) {
+        guard let ends = wallEnds else { return ("Back", "Forward") }
+        let n = (ends.1 - ends.0).normalized.perpendicular
+        if abs(n.y) >= abs(n.x) { return n.y > 0 ? ("Up", "Down") : ("Down", "Up") }
+        return n.x > 0 ? ("Left", "Right") : ("Right", "Left")
+    }
+
+    func applyMove(_ sign: Double) {
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        guard let d = MetresField.parse(moveBy), d > 0 else { model.show("Type how far to move it, in metres."); return }
+        model.moveWall(id, by: d * sign)
+    }
+}
+
+/// Length and depth of a fixture or built-in, typed.
+private struct IconSizeRow: View {
+    @ObservedObject var model: EditorModel
+    let id: UUID
+    @State private var length = ""
+    @State private var depth = ""
+
+    private var icon: PlacedIcon? { model.floor.icons.first { $0.id == id } }
+    private func text(_ v: Double) -> String { String(format: "%.2f", v) }
+
+    var body: some View {
+        if let icon {
+            let long = max(icon.width, icon.depth), short = min(icon.width, icon.depth)
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(alignment: .bottom, spacing: 8) {
+                    PanelField(label: "Length m", text: $length, decimal: true).frame(width: 96)
+                    PanelField(label: "Depth m", text: $depth, decimal: true).frame(width: 96)
+                    Spacer(minLength: 0)
+                    SaveButton {
+                        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                        let l = MetresField.parse(length), d = MetresField.parse(depth)
+                        model.edit { $0.setIconSize(id, length: l, depth: d) }
+                    }
+                }
+                Text("Or drag a round grip on the plan to stretch it. It snaps to walls and to what's beside it.")
+                    .font(.caption).foregroundStyle(Theme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .onAppear { length = text(long); depth = text(short) }
+            // Dragging a grip changes the size: keep the boxes in step.
+            .onChange(of: long) { _, v in length = text(v) }
+            .onChange(of: short) { _, v in depth = text(v) }
         }
     }
 }

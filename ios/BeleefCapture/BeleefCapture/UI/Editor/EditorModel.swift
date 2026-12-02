@@ -421,7 +421,54 @@ final class EditorModel: ObservableObject {
         }
     }
 
+    // MARK: Walls: move, line up, straighten
+
+    /// A wall waiting for "Line up with…": the next wall tapped is the one it lines up with.
+    @Published var liningUp: UUID?
+
+    /// Moves a wall sideways by a typed distance, keeping it parallel.
+    func moveWall(_ id: UUID, by distance: Double) {
+        var ok = false
+        edit { ok = $0.moveWall(id, by: distance) }
+        if !ok { undoDiscard() }
+    }
+
+    /// Moves `id` sideways until it sits on the same line as `other`.
+    func lineUp(_ id: UUID, with other: UUID) {
+        liningUp = nil
+        guard id != other, let w = floor.wall(id), let o = floor.wall(other),
+              case let (a, b)? = floor.ends(of: w), case let (p, q)? = floor.ends(of: o) else { return }
+        let dir = (b - a).normalized
+        guard abs((q - p).normalized.dot(dir)) > 0.94 else {
+            show("Those walls run different ways. Pick a wall that runs the same way.")
+            return
+        }
+        let distance = (((p + q) / 2) - a).dot(dir.perpendicular)
+        guard abs(distance) > 0.001 else { show("Those walls are already lined up."); return }
+        moveWall(id, by: distance)
+        show("Lined up.")
+    }
+
+    func straighten(wall id: UUID) {
+        var n = 0
+        edit { n = $0.straighten(only: id) }
+        if n == 0 { undoDiscard(); show("That wall is already straight.") }
+    }
+
+    func straightenAll() {
+        var n = 0
+        edit { n = $0.straighten(within: 5) }
+        if n == 0 { undoDiscard(); show("The walls are already straight.") } else { show("Straightened \(n) \(n == 1 ? "wall" : "walls").") }
+    }
+
+    /// The Fixtures and Furniture switches. They hide without deleting.
+    func setShow(fixtures: Bool? = nil, furniture: Bool? = nil) {
+        editProject { $0.setShow(fixtures: fixtures, furniture: furniture) }
+        store.rememberChoices(from: project)
+    }
+
     func closePanel() {
+        liningUp = nil
         showTools = false
         showMore = false
         showAddMenu = false
@@ -488,10 +535,11 @@ final class EditorModel: ObservableObject {
             openSoon(.label(label.id), anchor)
         case .fixture(let symbol):
             let item = FixtureSymbols.item(symbol)
-            let icon = PlacedIcon(symbol: symbol, position: p, width: item?.width ?? 0.8, depth: item?.depth ?? 0.8)
+            var icon = PlacedIcon(symbol: symbol, position: p, width: item?.width ?? 0.8, depth: item?.depth ?? 0.8)
+            // Exactly one thing is added. If its kind is switched off, this one is shown anyway;
+            // switching the whole kind back on (which used to happen here) brought every hidden one back.
+            if !icon.isShown(fixtures: project.showFixtures, furniture: project.showFurniture) { icon.pinned = true }
             edit { $0.icons.append(icon) }
-            if FixtureSymbols.isFurniture(symbol) && !project.showFurniture { editProject { $0.showFurniture = true } }
-            if !FixtureSymbols.isFurniture(symbol) && !project.showFixtures { editProject { $0.showFixtures = true } }
             openSoon(.icon(icon.id), anchor)
         }
     }
@@ -574,8 +622,8 @@ final class EditorModel: ObservableObject {
         case .toggle(let what, let on):
             editProject { p in
                 switch what {
-                case .furniture: p.showFurniture = on
-                case .fixtures: p.showFixtures = on
+                case .furniture: p.setShow(furniture: on)
+                case .fixtures: p.setShow(fixtures: on)
                 case .internalSize: p.showInternalSize = on
                 case .roomSizes:
                     for f in p.floors.indices { for r in p.floors[f].rooms.indices { p.floors[f].rooms[r].showSize = on } }
@@ -608,11 +656,17 @@ final class EditorModel: ObservableObject {
         case .addItems(let count, let key, let name):
             guard let room = CommandParser.findRoom(name, in: floor), let item = CommandParser.catalogue[key] else { return noRoom(name) }
             let index = floorIndex
-            let isFurniture = FixtureSymbols.isFurniture(item.symbol)
             var placed = 0
             editProject { p in
+                let had = Set(p.floors[index].icons.map(\.id))
                 placed = p.floors[index].addItems(key, count: count, in: room.id)
-                if isFurniture { p.showFurniture = true } else { p.showFixtures = true }
+                // What was asked for shows even if its kind is switched off; nothing else comes back with it.
+                let fixtures = p.showFixtures, furniture = p.showFurniture
+                for i in p.floors[index].icons.indices where !had.contains(p.floors[index].icons[i].id) {
+                    if !p.floors[index].icons[i].isShown(fixtures: fixtures, furniture: furniture) {
+                        p.floors[index].icons[i].pinned = true
+                    }
+                }
             }
             guard placed > 0 else { undoDiscard(); show("Couldn't fit that in \(room.name)."); return false }
             show("Added \(placed) \(placed == 1 ? item.singular : item.plural) to \(room.name). Drag to place \(placed == 1 ? "it" : "them").")

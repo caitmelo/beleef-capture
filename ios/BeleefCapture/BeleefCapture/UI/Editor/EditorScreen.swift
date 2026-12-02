@@ -2,11 +2,13 @@ import SwiftUI
 
 struct EditorScreen: View {
     let projectID: UUID
+    /// Back to the list of homes from any page of the floor-plan flow.
+    var goHome: (() -> Void)?
     @EnvironmentObject private var store: ProjectStore
 
     var body: some View {
         if let project = store.project(projectID) {
-            EditorContent(project: project, store: store)
+            EditorContent(project: project, store: store, goHome: goHome)
         } else {
             ContentUnavailableView("This home was removed", systemImage: "house")
         }
@@ -15,8 +17,12 @@ struct EditorScreen: View {
 
 private struct EditorContent: View {
     @StateObject var model: EditorModel
+    var goHome: (() -> Void)?
     @Environment(\.dismiss) private var dismiss
     @State private var sheet: Sheet?
+    /// Export is the next page, pushed, with a back button to the plan.
+    @State private var showExport = false
+    @State private var showScanVideo = false
     @State private var confirmRebuild = false
     @State private var addingRoom = false
     @State private var confirmDeleteFloor = false
@@ -28,11 +34,12 @@ private struct EditorContent: View {
     @ObservedObject private var net = Connectivity.shared
 
     enum Sheet: String, Identifiable {
-        case details, site, siteSatellite, siteLot, sitePhoto, model3D, export, icons, branding, problem
+        case details, site, siteSatellite, siteLot, sitePhoto, model3D, icons, branding, problem
         var id: String { rawValue }
     }
 
-    init(project: Project, store: ProjectStore) {
+    init(project: Project, store: ProjectStore, goHome: (() -> Void)? = nil) {
+        self.goHome = goHome
         // Built once; later renders keep the same model.
         _model = StateObject(wrappedValue: EditorModel(project: project, store: store))
     }
@@ -172,7 +179,6 @@ private struct EditorContent: View {
             case .siteLot: SitePlanScreen(model: model, initial: .lot)
             case .sitePhoto: SitePlanScreen(model: model, initial: .photo)
             case .model3D: ModelScreen(model: model)
-            case .export: ExportScreen(model: model)
             case .branding: SettingsView().environmentObject(model.store)
             case .problem: ProblemReportSheet(project: model.project)
             case .icons:
@@ -182,6 +188,16 @@ private struct EditorContent: View {
                     }
                 }
             }
+        }
+        .navigationDestination(isPresented: $showExport) {
+            ExportScreen(model: model, pushed: true, goHome: {
+                model.saveNow()
+                showExport = false
+                if let goHome { goHome() } else { dismiss() }
+            })
+        }
+        .navigationDestination(isPresented: $showScanVideo) {
+            ScanVideoScreen(project: model.project, floor: model.floor)
         }
         .fullScreenCover(isPresented: $addingRoom) {
             AddRoomScan(model: model) { addingRoom = false }
@@ -221,7 +237,9 @@ private struct EditorContent: View {
 
     /// Export is never blocked. Rooms the app had to estimate are listed on the export screen.
     private func openExport() {
-        sheet = .export
+        commandFocused = false
+        model.saveNow()
+        showExport = true
     }
 
     private var scanFiles: [URL] {
@@ -231,13 +249,30 @@ private struct EditorContent: View {
 
     /// 2D colour, 2D black & white, or the 3D model, right under the top bar.
     private var templatePicker: some View {
-        Picker("Template", selection: Binding(get: { model.project.template }, set: { t in
-            model.closePanel()
-            model.editProject { $0.template = t }
-        })) {
-            ForEach(PlanTemplate.allCases) { Text($0.title).tag($0) }
+        HStack(spacing: 10) {
+            Picker("Template", selection: Binding(get: { model.project.template }, set: { t in
+                model.closePanel()
+                model.editProject { $0.template = t }
+            })) {
+                ForEach(PlanTemplate.allCases) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            if ProjectStore.hasVideo(model.project.id) {
+                // The video filmed during the scan, to check which room is which.
+                Button {
+                    commandFocused = false
+                    model.saveNow()
+                    showScanVideo = true
+                } label: {
+                    Image(systemName: "video").font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(Theme.ink)
+                        .frame(width: 40, height: 32)
+                        .background(Color.white, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(Theme.line))
+                }
+                .accessibilityLabel("Scan video")
+            }
         }
-        .pickerStyle(.segmented)
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
         .background(Color.white)
@@ -264,13 +299,14 @@ private struct EditorContent: View {
                 }
                 Divider()
                 Button("Address", systemImage: "textformat") { sheet = .details }
-                Toggle(isOn: Binding(get: { model.project.showFixtures }, set: { v in model.editProject { $0.showFixtures = v } })) {
+                Toggle(isOn: Binding(get: { model.project.showFixtures }, set: { v in model.setShow(fixtures: v) })) {
                     Label("Fixtures", systemImage: "toilet")
                 }
-                Toggle(isOn: Binding(get: { model.project.showFurniture }, set: { v in model.editProject { $0.showFurniture = v } })) {
+                Toggle(isOn: Binding(get: { model.project.showFurniture }, set: { v in model.setShow(furniture: v) })) {
                     Label("Furniture", systemImage: "bed.double")
                 }
                 Button("Fit plan to screen", systemImage: "arrow.up.left.and.arrow.down.right") { model.fitRequest += 1 }
+                Button("Straighten all walls", systemImage: "square.dashed") { model.straightenAll() }
                 if Device.canScan {
                     // A missed room is added to this plan; nothing is scanned again.
                     Button("Scan another room", systemImage: "viewfinder") {

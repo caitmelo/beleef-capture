@@ -87,6 +87,10 @@ private struct OverviewView: UIViewRepresentable {
         view.backgroundColor = .white
         view.antialiasingMode = .multisampling4X
         view.allowsCameraControl = true
+        // A turntable: it spins and tilts but can never be rolled over or taken under the floor.
+        view.defaultCameraController.interactionMode = .orbitTurntable
+        view.defaultCameraController.minimumVerticalAngle = 15
+        view.defaultCameraController.maximumVerticalAngle = 85
         view.defaultCameraController.interactionMode = .orbitTurntable
         configure(view)
         return view

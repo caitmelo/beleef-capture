@@ -131,6 +131,8 @@ extension PlanRenderer {
             return floor.area(of: a) > floor.area(of: b)
         }
         for room in order {
+            // A section switched off is named in the editor only.
+            if room.isHiddenOnPlan && !options.editing { continue }
             let poly = floor.polygon(of: room)
             guard poly.count >= 3 else { continue }
             guard let placed = placeRoomLabel(room, poly: poly, floor: floor, vp: vp, style: style, options: options,
@@ -150,7 +152,7 @@ extension PlanRenderer {
             o.segments.append(Obstacles.Segment(a: vp.screen(a), b: vp.screen(b), half: CGFloat(wall.thickness / 2) * vp.scale, owner: wall.id))
         }
         // Fixtures and furniture that are shown.
-        for icon in floor.icons where FixtureSymbols.isFurniture(icon.symbol) ? options.showFurniture : options.showFixtures {
+        for icon in floor.icons where icon.isShown(fixtures: options.showFixtures, furniture: options.showFurniture) {
             let size = CGSize(width: CGFloat(icon.width) * vp.scale, height: CGFloat(icon.depth) * vp.scale)
             o.rects.append(LayoutGeometry.rotatedBounds(center: vp.screen(icon.position), size: size, angle: CGFloat(icon.rotation)))
         }
@@ -210,7 +212,8 @@ extension PlanRenderer {
 
         func lines(name: String, withSize: Bool) -> [(String, UIFont, UIColor)] {
             // White lettering on a section's dark fill.
-            var out: [(String, UIFont, UIColor)] = [(name, style.labelFont(nameSize), room.isSection ? UIColor.white : style.label)]
+            var out: [(String, UIFont, UIColor)] = [(name, style.labelFont(nameSize),
+                                                     room.isSection && !room.isHiddenOnPlan ? UIColor.white : style.label)]
             if withSize, let sizeText { out.append((sizeText, style.sizeFont(sizeSize), style.sizeText)) }
             // On screen only: the exported sheet never marks a room.
             if options.markAssumed, room.isApproximate {

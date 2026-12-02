@@ -37,9 +37,16 @@ final class PlanCanvasView: UIView, UIGestureRecognizerDelegate {
         case roomLabel(UUID, grab: Point2)
         case opening(UUID)
         case draw(start: Point2)
+        /// A whole wall, moved sideways. `base` is the plan as the drag began; `from` is where the finger went down.
+        case wall(UUID, base: Floor, from: Point2)
+        /// One side of a fixture or built-in, stretched.
+        case iconSide(UUID, alongWidth: Bool, positive: Bool)
     }
     private var drag: Drag?
     private var draft: (Point2, Point2)?
+    /// The line a dragged wall or corner has snapped onto, drawn while the finger is down.
+    private var guide: (Point2, Point2)?
+    private var wasSnapped = false
 
     /// Where the text went on the last drawing. Reused while only panning, rebuilt when anything else changes.
     private(set) var layout: PlanLayout?
@@ -141,6 +148,44 @@ final class PlanCanvasView: UIView, UIGestureRecognizerDelegate {
         layout = drawn
         layoutKey = key
         layoutOffset = viewport.offset
+        drawGuide(ctx)
+        drawHandles(ctx, model: model)
+    }
+
+    /// A thin line through the walls or corners that are now level with each other.
+    private func drawGuide(_ ctx: CGContext) {
+        guard let guide else { return }
+        ctx.saveGState()
+        ctx.setStrokeColor(UIColor.systemBlue.withAlphaComponent(0.8).cgColor)
+        ctx.setLineWidth(1)
+        ctx.setLineDash(phase: 0, lengths: [6, 4])
+        ctx.move(to: viewport.screen(guide.0))
+        ctx.addLine(to: viewport.screen(guide.1))
+        ctx.strokePath()
+        ctx.restoreGState()
+    }
+
+    /// Round grips on the four sides of the selected fixture, and a grip on the selected wall.
+    private func drawHandles(_ ctx: CGContext, model: EditorModel) {
+        func grip(_ p: Point2) {
+            let c = viewport.screen(p)
+            let r = CGRect(x: c.x - 6, y: c.y - 6, width: 12, height: 12)
+            ctx.setFillColor(UIColor.white.cgColor)
+            ctx.fillEllipse(in: r)
+            ctx.setStrokeColor(model.style.accent.cgColor)
+            ctx.setLineWidth(2)
+            ctx.strokeEllipse(in: r)
+        }
+        switch model.selection {
+        case .icon(let id)?:
+            guard let icon = model.floor.icons.first(where: { $0.id == id }) else { return }
+            for h in model.floor.iconHandles(icon) { grip(h.point) }
+        case .wall(let id)?:
+            guard let w = model.floor.wall(id), !w.isDivider, case let (a, b)? = model.floor.ends(of: w) else { return }
+            grip((a + b) / 2)
+        default:
+            break
+        }
     }
 
     /// Faint one-metre grid.
@@ -227,6 +272,31 @@ final class PlanCanvasView: UIView, UIGestureRecognizerDelegate {
                     let half = min(f.openings[i].width / 2, len / 2)
                     f.openings[i].offset = min(max(Geometry.projectedOffset(of: p, onto: a, b), half), len - half)
                 }
+            case .wall(let id, let base, let from):
+                // Sideways only, so the wall stays parallel to where it was.
+                guard let w = base.wall(id), case let (a, b)? = base.ends(of: w) else { break }
+                let n = (b - a).normalized.perpendicular
+                var offset = (p - from).dot(n)
+                if let lined = base.wallAlignment(for: id, offset: offset, tolerance: Double(10 / viewport.scale)) {
+                    offset = lined.offset
+                    guide = lined.guide
+                    if !wasSnapped { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
+                    wasSnapped = true
+                } else {
+                    guide = nil
+                    wasSnapped = false
+                }
+                model.dragEdit { f in
+                    f = base
+                    f.moveWall(id, by: offset)
+                }
+            case .iconSide(let id, let alongWidth, let positive):
+                var snapped = false
+                model.dragEdit { f in
+                    snapped = f.resizeIcon(id, alongWidth: alongWidth, positive: positive, to: p, snap: Double(10 / self.viewport.scale))
+                }
+                if snapped && !wasSnapped { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
+                wasSnapped = snapped
             case .draw(let start):
                 // A section is a box, so its far corner goes where the finger is, not square to the start.
                 draft = (start, model.tool == .section ? snapPoint(p, floor: model.floor) : snapEnd(from: start, to: p, floor: model.floor))
@@ -240,6 +310,8 @@ final class PlanCanvasView: UIView, UIGestureRecognizerDelegate {
             }
             drag = nil
             draft = nil
+            guide = nil
+            wasSnapped = false
             setNeedsDisplay()
         default:
             break
@@ -254,6 +326,18 @@ final class PlanCanvasView: UIView, UIGestureRecognizerDelegate {
         case .door, .window:
             return .pan(start: viewport.screen(p))
         case .select:
+            // The grips of whatever is selected come first: a fixture's sides, then a wall's body.
+            if case .icon(let id)? = model.selection, let icon = floor.icons.first(where: { $0.id == id }),
+               let h = floor.iconHandles(icon).min(by: { $0.point.distance(to: p) < $1.point.distance(to: p) }),
+               h.point.distance(to: p) <= tol * 0.9 {
+                return .iconSide(id, alongWidth: h.alongWidth, positive: h.positive)
+            }
+            if case .wall(let id)? = model.selection, let w = floor.wall(id), !w.isDivider,
+               case let (a, b)? = floor.ends(of: w),
+               Geometry.distance(from: p, toSegment: a, b) <= tol,
+               p.distance(to: a) > tol * 0.8, p.distance(to: b) > tol * 0.8 {
+                return .wall(id, base: floor, from: p)
+            }
             model.showPopover = false
             if let v = floor.nearestVertex(to: p, within: tol) {
                 model.selection = .vertex(v.id)
@@ -339,15 +423,35 @@ final class PlanCanvasView: UIView, UIGestureRecognizerDelegate {
         return p
     }
 
-    /// While dragging a corner, line it up with the corners it connects to.
+    /// While dragging a corner: keep the walls that meet at it straight (within about 8° they snap
+    /// level or upright), then line it up with any other corner of the plan.
     private func snapVertex(_ id: UUID, to p: Point2, floor: Floor) -> Point2 {
         let neighbours = floor.walls(touching: id).compactMap { w -> Point2? in
             floor.point(w.start == id ? w.end : w.start)
         }
-        let t = Double(10 / viewport.scale)
+        let near = Double(10 / viewport.scale)
+        let lean = tan(8 * Double.pi / 180)
         var out = p
-        if let n = neighbours.min(by: { abs($0.x - p.x) < abs($1.x - p.x) }), abs(n.x - p.x) < t { out.x = n.x }
-        if let n = neighbours.min(by: { abs($0.y - p.y) < abs($1.y - p.y) }), abs(n.y - p.y) < t { out.y = n.y }
+        var snappedX: Point2?, snappedY: Point2?
+        // A wall to a neighbour that is nearly upright or nearly level is made exactly so.
+        for n in neighbours {
+            let dx = abs(n.x - p.x), dy = abs(n.y - p.y)
+            if snappedX == nil, dx < max(near, dy * lean) { out.x = n.x; snappedX = n }
+            if snappedY == nil, dy < max(near, dx * lean) { out.y = n.y; snappedY = n }
+        }
+        // Otherwise line up with any other corner.
+        for v in floor.vertices where v.id != id {
+            if snappedX == nil, abs(v.position.x - p.x) < near * 0.7 { out.x = v.position.x; snappedX = v.position }
+            if snappedY == nil, abs(v.position.y - p.y) < near * 0.7 { out.y = v.position.y; snappedY = v.position }
+        }
+        if let n = snappedY ?? snappedX {
+            guide = (n, out)
+            if !wasSnapped { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
+            wasSnapped = true
+        } else {
+            guide = nil
+            wasSnapped = false
+        }
         return out
     }
 
@@ -367,6 +471,18 @@ final class PlanCanvasView: UIView, UIGestureRecognizerDelegate {
         }
         guard model.tool == .select else { return }
         let floor = model.floor
+        // "Line up with…" is waiting for the wall to line up with.
+        if let moving = model.liningUp {
+            if let w = hitWallOrLength(p, floor), w.id != moving {
+                model.lineUp(moving, with: w.id)
+                model.selection = .wall(moving)
+            } else {
+                model.liningUp = nil
+                model.show("Tap another wall to line up with it.")
+            }
+            setNeedsDisplay()
+            return
+        }
         // A red dot is picked and another is tapped: join the two.
         if case .vertex(let first)? = model.selection,
            let v = floor.nearestVertex(to: p, within: tol), v.id != first {
@@ -454,7 +570,7 @@ final class PlanCanvasView: UIView, UIGestureRecognizerDelegate {
     private func hitIcon(_ p: Point2, _ floor: Floor) -> PlacedIcon? {
         let showFixtures = model?.project.showFixtures ?? true, showFurniture = model?.project.showFurniture ?? true
         return floor.icons.last { icon in
-            guard FixtureSymbols.isFurniture(icon.symbol) ? showFurniture : showFixtures else { return false }
+            guard icon.isShown(fixtures: showFixtures, furniture: showFurniture) else { return false }
             let d = p - icon.position
             let c = cos(-icon.rotation), s = sin(-icon.rotation)
             let local = Point2(d.x * c - d.y * s, d.x * s + d.y * c)

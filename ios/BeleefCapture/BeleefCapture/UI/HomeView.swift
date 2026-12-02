@@ -15,12 +15,10 @@ struct HomeView: View {
     /// "" for a floor plan only, or the inspection report to make from the same walk. Asked before filming.
     @AppStorage("scanInspectionKind") private var inspectKindRaw = ""
     /// The home whose inspection report is being made in the background while the plan is finished.
-    @State private var reportHome: UUID?
-    @State private var preparingReport = false
-    @State private var readyReport: ReportRef?
+    @ObservedObject private var handoff = ReportHandoff.shared
     /// The floor plan is finished, so the report opens as soon as it is ready.
     @State private var wantsReport = false
-    @State private var openReport: ReportRef?
+    @State private var openReport: ReportHandoff.Ref?
     /// The guide (first time) and the filming-permission tick, shown before the camera opens.
     @State private var beforeFilming = false
     @State private var consent: FilmingConsent?
@@ -33,18 +31,13 @@ struct HomeView: View {
     /// The "I'm a tenant" row goes once either answer is known: it was tapped, or a scan was started.
     @AppStorage("tenantAsked") private var tenantAsked = false
 
-    struct ReportRef: Identifiable {
-        var id: UUID
-        var homeID: UUID
-    }
-
     var body: some View {
         NavigationStack(path: $path) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     header
                     scanCard
-                    if wantsReport && preparingReport { preparingCard }
+                    if wantsReport && handoff.preparing { preparingCard }
                     if reportFailed {
                         HStack(alignment: .top, spacing: 10) {
                             Text("The inspection report couldn't be made from this scan. Film it from the Inspections tab.")
@@ -100,7 +93,7 @@ struct HomeView: View {
             .background(Theme.paper.ignoresSafeArea())
             .connectionTag()
             .navigationDestination(for: UUID.self) { id in
-                EditorScreen(projectID: id)
+                EditorScreen(projectID: id, goHome: { path = [] })
                     .toolbar(.hidden, for: .tabBar)
             }
             .toolbar(.hidden, for: .navigationBar)
@@ -110,7 +103,7 @@ struct HomeView: View {
             ScanFlowView(consent: consent, closed: { project in
                 // Done on the finished plan: back to the list, then on to the inspection report if one was asked for.
                 startReport(for: project)
-                if reportHome == project.id { wantsReport = true }
+                if handoff.homeID == project.id { wantsReport = true }
                 scanning = false
             }, prepared: { project in
                 startReport(for: project)
@@ -125,7 +118,7 @@ struct HomeView: View {
             .environmentObject(inspections)
         }
         .onChange(of: path) { _, now in
-            if now.isEmpty, reportHome != nil {
+            if now.isEmpty, handoff.homeID != nil {
                 wantsReport = true
                 openReportIfReady()
             }
@@ -236,29 +229,29 @@ struct HomeView: View {
 
     /// Starts the inspection report chosen before the scan, once, from the scan's video.
     private func startReport(for project: Project) {
-        guard let kind = InspectionKind(rawValue: inspectKindRaw), reportHome != project.id else { return }
+        guard let kind = InspectionKind(rawValue: inspectKindRaw), handoff.homeID != project.id else { return }
         guard ProjectStore.hasVideo(project.id) else {
             // Nothing was filmed with this scan, so there is nothing to make the report from.
             reportFailed = true
             return
         }
-        reportHome = project.id
-        readyReport = nil
+        handoff.homeID = project.id
+        handoff.ready = nil
         wantsReport = false
-        preparingReport = true
+        handoff.preparing = true
         reportFailed = false
         let home = project.id
         Task { @MainActor in
             // The plan as it stands now, with any rooms renamed since.
             let latest = store.projects.first { $0.id == home } ?? project
             let report = await ScanInspection.make(from: latest, kind: kind, inspections: inspections)
-            guard reportHome == home else { return }
-            preparingReport = false
+            guard handoff.homeID == home else { return }
+            handoff.preparing = false
             if let report {
-                readyReport = ReportRef(id: report.id, homeID: home)
+                handoff.ready = ReportHandoff.Ref(id: report.id, homeID: home)
                 openReportIfReady()
             } else {
-                reportHome = nil
+                handoff.homeID = nil
                 wantsReport = false
                 // Said plainly rather than nothing happening.
                 reportFailed = true
@@ -268,9 +261,8 @@ struct HomeView: View {
 
     /// Opens the report when the floor plan is finished with, the report is made and nothing else is on screen.
     private func openReportIfReady() {
-        guard wantsReport, !scanning, path.isEmpty, let ref = readyReport else { return }
-        readyReport = nil
-        reportHome = nil
+        guard wantsReport, !scanning, path.isEmpty, let ref = handoff.ready else { return }
+        handoff.clear()
         wantsReport = false
         openReport = ref
     }

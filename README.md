@@ -306,3 +306,10 @@ Everything is saved on the phone, so no connection is needed to scan, edit, expo
 - **Built-ins.** Storage the scanner saw is drawn as a light grey box named ROBE, CUPBOARDS, PANTRY or STORE (kitchen joinery has no name); slivers under 30 cm are dropped.
 - **Doors.** `Opening.drawnKind`: a hinged door wider than 1.1 m is drawn as a pair, wider than 1.9 m as a sliding door.
 - **Report.** A note typed with a bubble open goes on that row; "Working" is only asked of things that work; answers are read from the AI's comment when it left the boxes empty.
+
+### Editing walls and fittings (December 2026)
+
+- **Flow:** Next on the plan pushes Export as a page (back returns to the plan); Export's Next goes straight to the inspection report chosen before the scan (`ReportHandoff`), otherwise Done returns home.
+- **Walls:** select a wall and drag it to move it sideways (`Floor.moveWall`), with snapping onto other walls' lines (`wallAlignment`); the wall panel has Move, Line up with… and Straighten; Straighten all is in More (`Floor.straighten`).
+- **Fittings:** a selected fixture or built-in has four grips; dragging one stretches that side and snaps to walls and neighbours (`Floor.resizeIcon`, `fillGap`). Something added while its kind is hidden is `pinned` rather than switching the whole kind back on.
+- **Also:** scan video with the phone's position on the plan (`ScanVideoScreen`), sections can be hidden (`Room.hidden`), Fixtures/Furniture switches in More and Export, 2D colour fills rooms by kind (`PlanStyle.softFill`), the 3D camera never rolls (`OrbitMath`), and Export's preview stays pinned above the options.

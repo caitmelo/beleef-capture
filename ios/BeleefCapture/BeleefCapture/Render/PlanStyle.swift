@@ -93,7 +93,7 @@ struct PlanStyle {
             plain.sectionFill = UIColor(white: 0.55, alpha: 1)
             return plain
         case .colour, .iso3D:
-            // White rooms, tinted outdoor areas, small uppercase labels.
+            // Soft colour by kind of room, small uppercase labels.
             return PlanStyle(
                 paper: .white,
                 wall: UIColor(white: 0.07, alpha: 1),
@@ -105,7 +105,7 @@ struct PlanStyle {
                 uppercaseLabels: true,
                 labelFont: PlanStyle.roomNameFont,
                 sizeFont: PlanStyle.roomSizeFont,
-                fill: { kind in PlanStyle.outdoorTint(kind) }
+                fill: { kind in template == .colour ? PlanStyle.softFill(kind) : PlanStyle.outdoorTint(kind) }
             )
         }
     }
@@ -114,7 +114,23 @@ struct PlanStyle {
     static let roomNameFont: (CGFloat) -> UIFont = { UIFont.systemFont(ofSize: $0, weight: .medium) }
     static let roomSizeFont: (CGFloat) -> UIFont = { UIFont.systemFont(ofSize: $0, weight: .regular) }
 
-    /// The 2D colour plan: interiors stay white, outdoor areas are tinted.
+    /// The 2D colour plan: every kind of room has its own soft colour, pale enough for black
+    /// lettering and fixtures to read on top.
+    static func softFill(_ kind: RoomKind) -> UIColor? {
+        switch kind {
+        case .living, .family, .dining: return UIColor(red: 0.96, green: 0.92, blue: 0.84, alpha: 1)   // warm beige
+        case .kitchen: return UIColor(red: 0.95, green: 0.90, blue: 0.78, alpha: 1)                    // light sand
+        case .bedroom, .study, .wir: return UIColor(red: 0.88, green: 0.91, blue: 0.95, alpha: 1)      // pale blue-grey
+        case .bathroom, .ensuite, .wc, .laundry: return UIColor(red: 0.82, green: 0.92, blue: 0.96, alpha: 1) // pale blue
+        case .deck: return UIColor(red: 0.91, green: 0.83, blue: 0.76, alpha: 1)                       // warm timber
+        case .alfresco, .patio, .balcony: return UIColor(red: 0.86, green: 0.93, blue: 0.84, alpha: 1) // pale green
+        case .garage, .storage: return UIColor(white: 0.90, alpha: 1)                                  // light grey
+        case .hallway, .entry, .stairs: return UIColor(red: 0.98, green: 0.97, blue: 0.94, alpha: 1)   // off-white
+        case .other: return UIColor(red: 0.97, green: 0.95, blue: 0.90, alpha: 1)
+        }
+    }
+
+    /// The 3D sheet's flat drawing: interiors stay white, outdoor areas are tinted.
     static func outdoorTint(_ kind: RoomKind) -> UIColor? {
         switch kind {
         case .deck: return UIColor(red: 0.91, green: 0.83, blue: 0.76, alpha: 1)       // warm timber
