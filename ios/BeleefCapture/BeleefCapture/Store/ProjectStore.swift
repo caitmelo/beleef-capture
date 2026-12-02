@@ -1,0 +1,194 @@
+import Foundation
+import SwiftUI
+import UIKit
+
+/// Every home is a folder on this iPhone:
+///
+///     Documents/Homes/<id>/project.json   the editable plan
+///     Documents/Homes/<id>/scan.json      RoomPlan's raw structure, never changed
+///     Documents/Homes/<id>/model.usdz     RoomPlan's 3D model
+///     Documents/Homes/<id>/site.jpg       the site photo or satellite image
+@MainActor
+final class ProjectStore: ObservableObject {
+    @Published private(set) var projects: [Project] = []
+
+    /// Agency details reused on every new plan.
+    @AppStorage("agencyName") var agencyName = ""
+    @AppStorage("accentHex") var accentHex = "#14B3B8"
+    @AppStorage("defaultTemplate") var defaultTemplateRaw = PlanTemplate.colour.rawValue
+
+    init() {
+        migrateOldScans()
+        reload()
+    }
+
+    // MARK: Files
+
+    static var root: URL {
+        let url = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Homes", isDirectory: true)
+        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        return url
+    }
+
+    static func folder(_ id: UUID) -> URL {
+        let url = root.appendingPathComponent(id.uuidString, isDirectory: true)
+        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        return url
+    }
+
+    static func projectURL(_ id: UUID) -> URL { folder(id).appendingPathComponent("project.json") }
+    static func scanURL(_ id: UUID) -> URL { folder(id).appendingPathComponent("scan.json") }
+    static func modelURL(_ id: UUID) -> URL { folder(id).appendingPathComponent("model.usdz") }
+    static func siteURL(_ id: UUID) -> URL { folder(id).appendingPathComponent("site.jpg") }
+
+    private static let encoder: JSONEncoder = {
+        let e = JSONEncoder()
+        e.outputFormatting = [.prettyPrinted, .sortedKeys]
+        e.dateEncodingStrategy = .iso8601
+        return e
+    }()
+
+    private static let decoder: JSONDecoder = {
+        let d = JSONDecoder()
+        d.dateDecodingStrategy = .iso8601
+        return d
+    }()
+
+    // MARK: Reading and writing
+
+    func reload() {
+        let dirs = (try? FileManager.default.contentsOfDirectory(at: Self.root, includingPropertiesForKeys: nil)) ?? []
+        projects = dirs.compactMap { dir in
+            guard let data = try? Data(contentsOf: dir.appendingPathComponent("project.json")) else { return nil }
+            return try? Self.decoder.decode(Project.self, from: data)
+        }
+        .sorted { $0.updatedAt > $1.updatedAt }
+    }
+
+    func project(_ id: UUID) -> Project? { projects.first { $0.id == id } }
+
+    func save(_ project: Project) {
+        var p = project
+        p.updatedAt = Date()
+        guard let data = try? Self.encoder.encode(p) else { return }
+        try? data.write(to: Self.projectURL(p.id), options: .atomic)
+        if let i = projects.firstIndex(where: { $0.id == p.id }) {
+            projects[i] = p
+        } else {
+            projects.insert(p, at: 0)
+        }
+    }
+
+    func delete(_ id: UUID) {
+        try? FileManager.default.removeItem(at: Self.root.appendingPathComponent(id.uuidString, isDirectory: true))
+        projects.removeAll { $0.id == id }
+    }
+
+    func duplicate(_ id: UUID) -> Project? {
+        guard var copy = project(id) else { return nil }
+        let oldID = copy.id
+        copy.id = UUID()
+        copy.addressLine1 += " (copy)"
+        copy.createdAt = Date()
+        for file in ["scan.json", "model.usdz", "site.jpg"] {
+            let from = Self.folder(oldID).appendingPathComponent(file)
+            let to = Self.folder(copy.id).appendingPathComponent(file)
+            try? FileManager.default.copyItem(at: from, to: to)
+        }
+        save(copy)
+        return copy
+    }
+
+    // MARK: New homes
+
+    /// Builds a new editable plan from a finished scan. The raw scan and model are kept untouched,
+    /// so the plan can always be rebuilt from them.
+    func createProject(scanJSON: Data, usdz: Data?, addressLine1: String, addressLine2: String) -> Project? {
+        guard let scan = ScanParser.parse(scanJSON) else { return nil }
+        let built = PlanBuilder.build(scan)
+        guard !built.floors.isEmpty else { return nil }
+        var project = Project(
+            addressLine1: addressLine1,
+            addressLine2: addressLine2,
+            floors: built.floors,
+            planUpBearing: built.planUpBearing,
+            template: PlanTemplate(rawValue: defaultTemplateRaw) ?? .colour,
+            agencyName: agencyName,
+            accentHex: accentHex
+        )
+        project.createdAt = Date()
+        try? scanJSON.write(to: Self.scanURL(project.id), options: .atomic)
+        if let usdz { try? usdz.write(to: Self.modelURL(project.id), options: .atomic) }
+        save(project)
+        return project
+    }
+
+    /// A blank plan for drawing by hand.
+    func createBlank(addressLine1: String, addressLine2: String) -> Project {
+        let project = Project(
+            addressLine1: addressLine1,
+            addressLine2: addressLine2,
+            floors: [Floor(name: Floor.defaultName(level: 0))],
+            template: PlanTemplate(rawValue: defaultTemplateRaw) ?? .colour,
+            agencyName: agencyName,
+            accentHex: accentHex
+        )
+        save(project)
+        return project
+    }
+
+    /// Throws away edits and rebuilds the plan from the saved scan. Address, site and branding are kept.
+    func rebuildFromScan(_ id: UUID) -> Project? {
+        guard var project = project(id),
+              let data = try? Data(contentsOf: Self.scanURL(id)),
+              let scan = ScanParser.parse(data) else { return nil }
+        let built = PlanBuilder.build(scan)
+        guard !built.floors.isEmpty else { return nil }
+        project.floors = built.floors
+        project.planUpBearing = built.planUpBearing ?? project.planUpBearing
+        project.calibrationScale = 1
+        save(project)
+        return project
+    }
+
+    func hasScan(_ id: UUID) -> Bool { FileManager.default.fileExists(atPath: Self.scanURL(id).path) }
+    func hasModel(_ id: UUID) -> Bool { FileManager.default.fileExists(atPath: Self.modelURL(id).path) }
+
+    func siteImage(_ project: Project) -> UIImage? {
+        guard project.site.imageFileName != nil else { return nil }
+        return UIImage(contentsOfFile: Self.siteURL(project.id).path)
+    }
+
+    func saveSiteImage(_ image: UIImage, for id: UUID) {
+        guard let data = image.jpegData(compressionQuality: 0.85) else { return }
+        try? data.write(to: Self.siteURL(id), options: .atomic)
+    }
+
+    // MARK: Scans from the previous version of the app
+
+    /// The earlier app kept scans in Documents/Scans. Each one becomes an editable home, once.
+    private func migrateOldScans() {
+        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        let oldRoot = docs.appendingPathComponent("Scans", isDirectory: true)
+        let mark = docs.appendingPathComponent("homes-migrated")
+        guard !FileManager.default.fileExists(atPath: mark.path),
+              FileManager.default.fileExists(atPath: oldRoot.path) else { return }
+
+        struct OldScan: Decodable {
+            var id: String
+            var addressLine1: String
+            var addressLine2: String
+        }
+        let index = (try? Data(contentsOf: oldRoot.appendingPathComponent("index.json")))
+            .flatMap { try? JSONDecoder().decode([OldScan].self, from: $0) } ?? []
+        for old in index {
+            let dir = oldRoot.appendingPathComponent(old.id, isDirectory: true)
+            guard let json = try? Data(contentsOf: dir.appendingPathComponent("structure.json")) else { continue }
+            let usdz = try? Data(contentsOf: dir.appendingPathComponent("home.usdz"))
+            let line1 = old.addressLine1 == "Untitled home" ? "" : old.addressLine1
+            _ = createProject(scanJSON: json, usdz: usdz, addressLine1: line1, addressLine2: old.addressLine2)
+        }
+        try? Data().write(to: mark)
+    }
+}

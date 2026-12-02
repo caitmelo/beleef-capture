@@ -1,0 +1,362 @@
+import Foundation
+
+// The editable floor plan. Everything is in metres, in plan space (see Point2).
+// Walls share corner vertices, and rooms are rings of those same vertices,
+// so changing one wall moves every wall and room that touches it.
+
+public enum RoomKind: String, Codable, CaseIterable, Identifiable, Sendable {
+    case living, dining, kitchen, family, bedroom, bathroom, ensuite, wc, laundry
+    case wir, study, hallway, entry, stairs, storage, garage
+    case alfresco, patio, deck, balcony, other
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .living: return "Living"
+        case .dining: return "Dining"
+        case .kitchen: return "Kitchen"
+        case .family: return "Family"
+        case .bedroom: return "Bedroom"
+        case .bathroom: return "Bathroom"
+        case .ensuite: return "Ensuite"
+        case .wc: return "WC"
+        case .laundry: return "Laundry"
+        case .wir: return "Walk-in robe"
+        case .study: return "Study"
+        case .hallway: return "Hall"
+        case .entry: return "Entry"
+        case .stairs: return "Stairs"
+        case .storage: return "Storage"
+        case .garage: return "Garage"
+        case .alfresco: return "Alfresco"
+        case .patio: return "Patio"
+        case .deck: return "Deck"
+        case .balcony: return "Balcony"
+        case .other: return "Room"
+        }
+    }
+
+    /// Short label printed on the plan, Australian listing style.
+    public var planLabel: String {
+        switch self {
+        case .bedroom: return "Bed"
+        case .bathroom: return "Bath"
+        case .ensuite: return "Ens"
+        case .wir: return "WIR"
+        case .hallway: return "Hall"
+        default: return title
+        }
+    }
+
+    /// Counted as external area (garage, outdoor living) rather than internal.
+    public var isExternal: Bool {
+        switch self {
+        case .garage, .alfresco, .patio, .deck, .balcony: return true
+        default: return false
+        }
+    }
+
+    /// Small rooms where printing the size clutters the plan.
+    public var showsSizeByDefault: Bool {
+        switch self {
+        case .wc, .wir, .hallway, .entry, .stairs, .storage, .laundry: return false
+        default: return true
+        }
+    }
+}
+
+public struct Vertex: Codable, Hashable, Identifiable, Sendable {
+    public var id: UUID
+    public var position: Point2
+
+    public init(id: UUID = UUID(), position: Point2) {
+        self.id = id
+        self.position = position
+    }
+}
+
+public struct Wall: Codable, Hashable, Identifiable, Sendable {
+    public var id: UUID
+    public var start: UUID
+    public var end: UUID
+    /// Drawn thickness. A scan measures wall faces, not thickness, so this is a drawing choice.
+    public var thickness: Double
+    public var height: Double
+
+    public init(id: UUID = UUID(), start: UUID, end: UUID, thickness: Double = 0.11, height: Double = 2.7) {
+        self.id = id
+        self.start = start
+        self.end = end
+        self.thickness = thickness
+        self.height = height
+    }
+}
+
+public enum OpeningKind: String, Codable, CaseIterable, Identifiable, Sendable {
+    case door, doubleDoor, slidingDoor, window, opening
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .door: return "Door"
+        case .doubleDoor: return "Double door"
+        case .slidingDoor: return "Sliding door"
+        case .window: return "Window"
+        case .opening: return "Opening"
+        }
+    }
+
+    public var defaultWidth: Double {
+        switch self {
+        case .door: return 0.82
+        case .doubleDoor: return 1.64
+        case .slidingDoor: return 2.1
+        case .window: return 1.2
+        case .opening: return 0.9
+        }
+    }
+
+    public var defaultHeight: Double { self == .window ? 1.2 : 2.04 }
+    public var defaultSill: Double { self == .window ? 0.9 : 0 }
+}
+
+public struct Opening: Codable, Hashable, Identifiable, Sendable {
+    public var id: UUID
+    public var wallID: UUID
+    public var kind: OpeningKind
+    /// Distance from the wall's start vertex to the centre of the opening.
+    public var offset: Double
+    public var width: Double
+    public var height: Double
+    public var sill: Double
+    /// Door swings to the other side of the wall.
+    public var flipSide: Bool
+    /// Hinge at the end nearer the wall's end vertex.
+    public var hingeAtEnd: Bool
+
+    public init(id: UUID = UUID(), wallID: UUID, kind: OpeningKind, offset: Double, width: Double? = nil,
+                height: Double? = nil, sill: Double? = nil, flipSide: Bool = false, hingeAtEnd: Bool = false) {
+        self.id = id
+        self.wallID = wallID
+        self.kind = kind
+        self.offset = offset
+        self.width = width ?? kind.defaultWidth
+        self.height = height ?? kind.defaultHeight
+        self.sill = sill ?? kind.defaultSill
+        self.flipSide = flipSide
+        self.hingeAtEnd = hingeAtEnd
+    }
+}
+
+public struct Room: Codable, Hashable, Identifiable, Sendable {
+    public var id: UUID
+    public var name: String
+    public var kind: RoomKind
+    /// Corner vertices in order around the room.
+    public var vertexIDs: [UUID]
+    public var showSize: Bool
+    /// Label position relative to the room's centre.
+    public var labelOffset: Point2
+
+    public init(id: UUID = UUID(), name: String, kind: RoomKind, vertexIDs: [UUID],
+                showSize: Bool? = nil, labelOffset: Point2 = .zero) {
+        self.id = id
+        self.name = name
+        self.kind = kind
+        self.vertexIDs = vertexIDs
+        self.showSize = showSize ?? kind.showsSizeByDefault
+        self.labelOffset = labelOffset
+    }
+}
+
+/// A fixture or furniture symbol placed on the plan.
+public struct PlacedIcon: Codable, Hashable, Identifiable, Sendable {
+    public var id: UUID
+    public var symbol: String
+    public var position: Point2
+    /// Radians, clockwise on the page.
+    public var rotation: Double
+    /// Width and depth on the plan, in metres.
+    public var width: Double
+    public var depth: Double
+
+    public init(id: UUID = UUID(), symbol: String, position: Point2, rotation: Double = 0, width: Double, depth: Double) {
+        self.id = id
+        self.symbol = symbol
+        self.position = position
+        self.rotation = rotation
+        self.width = width
+        self.depth = depth
+    }
+}
+
+/// Free text on the plan.
+public struct TextLabel: Codable, Hashable, Identifiable, Sendable {
+    public var id: UUID
+    public var text: String
+    public var position: Point2
+    /// Cap height on the plan, in metres, so text scales with the drawing.
+    public var size: Double
+    public var rotation: Double
+
+    public init(id: UUID = UUID(), text: String, position: Point2, size: Double = 0.28, rotation: Double = 0) {
+        self.id = id
+        self.text = text
+        self.position = position
+        self.size = size
+        self.rotation = rotation
+    }
+}
+
+/// A measurement line the user adds. Its length is always computed, never typed.
+public struct DimensionLine: Codable, Hashable, Identifiable, Sendable {
+    public var id: UUID
+    public var start: Point2
+    public var end: Point2
+    /// Distance the line is drawn off to the side, in metres.
+    public var offset: Double
+
+    public init(id: UUID = UUID(), start: Point2, end: Point2, offset: Double = 0.3) {
+        self.id = id
+        self.start = start
+        self.end = end
+        self.offset = offset
+    }
+
+    public var length: Double { start.distance(to: end) }
+}
+
+public struct Floor: Codable, Hashable, Identifiable, Sendable {
+    public var id: UUID
+    public var name: String
+    public var level: Int
+    public var vertices: [Vertex]
+    public var walls: [Wall]
+    public var openings: [Opening]
+    public var rooms: [Room]
+    public var icons: [PlacedIcon]
+    public var labels: [TextLabel]
+    public var dimensions: [DimensionLine]
+
+    public init(id: UUID = UUID(), name: String, level: Int = 0, vertices: [Vertex] = [], walls: [Wall] = [],
+                openings: [Opening] = [], rooms: [Room] = [], icons: [PlacedIcon] = [],
+                labels: [TextLabel] = [], dimensions: [DimensionLine] = []) {
+        self.id = id
+        self.name = name
+        self.level = level
+        self.vertices = vertices
+        self.walls = walls
+        self.openings = openings
+        self.rooms = rooms
+        self.icons = icons
+        self.labels = labels
+        self.dimensions = dimensions
+    }
+
+    public static func defaultName(level: Int) -> String {
+        switch level {
+        case ..<0: return level == -1 ? "Lower Ground Floor" : "Basement \(-level)"
+        case 0: return "Ground Floor"
+        case 1: return "First Floor"
+        case 2: return "Second Floor"
+        default: return "Level \(level)"
+        }
+    }
+}
+
+public enum SiteSource: String, Codable, Sendable {
+    case none, satellite, photo
+}
+
+/// The site photo sits under the plan. Its scale and position map pixels to metres.
+public struct SitePlan: Codable, Hashable, Sendable {
+    public var source: SiteSource
+    public var imageFileName: String?
+    /// Metres covered by one image pixel. Known exactly for satellite, set by the user for a photo.
+    public var metresPerPixel: Double
+    /// Where the centre of the image sits in plan space.
+    public var center: Point2
+    /// Radians, clockwise.
+    public var rotation: Double
+    /// Lot boundary, in plan space.
+    public var boundary: [Point2]
+    public var latitude: Double?
+    public var longitude: Double?
+    public var showOnPlan: Bool
+
+    public init(source: SiteSource = .none, imageFileName: String? = nil, metresPerPixel: Double = 0.05,
+                center: Point2 = .zero, rotation: Double = 0, boundary: [Point2] = [],
+                latitude: Double? = nil, longitude: Double? = nil, showOnPlan: Bool = true) {
+        self.source = source
+        self.imageFileName = imageFileName
+        self.metresPerPixel = metresPerPixel
+        self.center = center
+        self.rotation = rotation
+        self.boundary = boundary
+        self.latitude = latitude
+        self.longitude = longitude
+        self.showOnPlan = showOnPlan
+    }
+}
+
+public enum PlanTemplate: String, Codable, CaseIterable, Identifiable, Sendable {
+    case colour, mono, iso3D
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .colour: return "2D colour"
+        case .mono: return "2D black & white"
+        case .iso3D: return "3D"
+        }
+    }
+}
+
+public struct Project: Codable, Hashable, Identifiable, Sendable {
+    public var id: UUID
+    public var addressLine1: String
+    public var addressLine2: String
+    public var createdAt: Date
+    public var updatedAt: Date
+    public var floors: [Floor]
+    public var site: SitePlan
+    /// Compass bearing of "up the page", in degrees clockwise from true north.
+    /// 0 means north is up. Taken from the phone's compass at the start of the scan.
+    public var planUpBearing: Double?
+    public var template: PlanTemplate
+    public var agencyName: String
+    public var accentHex: String
+    public var disclaimer: String
+    /// Total scale applied by calibration, kept so it can be shown and undone.
+    public var calibrationScale: Double
+
+    public init(id: UUID = UUID(), addressLine1: String = "", addressLine2: String = "",
+                floors: [Floor] = [], site: SitePlan = SitePlan(), planUpBearing: Double? = nil,
+                template: PlanTemplate = .colour, agencyName: String = "", accentHex: String = "#14B3B8",
+                disclaimer: String = Project.defaultDisclaimer, calibrationScale: Double = 1) {
+        self.id = id
+        self.addressLine1 = addressLine1
+        self.addressLine2 = addressLine2
+        self.createdAt = Date()
+        self.updatedAt = Date()
+        self.floors = floors
+        self.site = site
+        self.planUpBearing = planUpBearing
+        self.template = template
+        self.agencyName = agencyName
+        self.accentHex = accentHex
+        self.disclaimer = disclaimer
+        self.calibrationScale = calibrationScale
+    }
+
+    public static let defaultDisclaimer =
+        "This plan is for marketing purposes and is a guide only. Dimensions are measured to scanned wall surfaces "
+        + "and are approximate. Interested parties should make and rely on their own enquiries."
+
+    public var title: String {
+        addressLine1.isEmpty ? "Untitled home" : addressLine1
+    }
+}

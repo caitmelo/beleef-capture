@@ -1,0 +1,428 @@
+import Foundation
+
+// Reads RoomPlan's CapturedStructure JSON (Apple's Codable export) and builds editable floors.
+// Works from JSON rather than RoomPlan types, so a saved scan can be rebuilt at any time
+// and this code can be tested off the phone.
+
+public struct ScanSurface: Sendable {
+    public enum Kind: String, Sendable { case wall, door, window, opening }
+    public var kind: Kind
+    public var center: Point2
+    /// Unit vector along the surface's width, in plan space.
+    public var axis: Point2
+    public var width: Double
+    public var height: Double
+    /// Height of the surface's centre above the floor origin.
+    public var centerY: Double
+    public var story: Int
+
+    public var a: Point2 { center - axis * (width / 2) }
+    public var b: Point2 { center + axis * (width / 2) }
+}
+
+public struct ScanObject: Sendable {
+    public var category: String
+    public var center: Point2
+    public var rotation: Double
+    public var width: Double
+    public var depth: Double
+    public var story: Int
+}
+
+public struct ScanSectionMark: Sendable {
+    public var label: String
+    public var center: Point2
+    public var story: Int
+}
+
+public struct ScanData: Sendable {
+    public var surfaces: [ScanSurface] = []
+    public var objects: [ScanObject] = []
+    public var sections: [ScanSectionMark] = []
+    /// Compass heading the phone faced when the scan started (RoomPlan's −Z).
+    public var startHeading: Double?
+
+    public var stories: [Int] { Array(Set(surfaces.filter { $0.kind == .wall }.map(\.story))).sorted() }
+}
+
+public enum ScanParser {
+    /// Accepts either a bare CapturedStructure / CapturedRoom, or `{"structure": …, "beleef": …}`.
+    public static func parse(_ data: Data) -> ScanData? {
+        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        let body = (root["structure"] as? [String: Any]) ?? root
+        var scan = ScanData()
+        if let meta = root["beleef"] as? [String: Any] {
+            scan.startHeading = number(meta["cameraFacingHeadingDeg"])
+        }
+
+        // A CapturedStructure lists merged surfaces at the top level. Fall back to the
+        // per-room lists for a single CapturedRoom or an older export.
+        var sources: [[String: Any]] = [body]
+        let topWalls = (body["walls"] as? [Any])?.count ?? 0
+        if topWalls == 0, let rooms = body["rooms"] as? [[String: Any]] { sources = rooms }
+
+        for src in sources {
+            for (key, kind) in [("walls", ScanSurface.Kind.wall), ("doors", .door), ("windows", .window), ("openings", .opening)] {
+                for item in src[key] as? [[String: Any]] ?? [] {
+                    if let s = surface(item, kind: kind) { scan.surfaces.append(s) }
+                }
+            }
+            for item in src["objects"] as? [[String: Any]] ?? [] {
+                guard let t = transform(item["transform"]) else { continue }
+                let dims = numbers(item["dimensions"])
+                scan.objects.append(ScanObject(
+                    category: category(item["category"]),
+                    center: Point2(t[12], t[14]),
+                    rotation: atan2(t[2], t[0]),
+                    width: dims.count > 0 ? dims[0] : 0.6,
+                    depth: dims.count > 2 ? dims[2] : 0.6,
+                    story: Int(number(item["story"]) ?? 0)
+                ))
+            }
+            for item in src["sections"] as? [[String: Any]] ?? [] {
+                let c = numbers(item["center"])
+                guard c.count >= 3, let label = item["label"] as? String else { continue }
+                scan.sections.append(ScanSectionMark(label: label, center: Point2(c[0], c[2]), story: Int(number(item["story"]) ?? 0)))
+            }
+        }
+        return scan.surfaces.contains(where: { $0.kind == .wall }) ? scan : nil
+    }
+
+    static func surface(_ item: [String: Any], kind: ScanSurface.Kind) -> ScanSurface? {
+        guard let t = transform(item["transform"]) else { return nil }
+        let dims = numbers(item["dimensions"])
+        guard dims.count >= 2, dims[0] > 0.01 else { return nil }
+        let axis = Point2(t[0], t[2])
+        guard axis.length > 1e-6 else { return nil }
+        return ScanSurface(
+            kind: kind,
+            center: Point2(t[12], t[14]),
+            axis: axis.normalized,
+            width: dims[0],
+            height: dims[1],
+            centerY: t[13],
+            story: Int(number(item["story"]) ?? 0)
+        )
+    }
+
+    /// 4×4 transform, column-major, as RoomPlan encodes simd_float4x4.
+    static func transform(_ value: Any?) -> [Double]? {
+        let n = numbers(value)
+        if n.count >= 16 { return n }
+        // Some encoders write four columns of four.
+        if let cols = value as? [[Any]], cols.count == 4 {
+            let flat = cols.flatMap { $0.compactMap { ($0 as? NSNumber)?.doubleValue } }
+            return flat.count == 16 ? flat : nil
+        }
+        return nil
+    }
+
+    static func numbers(_ value: Any?) -> [Double] {
+        (value as? [Any])?.compactMap { ($0 as? NSNumber)?.doubleValue } ?? []
+    }
+
+    static func number(_ value: Any?) -> Double? { (value as? NSNumber)?.doubleValue }
+
+    /// RoomPlan writes categories either as "sofa" or as {"door": {"isOpen": false}}.
+    static func category(_ value: Any?) -> String {
+        if let s = value as? String { return s }
+        if let d = value as? [String: Any], let k = d.keys.first { return k }
+        return "object"
+    }
+}
+
+public enum PlanBuilder {
+    public struct Options: Sendable {
+        /// Wall ends closer than this are treated as the same corner.
+        public var cornerTolerance = 0.25
+        /// A wall end this close to another wall's side joins it (a T junction).
+        public var junctionTolerance = 0.2
+        /// Turn the plan so the main walls run square to the page. Lengths are unchanged.
+        public var squareToPage = true
+        /// Put fixtures (toilet, bath, sink, stove…) on the plan. Furniture is left off.
+        public var includeFixtures = true
+        public init() {}
+    }
+
+    public struct Result: Sendable {
+        public var floors: [Floor]
+        /// Compass bearing of "up the page" after squaring, if the scan had a heading.
+        public var planUpBearing: Double?
+    }
+
+    public static func build(_ scan: ScanData, options: Options = Options()) -> Result {
+        let stories = scan.stories.isEmpty ? [0] : scan.stories
+
+        // One rotation for the whole home, so floors stay aligned with each other.
+        let walls = scan.surfaces.filter { $0.kind == .wall }
+        let angle = options.squareToPage ? squaringAngle(walls) : 0
+        let pivot = walls.isEmpty ? Point2.zero : walls.map(\.center).reduce(.zero, +) / Double(walls.count)
+
+        var floors: [Floor] = []
+        for story in stories {
+            var floor = buildFloor(scan: scan, story: story, options: options)
+            guard !floor.walls.isEmpty else { continue }
+            if angle != 0 { floor.rotate(by: angle, about: pivot) }
+            floors.append(floor)
+        }
+        // Start the drawing near the origin, keeping floors registered to each other.
+        if let lo = floors.compactMap({ $0.bounds?.min }).reduce(nil, { (acc: Point2?, p) in
+            acc.map { Point2(min($0.x, p.x), min($0.y, p.y)) } ?? p
+        }) {
+            for i in floors.indices { floors[i].translate(by: -lo) }
+        }
+
+        var bearing: Double?
+        if let h = scan.startHeading {
+            // Page up was the scan's −Z (heading h). Turning the drawing clockwise by `angle`
+            // makes page up point that much further anticlockwise on the compass.
+            bearing = normalizeDegrees(h - angle * 180 / .pi)
+        }
+        return Result(floors: floors, planUpBearing: bearing)
+    }
+
+    static func normalizeDegrees(_ d: Double) -> Double {
+        let r = d.truncatingRemainder(dividingBy: 360)
+        return r < 0 ? r + 360 : r
+    }
+
+    /// The rotation (radians, clockwise) that brings the longest walls square to the page.
+    static func squaringAngle(_ walls: [ScanSurface]) -> Double {
+        // Length-weighted average of wall directions folded into a quarter turn (angle × 4 trick).
+        var sx = 0.0, sy = 0.0
+        for w in walls {
+            let a = atan2(w.axis.y, w.axis.x)
+            sx += cos(4 * a) * w.width
+            sy += sin(4 * a) * w.width
+        }
+        guard sx != 0 || sy != 0 else { return 0 }
+        let dominant = atan2(sy, sx) / 4
+        return -dominant
+    }
+
+    static func buildFloor(scan: ScanData, story: Int, options: Options) -> Floor {
+        var floor = Floor(name: Floor.defaultName(level: story), level: story)
+        let walls = scan.surfaces.filter { $0.kind == .wall && $0.story == story && $0.width >= 0.15 }
+        let height = walls.map(\.height).max() ?? 2.7
+
+        // 1. Join wall ends that meet at a corner. Each corner is the average of its ends.
+        var ends: [Point2] = []
+        for w in walls { ends.append(w.a); ends.append(w.b) }
+        let cluster = clusterPoints(ends, tol: options.cornerTolerance)
+        var corners: [Vertex] = cluster.centers.map { Vertex(position: $0) }
+        var segs: [(Int, Int)] = []
+        for i in walls.indices {
+            let a = cluster.index[2 * i], b = cluster.index[2 * i + 1]
+            if a != b { segs.append((a, b)) }
+        }
+
+        // 2. Split walls where another wall ends against their side.
+        var changed = true
+        var passes = 0
+        while changed && passes < 8 {
+            changed = false
+            passes += 1
+            var out: [(Int, Int)] = []
+            for (a, b) in segs {
+                let pa = corners[a].position, pb = corners[b].position
+                let len = pa.distance(to: pb)
+                var best: (Int, Double)?
+                for (k, c) in corners.enumerated() where k != a && k != b {
+                    let t = Geometry.projectedOffset(of: c.position, onto: pa, pb)
+                    guard t > options.junctionTolerance, t < len - options.junctionTolerance else { continue }
+                    let onLine = pa + (pb - pa).normalized * t
+                    guard c.position.distance(to: onLine) <= options.junctionTolerance else { continue }
+                    if best == nil || t < best!.1 { best = (k, t) }
+                }
+                if let (k, t) = best {
+                    // Seat the junction exactly on the wall it meets.
+                    corners[k].position = pa + (pb - pa).normalized * t
+                    out.append((a, k))
+                    out.append((k, b))
+                    changed = true
+                } else {
+                    out.append((a, b))
+                }
+            }
+            segs = out
+        }
+
+        // 3. Drop duplicates.
+        var seen = Set<String>()
+        for (a, b) in segs {
+            let key = a < b ? "\(a)-\(b)" : "\(b)-\(a)"
+            if seen.contains(key) { continue }
+            seen.insert(key)
+            floor.walls.append(Wall(start: corners[a].id, end: corners[b].id, height: height))
+        }
+        floor.vertices = corners
+        floor.pruneVertices()
+
+        // 4. Doors, windows and openings onto their walls.
+        for s in scan.surfaces where s.kind != .wall && s.story == story {
+            let kind: OpeningKind
+            switch s.kind {
+            case .door: kind = s.width > 1.3 ? .doubleDoor : .door
+            case .window: kind = .window
+            default: kind = .opening
+            }
+            guard let w = bestWall(for: s, in: floor), let (a, b) = floor.ends(of: w) else { continue }
+            let len = a.distance(to: b)
+            let width = min(s.width, len)
+            let t = min(max(Geometry.projectedOffset(of: s.center, onto: a, b), width / 2), len - width / 2)
+            let sill = kind == .window ? max(0, s.centerY - s.height / 2) : 0
+            floor.openings.append(Opening(wallID: w.id, kind: kind, offset: t, width: width, height: s.height, sill: sill))
+        }
+
+        // 5. Rooms from the enclosed areas, named from RoomPlan's room types and what's inside.
+        let objects = scan.objects.filter { $0.story == story }
+        let sections = scan.sections.filter { $0.story == story }
+        for ring in PlanTopology.faces(vertices: floor.vertices, walls: floor.walls) {
+            let poly = ring.compactMap { floor.point($0) }
+            let inside = objects.filter { Geometry.contains(poly, $0.center) }.map(\.category)
+            let section = sections.first { Geometry.contains(poly, $0.center) }?.label
+            var kind = roomKind(section: section, objects: inside, area: Geometry.area(poly))
+            if kind == .other, let e = Geometry.orientedExtents(poly), e.width < 1.6, e.length > 2.5 * e.width {
+                kind = .hallway
+            }
+            floor.rooms.append(Room(name: "", kind: kind, vertexIDs: ring))
+        }
+        floor.renumberRooms()
+
+        // 6. Fixtures.
+        if options.includeFixtures {
+            for o in objects {
+                guard let symbol = FixtureSymbols.symbol(forScanCategory: o.category) else { continue }
+                floor.icons.append(PlacedIcon(symbol: symbol, position: o.center, rotation: o.rotation,
+                                              width: max(0.3, o.width), depth: max(0.3, o.depth)))
+            }
+        }
+        return floor
+    }
+
+    static func bestWall(for s: ScanSurface, in floor: Floor) -> Wall? {
+        var best: (Wall, Double)?
+        for w in floor.walls {
+            guard let (a, b) = floor.ends(of: w) else { continue }
+            let dir = (b - a).normalized
+            guard abs(dir.dot(s.axis)) > 0.85 else { continue }
+            let d = Geometry.distance(from: s.center, toSegment: a, b)
+            guard d < 0.4 else { continue }
+            if best == nil || d < best!.1 { best = (w, d) }
+        }
+        return best?.0
+    }
+
+    static func roomKind(section: String?, objects: [String], area: Double) -> RoomKind {
+        let has = Set(objects)
+        if has.contains("toilet") && !has.contains("bathtub") && area < 2.6 { return .wc }
+        switch section {
+        case "bedroom": return .bedroom
+        case "bathroom": return .bathroom
+        case "kitchen": return .kitchen
+        case "diningRoom": return .dining
+        case "livingRoom": return .living
+        case "laundryRoom": return .laundry
+        case "storage": return .wir
+        default: break
+        }
+        if has.contains("bed") { return .bedroom }
+        if has.contains("bathtub") || has.contains("toilet") { return .bathroom }
+        if !has.isDisjoint(with: ["stove", "oven", "refrigerator", "dishwasher"]) { return .kitchen }
+        if has.contains("washerDryer") { return .laundry }
+        if has.contains("sofa") || has.contains("television") || has.contains("fireplace") { return .living }
+        if has.contains("table") { return .dining }
+        if has.contains("stairs") { return .stairs }
+        return .other
+    }
+
+    /// Groups points closer than `tol`, returning each group's average and each point's group.
+    static func clusterPoints(_ pts: [Point2], tol: Double) -> (centers: [Point2], index: [Int]) {
+        var parent = Array(pts.indices)
+        func find(_ i: Int) -> Int {
+            var i = i
+            while parent[i] != i { parent[i] = parent[parent[i]]; i = parent[i] }
+            return i
+        }
+        for i in pts.indices {
+            for j in (i + 1)..<max(i + 1, pts.count) where pts[i].distance(to: pts[j]) <= tol {
+                let a = find(i), b = find(j)
+                if a != b { parent[b] = a }
+            }
+        }
+        var groupOf: [Int: Int] = [:]
+        var sums: [Point2] = []
+        var counts: [Int] = []
+        var index = [Int](repeating: 0, count: pts.count)
+        for i in pts.indices {
+            let r = find(i)
+            if groupOf[r] == nil {
+                groupOf[r] = sums.count
+                sums.append(.zero)
+                counts.append(0)
+            }
+            let g = groupOf[r]!
+            sums[g] = sums[g] + pts[i]
+            counts[g] += 1
+            index[i] = g
+        }
+        let centers = sums.indices.map { sums[$0] / Double(counts[$0]) }
+        return (centers, index)
+    }
+}
+
+/// Plan symbols. Names are SF Symbols, drawn by the renderer.
+public enum FixtureSymbols {
+    public struct Item: Sendable, Hashable, Identifiable {
+        public var id: String { symbol }
+        public var symbol: String
+        public var title: String
+        public var width: Double
+        public var depth: Double
+    }
+
+    public static let library: [Item] = [
+        Item(symbol: "toilet.fill", title: "Toilet", width: 0.4, depth: 0.7),
+        Item(symbol: "bathtub.fill", title: "Bath", width: 1.7, depth: 0.75),
+        Item(symbol: "shower.fill", title: "Shower", width: 0.9, depth: 0.9),
+        Item(symbol: "sink.fill", title: "Basin", width: 0.6, depth: 0.45),
+        Item(symbol: "stove.fill", title: "Cooktop", width: 0.6, depth: 0.6),
+        Item(symbol: "oven.fill", title: "Oven", width: 0.6, depth: 0.6),
+        Item(symbol: "refrigerator.fill", title: "Fridge", width: 0.9, depth: 0.7),
+        Item(symbol: "dishwasher.fill", title: "Dishwasher", width: 0.6, depth: 0.6),
+        Item(symbol: "washer.fill", title: "Washer", width: 0.6, depth: 0.6),
+        Item(symbol: "dryer.fill", title: "Dryer", width: 0.6, depth: 0.6),
+        Item(symbol: "fireplace.fill", title: "Fireplace", width: 1.2, depth: 0.5),
+        Item(symbol: "stairs", title: "Stairs", width: 1.0, depth: 3.0),
+        Item(symbol: "bed.double.fill", title: "Bed", width: 1.53, depth: 2.03),
+        Item(symbol: "sofa.fill", title: "Sofa", width: 2.1, depth: 0.9),
+        Item(symbol: "table.furniture.fill", title: "Table", width: 1.8, depth: 0.9),
+        Item(symbol: "chair.fill", title: "Chair", width: 0.5, depth: 0.5),
+        Item(symbol: "tv.fill", title: "TV", width: 1.4, depth: 0.3),
+        Item(symbol: "cabinet.fill", title: "Cupboard", width: 1.2, depth: 0.6),
+        Item(symbol: "car.fill", title: "Car", width: 1.9, depth: 4.6),
+        Item(symbol: "tree.fill", title: "Tree", width: 2.5, depth: 2.5),
+        Item(symbol: "fan.ceiling.fill", title: "Ceiling fan", width: 1.2, depth: 1.2),
+        Item(symbol: "air.conditioner.horizontal.fill", title: "Air con", width: 0.9, depth: 0.3),
+        Item(symbol: "location.north.fill", title: "North arrow", width: 0.8, depth: 0.8),
+    ]
+
+    public static func item(_ symbol: String) -> Item? { library.first { $0.symbol == symbol } }
+
+    /// Fixtures that belong on a listing plan. Furniture from the scan is left off.
+    public static func symbol(forScanCategory c: String) -> String? {
+        switch c {
+        case "toilet": return "toilet.fill"
+        case "bathtub": return "bathtub.fill"
+        case "sink": return "sink.fill"
+        case "stove": return "stove.fill"
+        case "oven": return "oven.fill"
+        case "refrigerator": return "refrigerator.fill"
+        case "dishwasher": return "dishwasher.fill"
+        case "washerDryer": return "washer.fill"
+        case "fireplace": return "fireplace.fill"
+        case "stairs": return "stairs"
+        default: return nil
+        }
+    }
+}

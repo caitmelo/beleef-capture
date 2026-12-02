@@ -1,0 +1,529 @@
+import ARKit
+import RealityKit
+import RoomPlan
+import SwiftUI
+import UIKit
+
+/// What the scan screen shows. Owned by SwiftUI, driven by ScanViewController.
+@MainActor
+final class ScanSession: ObservableObject {
+    enum Phase: Equatable {
+        case scanning
+        case paused(String)
+        /// Building the plan from what was scanned so far.
+        case processing
+        /// The preview is ready. The user can resume or save.
+        case review
+        case failed(String)
+    }
+
+    @Published var phase: Phase = .scanning
+    @Published var coach = CoachCopy.move
+    @Published var warning: String?
+    @Published var wallCount = 0
+    @Published var startedAt = Date()
+    /// Plan preview built from the scan so far.
+    @Published var preview: [Floor] = []
+    /// The finished scan, ready to save as a home.
+    private(set) var scanJSON: Data?
+    private(set) var usdz: Data?
+
+    let place = PlaceStore()
+
+    // Set by the view controller.
+    var onComplete: () -> Void = {}
+    var onResume: () -> Void = {}
+    var onCancel: () -> Void = {}
+
+    func complete() { onComplete() }
+    func resume() { onResume() }
+    func cancel() { onCancel() }
+
+    func finished(json: Data, usdz: Data?) {
+        scanJSON = json
+        self.usdz = usdz
+        preview = ScanParser.parse(json).map { PlanBuilder.build($0).floors } ?? []
+        phase = preview.isEmpty ? .failed("No walls were read. Resume and walk the edge of each room.") : .review
+    }
+
+    /// RoomPlan's structure, wrapped with what we know about the capture.
+    static func wrap(structure: CapturedStructure, heading: Double?) throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        let body = try JSONSerialization.jsonObject(with: try encoder.encode(structure))
+        var meta: [String: Any] = [
+            "captureMethod": "roomplan-lidar",
+            "deviceModel": UIDevice.current.model,
+            "capturedAt": ISO8601DateFormatter().string(from: Date()),
+        ]
+        if let heading { meta["cameraFacingHeadingDeg"] = heading }
+        return try JSONSerialization.data(withJSONObject: ["structure": body, "beleef": meta])
+    }
+}
+
+/// One continuous RoomPlan capture for the whole home, stairs and upper levels included.
+///
+/// A single ARSession is shared by RoomPlan and an ARView that draws the LiDAR mesh as a fine
+/// white wireframe. RoomCaptureView is not used, so there are no object boxes or wall outlines.
+/// Adapted from the earlier CaptureViewController.
+final class ScanViewController: UIViewController, RoomCaptureSessionDelegate {
+    let session: ScanSession
+    private let arSession = ARSession()
+    private lazy var roomSession = RoomCaptureSession(arSession: arSession)
+    private var arView: ARView!
+    private let meshRoot = AnchorEntity(world: matrix_identity_float4x4)
+    private var wireEntities: [ModelEntity] = []
+    private var washEntities: [ModelEntity] = []
+    private var displayLink: CADisplayLink?
+    private var cachedTriangles: [LidarMesh.Triangle] = []
+    private var lastWireAt: TimeInterval = 0
+    private var lastWashAt: TimeInterval = 0
+    private var meshAttempts = 0
+    private var lastMeshAttempt: TimeInterval = 0
+    private var occlusionOn = false
+
+    private var rooms: [CapturedRoom] = []
+    private var running = false
+    private var completing = false
+    private var interrupted = false
+    private var origin: SIMD3<Float>?
+    private var lastCamera: SIMD3<Float>?
+    private var lastStamp: TimeInterval?
+    private var speed: Float = 0
+    private var trackingNormal = false
+    private var shownTip = false
+    private var tipUntil: Date?
+    private var instruction: RoomCaptureSession.Instruction = .normal
+    private var observers: [NSObjectProtocol] = []
+    private var viewport = CGSize.zero
+    private var heading: Double?
+
+    init(session: ScanSession) {
+        self.session = session
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    private lazy var wireMaterial = UnlitMaterial(color: .white)
+    private lazy var washMaterials: [UnlitMaterial] = LidarMesh.washOpacities.map { opacity in
+        var m = UnlitMaterial(color: UIColor(red: 0.62, green: 0.70, blue: 0.98, alpha: 1))
+        m.blending = .transparent(opacity: .init(scale: opacity))
+        return m
+    }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .black
+        arView = ARView(frame: view.bounds, cameraMode: .ar, automaticallyConfigureSession: false)
+        arView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        arView.environment.background = .cameraFeed()
+        arView.renderOptions.formUnion([.disableMotionBlur, .disableDepthOfField, .disablePersonOcclusion])
+        // Bind the one session before the view is on screen so ARView never starts its own.
+        arView.session = arSession
+        arView.scene.addAnchor(meshRoot)
+        view.addSubview(arView)
+        roomSession.delegate = self
+
+        session.onComplete = { [weak self] in self?.complete() }
+        session.onResume = { [weak self] in self?.resume() }
+        session.onCancel = { [weak self] in self?.cancel() }
+        session.place.start()
+
+        let center = NotificationCenter.default
+        observers.append(center.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.pauseForBackground()
+        })
+        observers.append(center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.returnFromBackground()
+        })
+    }
+
+    deinit {
+        displayLink?.invalidate()
+        observers.forEach { NotificationCenter.default.removeObserver($0) }
+        UIApplication.shared.isIdleTimerDisabled = false
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        viewport = view.bounds.size
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        // RoomPlan crashes if run() happens before the view is on screen.
+        if !running, session.phase == .scanning { start() }
+    }
+
+    // MARK: Session control
+
+    private func start() {
+        running = true
+        interrupted = false
+        completing = false
+        meshAttempts = 0
+        UIApplication.shared.isIdleTimerDisabled = true
+        UIDevice.current.isBatteryMonitoringEnabled = true
+        if heading == nil { heading = session.place.headingDegrees }
+        let world = ARWorldTrackingConfiguration()
+        world.planeDetection = [.horizontal, .vertical]
+        if ARWorldTrackingConfiguration.supportsSceneReconstruction(.mesh) {
+            world.sceneReconstruction = .mesh
+        }
+        // Keep the world origin when resuming, so new rooms line up with the old ones.
+        arSession.run(world, options: [])
+        var config = RoomCaptureSession.Configuration()
+        config.isCoachingEnabled = false
+        roomSession.run(configuration: config)
+        startDisplayLink()
+        Task { @MainActor in self.session.phase = .scanning }
+    }
+
+    private func complete() {
+        guard running else {
+            // Already stopped (for example after an interruption): build from what we have.
+            completing = true
+            Task { await exportStructure() }
+            return
+        }
+        completing = true
+        running = false
+        stopDisplayLink()
+        clearMesh()
+        UIApplication.shared.isIdleTimerDisabled = false
+        Task { @MainActor in self.session.phase = .processing }
+        // didEndWith arrives next, then the export runs.
+        roomSession.stop(pauseARSession: false)
+    }
+
+    private func resume() {
+        Task { @MainActor in
+            self.session.coach = CoachCopy.relocalize
+            self.session.phase = .scanning
+        }
+        start()
+    }
+
+    private func cancel() {
+        running = false
+        stopDisplayLink()
+        clearMesh()
+        roomSession.stop(pauseARSession: true)
+        UIApplication.shared.isIdleTimerDisabled = false
+        rooms.removeAll()
+    }
+
+    private func pauseForBackground() {
+        guard running, !completing else { return }
+        interrupted = true
+        running = false
+        stopDisplayLink()
+        roomSession.stop(pauseARSession: true)
+        Task { @MainActor in
+            self.session.phase = .paused("The screen locked. Your scan is still here.")
+            self.session.coach = CoachCopy.relocalize
+        }
+    }
+
+    private func returnFromBackground() {
+        guard interrupted, !completing else { return }
+        resume()
+    }
+
+    // MARK: RoomCaptureSessionDelegate
+
+    func captureSession(_ session: RoomCaptureSession, didUpdate room: CapturedRoom) {
+        let frame = session.arSession.currentFrame
+        let walls = room.walls.count
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.session.wallCount = walls
+            if let frame {
+                self.trackSpeed(frame)
+                self.noteTracking(frame)
+                self.noteConditions(frame)
+            }
+        }
+    }
+
+    func captureSession(_ session: RoomCaptureSession, didProvide instruction: RoomCaptureSession.Instruction) {
+        DispatchQueue.main.async { [weak self] in
+            self?.instruction = instruction
+            self?.publishCoach()
+        }
+    }
+
+    func captureSession(_ session: RoomCaptureSession, didEndWith data: CapturedRoomData, error: Error?) {
+        Self.savePartial(data)
+        Task {
+            if let room = try? await RoomBuilder(options: [.beautifyObjects]).capturedRoom(from: data) {
+                await MainActor.run { self.rooms.append(room) }
+            }
+            if self.completing {
+                await self.exportStructure()
+            } else if let error {
+                await MainActor.run {
+                    self.running = false
+                    self.stopDisplayLink()
+                    self.session.phase = .paused(Self.friendly(error))
+                }
+            }
+        }
+    }
+
+    /// Joins every stretch of the walk into one structure, then writes JSON and USDZ.
+    private func exportStructure() async {
+        let captured = await MainActor.run { self.rooms }
+        guard !captured.isEmpty else {
+            await MainActor.run { self.session.phase = .failed("Nothing was scanned yet. Resume and walk a wall.") }
+            return
+        }
+        do {
+            let structure = try await StructureBuilder(options: [.beautifyObjects]).capturedStructure(from: captured)
+            let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).usdz")
+            try structure.export(to: tmp)
+            let usdz = try? Data(contentsOf: tmp)
+            try? FileManager.default.removeItem(at: tmp)
+            let heading = await MainActor.run { self.heading ?? self.session.place.headingDegrees }
+            let json = try ScanSession.wrap(structure: structure, heading: heading)
+            await MainActor.run {
+                self.completing = false
+                self.session.finished(json: json, usdz: usdz)
+                Self.markPartialUsed()
+            }
+        } catch {
+            await MainActor.run {
+                self.completing = false
+                self.session.phase = .failed("The scan is saved on this iPhone but couldn't be joined up. Resume and scan a little more.")
+            }
+        }
+    }
+
+    // MARK: Coaching
+
+    private func trackSpeed(_ frame: ARFrame) {
+        let c = frame.camera.transform.columns.3
+        let p = SIMD3<Float>(c.x, c.y, c.z)
+        if origin == nil { origin = p }
+        if let last = lastCamera, let stamp = lastStamp {
+            let dt = frame.timestamp - stamp
+            if dt > 0.08 {
+                speed = simd_distance(p, last) / Float(dt)
+                lastCamera = p
+                lastStamp = frame.timestamp
+            }
+        } else {
+            lastCamera = p
+            lastStamp = frame.timestamp
+        }
+    }
+
+    private func noteTracking(_ frame: ARFrame) {
+        switch frame.camera.trackingState {
+        case .normal:
+            trackingNormal = true
+            publishCoach()
+        case .limited(let reason):
+            trackingNormal = false
+            switch reason {
+            case .excessiveMotion: session.coach = CoachCopy.slower
+            case .insufficientFeatures: session.coach = CoachCopy.dark
+            case .relocalizing: session.coach = CoachCopy.relocalize
+            case .initializing: session.coach = CoachCopy.move
+            @unknown default: session.coach = CoachCopy.slower
+            }
+        case .notAvailable:
+            trackingNormal = false
+            session.coach = CoachCopy.relocalize
+        }
+    }
+
+    private func noteConditions(_ frame: ARFrame) {
+        var notes: [String] = []
+        if let lux = frame.lightEstimate?.ambientIntensity, lux < 80 { notes.append(CoachCopy.dark) }
+        let battery = UIDevice.current.batteryLevel
+        if battery >= 0, battery < 0.2 { notes.append(CoachCopy.battery) }
+        let thermal = ProcessInfo.processInfo.thermalState
+        if thermal == .serious || thermal == .critical { notes.append(CoachCopy.hot) }
+        session.warning = notes.first
+    }
+
+    /// "Move iPhone to start" until the phone moves, one short tip, then quiet unless needed.
+    private func publishCoach() {
+        switch instruction {
+        case .slowDown:
+            session.coach = CoachCopy.slow
+            return
+        case .turnOnLight, .lowTexture:
+            session.coach = CoachCopy.dark
+            return
+        default:
+            break
+        }
+        if speed > 0.7 {
+            session.coach = CoachCopy.slower
+            return
+        }
+        guard trackingNormal else { return }
+        let moved = lastCamera.flatMap { p in origin.map { simd_distance(p, $0) > 0.25 } } ?? false
+        if !moved {
+            session.coach = CoachCopy.move
+            return
+        }
+        if !shownTip {
+            shownTip = true
+            tipUntil = Date().addingTimeInterval(4)
+            session.coach = CoachCopy.brief
+            return
+        }
+        if let tipUntil, Date() < tipUntil { return }
+        session.coach = ""
+    }
+
+    private static func friendly(_ error: Error) -> String {
+        let text = error.localizedDescription.lowercased()
+        if text.contains("hot") || text.contains("thermal") { return CoachCopy.hot }
+        if text.contains("light") || text.contains("feature") { return CoachCopy.dark }
+        return "Tracking was lost. Your scan is still here."
+    }
+
+    // MARK: Mesh drawing
+
+    private func startDisplayLink() {
+        guard displayLink == nil else { return }
+        let link = CADisplayLink(target: self, selector: #selector(tickMesh))
+        link.preferredFrameRateRange = CAFrameRateRange(minimum: 8, maximum: 12, preferred: 10)
+        link.add(to: .main, forMode: .common)
+        displayLink = link
+    }
+
+    private func stopDisplayLink() {
+        displayLink?.invalidate()
+        displayLink = nil
+    }
+
+    @objc private func tickMesh() {
+        guard running, let frame = arSession.currentFrame else { return }
+        enableMeshIfNeeded()
+        let now = CACurrentMediaTime()
+        if now - lastWireAt > 0.45 {
+            lastWireAt = now
+            let anchors = frame.anchors.compactMap { $0 as? ARMeshAnchor }
+            if !anchors.isEmpty {
+                cachedTriangles = LidarMesh.triangles(from: anchors, limit: 12_000)
+                let descriptors = LidarMesh.wireDescriptors(triangles: cachedTriangles)
+                if !descriptors.isEmpty { present(descriptors, material: wireMaterial, into: &wireEntities) }
+            }
+        }
+        if now - lastWashAt > 0.22 {
+            lastWashAt = now
+            presentWash(frame)
+        }
+    }
+
+    /// If RoomPlan hasn't turned on the LiDAR mesh, add it to the same session's configuration.
+    private func enableMeshIfNeeded() {
+        guard let config = arSession.configuration as? ARWorldTrackingConfiguration else { return }
+        if config.sceneReconstruction.contains(.mesh) || !cachedTriangles.isEmpty {
+            if !occlusionOn {
+                arView.environment.sceneUnderstanding.options = [.occlusion]
+                occlusionOn = true
+            }
+            return
+        }
+        let now = CACurrentMediaTime()
+        guard meshAttempts < 3, now - lastMeshAttempt > 1.5 else { return }
+        meshAttempts += 1
+        lastMeshAttempt = now
+        config.sceneReconstruction.insert(.mesh)
+        arSession.run(config, options: [])
+    }
+
+    private func present(_ descriptors: [MeshDescriptor], material: UnlitMaterial, into store: inout [ModelEntity]) {
+        for e in store { e.removeFromParent() }
+        store.removeAll(keepingCapacity: true)
+        for d in descriptors {
+            guard let mesh = try? MeshResource.generate(from: [d]) else { continue }
+            let entity = ModelEntity(mesh: mesh, materials: [material])
+            meshRoot.addChild(entity)
+            store.append(entity)
+        }
+    }
+
+    private func presentWash(_ frame: ARFrame) {
+        let cam = frame.camera.transform
+        let position = SIMD3<Float>(cam.columns.3.x, cam.columns.3.y, cam.columns.3.z)
+        let forward = simd_normalize(-SIMD3<Float>(cam.columns.2.x, cam.columns.2.y, cam.columns.2.z))
+        let size = viewport
+        let orientation = view.window?.windowScene?.interfaceOrientation ?? .portrait
+        let bands = LidarMesh.washDescriptors(triangles: cachedTriangles, cameraPosition: position,
+                                              cameraForward: forward, viewport: size) { point in
+            frame.camera.projectPoint(point, orientation: orientation, viewportSize: size)
+        }
+        for e in washEntities { e.removeFromParent() }
+        washEntities.removeAll(keepingCapacity: true)
+        for (i, descriptors) in bands.enumerated() where i < washMaterials.count {
+            for d in descriptors {
+                guard let mesh = try? MeshResource.generate(from: [d]) else { continue }
+                let entity = ModelEntity(mesh: mesh, materials: [washMaterials[i]])
+                meshRoot.addChild(entity)
+                washEntities.append(entity)
+            }
+        }
+    }
+
+    private func clearMesh() {
+        cachedTriangles = []
+        for e in wireEntities + washEntities { e.removeFromParent() }
+        wireEntities.removeAll()
+        washEntities.removeAll()
+    }
+
+    // MARK: Crash safety
+
+    static var partialURL: URL {
+        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("partial-scan.room")
+    }
+
+    private static var usedMark: URL {
+        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("partial-scan.recovered")
+    }
+
+    static func savePartial(_ data: CapturedRoomData) {
+        guard let archived = try? NSKeyedArchiver.archivedData(withRootObject: data, requiringSecureCoding: true) else { return }
+        try? archived.write(to: partialURL, options: .atomic)
+        try? FileManager.default.removeItem(at: usedMark)
+    }
+
+    static func markPartialUsed() {
+        try? Data().write(to: usedMark)
+    }
+
+    static var hasUnsavedPartial: Bool {
+        FileManager.default.fileExists(atPath: partialURL.path) && !FileManager.default.fileExists(atPath: usedMark.path)
+    }
+
+    /// Rebuilds the last scan if the app closed before it was saved.
+    static func recoverPartial() async -> (json: Data, usdz: Data?)? {
+        guard let raw = try? Data(contentsOf: partialURL),
+              // Same call the earlier app used to read this file back.
+              let data = (try? NSKeyedUnarchiver.unarchiveTopLevelObjectWithData(raw)) as? CapturedRoomData,
+              let room = try? await RoomBuilder(options: [.beautifyObjects]).capturedRoom(from: data),
+              let structure = try? await StructureBuilder(options: [.beautifyObjects]).capturedStructure(from: [room]),
+              let json = try? ScanSession.wrap(structure: structure, heading: nil) else { return nil }
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).usdz")
+        try? structure.export(to: tmp)
+        let usdz = try? Data(contentsOf: tmp)
+        markPartialUsed()
+        return (json, usdz)
+    }
+}
+
+/// SwiftUI wrapper.
+struct ScanCameraView: UIViewControllerRepresentable {
+    let session: ScanSession
+
+    func makeUIViewController(context: Context) -> ScanViewController { ScanViewController(session: session) }
+    func updateUIViewController(_ controller: ScanViewController, context: Context) {}
+}

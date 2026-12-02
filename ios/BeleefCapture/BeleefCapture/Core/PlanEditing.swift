@@ -1,0 +1,391 @@
+import Foundation
+
+// MARK: - Reading the plan
+
+extension Floor {
+    public func vertexIndex(_ id: UUID) -> Int? { vertices.firstIndex { $0.id == id } }
+
+    public func point(_ id: UUID) -> Point2? { vertices.first { $0.id == id }?.position }
+
+    public func wall(_ id: UUID) -> Wall? { walls.first { $0.id == id } }
+
+    public func ends(of wall: Wall) -> (Point2, Point2)? {
+        guard let a = point(wall.start), let b = point(wall.end) else { return nil }
+        return (a, b)
+    }
+
+    public func length(of wall: Wall) -> Double {
+        guard let (a, b) = ends(of: wall) else { return 0 }
+        return a.distance(to: b)
+    }
+
+    public func polygon(of room: Room) -> [Point2] { room.vertexIDs.compactMap { point($0) } }
+
+    public func area(of room: Room) -> Double { Geometry.area(polygon(of: room)) }
+
+    /// Length × width of the room along its longest wall.
+    public func size(of room: Room) -> (length: Double, width: Double)? { Geometry.orientedExtents(polygon(of: room)) }
+
+    public var internalArea: Double { rooms.filter { !$0.kind.isExternal }.reduce(0) { $0 + area(of: $1) } }
+    public var externalArea: Double { rooms.filter { $0.kind.isExternal }.reduce(0) { $0 + area(of: $1) } }
+
+    public func walls(touching vertexID: UUID) -> [Wall] {
+        walls.filter { $0.start == vertexID || $0.end == vertexID }
+    }
+
+    /// Centre of an opening on the plan.
+    public func center(of opening: Opening) -> Point2? {
+        guard let wall = wall(opening.wallID), let (a, b) = ends(of: wall) else { return nil }
+        return a + (b - a).normalized * opening.offset
+    }
+
+    /// The two ends of an opening on the plan.
+    public func span(of opening: Opening) -> (Point2, Point2)? {
+        guard let wall = wall(opening.wallID), let (a, b) = ends(of: wall) else { return nil }
+        let d = (b - a).normalized
+        let c = a + d * opening.offset
+        return (c - d * (opening.width / 2), c + d * (opening.width / 2))
+    }
+
+    /// Everything that has a position, used to frame the drawing.
+    public var allPoints: [Point2] {
+        vertices.map(\.position) + icons.map(\.position) + labels.map(\.position)
+            + dimensions.flatMap { [$0.start, $0.end] }
+    }
+
+    public var bounds: (min: Point2, max: Point2)? {
+        let pts = allPoints
+        guard let first = pts.first else { return nil }
+        var lo = first, hi = first
+        for p in pts {
+            lo = Point2(Swift.min(lo.x, p.x), Swift.min(lo.y, p.y))
+            hi = Point2(Swift.max(hi.x, p.x), Swift.max(hi.y, p.y))
+        }
+        return (lo, hi)
+    }
+
+    // MARK: Hit testing
+
+    public func nearestVertex(to p: Point2, within tol: Double) -> Vertex? {
+        vertices
+            .map { ($0, $0.position.distance(to: p)) }
+            .filter { $0.1 <= tol }
+            .min { $0.1 < $1.1 }?.0
+    }
+
+    public func nearestWall(to p: Point2, within tol: Double) -> Wall? {
+        walls
+            .compactMap { w -> (Wall, Double)? in
+                guard let (a, b) = ends(of: w) else { return nil }
+                return (w, Geometry.distance(from: p, toSegment: a, b))
+            }
+            .filter { $0.1 <= tol }
+            .min { $0.1 < $1.1 }?.0
+    }
+
+    public func nearestOpening(to p: Point2, within tol: Double) -> Opening? {
+        openings
+            .compactMap { o -> (Opening, Double)? in
+                guard let (a, b) = span(of: o) else { return nil }
+                return (o, Geometry.distance(from: p, toSegment: a, b))
+            }
+            .filter { $0.1 <= tol }
+            .min { $0.1 < $1.1 }?.0
+    }
+
+    /// The smallest room containing the point.
+    public func room(containing p: Point2) -> Room? {
+        rooms
+            .filter { Geometry.contains(polygon(of: $0), p) }
+            .min { area(of: $0) < area(of: $1) }
+    }
+}
+
+// MARK: - Editing
+
+public enum StretchAnchor: String, Codable, Sendable {
+    /// The wall's start stays put; its end, and everything past it, moves.
+    case keepStart
+    /// The wall's end stays put; its start, and everything before it, moves.
+    case keepEnd
+}
+
+extension Floor {
+    /// Sets a wall to an exact length.
+    ///
+    /// Like a CAD stretch: everything on the far side of the moving end shifts along the wall,
+    /// so walls at right angles stay square and rooms grow or shrink with it. Returns false if
+    /// the wall is missing or the length is not usable.
+    @discardableResult
+    public mutating func setLength(ofWall id: UUID, to newLength: Double, keep: StretchAnchor = .keepStart) -> Bool {
+        guard newLength >= 0.05, let wall = wall(id), let (a, b) = ends(of: wall) else { return false }
+        let old = a.distance(to: b)
+        guard old > 1e-6 else { return false }
+        let dirAB = (b - a) / old
+        let delta = newLength - old
+        if abs(delta) < 1e-9 { return true }
+
+        // Cut plane through the moving end, at right angles to the wall.
+        let pivot = keep == .keepStart ? b : a
+        let outward = keep == .keepStart ? dirAB : -dirAB
+        let fixedID = keep == .keepStart ? wall.start : wall.end
+        let movingID = keep == .keepStart ? wall.end : wall.start
+        let shift = outward * delta
+        let tol = 0.02
+
+        func beyond(_ p: Point2) -> Bool { (p - pivot).dot(outward) >= -tol }
+
+        let before = self
+        for i in vertices.indices {
+            let v = vertices[i]
+            if v.id == fixedID { continue }
+            if v.id == movingID || beyond(v.position) {
+                vertices[i].position = v.position + shift
+            }
+        }
+        let move: (Point2) -> Point2 = { beyond($0) ? $0 + shift : $0 }
+        reproject(openingsFrom: before, moving: move)
+        shiftAnnotations(move)
+        return true
+    }
+
+    /// Moves one corner. Walls and rooms that use it follow.
+    public mutating func moveVertex(_ id: UUID, to p: Point2) {
+        guard let i = vertexIndex(id) else { return }
+        let before = self
+        vertices[i].position = p
+        reproject(openingsFrom: before, moving: { $0 })
+    }
+
+    /// Moves every vertex and annotation by the same amount.
+    public mutating func translate(by d: Point2) {
+        for i in vertices.indices { vertices[i].position = vertices[i].position + d }
+        shiftAnnotations { $0 + d }
+    }
+
+    /// Scales the whole floor about the origin. Used by calibration.
+    public mutating func scale(by s: Double) {
+        guard s > 0 else { return }
+        for i in vertices.indices { vertices[i].position = vertices[i].position * s }
+        for i in openings.indices {
+            openings[i].offset *= s
+            openings[i].width *= s
+        }
+        for i in icons.indices {
+            icons[i].position = icons[i].position * s
+            icons[i].width *= s
+            icons[i].depth *= s
+        }
+        for i in labels.indices { labels[i].position = labels[i].position * s }
+        for i in dimensions.indices {
+            dimensions[i].start = dimensions[i].start * s
+            dimensions[i].end = dimensions[i].end * s
+        }
+    }
+
+    /// Rotates the whole floor about a point. Radians, clockwise on the page.
+    public mutating func rotate(by angle: Double, about c: Point2) {
+        let cs = cos(angle), sn = sin(angle)
+        func r(_ p: Point2) -> Point2 {
+            let d = p - c
+            return c + Point2(d.x * cs - d.y * sn, d.x * sn + d.y * cs)
+        }
+        for i in vertices.indices { vertices[i].position = r(vertices[i].position) }
+        for i in icons.indices {
+            icons[i].position = r(icons[i].position)
+            icons[i].rotation += angle
+        }
+        for i in labels.indices { labels[i].position = r(labels[i].position) }
+        for i in dimensions.indices {
+            dimensions[i].start = r(dimensions[i].start)
+            dimensions[i].end = r(dimensions[i].end)
+        }
+    }
+
+    /// After vertices move, keeps each door and window where it was (or where `moving` puts it),
+    /// measured along its wall's new line.
+    private mutating func reproject(openingsFrom before: Floor, moving: (Point2) -> Point2) {
+        for i in openings.indices {
+            let o = openings[i]
+            guard let oldCenter = before.center(of: o),
+                  let wall = wall(o.wallID), let (a, b) = ends(of: wall) else { continue }
+            let len = a.distance(to: b)
+            let target = moving(oldCenter)
+            let t = Geometry.projectedOffset(of: target, onto: a, b)
+            let half = min(o.width / 2, len / 2)
+            openings[i].offset = min(max(t, half), len - half)
+        }
+    }
+
+    private mutating func shiftAnnotations(_ f: (Point2) -> Point2) {
+        for i in icons.indices { icons[i].position = f(icons[i].position) }
+        for i in labels.indices { labels[i].position = f(labels[i].position) }
+        for i in dimensions.indices {
+            dimensions[i].start = f(dimensions[i].start)
+            dimensions[i].end = f(dimensions[i].end)
+        }
+    }
+
+    /// Finds a corner near `p`, or splits a wall that passes near it, or makes a new corner.
+    public mutating func vertex(at p: Point2, snap tol: Double) -> UUID {
+        if let v = nearestVertex(to: p, within: tol) { return v.id }
+        if let w = nearestWall(to: p, within: tol), let (a, b) = ends(of: w) {
+            let t = Geometry.projectedOffset(of: p, onto: a, b)
+            let onWall = a + (b - a).normalized * t
+            if let id = splitWall(w.id, at: onWall) { return id }
+        }
+        let v = Vertex(position: p)
+        vertices.append(v)
+        return v.id
+    }
+
+    /// Splits a wall in two at a point along it. Doors and windows stay on the right half.
+    @discardableResult
+    public mutating func splitWall(_ id: UUID, at p: Point2) -> UUID? {
+        guard let wi = walls.firstIndex(where: { $0.id == id }), let (a, b) = ends(of: walls[wi]) else { return nil }
+        let len = a.distance(to: b)
+        let t = Geometry.projectedOffset(of: p, onto: a, b)
+        guard t > 0.01, t < len - 0.01 else { return nil }
+        let mid = Vertex(position: a + (b - a).normalized * t)
+        vertices.append(mid)
+        let old = walls[wi]
+        var second = Wall(start: mid.id, end: old.end, thickness: old.thickness, height: old.height)
+        second.id = UUID()
+        walls[wi].end = mid.id
+        walls.append(second)
+        for i in openings.indices where openings[i].wallID == old.id && openings[i].offset > t {
+            openings[i].wallID = second.id
+            openings[i].offset -= t
+        }
+        // Rooms that ran along this wall now pass through the new corner.
+        for r in rooms.indices {
+            var ids = rooms[r].vertexIDs
+            var j = 0
+            while j < ids.count {
+                let u = ids[j], v = ids[(j + 1) % ids.count]
+                if (u == old.start && v == old.end) || (u == old.end && v == old.start) {
+                    ids.insert(mid.id, at: j + 1)
+                    j += 1
+                }
+                j += 1
+            }
+            rooms[r].vertexIDs = ids
+        }
+        return mid.id
+    }
+
+    /// Draws a new wall, joining existing corners or walls within `snap` metres.
+    @discardableResult
+    public mutating func addWall(from p: Point2, to q: Point2, snap: Double = 0.15, thickness: Double = 0.11) -> UUID? {
+        guard p.distance(to: q) >= 0.1 else { return nil }
+        let a = vertex(at: p, snap: snap)
+        let b = vertex(at: q, snap: snap)
+        guard a != b else { return nil }
+        if walls.contains(where: { ($0.start == a && $0.end == b) || ($0.start == b && $0.end == a) }) { return nil }
+        let w = Wall(start: a, end: b, thickness: thickness)
+        walls.append(w)
+        return w.id
+    }
+
+    public mutating func deleteWall(_ id: UUID) {
+        walls.removeAll { $0.id == id }
+        openings.removeAll { $0.wallID == id }
+        pruneVertices()
+    }
+
+    /// Removes corners nothing uses any more.
+    public mutating func pruneVertices() {
+        var used = Set<UUID>()
+        for w in walls { used.insert(w.start); used.insert(w.end) }
+        for r in rooms { used.formUnion(r.vertexIDs) }
+        vertices.removeAll { !used.contains($0.id) }
+    }
+
+    /// Puts a door or window on the wall nearest `p`.
+    @discardableResult
+    public mutating func addOpening(_ kind: OpeningKind, near p: Point2, within tol: Double = 0.6) -> UUID? {
+        guard let w = nearestWall(to: p, within: tol), let (a, b) = ends(of: w) else { return nil }
+        let len = a.distance(to: b)
+        let width = min(kind.defaultWidth, max(0.3, len - 0.1))
+        let t = min(max(Geometry.projectedOffset(of: p, onto: a, b), width / 2), len - width / 2)
+        let o = Opening(wallID: w.id, kind: kind, offset: t, width: width)
+        openings.append(o)
+        return o.id
+    }
+
+    /// Makes a room from the enclosed walls around `p`, if they close.
+    @discardableResult
+    public mutating func addRoom(at p: Point2, kind: RoomKind = .other) -> UUID? {
+        let faces = PlanTopology.faces(vertices: vertices, walls: walls)
+        let candidates = faces.filter { face in
+            Geometry.contains(face.compactMap { point($0) }, p)
+        }
+        guard let face = candidates.min(by: {
+            Geometry.area($0.compactMap { point($0) }) < Geometry.area($1.compactMap { point($0) })
+        }) else { return nil }
+        let key = Set(face)
+        if rooms.contains(where: { Set($0.vertexIDs) == key }) { return nil }
+        let room = Room(name: "", kind: kind, vertexIDs: face)
+        rooms.append(room)
+        return room.id
+    }
+
+    /// Cleans up after rooms are added or retyped: Bed 1, Bed 2, and so on.
+    public mutating func renumberRooms() {
+        var counts: [RoomKind: Int] = [:]
+        for r in rooms { counts[r.kind, default: 0] += 1 }
+        var seen: [RoomKind: Int] = [:]
+        // Number bedrooms biggest first, as listings do.
+        let order = rooms.indices.sorted { area(of: rooms[$0]) > area(of: rooms[$1]) }
+        for i in order {
+            let kind = rooms[i].kind
+            guard rooms[i].name.isEmpty || PlanNames.isAutomatic(rooms[i].name) else { continue }
+            seen[kind, default: 0] += 1
+            rooms[i].name = PlanNames.name(for: kind, index: seen[kind]!, of: counts[kind]!)
+        }
+    }
+}
+
+extension Project {
+    public var internalArea: Double { floors.reduce(0) { $0 + $1.internalArea } }
+    public var externalArea: Double { floors.reduce(0) { $0 + $1.externalArea } }
+
+    /// Corrects the whole plan from one trusted measurement (for example a laser-measured wall).
+    /// Every floor is scaled by the same factor, so all other lengths are corrected with it.
+    @discardableResult
+    public mutating func calibrate(wall id: UUID, on floorID: UUID, trueLength: Double) -> Double? {
+        guard let f = floors.firstIndex(where: { $0.id == floorID }),
+              let wall = floors[f].wall(id) else { return nil }
+        let measured = floors[f].length(of: wall)
+        guard measured > 0.05, trueLength > 0.05 else { return nil }
+        let s = trueLength / measured
+        // Refuse anything that is clearly a typo rather than a calibration.
+        guard s > 0.8, s < 1.25 else { return nil }
+        for i in floors.indices { floors[i].scale(by: s) }
+        site.center = site.center * s
+        site.boundary = site.boundary.map { $0 * s }
+        calibrationScale *= s
+        return s
+    }
+}
+
+public enum PlanNames {
+    static let automatic: [String] = ["Bed", "Bath", "Ens", "WC", "Living", "Dining", "Kitchen", "Family", "Laundry",
+                                      "WIR", "Study", "Hall", "Entry", "Stairs", "Storage", "Garage", "Alfresco",
+                                      "Patio", "Deck", "Balcony", "Room", "Master Bed"]
+
+    public static func isAutomatic(_ name: String) -> Bool {
+        let base = name.trimmingCharacters(in: .decimalDigits.union(.whitespaces))
+        return automatic.contains(base)
+    }
+
+    public static func name(for kind: RoomKind, index: Int, of count: Int) -> String {
+        let base = kind.planLabel
+        switch kind {
+        case .bedroom:
+            return "Bed \(index)"
+        default:
+            return count > 1 ? "\(base) \(index)" : base
+        }
+    }
+}
