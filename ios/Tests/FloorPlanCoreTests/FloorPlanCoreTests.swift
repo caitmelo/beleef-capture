@@ -162,3 +162,41 @@ final class FloorPlanCoreTests: XCTestCase {
         XCTAssertEqual(floor.internalArea + floor.externalArea, 144.9, accuracy: 144.9 * 0.04)
     }
 }
+
+final class CommandParserTests: XCTestCase {
+    func testParsesTheSuggestions() {
+        XCTAssertEqual(CommandParser.parse("rename Bed 3 to Study"), .rename(room: "Bed 3", to: "Study"))
+        XCTAssertEqual(CommandParser.parse("make Living 5.2 m wide"), .setWidth(room: "living", metres: 5.2))
+        XCTAssertEqual(CommandParser.parse("set kitchen 3400mm deep"), .setDepth(room: "kitchen", metres: 3.4))
+        XCTAssertEqual(CommandParser.parse("make kitchen 4 x 5"), .setSize(room: "kitchen", width: 4, depth: 5))
+        XCTAssertEqual(CommandParser.parse("hide furniture"), .toggle(.furniture, on: false))
+        XCTAssertEqual(CommandParser.parse("show internal size"), .toggle(.internalSize, on: true))
+        XCTAssertEqual(CommandParser.parse("black and white"), .template(.mono))
+        XCTAssertEqual(CommandParser.parse("3D"), .template(.iso3D))
+        XCTAssertEqual(CommandParser.parse("delete the bed 2 door"), .deleteDoor(room: "bed 2"))
+        XCTAssertEqual(CommandParser.parse("export"), .export)
+        XCTAssertEqual(CommandParser.parse("walk through"), .walkthrough)
+        XCTAssertEqual(CommandParser.parse("blah"), .unknown)
+    }
+
+    func testResizingARoomMovesWhatIsBeyondIt() {
+        var f = Floor(name: "Test")
+        f.addWall(from: Point2(0, 0), to: Point2(4, 0))
+        f.addWall(from: Point2(4, 0), to: Point2(4, 3))
+        f.addWall(from: Point2(4, 3), to: Point2(0, 3))
+        f.addWall(from: Point2(0, 3), to: Point2(0, 0))
+        f.addWall(from: Point2(4, 0), to: Point2(5, 0))
+        f.addWall(from: Point2(5, 0), to: Point2(5, 3))
+        f.addWall(from: Point2(5, 3), to: Point2(4, 3))
+        f.addRoom(at: Point2(2, 1.5), kind: .living)
+        f.addRoom(at: Point2(4.5, 1.5), kind: .wir)
+        f.renumberRooms()
+        let living = try! XCTUnwrap(CommandParser.findRoom("the living room", in: f))
+        XCTAssertTrue(f.setRoomExtent(living.id, horizontal: true, to: 5.2))
+        let size = f.size(of: f.rooms.first { $0.id == living.id }!)!
+        XCTAssertEqual(size.length, 5.2, accuracy: 1e-9)
+        XCTAssertEqual(f.area(of: f.rooms.first { $0.kind == .wir }!), 3, accuracy: 1e-9)
+        XCTAssertTrue(f.setRoomExtent(living.id, horizontal: false, to: 3.5))
+        XCTAssertEqual(f.area(of: f.rooms.first { $0.id == living.id }!), 5.2 * 3.5, accuracy: 1e-9)
+    }
+}

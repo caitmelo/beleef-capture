@@ -166,6 +166,12 @@ extension Floor {
         reproject(openingsFrom: before, moving: { $0 })
     }
 
+    /// Puts every room name and wall length back where the app would place it.
+    public mutating func resetLabelPositions() {
+        for i in rooms.indices { rooms[i].labelOffset = .zero }
+        for i in walls.indices { walls[i].labelOffset = .zero }
+    }
+
     /// Moves every vertex and annotation by the same amount.
     public mutating func translate(by d: Point2) {
         for i in vertices.indices { vertices[i].position = vertices[i].position + d }
@@ -190,6 +196,8 @@ extension Floor {
             dimensions[i].start = dimensions[i].start * s
             dimensions[i].end = dimensions[i].end * s
         }
+        for i in walls.indices { walls[i].labelOffset = walls[i].labelOffset * s }
+        for i in rooms.indices { rooms[i].labelOffset = rooms[i].labelOffset * s }
     }
 
     /// Rotates the whole floor about a point. Radians, clockwise on the page.
@@ -209,6 +217,10 @@ extension Floor {
             dimensions[i].start = r(dimensions[i].start)
             dimensions[i].end = r(dimensions[i].end)
         }
+        // Dragged label offsets are directions from their wall or room, so they turn too.
+        func turn(_ v: Point2) -> Point2 { Point2(v.x * cs - v.y * sn, v.x * sn + v.y * cs) }
+        for i in walls.indices { walls[i].labelOffset = turn(walls[i].labelOffset) }
+        for i in rooms.indices { rooms[i].labelOffset = turn(rooms[i].labelOffset) }
     }
 
     /// After vertices move, keeps each door and window where it was (or where `moving` puts it),

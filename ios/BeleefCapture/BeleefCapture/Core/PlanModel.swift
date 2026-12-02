@@ -83,13 +83,31 @@ public struct Wall: Codable, Hashable, Identifiable, Sendable {
     /// Drawn thickness. A scan measures wall faces, not thickness, so this is a drawing choice.
     public var thickness: Double
     public var height: Double
+    /// Where the user dragged this wall's length label, from the wall's midpoint, in metres.
+    /// Zero means "place it automatically".
+    public var labelOffset: Point2
 
-    public init(id: UUID = UUID(), start: UUID, end: UUID, thickness: Double = 0.11, height: Double = 2.7) {
+    public init(id: UUID = UUID(), start: UUID, end: UUID, thickness: Double = 0.11, height: Double = 2.7,
+                labelOffset: Point2 = .zero) {
         self.id = id
         self.start = start
         self.end = end
         self.thickness = thickness
         self.height = height
+        self.labelOffset = labelOffset
+    }
+
+    enum CodingKeys: String, CodingKey { case id, start, end, thickness, height, labelOffset }
+
+    // Homes saved before label dragging have no labelOffset.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        start = try c.decode(UUID.self, forKey: .start)
+        end = try c.decode(UUID.self, forKey: .end)
+        thickness = try c.decodeIfPresent(Double.self, forKey: .thickness) ?? 0.11
+        height = try c.decodeIfPresent(Double.self, forKey: .height) ?? 2.7
+        labelOffset = try c.decodeIfPresent(Point2.self, forKey: .labelOffset) ?? .zero
     }
 }
 

@@ -107,7 +107,7 @@ struct ExportScreen: View {
                     Image(uiImage: preview).resizable().frame(width: geo.size.width, height: geo.size.height)
                 }
                 if let logo {
-                    let rect = SheetRenderer.logoRect(logo, placement)
+                    let rect = SheetRenderer.logoRect(logo, placement, clearOf: SheetRenderer.internalSizeRect(model.project))
                     Image(uiImage: logo)
                         .resizable()
                         .frame(width: rect.width * scale, height: rect.height * scale)

@@ -46,9 +46,17 @@ private struct EditorContent: View {
                         .padding(.horizontal, 14).padding(.vertical, 9)
                         .background(Theme.ink.opacity(0.9), in: Capsule())
                         .transition(.opacity)
+                } else if model.tool != .select {
+                    // Drawing a wall or a measurement, from the More menu.
+                    HStack(spacing: 10) {
+                        Text(model.tool.hint).font(.footnote)
+                        Button("Done") { model.tool = .select }.font(.footnote.weight(.semibold))
+                    }
+                    .padding(.horizontal, 14).padding(.vertical, 9)
+                    .background(.regularMaterial, in: Capsule())
                 } else if !model.hasEdited {
                     // How-to, until the first change.
-                    Text(model.tool == .select ? "Tap a name, measurement or door. Hold anywhere to add." : model.tool.hint)
+                    Text("Tap a name, measurement or door, or type a change below.")
                         .font(.footnote)
                         .padding(.horizontal, 14).padding(.vertical, 9)
                         .background(.regularMaterial, in: Capsule())
@@ -64,7 +72,7 @@ private struct EditorContent: View {
                             .accessibilityLabel(model.project.internalSizeText)
                     }
                 }
-                ToolBar(model: model, open: { sheet = $0 })
+                CommandBar(model: model)
             }
             .padding(.horizontal, 12)
             .padding(.bottom, 8)
@@ -102,6 +110,15 @@ private struct EditorContent: View {
                 model.edit { $0.name = name }
             }
             Button("Cancel", role: .cancel) {}
+        }
+        .onChange(of: model.request) { _, request in
+            guard let request else { return }
+            model.request = nil
+            switch request {
+            case .export: sheet = .export
+            case .site: sheet = .site
+            case .model3D: sheet = .model3D
+            }
         }
         .onDisappear { model.saveNow() }
     }
@@ -175,9 +192,16 @@ private struct EditorContent: View {
                 .disabled(!model.canRedo).accessibilityLabel("Redo")
 
             Menu {
+                Button("Draw a wall", systemImage: "line.diagonal") { model.closePopover(); model.tool = .wall }
+                Button("Measure", systemImage: "ruler") { model.closePopover(); model.tool = .measure }
                 Button("Site plan", systemImage: "map") { sheet = .site }
                 Button("3D and walk-through", systemImage: "cube") { sheet = .model3D }
                 Button("Export", systemImage: "square.and.arrow.up") { sheet = .export }
+                Divider()
+                Button(model.project.showInternalSize ? "Hide internal size" : "Show internal size", systemImage: "square.dashed") {
+                    model.editProject { $0.showInternalSize.toggle() }
+                }
+                Button("Reset label positions", systemImage: "arrow.uturn.backward.square") { model.resetLabelPositions() }
                 Divider()
                 Button("Address and branding", systemImage: "textformat") { sheet = .details }
                 Toggle(isOn: Binding(get: { model.project.showFixtures }, set: { v in model.editProject { $0.showFixtures = v } })) {
@@ -185,9 +209,6 @@ private struct EditorContent: View {
                 }
                 Toggle(isOn: Binding(get: { model.project.showFurniture }, set: { v in model.editProject { $0.showFurniture = v } })) {
                     Label("Furniture", systemImage: "bed.double")
-                }
-                Toggle(isOn: Binding(get: { model.project.showInternalSize }, set: { v in model.editProject { $0.showInternalSize = v } })) {
-                    Label("Internal size", systemImage: "square.dashed")
                 }
                 Divider()
                 Button("Fit plan to screen", systemImage: "arrow.up.left.and.arrow.down.right") { model.fitRequest += 1 }
@@ -214,38 +235,6 @@ private struct EditorContent: View {
         .background(.bar)
         .overlay(alignment: .bottom) { Divider() }
         .foregroundStyle(Theme.ink)
-    }
-}
-
-private struct ToolBar: View {
-    @ObservedObject var model: EditorModel
-    var open: (EditorContent.Sheet) -> Void
-
-    var body: some View {
-        HStack(spacing: 4) {
-            ForEach(EditorTool.allCases) { tool in
-                button(tool.symbol, tool.title, selected: model.tool == tool) { model.tool = tool }
-            }
-            Divider().frame(height: 34).padding(.horizontal, 2)
-            button("map", "Site", selected: false) { open(.site) }
-            button("cube", "3D", selected: false) { open(.model3D) }
-        }
-        .padding(5)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .shadow(color: .black.opacity(0.08), radius: 12, y: 4)
-    }
-
-    private func button(_ symbol: String, _ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            VStack(spacing: 3) {
-                Image(systemName: symbol).font(.system(size: 18, weight: .medium)).frame(height: 22)
-                Text(title).font(.system(size: 11, weight: .medium)).lineLimit(1).fixedSize()
-            }
-            .frame(minWidth: 52, maxWidth: .infinity, minHeight: 54)
-            .foregroundStyle(selected ? Color.white : Theme.ink)
-            .background(selected ? Theme.ink : Color.clear, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        }
-        .accessibilityLabel(title)
     }
 }
 

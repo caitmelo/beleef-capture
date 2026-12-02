@@ -139,8 +139,13 @@ extension PlanRenderer {
         guard options.showText else { return layout }
         var obstacles = baseObstacles(floor, vp: vp, style: style, options: options)
 
-        // Room names and sizes, biggest rooms first so they get the best spots.
-        let order = floor.rooms.sorted { floor.area(of: $0) > floor.area(of: $1) }
+        // Room names and sizes. Labels the user dragged go first and stay put; then the rest,
+        // biggest rooms first so they get the best spots.
+        let order = floor.rooms.sorted { a, b in
+            let da = a.labelOffset != .zero, db = b.labelOffset != .zero
+            if da != db { return da }
+            return floor.area(of: a) > floor.area(of: b)
+        }
         for room in order {
             let poly = floor.polygon(of: room)
             guard poly.count >= 3 else { continue }
@@ -169,12 +174,23 @@ extension PlanRenderer {
                 let size = NSAttributedString(string: text, attributes: [.font: font]).size()
                 let selected = options.selection == .wall(wall.id)
                 var chosen: (CGPoint, CGRect)?
-                for t in [0.5, 0.35, 0.65, 0.2, 0.8] {
-                    let along = a + d * (len * t)
-                    let c = vp.screen(along + n * (wall.thickness / 2)) + CGPoint(x: CGFloat(n.x) * 9, y: CGFloat(n.y) * 9)
-                    let r = LayoutGeometry.rotatedBounds(center: c, size: size, angle: angle)
-                    if obstacles.cost(r, ignoring: wall.id) < 0.5 { chosen = (c, r); break }
-                    if selected && chosen == nil && t == 0.5 { chosen = (c, r) }
+                if wall.labelOffset != .zero {
+                    // Dragged by the user: exactly where they put it.
+                    let c = vp.screen((a + b) / 2 + wall.labelOffset)
+                    chosen = (c, LayoutGeometry.rotatedBounds(center: c, size: size, angle: angle))
+                } else {
+                    // Slide along the wall first, then further out from it, before giving up.
+                    var first: (CGPoint, CGRect)?
+                    search: for out in [CGFloat(9), 22, 36] {
+                        for t in [0.5, 0.35, 0.65, 0.2, 0.8] {
+                            let along = a + d * (len * t)
+                            let c = vp.screen(along + n * (wall.thickness / 2)) + CGPoint(x: CGFloat(n.x) * out, y: CGFloat(n.y) * out)
+                            let r = LayoutGeometry.rotatedBounds(center: c, size: size, angle: angle)
+                            if first == nil { first = (c, r) }
+                            if obstacles.cost(r, ignoring: wall.id) < 0.5 { chosen = (c, r); break search }
+                        }
+                    }
+                    if chosen == nil && selected { chosen = first }
                 }
                 // A selected wall always shows its length; others are left out if there is no room.
                 guard case let (c, r)? = chosen else { continue }

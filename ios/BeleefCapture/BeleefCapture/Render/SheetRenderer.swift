@@ -17,12 +17,28 @@ enum SheetRenderer {
         var logoPlacement = LogoPlacement.corner(.topRight)
     }
 
-    /// The logo's rectangle on the page.
-    static func logoRect(_ image: UIImage, _ placement: LogoPlacement) -> CGRect {
+    /// The logo's rectangle on the page. If it would cover the internal size line, it sits just above it.
+    static func logoRect(_ image: UIImage, _ placement: LogoPlacement, clearOf keepClear: CGRect? = nil) -> CGRect {
         let w = CGFloat(placement.width) * pageSize.width
         let h = w * image.size.height / max(image.size.width, 1)
-        return CGRect(x: CGFloat(placement.x) * pageSize.width - w / 2, y: CGFloat(placement.y) * pageSize.height - h / 2,
-                      width: w, height: h)
+        var r = CGRect(x: CGFloat(placement.x) * pageSize.width - w / 2, y: CGFloat(placement.y) * pageSize.height - h / 2,
+                       width: w, height: h)
+        if let keepClear, r.intersects(keepClear.insetBy(dx: -6, dy: -6)) {
+            r.origin.y = keepClear.minY - 10 - h
+        }
+        return r
+    }
+
+    static func internalSizeAttributes(_ ink: UIColor) -> [NSAttributedString.Key: Any] {
+        [.font: UIFont.systemFont(ofSize: 18, weight: .bold), .foregroundColor: ink]
+    }
+
+    /// Where "Internal Size : … (approx.)" goes, bottom right, or nil when it is switched off.
+    static func internalSizeRect(_ p: Project) -> CGRect? {
+        guard p.showInternalSize else { return nil }
+        let size = NSAttributedString(string: p.internalSizeText, attributes: internalSizeAttributes(.black)).size()
+        let m: CGFloat = 48
+        return CGRect(x: pageSize.width - m - size.width, y: pageSize.height - 80, width: size.width, height: size.height)
     }
 
     static func pdf(_ input: Input) -> Data {
@@ -65,7 +81,7 @@ enum SheetRenderer {
             }
         }
         if let logo = input.logo {
-            logo.draw(in: logoRect(logo, input.logoPlacement))
+            logo.draw(in: logoRect(logo, input.logoPlacement, clearOf: internalSizeRect(p)))
         } else if !p.agencyName.isEmpty {
             wordmark(p.agencyName, rightEdge: W - m, top: 40, mono: mono, ctx: ctx)
         }
@@ -90,12 +106,9 @@ enum SheetRenderer {
             let address = [p.addressLine1, p.addressLine2].filter { !$0.isEmpty }.joined(separator: ", ")
             text(address, at: CGPoint(x: m, y: H - 92), font: .systemFont(ofSize: 26, weight: .regular), color: ink)
         }
-        if p.showInternalSize {
+        if let r = internalSizeRect(p) {
             // Bottom right, always worded the same: "Internal Size : 112 m² (approx.)".
-            let a = NSAttributedString(string: p.internalSizeText, attributes: [
-                .font: UIFont.systemFont(ofSize: 18, weight: .bold), .foregroundColor: ink,
-            ])
-            a.draw(at: CGPoint(x: W - m - a.size().width, y: H - 80))
+            NSAttributedString(string: p.internalSizeText, attributes: internalSizeAttributes(ink)).draw(at: r.origin)
         }
         // On the black and white plan the address runs along the bottom, so the scale bar sits above it.
         if drawnScale > 0 { scaleBar(pointsPerMetre: drawnScale, at: CGPoint(x: W * 0.4, y: mono ? H - 124 : H - 96), ink: ink, ctx: ctx) }

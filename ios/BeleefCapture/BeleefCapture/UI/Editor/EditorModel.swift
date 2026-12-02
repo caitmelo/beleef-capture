@@ -30,6 +30,11 @@ enum EditorTool: String, CaseIterable, Identifiable {
     }
 }
 
+/// Screens the type bar can open.
+enum EditorRequest: Equatable {
+    case export, site, model3D
+}
+
 /// Things you can add from the press-and-hold menu.
 enum AddKind {
     case roomName, text, door, window, fixture(String)
@@ -61,6 +66,8 @@ final class EditorModel: ObservableObject {
     @Published private(set) var siteImage: UIImage?
     /// Bumped to make the canvas refit the drawing.
     @Published var fitRequest = 0
+    /// A screen the type bar asked for; the editor opens it and clears this.
+    @Published var request: EditorRequest?
 
     let store: ProjectStore
     private var undoStack: [Project] = []
@@ -299,6 +306,73 @@ final class EditorModel: ObservableObject {
             undoStack.removeLast()
             updateUndoFlags()
         }
+    }
+
+    // MARK: Type bar
+
+    /// Carries out what was typed. Returns true when it was understood, so the field can clear.
+    @discardableResult
+    func run(_ text: String) -> Bool {
+        let command = CommandParser.parse(text)
+        let noRoom: (String) -> Bool = { name in self.show("No room called \"\(name)\" on this level."); return false }
+        switch command {
+        case .rename(let name, let newName):
+            guard let room = CommandParser.findRoom(name, in: floor) else { return noRoom(name) }
+            let old = room.name
+            edit { f in if let i = f.rooms.firstIndex(where: { $0.id == room.id }) { f.rooms[i].name = newName } }
+            show("\(old) is now \(newName).")
+        case .setWidth(let name, let m), .setDepth(let name, let m):
+            guard let room = CommandParser.findRoom(name, in: floor) else { return noRoom(name) }
+            let horizontal: Bool = { if case .setWidth = command { return true } else { return false } }()
+            var ok = false
+            edit { ok = $0.setRoomExtent(room.id, horizontal: horizontal, to: m) }
+            if !ok { undoDiscard(); show("Couldn't resize \(room.name). Tap one of its walls and type the length instead."); return false }
+            show(String(format: "%@ is now %.2f m %@. Internal size updated.", room.name, m, horizontal ? "wide" : "deep"))
+        case .setSize(let name, let w, let d):
+            guard let room = CommandParser.findRoom(name, in: floor) else { return noRoom(name) }
+            var ok = false
+            edit { f in ok = f.setRoomExtent(room.id, horizontal: true, to: w) && f.setRoomExtent(room.id, horizontal: false, to: d) }
+            if !ok { undo(); show("Couldn't resize \(room.name). Tap one of its walls and type the length instead."); return false }
+            show(String(format: "%@ set to %.2f x %.2f m. Rooms beyond it moved.", room.name, w, d))
+        case .toggle(let what, let on):
+            editProject { p in
+                switch what {
+                case .furniture: p.showFurniture = on
+                case .fixtures: p.showFixtures = on
+                case .internalSize: p.showInternalSize = on
+                case .roomSizes:
+                    for f in p.floors.indices { for r in p.floors[f].rooms.indices { p.floors[f].rooms[r].showSize = on } }
+                }
+            }
+            let names: [PlanToggle: String] = [.furniture: "furniture", .fixtures: "fixtures", .internalSize: "internal size", .roomSizes: "room sizes"]
+            show((on ? "Showing " : "Hiding ") + (names[what] ?? ""))
+        case .template(let t):
+            editProject { $0.template = t }
+            show(t.title)
+        case .undo:
+            guard canUndo else { show("Nothing to undo."); return true }
+            undo()
+            show("Undone.")
+        case .export: request = .export
+        case .site: request = .site
+        case .walkthrough: request = .model3D
+        case .deleteDoor(let name):
+            guard let room = CommandParser.findRoom(name, in: floor) else { return noRoom(name) }
+            var ok = false
+            edit { ok = $0.deleteDoor(in: room.id) }
+            if !ok { undoDiscard(); show("\(room.name) has no door on its walls."); return false }
+            show("\(room.name) door deleted.")
+        case .unknown:
+            show(CommandParser.help)
+            return false
+        }
+        return true
+    }
+
+    /// Puts every dragged room name and wall length back in its automatic spot.
+    func resetLabelPositions() {
+        editProject { p in for i in p.floors.indices { p.floors[i].resetLabelPositions() } }
+        show("Labels back in their best spots.")
     }
 
     func deleteSelection() {

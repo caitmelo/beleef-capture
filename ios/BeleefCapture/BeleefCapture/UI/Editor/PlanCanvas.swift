@@ -35,6 +35,7 @@ final class PlanCanvasView: UIView, UIGestureRecognizerDelegate {
         case icon(UUID, grab: Point2)
         case label(UUID, grab: Point2)
         case roomLabel(UUID, grab: Point2)
+        case wallLabel(UUID, grab: Point2)
         case opening(UUID)
         case draw(start: Point2)
     }
@@ -214,6 +215,13 @@ final class PlanCanvasView: UIView, UIGestureRecognizerDelegate {
                     guard let i = f.rooms.firstIndex(where: { $0.id == id }) else { return }
                     f.rooms[i].labelOffset = p + grab - Geometry.centroid(f.polygon(of: f.rooms[i]))
                 }
+            case .wallLabel(let id, let grab):
+                model.dragEdit { f in
+                    guard let i = f.walls.firstIndex(where: { $0.id == id }), case let (a, b)? = f.ends(of: f.walls[i]) else { return }
+                    let offset = p + grab - (a + b) / 2
+                    // Never exactly zero, which means "place automatically".
+                    f.walls[i].labelOffset = offset == .zero ? Point2(0, 0.0001) : offset
+                }
             case .opening(let id):
                 model.dragEdit { f in
                     guard let i = f.openings.firstIndex(where: { $0.id == id }),
@@ -262,6 +270,10 @@ final class PlanCanvasView: UIView, UIGestureRecognizerDelegate {
             if let o = floor.nearestOpening(to: p, within: tol * 0.8) {
                 model.selection = .opening(o.id)
                 return .opening(o.id)
+            }
+            if case let (wall, centre)? = hitWallLabel(p, floor) {
+                model.selection = .wall(wall.id)
+                return .wallLabel(wall.id, grab: centre - p)
             }
             if let room = hitRoomLabel(p, floor) {
                 model.selection = .room(room.id)
@@ -394,6 +406,15 @@ final class PlanCanvasView: UIView, UIGestureRecognizerDelegate {
         }
     }
 
+    /// A wall's printed length, and its centre in plan metres.
+    private func hitWallLabel(_ p: Point2, _ floor: Floor) -> (Wall, Point2)? {
+        guard let layout else { return nil }
+        let sp = viewport.screen(p)
+        guard let hit = layout.wallLabels.first(where: { $0.rect.insetBy(dx: -6, dy: -6).contains(sp) }),
+              let wall = floor.wall(hit.wallID) else { return nil }
+        return (wall, viewport.plan(hit.center))
+    }
+
     /// A wall, or the length printed beside it.
     private func hitWallOrLength(_ p: Point2, _ floor: Floor) -> Wall? {
         if let w = floor.nearestWall(to: p, within: tol) { return w }
@@ -409,8 +430,11 @@ final class PlanCanvasView: UIView, UIGestureRecognizerDelegate {
         }
     }
 
+    /// A fixture or piece of furniture that is showing. Ones hidden by the toggles can't be tapped.
     private func hitIcon(_ p: Point2, _ floor: Floor) -> PlacedIcon? {
-        floor.icons.last { icon in
+        let showFixtures = model?.project.showFixtures ?? true, showFurniture = model?.project.showFurniture ?? true
+        return floor.icons.last { icon in
+            guard FixtureSymbols.isFurniture(icon.symbol) ? showFurniture : showFixtures else { return false }
             let d = p - icon.position
             let c = cos(-icon.rotation), s = sin(-icon.rotation)
             let local = Point2(d.x * c - d.y * s, d.x * s + d.y * c)
