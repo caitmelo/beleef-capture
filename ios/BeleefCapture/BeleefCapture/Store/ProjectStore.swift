@@ -40,9 +40,149 @@ final class ProjectStore: ObservableObject {
     }
 
     init() {
+        migrateBrandsOnce()
         migrateOldScans()
         reload()
         addSampleOnce()
+    }
+
+    // MARK: Brands
+
+    /// Saved brands. The default one is what every new plan starts with: its logo, agency name, colour
+    /// and disclaimer are the values kept above, so the rest of the app reads them as before.
+    @Published private(set) var brands: [Brand] = ProjectStore.loadBrands()
+    @Published private(set) var defaultBrandID: UUID? = UUID(uuidString: UserDefaults.standard.string(forKey: "defaultBrandID") ?? "")
+
+    nonisolated private static func loadBrands() -> [Brand] {
+        guard let data = UserDefaults.standard.data(forKey: "brands"),
+              let list = try? JSONDecoder().decode([Brand].self, from: data) else { return [] }
+        return list
+    }
+
+    private func persistBrands() {
+        if let data = try? JSONEncoder().encode(brands) { UserDefaults.standard.set(data, forKey: "brands") }
+        UserDefaults.standard.set(defaultBrandID?.uuidString, forKey: "defaultBrandID")
+    }
+
+    nonisolated static func brandLogoURL(_ id: UUID) -> URL {
+        logoURL.deletingLastPathComponent().appendingPathComponent("brand-\(id.uuidString).png")
+    }
+
+    func brandLogo(_ id: UUID) -> UIImage? { UIImage(contentsOfFile: Self.brandLogoURL(id).path) }
+
+    var defaultBrand: Brand? { brands.first { $0.id == defaultBrandID } ?? brands.first }
+
+    /// The single logo, agency name and disclaimer kept before brands become the first brand, once.
+    private func migrateBrandsOnce() {
+        guard brands.isEmpty else { return }
+        let first = BrandBook.migrated(agencyName: agencyName, disclaimer: defaultDisclaimer, accentHex: accentHex,
+                                       logoPlacement: logoPlacement, hasLogo: logo != nil)
+        if first.hasLogo { try? FileManager.default.copyItem(at: Self.logoURL, to: Self.brandLogoURL(first.id)) }
+        brands = [first]
+        defaultBrandID = first.id
+        persistBrands()
+    }
+
+    /// Copies what is in use now (changed in Export or here) back into the default brand, so the list is current.
+    func refreshDefaultBrand() {
+        guard let id = defaultBrand?.id, let i = brands.firstIndex(where: { $0.id == id }) else { return }
+        var b = brands[i]
+        b.agencyName = agencyName
+        b.disclaimer = defaultDisclaimer
+        b.accentHex = accentHex
+        b.logoPlacement = logoPlacement
+        b.hasLogo = logo != nil
+        let fm = FileManager.default
+        try? fm.removeItem(at: Self.brandLogoURL(id))
+        if b.hasLogo { try? fm.copyItem(at: Self.logoURL, to: Self.brandLogoURL(id)) }
+        if b != brands[i] {
+            brands[i] = b
+            persistBrands()
+        }
+    }
+
+    /// Saves a brand's name, agency, colour, disclaimer and logo position.
+    func saveBrand(_ brand: Brand) {
+        var b = brand
+        // Whether it has a logo is decided by `setBrandLogo`, not by the caller's copy.
+        b.hasLogo = FileManager.default.fileExists(atPath: Self.brandLogoURL(b.id).path)
+        if let i = brands.firstIndex(where: { $0.id == b.id }) { brands[i] = b } else { brands.append(b) }
+        if defaultBrandID == nil { defaultBrandID = b.id }
+        persistBrands()
+        if b.id == defaultBrand?.id { useAsCurrent(b) }
+    }
+
+    /// Sets or removes a brand's logo.
+    func setBrandLogo(_ image: UIImage?, for id: UUID) {
+        let url = Self.brandLogoURL(id)
+        try? FileManager.default.removeItem(at: url)
+        if let image, let data = image.resized(maxSide: 1200).pngData() {
+            try? data.write(to: url, options: .atomic)
+        }
+        guard let i = brands.firstIndex(where: { $0.id == id }) else { return }
+        brands[i].hasLogo = FileManager.default.fileExists(atPath: url.path)
+        persistBrands()
+        if id == defaultBrand?.id { useAsCurrent(brands[i]) }
+    }
+
+    func addBrand() -> Brand {
+        let b = Brand(name: "New brand")
+        brands.append(b)
+        persistBrands()
+        return b
+    }
+
+    func deleteBrand(_ id: UUID) {
+        refreshDefaultBrand()
+        let result = BrandBook.removing(id, from: brands, defaultID: defaultBrand?.id)
+        guard result.brands.count != brands.count else { return }
+        try? FileManager.default.removeItem(at: Self.brandLogoURL(id))
+        let changedDefault = result.defaultID != defaultBrandID
+        brands = result.brands
+        defaultBrandID = result.defaultID
+        persistBrands()
+        if changedDefault, let b = defaultBrand { useAsCurrent(b) }
+    }
+
+    /// Makes a brand the one every new plan starts with.
+    func makeDefaultBrand(_ id: UUID) {
+        refreshDefaultBrand()
+        guard let b = brands.first(where: { $0.id == id }) else { return }
+        defaultBrandID = id
+        persistBrands()
+        useAsCurrent(b)
+    }
+
+    /// Loads a brand into the values new plans are made from.
+    private func useAsCurrent(_ b: Brand) {
+        agencyName = b.agencyName
+        defaultDisclaimer = b.disclaimer
+        accentHex = b.accentHex
+        logoPlacement = b.logoPlacement
+        setLogo(b.hasLogo ? brandLogo(b.id) : nil)
+    }
+
+    /// Dresses one plan in a saved brand: its agency name, colour, disclaimer and logo.
+    func applyBrand(_ id: UUID, to project: inout Project) {
+        refreshDefaultBrand()
+        guard let b = brands.first(where: { $0.id == id }) else { return }
+        project.brandID = b.id
+        project.agencyName = b.agencyName
+        project.accentHex = b.accentHex
+        project.disclaimer = b.disclaimer
+        project.logo = b.logoPlacement
+        // A logo kept with this home alone would hide the brand's.
+        setHomeLogo(nil, for: project.id)
+    }
+
+    /// The logo a plan prints: its own if it has one, then its brand's, then the default brand's.
+    /// A plan dressed in a brand that has no logo prints none (the agency name is printed instead).
+    func logo(for project: Project) -> UIImage? {
+        if let own = homeLogo(project.id) { return own }
+        if let id = project.brandID, id != defaultBrand?.id, brands.contains(where: { $0.id == id }) {
+            return brandLogo(id)
+        }
+        return logo
     }
 
     // MARK: First run
@@ -61,7 +201,7 @@ final class ProjectStore: ObservableObject {
     /// True once the user has been through the choices after a scan. Later scans skip straight to the finished plan.
     var hasRememberedChoices: Bool { UserDefaults.standard.bool(forKey: "choicesRemembered") }
 
-    /// The site plan the user last chose: "satellite", "photo" or "none".
+    /// The site plan the user last chose: "satellite", "photo", "lot" or "none".
     var rememberedSiteSource: SiteSource {
         SiteSource(rawValue: UserDefaults.standard.string(forKey: "choiceSite") ?? "") ?? SiteSource.none
     }
@@ -79,6 +219,8 @@ final class ProjectStore: ObservableObject {
         d.set(p.showFixtures, forKey: "choiceFixtures")
         d.set(p.showFurniture, forKey: "choiceFurniture")
         d.set(p.showInternalSize, forKey: "choiceInternalSize")
+        d.set(p.showLandSize, forKey: "choiceLandSize")
+        d.set(p.showAreaTable, forKey: "choiceAreaTable")
         d.set(p.site.showOnPlan ? p.site.source.rawValue : SiteSource.none.rawValue, forKey: "choiceSite")
         if defaultShowDisclaimer != p.showDisclaimer { defaultShowDisclaimer = p.showDisclaimer }
     }
@@ -93,6 +235,8 @@ final class ProjectStore: ObservableObject {
         if let v = d.object(forKey: "choiceFixtures") as? Bool { p.showFixtures = v }
         if let v = d.object(forKey: "choiceFurniture") as? Bool { p.showFurniture = v }
         if let v = d.object(forKey: "choiceInternalSize") as? Bool { p.showInternalSize = v }
+        if let v = d.object(forKey: "choiceLandSize") as? Bool { p.showLandSize = v }
+        if let v = d.object(forKey: "choiceAreaTable") as? Bool { p.showAreaTable = v }
     }
 
     /// The name recorded with a filming-permission tick: the agency if set, otherwise this device.

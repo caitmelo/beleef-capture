@@ -8,7 +8,19 @@ struct ExportScreen: View {
     @State private var includeSite = true
     @State private var preview: UIImage?
     @State private var pdfURL: URL?
-    @State private var pngURL: URL?
+    /// PNG and JPEG are drawn when asked for, at this size.
+    @State private var imageSize = ExportImageSize.web
+    @State private var sharing: SharePack?
+    @State private var landText = ""
+    @FocusState private var landFocused: Bool
+
+    /// Files handed to the share sheet together.
+    struct SharePack: Identifiable {
+        let id = UUID()
+        var urls: [URL]
+    }
+
+    enum ExportFormat { case png, jpeg, svg, all }
     @State private var working = false
     @State private var placement = LogoPlacement.corner(.topRight)
     @State private var dragStart: LogoPlacement?
@@ -17,20 +29,46 @@ struct ExportScreen: View {
 
     /// The site plan row: which image sits beside the floor plan, or none.
     enum SiteChoice: String, CaseIterable, Identifiable {
-        case satellite, photo, none
+        case satellite, photo, lot, none
         var id: String { rawValue }
         var title: String {
             switch self {
             case .satellite: return "Satellite"
-            case .photo: return "Drone photo"
+            case .photo: return "Drone"
+            case .lot: return "Lot (NSW)"
             case .none: return "None"
+            }
+        }
+
+        var source: SiteSource {
+            switch self {
+            case .satellite: return .satellite
+            case .photo: return .photo
+            case .lot: return .lot
+            case .none: return .none
             }
         }
     }
 
     private var siteChoice: SiteChoice {
         guard includeSite, hasSite else { return .none }
-        return model.project.site.source == .photo ? .photo : .satellite
+        switch model.project.site.source {
+        case .photo: return .photo
+        case .lot: return .lot
+        default: return .satellite
+        }
+    }
+
+    /// The lot boundary comes from the NSW land records, so it is only offered for homes in NSW.
+    private var siteChoices: [SiteChoice] {
+        let site = model.project.site
+        let inNSW: Bool
+        if let lat = site.latitude, let lon = site.longitude {
+            inNSW = LotGeometry.isInNSW(latitude: lat, longitude: lon)
+        } else {
+            inNSW = LotGeometry.addressIsNSW(model.project.addressLine1 + " " + model.project.addressLine2) ?? true
+        }
+        return SiteChoice.allCases.filter { $0 != .lot || inNSW || site.source == .lot }
     }
 
     private func pickSite(_ choice: SiteChoice) {
@@ -39,8 +77,8 @@ struct ExportScreen: View {
             wantsPhoto = false
             includeSite = false
             model.editProject { $0.site.showOnPlan = false }
-        case .satellite, .photo:
-            let wanted: SiteSource = choice == .satellite ? .satellite : .photo
+        case .satellite, .photo, .lot:
+            let wanted: SiteSource = choice.source
             if hasSite, model.project.site.source == wanted {
                 wantsPhoto = false
                 includeSite = true
@@ -59,7 +97,14 @@ struct ExportScreen: View {
 
     private var hasSite: Bool { model.project.site.source != .none }
     /// This home's own logo if it has one, otherwise the one saved for every plan.
-    private var logo: UIImage? { homeLogo ?? model.store.logo }
+    private var logo: UIImage? { homeLogo ?? model.store.logo(for: model.project) }
+
+    /// The saved brand this plan is dressed in, when it isn't the default one.
+    private var otherBrandID: UUID? {
+        guard let id = model.project.brandID, id != model.store.defaultBrand?.id,
+              model.store.brands.contains(where: { $0.id == id }) else { return nil }
+        return id
+    }
     @State private var homeLogo: UIImage?
     /// On: the logo, its corner and size become the default for future scans. Off: this home only.
     @State private var saveLogoForFuture = true
@@ -102,12 +147,11 @@ struct ExportScreen: View {
                             ShareLink(item: pdfURL) { Label("PDF", systemImage: "doc.richtext") }
                                 .buttonStyle(PrimaryButton())
                         }
-                        if let pngURL {
-                            ShareLink(item: pngURL) { Label("PNG", systemImage: "photo") }
-                                .buttonStyle(SecondaryButton())
-                        }
                     }
                     .disabled(working)
+
+                    formatsCard
+                    brandCard
 
                     card("Orientation") {
                         Picker("Orientation", selection: Binding(get: { model.project.orientation }, set: { o in
@@ -150,7 +194,7 @@ struct ExportScreen: View {
 
                     card("Site plan") {
                         Picker("Site plan", selection: Binding(get: { wantsPhoto ? .photo : siteChoice }, set: { pickSite($0) })) {
-                            ForEach(SiteChoice.allCases) { Text($0.title).tag($0) }
+                            ForEach(siteChoices) { Text($0.title).tag($0) }
                         }
                         .pickerStyle(.segmented)
                         if wantsPhoto || siteChoice == .photo {
@@ -216,6 +260,9 @@ struct ExportScreen: View {
                         .font(.subheadline)
                     }
 
+                    landCard
+                    areasCard
+
                     card("Disclaimer") {
                         Toggle("Disclaimer along the bottom", isOn: Binding(get: { model.project.showDisclaimer }, set: { v in
                             model.editProject { $0.showDisclaimer = v }
@@ -245,10 +292,13 @@ struct ExportScreen: View {
             .navigationTitle("Export")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("Done") { commitDisclaimer(); dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { commitDisclaimer(); commitLand(); dismiss() } }
                 ToolbarItemGroup(placement: .keyboard) {
                     Spacer()
-                    Button("Done") { disclaimerFocused = false }
+                    Button("Done") {
+                        disclaimerFocused = false
+                        landFocused = false
+                    }
                 }
             }
             .onAppear {
@@ -258,6 +308,8 @@ struct ExportScreen: View {
                 homeLogo = model.store.homeLogo(model.project.id)
                 saveLogoForFuture = homeLogo == nil
                 disclaimerText = model.project.disclaimer
+                if let typed = model.project.landSize, typed > 0 { landText = String(Int(typed.rounded())) }
+                model.store.refreshDefaultBrand()
                 render()
                 drawSiteIfNeeded()
             }
@@ -269,13 +321,20 @@ struct ExportScreen: View {
             // What was chosen here is where the next scan starts.
             .onDisappear { model.store.rememberChoices(from: model.project) }
             .onChange(of: disclaimerFocused) { _, focused in if !focused { commitDisclaimer() } }
+            .onChange(of: landFocused) { _, focused in if !focused { commitLand() } }
+            .sheet(item: $sharing) { pack in ShareSheet(items: pack.urls) }
             .onChange(of: logoItem) { _, item in
                 guard let item else { return }
                 Task {
                     if let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data) {
                         await MainActor.run {
                             if saveLogoForFuture {
-                                model.store.setLogo(image)
+                                // Saved to the brand this plan uses, so future plans in that brand get it.
+                                if let brand = otherBrandID {
+                                    model.store.setBrandLogo(image, for: brand)
+                                } else {
+                                    model.store.setLogo(image)
+                                }
                                 model.store.setHomeLogo(nil, for: model.project.id)
                                 homeLogo = nil
                             } else {
@@ -293,10 +352,83 @@ struct ExportScreen: View {
                 wantsPhoto = false
                 render()
             }) { choice in
-                SitePlanScreen(model: model, initial: choice == .photo ? .photo : .satellite)
+                SitePlanScreen(model: model, initial: choice.source == SiteSource.none ? .satellite : choice.source)
             }
             .sheet(isPresented: $editSite, onDismiss: { render() }) {
                 SitePlanScreen(model: model, startInPreview: true)
+            }
+        }
+    }
+
+
+    private var formatsCard: some View {
+        card("More formats") {
+            Picker("Image size", selection: $imageSize) {
+                ForEach(ExportImageSize.allCases) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            Text(imageSize.detail).font(.caption).foregroundStyle(Theme.muted)
+            HStack(spacing: 10) {
+                Button("PNG") { share(.png) }.buttonStyle(SecondaryButton())
+                Button("JPEG") { share(.jpeg) }.buttonStyle(SecondaryButton())
+                Button("SVG") { share(.svg) }.buttonStyle(SecondaryButton())
+            }
+            Button("Share all") { share(.all) }.buttonStyle(SecondaryButton())
+            Text("SVG has the walls and lettering only, for restyling in a drawing program.")
+                .font(.caption).foregroundStyle(Theme.muted)
+        }
+        .disabled(working)
+    }
+
+    @ViewBuilder private var brandCard: some View {
+        if model.store.brands.count > 1 {
+            card("Brand") {
+                Picker("Brand", selection: Binding(get: { model.project.brandID ?? model.store.defaultBrand?.id }, set: { id in
+                    if let id { pickBrand(id) }
+                })) {
+                    ForEach(model.store.brands) { brand in
+                        Text(brand.title).tag(Optional(brand.id))
+                    }
+                }
+                .pickerStyle(.menu)
+                Text("Logo, agency name, colour and disclaimer come from the brand. Add brands in Settings.")
+                    .font(.caption).foregroundStyle(Theme.muted)
+            }
+        }
+    }
+
+    private var landCard: some View {
+        card("Land size") {
+            Toggle(model.project.landSizeText ?? "Land Size", isOn: Binding(get: { model.project.showLandSize }, set: { v in
+                model.editProject { $0.showLandSize = v }
+                render()
+            }))
+            .font(.subheadline)
+            HStack(spacing: 8) {
+                TextField(landPlaceholder, text: $landText)
+                    .keyboardType(.decimalPad)
+                    .focused($landFocused)
+                    .padding(10)
+                    .background(Theme.paper, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                Text("m²").foregroundStyle(Theme.muted)
+            }
+            Text(model.project.site.hasTracedBoundary
+                 ? "Taken from the lot boundary. Type a number to use your own."
+                 : "Type the land size, or add a lot boundary in Site plan.")
+                .font(.caption).foregroundStyle(Theme.muted)
+        }
+    }
+
+    @ViewBuilder private var areasCard: some View {
+        if model.project.areaRows.count >= 3 {
+            card("Areas table") {
+                Toggle("Areas for each level", isOn: Binding(get: { model.project.showAreaTable }, set: { v in
+                    model.editProject { $0.showAreaTable = v }
+                    render()
+                }))
+                .font(.subheadline)
+                Text(model.project.areaRows.map { "\($0.name) \(Int($0.area.rounded())) m²" }.joined(separator: " · "))
+                    .font(.caption).foregroundStyle(Theme.muted)
             }
         }
     }
@@ -332,8 +464,78 @@ struct ExportScreen: View {
         let text = disclaimerText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard text != model.project.disclaimer else { return }
         model.editProject { $0.disclaimer = text }
-        model.store.defaultDisclaimer = text
+        // Kept for future plans in the default brand only; another brand's wording is edited in Settings.
+        if otherBrandID == nil { model.store.defaultDisclaimer = text }
         render()
+    }
+
+    private var landPlaceholder: String {
+        if model.project.site.hasTracedBoundary {
+            return String(Int(Geometry.area(model.project.site.boundary).rounded()))
+        }
+        return "Land size"
+    }
+
+    /// An empty box goes back to the lot boundary's own area.
+    private func commitLand() {
+        let cleaned = landText.replacingOccurrences(of: ",", with: "").trimmingCharacters(in: .whitespaces)
+        let typed = Double(cleaned)
+        let value: Double? = (typed ?? 0) > 0 ? typed : nil
+        guard value != model.project.landSize else { return }
+        model.editProject { $0.landSize = value }
+        // Typing a size is asking for it to be shown.
+        if value != nil, !model.project.showLandSize { model.editProject { $0.showLandSize = true } }
+        render()
+    }
+
+    /// Dresses this plan in a saved brand.
+    private func pickBrand(_ id: UUID) {
+        commitDisclaimer()
+        var project = model.project
+        model.store.applyBrand(id, to: &project)
+        let dressed = project
+        model.editProject { p in
+            p.brandID = dressed.brandID
+            p.agencyName = dressed.agencyName
+            p.accentHex = dressed.accentHex
+            p.disclaimer = dressed.disclaimer
+            p.logo = dressed.logo
+        }
+        homeLogo = nil
+        saveLogoForFuture = true
+        placement = dressed.logo ?? model.store.logoPlacement
+        disclaimerText = dressed.disclaimer
+        render()
+    }
+
+    /// Draws the chosen format at the chosen size, then opens the share sheet.
+    private func share(_ format: ExportFormat) {
+        working = true
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 50_000_000)
+            let i = input(withLogo: true)
+            let base = fileName(model.project, template)
+            let dir = FileManager.default.temporaryDirectory
+            var urls: [URL] = []
+            if format == .all, let pdfURL { urls.append(pdfURL) }
+            if format == .png || format == .jpeg || format == .all {
+                let image = SheetRenderer.image(i, scale: imageSize.scale(for: pageSize))
+                if format != .jpeg, let data = image.pngData() {
+                    let url = dir.appendingPathComponent("\(base).png")
+                    if (try? data.write(to: url, options: .atomic)) != nil { urls.append(url) }
+                }
+                if format != .png, let data = image.jpegData(compressionQuality: 0.92) {
+                    let url = dir.appendingPathComponent("\(base).jpg")
+                    if (try? data.write(to: url, options: .atomic)) != nil { urls.append(url) }
+                }
+            }
+            if format == .svg || format == .all, let data = SheetSVG.svg(i).data(using: .utf8) {
+                let url = dir.appendingPathComponent("\(base).svg")
+                if (try? data.write(to: url, options: .atomic)) != nil { urls.append(url) }
+            }
+            working = false
+            if !urls.isEmpty { sharing = SharePack(urls: urls) }
+        }
     }
 
     private func nearestCorner(_ p: LogoPlacement) -> LogoPlacement.Corner {
@@ -402,7 +604,14 @@ struct ExportScreen: View {
     private func saveLogo() {
         let p = placement
         model.editProject { $0.logo = p }
-        if saveLogoForFuture { model.store.logoPlacement = p }
+        if saveLogoForFuture {
+            if let id = otherBrandID, var brand = model.store.brands.first(where: { $0.id == id }) {
+                brand.logoPlacement = p
+                model.store.saveBrand(brand)
+            } else {
+                model.store.logoPlacement = p
+            }
+        }
         writeFiles()
     }
 
@@ -413,11 +622,15 @@ struct ExportScreen: View {
         let id = model.project.id
         if on {
             if let own = homeLogo {
-                model.store.setLogo(own)
+                if let brand = otherBrandID {
+                    model.store.setBrandLogo(own, for: brand)
+                } else {
+                    model.store.setLogo(own)
+                }
                 model.store.setHomeLogo(nil, for: id)
                 homeLogo = nil
             }
-            model.store.logoPlacement = placement
+            if otherBrandID == nil { model.store.logoPlacement = placement }
         } else if let current = logo {
             model.store.setHomeLogo(current, for: id)
             homeLogo = model.store.homeLogo(id)
@@ -466,11 +679,8 @@ struct ExportScreen: View {
         let base = fileName(model.project, template)
         let dir = FileManager.default.temporaryDirectory
         let pdf = dir.appendingPathComponent("\(base).pdf")
-        let png = dir.appendingPathComponent("\(base).png")
         try? SheetRenderer.pdf(i).write(to: pdf, options: .atomic)
-        try? SheetRenderer.image(i, scale: 3).pngData()?.write(to: png, options: .atomic)
         pdfURL = pdf
-        pngURL = png
     }
 
     private func fileName(_ p: Project, _ t: PlanTemplate) -> String {

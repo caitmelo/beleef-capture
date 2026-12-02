@@ -915,4 +915,98 @@ final class CommandParserTests: XCTestCase {
         r.removeArea(note.id)
         XCTAssertTrue(r.areaList.isEmpty)
     }
+
+    func testLotBoundaryToMetres() {
+        // A 20 m by 40 m block in Sydney, with the home at its south-west corner plus a little.
+        let origin = LonLat(longitude: 151.2, latitude: -33.87)
+        let perLat = 111_320.0, perLon = 111_320.0 * cos(origin.latitude * Double.pi / 180)
+        func corner(_ east: Double, _ north: Double) -> LonLat {
+            LonLat(longitude: origin.longitude + east / perLon, latitude: origin.latitude + north / perLat)
+        }
+        let ring = [corner(-5, -5), corner(15, -5), corner(15, 35), corner(-5, 35)]
+        let local = LotGeometry.metres(ring: ring, around: origin)
+        XCTAssertEqual(local[0].x, -5, accuracy: 1e-6)
+        // North is up the page, so it is negative y.
+        XCTAssertEqual(local[2].y, -35, accuracy: 1e-6)
+        XCTAssertEqual(Geometry.area(local), 800, accuracy: 1e-6)
+
+        // Turning and moving it keeps the area and puts the origin at the centre given.
+        let placed = LotGeometry.plan(local: local, center: Point2(10, 20), rotation: Double.pi / 2)
+        XCTAssertEqual(Geometry.area(placed), 800, accuracy: 1e-6)
+        // (-5, 5) turned a quarter turn is (-5, -5).
+        XCTAssertEqual(placed[0].x, 10 - 5, accuracy: 1e-6)
+        XCTAssertEqual(placed[0].y, 20 - 5, accuracy: 1e-6)
+
+        var site = SitePlan(source: .lot, center: Point2(1, 2))
+        site.lotLocal = local
+        site.placeLot()
+        XCTAssertTrue(site.hasTracedBoundary)
+        XCTAssertEqual(site.boundary[0].x, -4, accuracy: 1e-6)
+        var project = Project(site: site)
+        XCTAssertEqual(project.landSizeText, "Land Size : 800 m² (approx.)")
+        project.landSize = 812.4
+        XCTAssertEqual(project.landSizeText, "Land Size : 812 m² (approx.)")
+        XCTAssertFalse(project.showLandSize)
+    }
+
+    func testLotRecordsAnswer() {
+        let geojson = """
+        {"type":"FeatureCollection","features":[
+          {"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[151.0,-33.0],[151.001,-33.0],[151.001,-33.001],[151.0,-33.001],[151.0,-33.0]]]}},
+          {"type":"Feature","geometry":{"type":"MultiPolygon","coordinates":[[[[150.0,-34.0],[150.001,-34.0],[150.001,-34.001]]]]}},
+          {"type":"Feature","geometry":null}
+        ]}
+        """
+        let rings = LotGeometry.rings(fromJSON: Data(geojson.utf8))
+        XCTAssertEqual(rings.count, 2)
+        // The repeated closing corner is dropped.
+        XCTAssertEqual(rings[0].count, 4)
+        let esri = "{\"features\":[{\"geometry\":{\"rings\":[[[151.0,-33.0],[151.001,-33.0],[151.001,-33.001]]]}}]}"
+        XCTAssertEqual(LotGeometry.rings(fromJSON: Data(esri.utf8)).count, 1)
+        XCTAssertTrue(LotGeometry.rings(fromJSON: Data("not json".utf8)).isEmpty)
+
+        // The lot holding the home wins; with none, the nearest one does.
+        let here = [Point2(-10, -10), Point2(10, -10), Point2(10, 10), Point2(-10, 10)]
+        let next = [Point2(12, -10), Point2(40, -10), Point2(40, 10), Point2(12, 10)]
+        let far = [Point2(100, 100), Point2(130, 100), Point2(130, 130), Point2(100, 130)]
+        XCTAssertEqual(LotGeometry.best([far, here, next]), here)
+        XCTAssertEqual(LotGeometry.best([far, next]), next)
+        XCTAssertNil(LotGeometry.best([]))
+
+        XCTAssertTrue(LotGeometry.isInNSW(latitude: -33.87, longitude: 151.2))
+        XCTAssertFalse(LotGeometry.isInNSW(latitude: -27.47, longitude: 153.02))
+        XCTAssertEqual(LotGeometry.addressIsNSW("Bondi NSW 2026"), true)
+        XCTAssertEqual(LotGeometry.addressIsNSW("Fitzroy VIC 3065"), false)
+        XCTAssertNil(LotGeometry.addressIsNSW("12 Smith St"))
+    }
+
+    func testBrands() {
+        let first = BrandBook.migrated(agencyName: " Beleef ", disclaimer: "Guide only.", accentHex: "#000000",
+                                       logoPlacement: .corner(.bottomLeft), hasLogo: true)
+        XCTAssertEqual(first.name, "Beleef")
+        XCTAssertEqual(first.agencyName, "Beleef")
+        XCTAssertEqual(first.disclaimer, "Guide only.")
+        XCTAssertTrue(first.hasLogo)
+        let blank = BrandBook.migrated(agencyName: "", disclaimer: "  ", accentHex: "#14B3B8",
+                                       logoPlacement: .corner(.topRight), hasLogo: false)
+        XCTAssertEqual(blank.name, "My brand")
+        XCTAssertEqual(blank.disclaimer, Project.defaultDisclaimer)
+
+        // The last brand can't be removed; removing the default picks another.
+        XCTAssertEqual(BrandBook.removing(first.id, from: [first], defaultID: first.id).brands.count, 1)
+        let after = BrandBook.removing(first.id, from: [first, blank], defaultID: first.id)
+        XCTAssertEqual(after.brands.map(\.id), [blank.id])
+        XCTAssertEqual(after.defaultID, blank.id)
+        XCTAssertEqual(Brand(name: " ", agencyName: "").title, "My brand")
+    }
+
+    func testAreaRows() {
+        var project = SampleHome.project()
+        let rows = project.areaRows
+        XCTAssertEqual(rows.last?.name, "Total")
+        XCTAssertEqual(rows.last?.area ?? 0, project.totalArea, accuracy: 1e-9)
+        XCTAssertEqual(rows.dropLast().reduce(0) { $0 + $1.area }, project.totalArea, accuracy: 1e-6)
+        project.floors = []
+        XCTAssertTrue(project.areaRows.isEmpty)
+    }
 }

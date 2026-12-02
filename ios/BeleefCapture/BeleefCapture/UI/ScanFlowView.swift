@@ -277,6 +277,12 @@ struct ScanFlowView: View {
                 choiceRow("photo", "Drone photo", "A straight-down photo of the block") {
                     siteChoice = SiteChoice(source: .photo)
                 }
+                if LotGeometry.addressIsNSW(line1 + " " + line2) ?? true {
+                    choiceRow("square.dashed", "Lot boundary (NSW)", "The block's outline from the NSW land records") {
+                        siteChoice = SiteChoice(source: .lot)
+                    }
+                    .disabled(line1.isEmpty)
+                }
             }
         } actions: {
             Button("No site plan") { step = .options }.buttonStyle(SecondaryButton())

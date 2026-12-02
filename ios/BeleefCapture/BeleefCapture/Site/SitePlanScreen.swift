@@ -37,7 +37,18 @@ struct SitePlanScreen: View {
 
     /// A satellite image already has its scale, so that step is only offered for a photo.
     private var modes: [SiteMode] {
-        site.source == .satellite ? [.move, .boundary, .preview] : [.move, .scale, .boundary, .preview]
+        if site.source == .lot { return [.move, .preview] }
+        return site.source == .satellite ? [.move, .boundary, .preview] : [.move, .scale, .boundary, .preview]
+    }
+
+    /// The lot from the land records has no photo: the outline itself is what gets lined up.
+    private var isLot: Bool { site.source == .lot && site.hasTracedBoundary }
+
+    /// Offered for New South Wales only: hidden when the address or the saved position is somewhere else.
+    private var offersLot: Bool {
+        if let lat = site.latitude, let lon = site.longitude { return LotGeometry.isInNSW(latitude: lat, longitude: lon) }
+        let address = [model.project.addressLine1, model.project.addressLine2].joined(separator: " ")
+        return LotGeometry.addressIsNSW(address) ?? true
     }
 
     private var houseFloor: Floor { SiteRenderer.house(model.project) ?? model.floor }
@@ -45,7 +56,7 @@ struct SitePlanScreen: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                if image == nil {
+                if image == nil && !isLot {
                     chooser
                 } else if mode == .preview {
                     // The drawing that goes on the sheet. The photo is only its source.
@@ -79,6 +90,7 @@ struct SitePlanScreen: View {
                 }
                 if initial == .satellite, image == nil { loadSatellite() }
                 if initial == .photo { showPicker = true }
+                if initial == .lot, !isLot { loadLot() }
             }
             .photosPicker(isPresented: $showPicker, selection: $photoItem, matching: .images)
             .onChange(of: photoItem) { _, item in loadPhoto(item) }
@@ -113,6 +125,16 @@ struct SitePlanScreen: View {
                 }
                 .buttonStyle(.plain)
 
+                if offersLot {
+                    Button { loadLot() } label: {
+                        sourceRow("square.dashed", "Lot boundary (NSW)",
+                                  model.project.addressLine1.isEmpty ? "Add the address first (tap the home's name, then Address)."
+                                  : "The block's outline from the NSW land records, with its land size.")
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(model.project.addressLine1.isEmpty || loading)
+                }
+
                 if loading { ProgressView("Getting the image…").frame(maxWidth: .infinity) }
                 if let error { Text(error).foregroundStyle(.red).font(.footnote) }
             }
@@ -141,6 +163,8 @@ struct SitePlanScreen: View {
             modePicker
 
             Text(hint).font(.footnote).foregroundStyle(Theme.muted).frame(maxWidth: .infinity, alignment: .leading)
+            if loading { ProgressView().frame(maxWidth: .infinity) }
+            if let error { Text(error).font(.footnote).foregroundStyle(.red).frame(maxWidth: .infinity, alignment: .leading) }
 
             HStack {
                 if mode == .boundary {
@@ -158,8 +182,16 @@ struct SitePlanScreen: View {
                 LabeledContent("Lot area", value: MeasureFormat.area(Geometry.area(site.boundary)))
                     .font(.subheadline)
             }
+            if site.source == .lot {
+                Text("Lot boundary from NSW Spatial Services land records. A guide only, not a survey.")
+                    .font(.caption2).foregroundStyle(Theme.muted)
+            }
             HStack {
-                Button("Change image") { image = nil }.font(.subheadline)
+                Button(site.source == .lot ? "Change source" : "Change image") {
+                    image = nil
+                    if site.source == .lot { site = SitePlan() }
+                }
+                .font(.subheadline)
                 Spacer()
                 Button("Remove site plan", role: .destructive) {
                     site = SitePlan()
@@ -312,7 +344,9 @@ struct SitePlanScreen: View {
 
     private var hint: String {
         switch mode {
-        case .move: return "Drag the image so the roof sits under the walls. Twist with two fingers to rotate."
+        case .move:
+            if site.source == .lot { return "Drag the block so the house sits where it is on the land. Twist with two fingers to turn it." }
+            return "Drag the image so the roof sits under the walls. Twist with two fingers to rotate."
         case .boundary: return "Tap each corner of the block in order."
         case .scale: return scalePoints.isEmpty ? "Tap one end of something you know the length of." : "Now tap the other end."
         case .preview: return ""
@@ -351,6 +385,58 @@ struct SitePlanScreen: View {
                 }
             }
         }
+    }
+
+    /// The lot outline from the NSW land records. Any failure leaves everything as it was, with one message.
+    private func loadLot() {
+        loading = true
+        error = nil
+        let address = [model.project.addressLine1, model.project.addressLine2].filter { !$0.isEmpty }.joined(separator: ", ")
+        let knownLatitude = site.latitude, knownLongitude = site.longitude
+        let up = model.project.planUpBearing
+        let centre = houseCentre
+        Task {
+            let found = await Self.findLot(address: address, latitude: knownLatitude, longitude: knownLongitude)
+            await MainActor.run {
+                loading = false
+                guard let found else {
+                    error = LotBoundary.failureMessage
+                    return
+                }
+                var next = SitePlan()
+                next.source = .lot
+                next.latitude = found.latitude
+                next.longitude = found.longitude
+                next.center = centre
+                // The records have north up. Turn the block so north matches the plan's north.
+                if let up { next.rotation = -up * .pi / 180 }
+                next.lotLocal = found.lot
+                next.placeLot()
+                next.showOnPlan = true
+                site = next
+                image = nil
+                mode = .move
+            }
+        }
+    }
+
+    private struct FoundLot: Sendable {
+        var latitude: Double
+        var longitude: Double
+        var lot: [Point2]
+    }
+
+    /// Finds where the address is (unless already known), then asks the land records for the lot there.
+    private nonisolated static func findLot(address: String, latitude: Double?, longitude: Double?) async -> FoundLot? {
+        var lat = latitude, lon = longitude
+        if lat == nil || lon == nil {
+            guard !address.isEmpty, let marks = try? await CLGeocoder().geocodeAddressString(address),
+                  let c = marks.first?.location?.coordinate else { return nil }
+            lat = c.latitude
+            lon = c.longitude
+        }
+        guard let lat, let lon, let lot = await LotBoundary.fetch(latitude: lat, longitude: lon), lot.count >= 3 else { return nil }
+        return FoundLot(latitude: lat, longitude: lon, lot: lot)
     }
 
     private func loadPhoto(_ item: PhotosPickerItem?) {
@@ -517,15 +603,18 @@ private final class SiteAlignUIView: UIView, UIGestureRecognizerDelegate {
         outline.dimensions = []
         var options = PlanDrawOptions()
         options.showText = false
+        // Over a photo the outlines are white; on the plain background of a land-records lot they are dark.
+        let onPhoto = host.image != nil
+        let lineColor = onPhoto ? UIColor.white : UIColor(white: 0.15, alpha: 1)
         var style = PlanStyle.make(.mono, accent: .white)
-        style.wall = UIColor.white
-        style.fill = { _ in UIColor.white.withAlphaComponent(0.25) }
+        style.wall = lineColor
+        style.fill = { _ in UIColor.white.withAlphaComponent(onPhoto ? 0.25 : 0.9) }
         PlanRenderer.draw(outline, in: ctx, viewport: v, style: style, options: options)
 
         // Boundary being traced.
         let b = host.site.boundary
         if !b.isEmpty {
-            ctx.setStrokeColor(UIColor.white.cgColor)
+            ctx.setStrokeColor(lineColor.cgColor)
             ctx.setLineWidth(2)
             ctx.setLineDash(phase: 0, lengths: [6, 4])
             ctx.move(to: v.screen(b[0]))
@@ -535,7 +624,7 @@ private final class SiteAlignUIView: UIView, UIGestureRecognizerDelegate {
             ctx.setLineDash(phase: 0, lengths: [])
             for p in b {
                 let s = v.screen(p)
-                ctx.setFillColor(UIColor.white.cgColor)
+                ctx.setFillColor(lineColor.cgColor)
                 ctx.fillEllipse(in: CGRect(x: s.x - 5, y: s.y - 5, width: 10, height: 10))
             }
         }
@@ -550,7 +639,10 @@ private final class SiteAlignUIView: UIView, UIGestureRecognizerDelegate {
         guard let host, host.mode == .move else { return }
         let t = g.translation(in: self)
         let v = vp()
-        host.site.center = host.site.center + Point2(Double(t.x / v.scale), Double(t.y / v.scale))
+        var moved = host.site
+        moved.center = moved.center + Point2(Double(t.x / v.scale), Double(t.y / v.scale))
+        moved.placeLot()
+        host.site = moved
         g.setTranslation(.zero, in: self)
     }
 
@@ -562,7 +654,10 @@ private final class SiteAlignUIView: UIView, UIGestureRecognizerDelegate {
 
     @objc private func onRotate(_ g: UIRotationGestureRecognizer) {
         guard let host, host.mode == .move else { return }
-        host.site.rotation += Double(g.rotation)
+        var turned = host.site
+        turned.rotation += Double(g.rotation)
+        turned.placeLot()
+        host.site = turned
         g.rotation = 0
     }
 

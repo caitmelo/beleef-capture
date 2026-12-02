@@ -29,6 +29,11 @@
 		B1EEF1000000000000000128 /* InspectionsHome.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF1000000000000000127 /* InspectionsHome.swift */; };
 		B1EEF100000000000000012A /* ReportWalkthrough.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF1000000000000000129 /* ReportWalkthrough.swift */; };
 		B1EEF1000000000000000311 /* SpokenNotes.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF1000000000000000310 /* SpokenNotes.swift */; };
+		B1EEF1000000000000000321 /* LotGeometry.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF1000000000000000320 /* LotGeometry.swift */; };
+		B1EEF1000000000000000323 /* Brands.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF1000000000000000322 /* Brands.swift */; };
+		B1EEF1000000000000000325 /* LotBoundary.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF1000000000000000324 /* LotBoundary.swift */; };
+		B1EEF1000000000000000327 /* ExportFormats.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF1000000000000000326 /* ExportFormats.swift */; };
+		B1EEF1000000000000000329 /* BrandsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF1000000000000000328 /* BrandsView.swift */; };
 		B1EEF100000000000000030F /* ReportFinish.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF100000000000000030E /* ReportFinish.swift */; };
 		B1EEF100000000000000030D /* ReportTypeBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF100000000000000030C /* ReportTypeBar.swift */; };
 		B1EEF100000000000000030B /* ReportExtras.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF100000000000000030A /* ReportExtras.swift */; };
@@ -115,6 +120,11 @@
 		B1EEF1000000000000000127 /* InspectionsHome.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "InspectionsHome.swift"; path = "Inspections/InspectionsHome.swift"; sourceTree = "<group>"; };
 		B1EEF1000000000000000129 /* ReportWalkthrough.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ReportWalkthrough.swift"; path = "Inspections/ReportWalkthrough.swift"; sourceTree = "<group>"; };
 		B1EEF1000000000000000310 /* SpokenNotes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "SpokenNotes.swift"; path = "Inspections/SpokenNotes.swift"; sourceTree = "<group>"; };
+		B1EEF1000000000000000320 /* LotGeometry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "LotGeometry.swift"; path = "Core/LotGeometry.swift"; sourceTree = "<group>"; };
+		B1EEF1000000000000000322 /* Brands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "Brands.swift"; path = "Core/Brands.swift"; sourceTree = "<group>"; };
+		B1EEF1000000000000000324 /* LotBoundary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "LotBoundary.swift"; path = "Site/LotBoundary.swift"; sourceTree = "<group>"; };
+		B1EEF1000000000000000326 /* ExportFormats.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ExportFormats.swift"; path = "Render/ExportFormats.swift"; sourceTree = "<group>"; };
+		B1EEF1000000000000000328 /* BrandsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "BrandsView.swift"; path = "UI/BrandsView.swift"; sourceTree = "<group>"; };
 		B1EEF100000000000000030E /* ReportFinish.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ReportFinish.swift"; path = "Inspections/ReportFinish.swift"; sourceTree = "<group>"; };
 		B1EEF100000000000000030C /* ReportTypeBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ReportTypeBar.swift"; path = "Inspections/ReportTypeBar.swift"; sourceTree = "<group>"; };
 		B1EEF100000000000000030A /* ReportExtras.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ReportExtras.swift"; path = "Core/ReportExtras.swift"; sourceTree = "<group>"; };
@@ -222,6 +232,11 @@
 				B1EEF1000000000000000127 /* InspectionsHome.swift */,
 				B1EEF1000000000000000129 /* ReportWalkthrough.swift */,
 				B1EEF1000000000000000310 /* SpokenNotes.swift */,
+				B1EEF1000000000000000320 /* LotGeometry.swift */,
+				B1EEF1000000000000000322 /* Brands.swift */,
+				B1EEF1000000000000000324 /* LotBoundary.swift */,
+				B1EEF1000000000000000326 /* ExportFormats.swift */,
+				B1EEF1000000000000000328 /* BrandsView.swift */,
 				B1EEF100000000000000030E /* ReportFinish.swift */,
 				B1EEF100000000000000030C /* ReportTypeBar.swift */,
 				B1EEF100000000000000030A /* ReportExtras.swift */,
@@ -402,6 +417,11 @@
 				B1EEF1000000000000000128 /* InspectionsHome.swift in Sources */,
 				B1EEF100000000000000012A /* ReportWalkthrough.swift in Sources */,
 				B1EEF1000000000000000311 /* SpokenNotes.swift in Sources */,
+				B1EEF1000000000000000321 /* LotGeometry.swift in Sources */,
+				B1EEF1000000000000000323 /* Brands.swift in Sources */,
+				B1EEF1000000000000000325 /* LotBoundary.swift in Sources */,
+				B1EEF1000000000000000327 /* ExportFormats.swift in Sources */,
+				B1EEF1000000000000000329 /* BrandsView.swift in Sources */,
 				B1EEF100000000000000030F /* ReportFinish.swift in Sources */,
 				B1EEF100000000000000030D /* ReportTypeBar.swift in Sources */,
 				B1EEF100000000000000030B /* ReportExtras.swift in Sources */,

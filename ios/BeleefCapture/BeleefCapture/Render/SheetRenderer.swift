@@ -39,7 +39,7 @@ enum SheetRenderer {
         r.origin.x = min(max(r.origin.x, 12), pageSize.width - w - 12)
         let floorY = pageSize.height - disclaimerHeight(p) - 8
         if r.maxY > floorY { r.origin.y = floorY - h }
-        if let keepClear = internalSizeRect(p), r.intersects(keepClear.insetBy(dx: -6, dy: -6)) {
+        if let keepClear = sizeStack(p).bounds, r.intersects(keepClear.insetBy(dx: -6, dy: -6)) {
             r.origin.y = keepClear.minY - 10 - h
         }
         // In the same corner as the north symbol, the logo is stacked above it.
@@ -53,15 +53,81 @@ enum SheetRenderer {
         [.font: UIFont.systemFont(ofSize: 18, weight: .bold), .foregroundColor: ink]
     }
 
-    /// Where "Internal Size : … (approx.)" goes, bottom right, or nil when it is switched off.
-    static func internalSizeRect(_ p: Project) -> CGRect? {
-        guard p.showInternalSize else { return nil }
-        let size = NSAttributedString(string: p.internalSizeText, attributes: internalSizeAttributes(.black)).size()
+    /// Everything stacked in the bottom right corner, from the bottom up: the internal size, the land
+    /// size, then the areas table. Each sits clear above the one below, so none can overlap.
+    struct SizeStack {
+        var internalSize: CGRect?
+        var landSize: CGRect?
+        var table: CGRect?
+
+        /// The box around all of it, or nil when nothing is shown.
+        var bounds: CGRect? {
+            var out: CGRect?
+            for r in [internalSize, landSize, table] {
+                guard let r else { continue }
+                out = out.map { $0.union(r) } ?? r
+            }
+            return out
+        }
+    }
+
+    static let tableWidth: CGFloat = 200
+    static let tableRowHeight: CGFloat = 16
+
+    static func sizeStack(_ p: Project) -> SizeStack {
         let m: CGFloat = 48
         let pageSize = page(p)
+        let right = pageSize.width - m
         // Bottom right, just above the disclaimer strip.
-        let y = pageSize.height - disclaimerHeight(p) - 12 - size.height
-        return CGRect(x: pageSize.width - m - size.width, y: y, width: size.width, height: size.height)
+        var y = pageSize.height - disclaimerHeight(p) - 12
+        var stack = SizeStack()
+        if p.showInternalSize {
+            let size = NSAttributedString(string: p.internalSizeText, attributes: internalSizeAttributes(.black)).size()
+            y -= size.height
+            stack.internalSize = CGRect(x: right - size.width, y: y, width: size.width, height: size.height)
+            y -= 4
+        }
+        if p.showLandSize, let text = p.landSizeText {
+            let size = NSAttributedString(string: text, attributes: internalSizeAttributes(.black)).size()
+            y -= size.height
+            stack.landSize = CGRect(x: right - size.width, y: y, width: size.width, height: size.height)
+            y -= 4
+        }
+        if p.showAreaTable {
+            let rows = p.areaRows
+            if rows.count >= 2 {
+                let h = CGFloat(rows.count) * tableRowHeight + 4
+                y -= 6 + h
+                stack.table = CGRect(x: right - tableWidth, y: y, width: tableWidth, height: h)
+            }
+        }
+        return stack
+    }
+
+    /// Where "Internal Size : … (approx.)" goes, bottom right, or nil when it is switched off.
+    static func internalSizeRect(_ p: Project) -> CGRect? { sizeStack(p).internalSize }
+
+    /// The areas table: level names on the left, square metres on the right, the total under a hairline.
+    static func drawAreaTable(_ rows: [Project.AreaRow], in rect: CGRect, ink: UIColor, ctx: CGContext) {
+        var y = rect.minY + 2
+        for row in rows {
+            let font = UIFont.systemFont(ofSize: 11.5, weight: row.isTotal ? .bold : .regular)
+            if row.isTotal {
+                ctx.setStrokeColor(ink.cgColor)
+                ctx.setLineWidth(0.5)
+                ctx.move(to: CGPoint(x: rect.minX, y: y))
+                ctx.addLine(to: CGPoint(x: rect.maxX, y: y))
+                ctx.strokePath()
+            }
+            let value = NSAttributedString(string: "\(Int(row.area.rounded())) m²", attributes: [.font: font, .foregroundColor: ink])
+            let valueSize = value.size()
+            value.draw(at: CGPoint(x: rect.maxX - valueSize.width, y: y + 1))
+            let name = NSAttributedString(string: row.name, attributes: [.font: font, .foregroundColor: ink])
+            // A long level name is cut short rather than running into its number.
+            name.draw(with: CGRect(x: rect.minX, y: y + 1, width: rect.width - valueSize.width - 8, height: tableRowHeight),
+                      options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], context: nil)
+            y += tableRowHeight
+        }
     }
 
     /// Radius that holds the north symbol and its "N" at any rotation.
@@ -74,7 +140,7 @@ enum SheetRenderer {
         let pageSize = page(p)
         let m: CGFloat = 48, r = northRadius
         var bottom = pageSize.height - disclaimerHeight(p) - 8
-        if p.northSide == .right, let size = internalSizeRect(p) { bottom = size.minY - 8 }
+        if p.northSide == .right, let stack = sizeStack(p).bounds { bottom = stack.minY - 8 }
         let x = p.northSide == .left ? m : pageSize.width - m - 2 * r
         return CGRect(x: x, y: bottom - 2 * r, width: 2 * r, height: 2 * r)
     }
@@ -82,10 +148,11 @@ enum SheetRenderer {
     /// Height kept clear at the bottom of the page (above the disclaimer) for the address line,
     /// scale bar, internal size and north symbol. The plan and site blocks never enter it.
     static func footerHeight(_ p: Project) -> CGFloat {
-        let base: CGFloat = 130
-        guard let north = northRect(p) else { return base }
+        var height: CGFloat = 130
         let B = page(p).height - disclaimerHeight(p)
-        return max(base, B - north.minY + 10)
+        if let stack = sizeStack(p).bounds { height = max(height, B - stack.minY + 10) }
+        if let north = northRect(p) { height = max(height, B - north.minY + 10) }
+        return height
     }
 
     static func pdf(_ input: Input) -> Data {
@@ -175,12 +242,20 @@ enum SheetRenderer {
             let addressX = (p.northSide == .left && north != nil) ? m + 2 * northRadius + 16 : m
             text(address, at: CGPoint(x: addressX, y: B - 44), font: .systemFont(ofSize: 21, weight: .regular), color: ink)
         }
-        if let r = internalSizeRect(p) {
+        let stack = sizeStack(p)
+        if let r = stack.internalSize {
             // Bottom right, always worded the same: "Internal Size : 112 m² (approx.)".
             NSAttributedString(string: p.internalSizeText, attributes: internalSizeAttributes(ink)).draw(at: r.origin)
         }
+        if let r = stack.landSize, let landText = p.landSizeText {
+            // Same lettering, directly above.
+            NSAttributedString(string: landText, attributes: internalSizeAttributes(ink)).draw(at: r.origin)
+        }
+        if let r = stack.table { drawAreaTable(p.areaRows, in: r, ink: ink, ctx: ctx) }
         // On the black and white plan the address runs along the bottom, so the scale bar sits above it.
-        if drawnScale > 0 { scaleBar(pointsPerMetre: drawnScale, at: CGPoint(x: W * 0.4, y: mono ? B - 76 : B - 48), ink: ink, ctx: ctx) }
+        // It stays left of whatever is stacked in the bottom right corner.
+        let barX = max(m, min(W * 0.4, (stack.bounds?.minX ?? W) - 200))
+        if drawnScale > 0 { scaleBar(pointsPerMetre: drawnScale, at: CGPoint(x: barX, y: mono ? B - 76 : B - 48), ink: ink, ctx: ctx) }
         if let up = p.planUpBearing, let north {
             // A bottom corner only, in space the plan and site blocks leave clear.
             northArrow(at: CGPoint(x: north.midX, y: north.midY), bearingOfPageUp: up, style: p.northStyle,

@@ -298,7 +298,8 @@ public struct Floor: Codable, Hashable, Identifiable, Sendable {
 }
 
 public enum SiteSource: String, Codable, Sendable {
-    case none, satellite, photo
+    /// `lot` is the boundary from the NSW land records: no photo, just the outline.
+    case none, satellite, photo, lot
 }
 
 /// The site photo sits under the plan. Its scale and position map pixels to metres.
@@ -412,6 +413,9 @@ public struct SitePlan: Codable, Hashable, Sendable {
     public var showOnPlan: Bool
     /// What is drawn on the block besides the house.
     public var features: [SiteFeature]
+    /// The lot from the land records, in metres east and south of the home's coordinate. The boundary
+    /// is this outline placed with `center` and `rotation`, so it can be dragged and turned.
+    public var lotLocal: [Point2]? = nil
 
     public init(source: SiteSource = .none, imageFileName: String? = nil, metresPerPixel: Double = 0.05,
                 center: Point2 = .zero, rotation: Double = 0, boundary: [Point2] = [],
@@ -441,6 +445,13 @@ public struct SitePlan: Codable, Hashable, Sendable {
         longitude = try c.decodeIfPresent(Double.self, forKey: .longitude)
         showOnPlan = try c.decodeIfPresent(Bool.self, forKey: .showOnPlan) ?? true
         features = try c.decodeIfPresent([SiteFeature].self, forKey: .features) ?? []
+        lotLocal = try c.decodeIfPresent([Point2].self, forKey: .lotLocal)
+    }
+
+    /// Puts the land-records lot where `center` and `rotation` say. Does nothing for a traced boundary.
+    public mutating func placeLot() {
+        guard source == .lot, let local = lotLocal, local.count >= 3 else { return }
+        boundary = LotGeometry.plan(local: local, center: center, rotation: rotation)
     }
 
     /// The block as drawn: the traced boundary, or a rectangle around the house padded by 60% of its size.
@@ -598,6 +609,24 @@ public struct Project: Codable, Hashable, Identifiable, Sendable {
     public var sample: Bool?
     /// Who confirmed they may film inside this property, and when.
     public var filmingConsent: FilmingConsent?
+    /// "Land Size : 650 m² (approx.)" above the internal size. Optional so older homes still load.
+    public var landSizeShown: Bool?
+    /// Land size typed by the user, in square metres. Nil uses the lot boundary's area.
+    public var landSize: Double?
+    /// The small table of areas per level on the sheet.
+    public var areaTableShown: Bool?
+    /// The saved brand this plan was last dressed in.
+    public var brandID: UUID?
+
+    public var showLandSize: Bool {
+        get { landSizeShown ?? false }
+        set { landSizeShown = newValue }
+    }
+
+    public var showAreaTable: Bool {
+        get { areaTableShown ?? false }
+        set { areaTableShown = newValue }
+    }
 
     public var isSample: Bool { sample ?? false }
 
@@ -632,6 +661,7 @@ public struct Project: Codable, Hashable, Identifiable, Sendable {
         case id, addressLine1, addressLine2, createdAt, updatedAt, floors, site, planUpBearing, template
         case agencyName, accentHex, disclaimer, calibrationScale, showFixtures, showFurniture, logo, showInternalSize
         case orientation, northStyle, northSide, showDisclaimer, sample, filmingConsent
+        case landSizeShown, landSize, areaTableShown, brandID
     }
 
     /// Reads homes saved by earlier versions, which lack the newer settings.
@@ -660,6 +690,43 @@ public struct Project: Codable, Hashable, Identifiable, Sendable {
         showDisclaimer = try c.decodeIfPresent(Bool.self, forKey: .showDisclaimer) ?? true
         sample = try c.decodeIfPresent(Bool.self, forKey: .sample)
         filmingConsent = try c.decodeIfPresent(FilmingConsent.self, forKey: .filmingConsent)
+        landSizeShown = try c.decodeIfPresent(Bool.self, forKey: .landSizeShown)
+        landSize = try c.decodeIfPresent(Double.self, forKey: .landSize)
+        areaTableShown = try c.decodeIfPresent(Bool.self, forKey: .areaTableShown)
+        brandID = try c.decodeIfPresent(UUID.self, forKey: .brandID)
+    }
+
+    /// The land's area: what the user typed, otherwise the area inside the lot boundary.
+    public var landArea: Double? {
+        if let typed = landSize, typed > 0 { return typed }
+        return site.hasTracedBoundary ? Geometry.area(site.boundary) : nil
+    }
+
+    /// The line printed above the internal size, e.g. "Land Size : 650 m² (approx.)". Nil when the size isn't known.
+    public var landSizeText: String? {
+        guard let area = landArea, area >= 1 else { return nil }
+        return "Land Size : \(Int(area.rounded())) m² (approx.)"
+    }
+
+    /// One line of the areas table.
+    public struct AreaRow: Hashable, Sendable {
+        public var name: String
+        public var area: Double
+        public var isTotal: Bool
+    }
+
+    /// Living area per level, then garage, outdoor and the total. Empty lines are left out.
+    public var areaRows: [AreaRow] {
+        var rows: [AreaRow] = []
+        for floor in floors where floor.internalArea >= 0.5 {
+            rows.append(AreaRow(name: floor.name.isEmpty ? Floor.defaultName(level: floor.level) : floor.name,
+                                area: floor.internalArea, isTotal: false))
+        }
+        if garageArea >= 0.5 { rows.append(AreaRow(name: "Garage", area: garageArea, isTotal: false)) }
+        if externalArea >= 0.5 { rows.append(AreaRow(name: "Outdoor", area: externalArea, isTotal: false)) }
+        guard !rows.isEmpty else { return [] }
+        rows.append(AreaRow(name: "Total", area: totalArea, isTotal: true))
+        return rows
     }
 
     /// The line printed in the bottom right, e.g. "Internal Size : 112 m² (approx.)".

@@ -42,7 +42,7 @@ struct FinishedPlanStep: View {
                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Theme.line))
                     if let source = siteToOffer {
-                        Button(source == .photo ? "Add a drone photo site plan" : "Add the satellite site plan") { siteSetup = true }
+                        Button(siteOfferTitle(source)) { siteSetup = true }
                             .font(.system(size: 15, weight: .medium))
                             .frame(maxWidth: .infinity, minHeight: 44)
                     }
@@ -73,6 +73,14 @@ struct FinishedPlanStep: View {
         }
     }
 
+    private func siteOfferTitle(_ source: SiteSource) -> String {
+        switch source {
+        case .photo: return "Add a drone photo site plan"
+        case .lot: return "Add the lot boundary site plan"
+        default: return "Add the satellite site plan"
+        }
+    }
+
     /// Draws the sheet exactly as Export does, with the logo where it was last put.
     private func render() {
         working = true
@@ -92,7 +100,7 @@ struct FinishedPlanStep: View {
                 }
                 input.isoImages = images
             }
-            input.logo = model.store.homeLogo(project.id) ?? model.store.logo
+            input.logo = model.store.logo(for: project)
             input.logoPlacement = project.logo ?? model.store.logoPlacement
             preview = SheetRenderer.image(input, scale: 1.5)
             let name = project.addressLine1.isEmpty ? "Floor plan" : project.addressLine1
