@@ -156,7 +156,16 @@ platform :ios do
     if ai_key.empty?
       UI.important("BELEEF_LLM_API_KEY is not set: this build will not fill in inspection reports.")
     else
-      sh("plutil", "-replace", "BeleefAIKey", "-string", ai_key, "BeleefCapture/BeleefCapture/Info.plist", log: false)
+      plist_path = File.expand_path("BeleefCapture/BeleefCapture/Info.plist")
+      UI.user_error!("Info.plist not found") unless File.file?(plist_path)
+      contents = File.read(plist_path)
+      pattern = /(<key>BeleefAIKey<\/key>\s*<string>)[^<]*(<\/string>)/
+      UI.user_error!("BeleefAIKey is missing from Info.plist") unless contents.match?(pattern)
+      escaped = ai_key.gsub("&", "&amp;").gsub("<", "&lt;").gsub(">", "&gt;")
+      File.write(plist_path, contents.sub(pattern, "\\1#{escaped}\\2"))
+      written = File.read(plist_path)[pattern, 2].to_s
+      UI.user_error!("Failed to write BeleefAIKey into Info.plist") if written.empty? || written.length != escaped.length
+      UI.success("BeleefAIKey was written into Info.plist")
     end
 
     gym(
