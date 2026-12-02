@@ -147,6 +147,10 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate {
     private var observers: [NSObjectProtocol] = []
     private var viewport = CGSize.zero
     private var heading: Double?
+    /// Running sum of compass readings taken all through the scan, as a direction (east, north part),
+    /// each weighted by how sure the compass was. One reading indoors can be well out; many are not.
+    private var headingSum = (x: 0.0, y: 0.0)
+    private var headingSeen = 0
 
     init(session: ScanSession) {
         self.session = session
@@ -445,13 +449,24 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate {
     /// where the compass has a reading. The phone's heading is the way the camera faces, so the
     /// camera's own angle from −Z is taken off.
     private func noteHeading(_ frame: ARFrame) {
-        guard heading == nil, case .normal = frame.camera.trackingState,
+        guard case .normal = frame.camera.trackingState,
               let compass = session.place.headingDegrees else { return }
+        // Each compass reading is used once, and a poor one (near steel, appliances) is left out.
+        let count = session.place.headingCount
+        guard count != headingSeen else { return }
+        headingSeen = count
+        let accuracy = session.place.headingAccuracy
+        guard accuracy <= 45 else { return }
         let back = frame.camera.transform.columns.2
         let fx = -Double(back.x), fz = -Double(back.z)
         guard (fx * fx + fz * fz) > 0.25 else { return } // phone pointing at floor or ceiling
         let cameraFromMinusZ = atan2(fx, -fz) * 180 / .pi  // clockwise, seen from above
-        var h = compass - cameraFromMinusZ
+        let reading = (compass - cameraFromMinusZ) * .pi / 180
+        let weight = 1 / max(5, accuracy)
+        headingSum.x += sin(reading) * weight
+        headingSum.y += cos(reading) * weight
+        guard abs(headingSum.x) + abs(headingSum.y) > 1e-9 else { return }
+        var h = atan2(headingSum.x, headingSum.y) * 180 / .pi
         h = h.truncatingRemainder(dividingBy: 360)
         heading = h < 0 ? h + 360 : h
     }

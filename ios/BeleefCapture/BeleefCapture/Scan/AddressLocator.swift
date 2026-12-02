@@ -6,6 +6,10 @@ final class PlaceStore: NSObject, CLLocationManagerDelegate {
     private let manager = CLLocationManager()
     private var geocoded = false
     private(set) var headingDegrees: Double?
+    /// How far out the compass says it could be, in degrees. Indoors, near steel or appliances, this grows.
+    private(set) var headingAccuracy: Double = 180
+    /// Goes up with every compass reading, so each one is counted once.
+    private(set) var headingCount = 0
     var onPlace: ((String, String, CLLocationCoordinate2D) -> Void)?
 
     func start() {
@@ -32,6 +36,9 @@ final class PlaceStore: NSObject, CLLocationManagerDelegate {
 
     func locationManager(_ manager: CLLocationManager, didUpdateHeading newHeading: CLHeading) {
         let value = newHeading.trueHeading >= 0 ? newHeading.trueHeading : newHeading.magneticHeading
-        if value >= 0 { headingDegrees = value }
+        guard value >= 0, newHeading.headingAccuracy >= 0 else { return }
+        headingDegrees = value
+        headingAccuracy = newHeading.headingAccuracy
+        headingCount += 1
     }
 }
