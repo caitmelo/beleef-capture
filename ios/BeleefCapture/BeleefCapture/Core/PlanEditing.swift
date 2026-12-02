@@ -344,6 +344,7 @@ extension Floor {
         if rooms.contains(where: { Set($0.vertexIDs) == key }) { return nil }
         let room = Room(name: "", kind: kind, vertexIDs: face)
         rooms.append(room)
+        renumberRooms()
         return room.id
     }
 
@@ -737,6 +738,7 @@ extension Floor {
             autoClose(maxGap: reach)
         }
         adoptNewRooms()
+        renumberRooms()   // every room leaves with a label as well as a size
         refreshApproximate()
         return self != before
     }

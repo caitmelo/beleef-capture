@@ -490,6 +490,7 @@ final class EditorModel: ObservableObject {
         case .rename(let name, let newName):
             guard let room = CommandParser.findRoom(name, in: floor) else { return noRoom(name) }
             let old = room.name
+            guard !newName.trimmingCharacters(in: .whitespaces).isEmpty else { show("A room needs a name."); return false }
             edit { f in if let i = f.rooms.firstIndex(where: { $0.id == room.id }) { f.rooms[i].name = newName } }
             show("\(old) is now \(newName).")
         case .setWidth(let name, let m), .setDepth(let name, let m):

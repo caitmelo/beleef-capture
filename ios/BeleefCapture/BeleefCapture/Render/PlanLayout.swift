@@ -193,8 +193,10 @@ extension PlanRenderer {
                                        options: PlanDrawOptions, obstacles: Obstacles) -> PlanLayout.RoomLabel? {
         let screenPoly = poly.map { vp.screen($0) }
         let centroid = vp.screen(Geometry.centroid(poly))
-        let fullName = style.uppercaseLabels ? room.name.uppercased() : room.name
-        let digits = room.name.filter(\.isNumber)
+        // Every room is labelled. A room with no name yet shows what kind of room it is.
+        let rawName = room.name.trimmingCharacters(in: .whitespaces).isEmpty ? room.kind.title : room.name
+        let fullName = style.uppercaseLabels ? rawName.uppercased() : rawName
+        let digits = rawName.filter(\.isNumber)
         let shortRaw = room.kind.planLabel + (digits.isEmpty ? "" : " \(digits)")
         let shortName = style.uppercaseLabels ? shortRaw.uppercased() : shortRaw
         let sizeText: String? = {
@@ -275,14 +277,12 @@ extension PlanRenderer {
                 break
             }
         }
-        // A passage or tiny room that prints no size and has no clear spot: leave the name off, as
-        // listing plans do. It can still be tapped.
-        guard hasSize else { return nil }
+        // A name is never left off, however small the room: it goes in the least crowded spot.
         if let f = fallback {
             return PlanLayout.RoomLabel(roomID: room.id, center: f.0, rect: f.1, lines: f.3)
         }
         // Too small for the text to fit inside at all: centre it at the smallest size so the measurement is still there.
-        let l = lines(name: useShort ? shortName : fullName, withSize: true)
+        let l = lines(name: useShort ? shortName : fullName, withSize: hasSize)
         let size = LayoutGeometry.textSize(l)
         return PlanLayout.RoomLabel(roomID: room.id, center: centroid,
                                     rect: CGRect(x: centroid.x - size.width / 2, y: centroid.y - size.height / 2,
