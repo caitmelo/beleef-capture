@@ -56,6 +56,53 @@ final class FloorPlanCoreTests: XCTestCase {
         XCTAssertEqual(stillUpright, wasUpright)
     }
 
+    func testStubOutsideTheHouseIsRemovedButANibInsideIsKept() {
+        var f = Floor(name: "Ground")
+        let pts = [Point2(0, 0), Point2(5, 0), Point2(5, 4), Point2(0, 4)]
+        for i in pts.indices { _ = f.addWall(from: pts[i], to: pts[(i + 1) % pts.count], snap: 0.01) }
+        _ = f.addWall(from: Point2(0, 0), to: Point2(0, -1.6), snap: 0.01)    // sticks out past the house
+        _ = f.addWall(from: Point2(5, 4), to: Point2(4, 3), snap: 0.01)       // a nib inside the room
+        _ = f.addRoom(at: Point2(2, 2), kind: .living)
+        XCTAssertEqual(f.walls.count, 6)
+        XCTAssertEqual(f.removeStubs(), 1)
+        XCTAssertEqual(f.walls.count, 5)
+        XCTAssertNil(f.vertices.first { abs($0.position.y + 1.6) < 1e-6 })
+        // A long wall outside is a real wall, not a stub.
+        _ = f.addWall(from: Point2(0, 0), to: Point2(0, -3), snap: 0.01)
+        XCTAssertEqual(f.removeStubs(), 0)
+    }
+
+    func testSheetFitDrawsThePlanLarge() {
+        // Free areas of an A3 page, about as the sheet leaves them.
+        let landscape = SheetFit.Box(x: 48, y: 160, w: 1094, h: 500)
+        let portrait = SheetFit.Box(x: 48, y: 160, w: 746, h: 850)
+        // A tall, narrow plan (the real scan: 5.4 x 15.7 m).
+        for site in [false, true] {
+            let bestL = SheetFit.scale(planW: 6.4, planH: 16.3, boxW: landscape.w, boxH: landscape.h, fixedH: 34)
+            let bestP = SheetFit.scale(planW: 6.4, planH: 16.3, boxW: portrait.w, boxH: portrait.h, fixedH: 34)
+            XCTAssertTrue(SheetFit.prefersPortrait(landscape: landscape, portrait: portrait, planW: 6.4, planH: 16.3, fixedH: 34, site: site))
+            let fit = SheetFit.blocks(area: portrait, planW: 6.4, planH: 16.3, fixedH: 34, site: site)
+            XCTAssertGreaterThanOrEqual(fit.scale, 0.8 * max(bestL, bestP))
+            if site {
+                XCTAssertTrue(fit.siteBeside)
+                XCTAssertLessThanOrEqual(fit.site!.w * fit.site!.h, portrait.w * portrait.h / 3)
+            }
+        }
+        // A wide plan stays landscape, with the site plan under it.
+        for site in [false, true] {
+            let best = SheetFit.scale(planW: 16.7, planH: 6.0, boxW: landscape.w, boxH: landscape.h, fixedH: 34)
+            XCTAssertFalse(SheetFit.prefersPortrait(landscape: landscape, portrait: portrait, planW: 16.7, planH: 6.0, fixedH: 34, site: site))
+            let fit = SheetFit.blocks(area: landscape, planW: 16.7, planH: 6.0, fixedH: 34, site: site)
+            XCTAssertGreaterThanOrEqual(fit.scale, 0.8 * best)
+            if site { XCTAssertFalse(fit.siteBeside) }
+        }
+        // A dragged block never leaves its region.
+        let region = SheetFit.Box(x: 24, y: 110, w: 1142, h: 550)
+        let shift = SheetFit.clampShift(block: SheetFit.Box(x: 100, y: 200, w: 300, h: 300), wanted: Point2(5000, -5000), region: region)
+        XCTAssertEqual(shift.x, 24 + 1142 - 400, accuracy: 1e-9)
+        XCTAssertEqual(shift.y, 110 - 200, accuracy: 1e-9)
+    }
+
     func testSetLengthStretchesAndStaysSquare() {
         var f = twoRooms()
         let top = f.walls.first { w in

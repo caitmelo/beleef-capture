@@ -8,7 +8,127 @@ enum SheetRenderer {
         orientation == .landscape ? CGSize(width: 1190.55, height: 841.89) : CGSize(width: 841.89, height: 1190.55)
     }
 
-    static func page(_ p: Project) -> CGSize { page(p.orientation) }
+    static func page(_ p: Project) -> CGSize { page(orientation(p)) }
+
+    /// The orientation the sheet is drawn in. Landscape or portrait if that was chosen; otherwise
+    /// whichever lets the plan (and the site plan, when it is shown) be drawn larger.
+    static func orientation(_ p: Project) -> SheetOrientation {
+        guard p.orientationFixed != true else { return p.orientation }
+        let showSite = p.site.source != .none && p.site.showOnPlan
+        return autoOrientation(p, template: p.template, showSite: showSite)
+    }
+
+    static func autoOrientation(_ p: Project, template: PlanTemplate, showSite: Bool) -> SheetOrientation {
+        var l = p
+        l.orientationFixed = true
+        l.orientation = .landscape
+        var q = l
+        q.orientation = .portrait
+        let m = planMetres(p)
+        guard m.w > 0, m.h > 0 else { return .landscape }
+        let portrait = SheetFit.prefersPortrait(landscape: freeArea(l, template: template), portrait: freeArea(q, template: template),
+                                                planW: m.w, planH: m.h, fixedW: m.fixedW, fixedH: m.fixedH, site: showSite)
+        return portrait ? .portrait : .landscape
+    }
+
+    /// The project with its orientation settled, so nothing further down has to work it out again.
+    static func settled(_ p: Project, template: PlanTemplate? = nil, showSite: Bool? = nil) -> Project {
+        guard p.orientationFixed != true else { return p }
+        var out = p
+        out.orientation = autoOrientation(p, template: template ?? p.template,
+                                          showSite: showSite ?? (p.site.source != .none && p.site.showOnPlan))
+        out.orientationFixed = true
+        return out
+    }
+
+    /// Every level side by side, in metres, the way `drawFloors` lays them out, plus the points it
+    /// needs for the gaps between levels and the caption under them.
+    static func planMetres(_ p: Project) -> (w: Double, h: Double, fixedW: Double, fixedH: Double) {
+        let boxes = p.floors.filter { !$0.walls.isEmpty || !$0.rooms.isEmpty }.compactMap { $0.bounds }
+        guard !boxes.isEmpty else { return (0, 0, 0, 0) }
+        let w = boxes.reduce(0.0) { $0 + ($1.max.x - $1.min.x) } + 1.0 * Double(boxes.count)
+        let h = (boxes.map { $0.max.y - $0.min.y }.max() ?? 1) + 0.6
+        return (w, h, 50 * Double(boxes.count - 1), 34)
+    }
+
+    /// True when the address runs along the bottom of the sheet rather than across the top.
+    static func addressAtBottom(_ p: Project, template: PlanTemplate) -> Bool {
+        let spot: String? = p.brandTemplate(for: template)?.addressPlacement
+        return spot == nil ? template == .mono : spot == "bottom"
+    }
+
+    /// The part of the page the plan and site plan may use: under the address, above the footer.
+    /// `p` must have its orientation settled.
+    static func freeArea(_ p: Project, template: PlanTemplate) -> SheetFit.Box {
+        let size = page(p.orientation)
+        let m: Double = 48
+        let top: Double = addressAtBottom(p, template: template) ? 56 : 160
+        let bottom = Double(size.height - disclaimerHeight(p) - footerHeight(p))
+        return SheetFit.Box(x: m, y: top, w: Double(size.width) - 2 * m, h: max(40, bottom - top))
+    }
+
+    /// Where the plan and the site plan are drawn, after the user's own dragging and resizing.
+    struct Blocks {
+        /// The rectangle the levels are centred in.
+        var plan: CGRect
+        /// The drawing itself inside `plan`: what a finger has to land on to drag it.
+        var planDrawn: CGRect
+        var site: CGRect?
+    }
+
+    static func rect(_ b: SheetFit.Box) -> CGRect { CGRect(x: b.x, y: b.y, width: b.w, height: b.h) }
+    static func box(_ r: CGRect) -> SheetFit.Box { SheetFit.Box(x: Double(r.minX), y: Double(r.minY), w: Double(r.width), h: Double(r.height)) }
+
+    /// `p` must have its orientation settled.
+    static func blocks(_ p: Project, template: PlanTemplate, showSite: Bool) -> Blocks {
+        let size = page(p.orientation)
+        let area = freeArea(p, template: template)
+        let m = planMetres(p)
+        let fit = SheetFit.blocks(area: area, planW: m.w, planH: m.h, fixedW: m.fixedW, fixedH: m.fixedH, site: showSite)
+        // Nothing may leave the page, sit on the address, or enter the footer band.
+        let regionTop: Double = addressAtBottom(p, template: template) ? 24 : 110
+        let region = SheetFit.Box(x: 24, y: regionTop, w: Double(size.width) - 48, h: area.y + area.h - regionTop)
+
+        var plan = rect(fit.plan)
+        let drawnW = CGFloat(m.w * fit.scale + m.fixedW), drawnH = CGFloat(m.h * fit.scale + m.fixedH)
+        var drawn = CGRect(x: plan.midX - drawnW / 2, y: plan.midY - drawnH / 2, width: drawnW, height: drawnH)
+        if let o = p.sheetPlanOffset {
+            let wanted = Point2(o.x * Double(size.width), o.y * Double(size.height))
+            let shift = SheetFit.clampShift(block: box(drawn), wanted: wanted, region: region)
+            plan = plan.offsetBy(dx: CGFloat(shift.x), dy: CGFloat(shift.y))
+            drawn = drawn.offsetBy(dx: CGFloat(shift.x), dy: CGFloat(shift.y))
+        }
+
+        var site: CGRect? = fit.site.map { rect($0) }
+        if var s = site {
+            let k = CGFloat(min(max(p.sheetSiteScale ?? 1, 0.5), 1.8))
+            var w = s.width * k, h = s.height * k
+            // Never bigger than the space it may move in.
+            let shrink = min(1, CGFloat(region.w) / max(w, 1), CGFloat(region.h) / max(h, 1))
+            w *= shrink
+            h *= shrink
+            s = CGRect(x: s.midX - w / 2, y: s.midY - h / 2, width: w, height: h)
+            let o = p.sheetSiteOffset ?? Point2(0, 0)
+            let wanted = Point2(o.x * Double(size.width), o.y * Double(size.height))
+            let shift = SheetFit.clampShift(block: box(s), wanted: wanted, region: region)
+            site = s.offsetBy(dx: CGFloat(shift.x), dy: CGFloat(shift.y))
+        }
+        return Blocks(plan: plan, planDrawn: drawn, site: site)
+    }
+
+    /// The same sheet with landscape or portrait settled for the template and site plan it is drawn with.
+    static func settle(_ input: Input) -> Input {
+        var out = input
+        out.project = settled(input.project, template: input.template,
+                              showSite: input.includeSite && input.project.site.source != .none)
+        return out
+    }
+
+    /// The blocks for a sheet about to be drawn, in page points.
+    static func blocks(for input: Input) -> Blocks {
+        let i = settle(input)
+        return blocks(i.project, template: i.template, showSite: i.includeSite && i.project.site.source != .none)
+    }
 
     /// Height kept for the disclaimer strip along the bottom, when it is on.
     static func disclaimerHeight(_ p: Project) -> CGFloat {
@@ -158,7 +278,8 @@ enum SheetRenderer {
         return height
     }
 
-    static func pdf(_ input: Input) -> Data {
+    static func pdf(_ raw: Input) -> Data {
+        let input = settle(raw)
         let renderer = UIGraphicsPDFRenderer(bounds: CGRect(origin: .zero, size: page(input.project)))
         return renderer.pdfData { ctx in
             ctx.beginPage()
@@ -166,7 +287,8 @@ enum SheetRenderer {
         }
     }
 
-    static func image(_ input: Input, scale: CGFloat = 3) -> UIImage {
+    static func image(_ raw: Input, scale: CGFloat = 3) -> UIImage {
+        let input = settle(raw)
         let format = UIGraphicsImageRendererFormat()
         format.scale = scale
         format.opaque = true
@@ -176,11 +298,12 @@ enum SheetRenderer {
     }
 
     static func draw(_ input: Input, in ctx: CGContext) {
-        let p = input.project
+        // Settle landscape or portrait once, for everything below.
+        let p = settled(input.project, template: input.template,
+                        showSite: input.includeSite && input.project.site.source != .none)
         let pageSize = page(p)
         let W = pageSize.width, H = pageSize.height
         let m: CGFloat = 48
-        let portrait = p.orientation == .portrait
         // Everything above the disclaimer strip is laid out as if the page ended there.
         let strip = disclaimerHeight(p)
         let B = H - strip
@@ -192,8 +315,7 @@ enum SheetRenderer {
         let family = tpl?.fontFamily
         let ink = UIColor(white: 0.12, alpha: 1)
         // The black and white plan puts the address along the bottom; a template can choose either.
-        let addressSpot: String? = tpl?.addressPlacement
-        let addressBottom = addressSpot == nil ? mono : addressSpot == "bottom"
+        let addressBottom = addressAtBottom(p, template: input.template)
         let addressHex: String? = tpl?.addressHex
         let addressInk = addressHex.flatMap { UIColor(hex: $0) } ?? ink
         let addressScale = CGFloat(min(max(tpl?.addressScale ?? 1, 0.6), 1.6))
@@ -246,22 +368,12 @@ enum SheetRenderer {
         // Areas.
         // The site is a drawing made from the photo. The photo itself never goes on the sheet.
         let showSite = input.includeSite && p.site.source != .none
-        // The address ends near y 98 (two 29 pt lines from 40). The plan starts two line heights below.
-        let top: CGFloat = addressBottom ? 56 : 160
-        let footer = footerHeight(p)
+        // The plan is drawn as large as the page allows; the site plan sits beside a tall plan and
+        // under a wide one. Both can be dragged on the Export preview.
         let north = northRect(p)
-        let contentH = B - top - footer
-        let planRect: CGRect, siteRect: CGRect
-        if portrait {
-            // Plan on top, site underneath.
-            planRect = CGRect(x: m, y: top, width: W - 2 * m, height: showSite ? contentH * 0.6 : contentH)
-            siteRect = CGRect(x: m + (W - 2 * m) * 0.15, y: top + contentH * 0.64, width: (W - 2 * m) * 0.7, height: contentH * 0.36)
-        } else {
-            // Plan on the left (about 62%), site on the right, with clear space between.
-            let full = W - 2 * m
-            planRect = CGRect(x: m, y: top, width: showSite ? full * 0.62 : full, height: contentH)
-            siteRect = CGRect(x: m + full * 0.66, y: top + 10, width: full * 0.34, height: contentH - 20)
-        }
+        let layout = blocks(p, template: input.template, showSite: showSite)
+        let planRect = layout.plan
+        let siteRect = layout.site ?? .zero
 
         let floors = p.floors.filter { !$0.walls.isEmpty || !$0.rooms.isEmpty }
         var drawnScale: CGFloat = 0

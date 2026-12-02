@@ -41,7 +41,8 @@ enum ExportImageSize: String, CaseIterable, Identifiable {
 /// sizes, level names, the address and the size lines only: doors, fixtures, the site plan, the north
 /// symbol and the logo are not in it.
 enum SheetSVG {
-    static func svg(_ input: SheetRenderer.Input) -> String {
+    static func svg(_ raw: SheetRenderer.Input) -> String {
+        let input = SheetRenderer.settle(raw)
         let p = input.project
         let pageSize = SheetRenderer.page(p)
         let W = pageSize.width, H = pageSize.height

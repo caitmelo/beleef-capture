@@ -324,7 +324,7 @@ extension Project {
     /// internal size and disclaimer. Colours and lettering are read when the plan is drawn.
     public mutating func applyTemplateLayout(currentLogo: LogoPlacement) {
         guard let t = brandTemplate(for: template) else { return }
-        if let o = t.orientation { orientation = o }
+        if let o = t.orientation { orientation = o; orientationFixed = true }
         if let s = t.northStyle { northStyle = s }
         if let s = t.northSide { northSide = s }
         if let show = t.showInternalSize { showInternalSize = show }

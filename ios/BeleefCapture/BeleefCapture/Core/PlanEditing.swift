@@ -764,6 +764,48 @@ extension Floor {
 
     public var approximateRooms: [Room] { rooms.filter(\.isApproximate) }
 
+    /// Removes short bits of wall that stick out past the rooms and enclose nothing: scanner leftovers
+    /// such as a fence line or the edge of a doorway seen from inside. A stub goes only if it is joined
+    /// at one end, lies outside every room, carries no door or window, and the run of stubs it belongs
+    /// to is shorter than `limit` metres. A short wall inside a room (a nib, a breakfast bar) is kept.
+    @discardableResult
+    public mutating func removeStubs(shorterThan limit: Double = 2.5) -> Int {
+        let polys = rooms.map { polygon(of: $0) }
+        guard !polys.isEmpty else { return 0 }
+        var roomWalls = Set<UUID>()
+        for room in rooms { for w in walls(of: room) { roomWalls.insert(w.id) } }
+        var removed = 0
+        var budget = limit
+        while budget > 0 {
+            var degree: [UUID: Int] = [:]
+            for w in walls {
+                degree[w.start, default: 0] += 1
+                degree[w.end, default: 0] += 1
+            }
+            var found: (index: Int, free: UUID, length: Double)?
+            for (i, w) in walls.enumerated() {
+                if roomWalls.contains(w.id) { continue }
+                let startFree = (degree[w.start] ?? 0) == 1, endFree = (degree[w.end] ?? 0) == 1
+                if startFree == endFree { continue }   // joined at both ends, or at neither
+                guard let a = point(w.start), let b = point(w.end) else { continue }
+                let length = a.distance(to: b)
+                if length >= budget { continue }
+                if openings.contains(where: { $0.wallID == w.id }) { continue }
+                let free = startFree ? a : b
+                let mid = Point2((a.x + b.x) / 2, (a.y + b.y) / 2)
+                if polys.contains(where: { Geometry.contains($0, free) || Geometry.contains($0, mid) }) { continue }
+                found = (i, startFree ? w.start : w.end, length)
+                break
+            }
+            guard let stub = found else { break }
+            walls.remove(at: stub.index)
+            vertices.removeAll { $0.id == stub.free }
+            budget -= stub.length
+            removed += 1
+        }
+        return removed
+    }
+
     /// Finishes the plan by itself, so every room has a size without anyone going back to scan:
     /// closes gaps with a longer and longer reach, makes a room of every enclosed area, and marks
     /// the rooms it had to guess a wall for as approximate. Returns true if it changed anything.
@@ -775,6 +817,7 @@ extension Floor {
             autoClose(maxGap: reach)
         }
         adoptNewRooms()
+        removeStubs()
         renumberRooms()   // every room leaves with a label as well as a size
         refreshApproximate()
         return self != before

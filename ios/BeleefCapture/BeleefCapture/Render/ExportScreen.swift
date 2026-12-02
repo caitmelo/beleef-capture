@@ -114,7 +114,22 @@ struct ExportScreen: View {
     @State private var disclaimerText = ""
     @FocusState private var disclaimerFocused: Bool
 
-    private var pageSize: CGSize { SheetRenderer.page(model.project) }
+    /// The project as this screen draws it: landscape or portrait settled for the style and site plan shown.
+    private var settledProject: Project { SheetRenderer.settle(input(withLogo: false)).project }
+    private var pageSize: CGSize { SheetRenderer.page(settledProject) }
+    @State private var blockDrag: BlockDrag?
+
+    /// A plan or site plan being dragged on the preview.
+    private struct BlockDrag {
+        var site: Bool
+        var start: Point2
+        var translation: CGSize = .zero
+    }
+
+    /// "auto", "landscape" or "portrait".
+    private var orientationChoice: String {
+        model.project.orientationFixed == true ? model.project.orientation.rawValue : "auto"
+    }
 
     var body: some View { exportBody }
 
@@ -141,6 +156,7 @@ struct ExportScreen: View {
                     .pickerStyle(.segmented)
 
                     sheetPreview
+                    layoutControls
 
                     HStack(spacing: 12) {
                         if let pdfURL {
@@ -157,13 +173,27 @@ struct ExportScreen: View {
                     }
 
                     card("Orientation") {
-                        Picker("Orientation", selection: Binding(get: { model.project.orientation }, set: { o in
-                            model.editProject { $0.orientation = o }
+                        Picker("Orientation", selection: Binding(get: { orientationChoice }, set: { choice in
+                            model.editProject { p in
+                                if let o = SheetOrientation(rawValue: choice) {
+                                    p.orientation = o
+                                    p.orientationFixed = true
+                                } else {
+                                    p.orientationFixed = nil
+                                }
+                                // A new page shape starts from a clean layout.
+                                p.sheetPlanOffset = nil
+                                p.sheetSiteOffset = nil
+                            }
                             render()
                         })) {
-                            ForEach(SheetOrientation.allCases) { Text($0.title).tag($0) }
+                            Text("Auto").tag("auto")
+                            ForEach(SheetOrientation.allCases) { Text($0.title).tag($0.rawValue) }
                         }
                         .pickerStyle(.segmented)
+                        if orientationChoice == "auto" {
+                            Text("Picks whichever draws the plan larger.").font(.caption).foregroundStyle(Theme.muted)
+                        }
                     }
 
                     card("North symbol") {
@@ -451,6 +481,7 @@ struct ExportScreen: View {
         model.editProject { p in
             p.styleOverrides = dressed.styleOverrides
             p.orientation = dressed.orientation
+            p.orientationFixed = dressed.orientationFixed
             p.northStyle = dressed.northStyle
             p.northSide = dressed.northSide
             p.showInternalSize = dressed.showInternalSize
@@ -567,6 +598,7 @@ struct ExportScreen: View {
             p.logo = dressed.logo
             p.styleOverrides = dressed.styleOverrides
             p.orientation = dressed.orientation
+            p.orientationFixed = dressed.orientationFixed
             p.northStyle = dressed.northStyle
             p.northSide = dressed.northSide
             p.showInternalSize = dressed.showInternalSize
@@ -626,9 +658,26 @@ struct ExportScreen: View {
                 Color.white
                 if let preview {
                     Image(uiImage: preview).resizable().frame(width: geo.size.width, height: geo.size.height)
+                    // The plan and the site plan can be picked up; the white around them still scrolls.
+                    let blocks = SheetRenderer.blocks(for: input(withLogo: false))
+                    dragHandle(blocks.planDrawn, site: false, scale: scale)
+                    if let site = blocks.site {
+                        dragHandle(site, site: true, scale: scale)
+                    }
+                }
+                if let drag = blockDrag {
+                    // Where the block will land, while the finger is down.
+                    let blocks = SheetRenderer.blocks(for: input(withLogo: false))
+                    let from = drag.site ? (blocks.site ?? .zero) : blocks.planDrawn
+                    RoundedRectangle(cornerRadius: 3)
+                        .stroke(style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
+                        .foregroundStyle(Theme.ink)
+                        .frame(width: from.width * scale, height: from.height * scale)
+                        .position(x: from.midX * scale + drag.translation.width, y: from.midY * scale + drag.translation.height)
+                        .allowsHitTesting(false)
                 }
                 if let logo {
-                    let rect = SheetRenderer.logoRect(logo, placement, for: model.project)
+                    let rect = SheetRenderer.logoRect(logo, placement, for: settledProject)
                     Image(uiImage: logo)
                         .resizable()
                         .frame(width: rect.width * scale, height: rect.height * scale)
@@ -655,6 +704,99 @@ struct ExportScreen: View {
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Theme.line))
         .shadow(color: .black.opacity(0.06), radius: 10, y: 4)
+    }
+
+    /// Drag the plan or the site plan on the preview. The sheet is redrawn when the finger lifts, and
+    /// the renderer keeps the block on the page and out of the footer whatever was asked for.
+    private func dragHandle(_ rect: CGRect, site: Bool, scale: CGFloat) -> some View {
+        Color.clear
+            .contentShape(Rectangle())
+            .frame(width: max(rect.width * scale, 30), height: max(rect.height * scale, 30))
+            .position(x: rect.midX * scale, y: rect.midY * scale)
+            .gesture(blockDragGesture(site: site, scale: scale))
+    }
+
+    private func blockDragGesture(site: Bool, scale: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 6)
+            .onChanged { v in
+                if blockDrag == nil {
+                    let start = (site ? model.project.sheetSiteOffset : model.project.sheetPlanOffset) ?? Point2(0, 0)
+                    blockDrag = BlockDrag(site: site, start: start)
+                }
+                blockDrag?.translation = v.translation
+            }
+            .onEnded { v in
+                guard let drag = blockDrag else { return }
+                blockDrag = nil
+                let size = pageSize
+                let moved = Point2(drag.start.x + Double(v.translation.width / scale / size.width),
+                                   drag.start.y + Double(v.translation.height / scale / size.height))
+                model.editProject { p in
+                    if drag.site { p.sheetSiteOffset = moved } else { p.sheetPlanOffset = moved }
+                }
+                // Keep what was stored equal to where the block really ended up after clamping.
+                tidyOffsets()
+                render()
+            }
+    }
+
+    /// Replaces a stored offset that ran past the page edge with the one the sheet actually used.
+    private func tidyOffsets() {
+        let i = SheetRenderer.settle(input(withLogo: false))
+        var clean = i.project
+        clean.sheetPlanOffset = nil
+        clean.sheetSiteOffset = nil
+        let showSite = i.includeSite && i.project.site.source != .none
+        let base = SheetRenderer.blocks(clean, template: i.template, showSite: showSite)
+        let now = SheetRenderer.blocks(i.project, template: i.template, showSite: showSite)
+        let size = SheetRenderer.page(i.project.orientation)
+        let plan = Point2(Double((now.planDrawn.midX - base.planDrawn.midX) / size.width),
+                          Double((now.planDrawn.midY - base.planDrawn.midY) / size.height))
+        var site: Point2?
+        if let a = now.site, let b = base.site {
+            site = Point2(Double((a.midX - b.midX) / size.width), Double((a.midY - b.midY) / size.height))
+        }
+        model.setQuietly { p in
+            if p.sheetPlanOffset != nil { p.sheetPlanOffset = plan }
+            if p.sheetSiteOffset != nil, let site { p.sheetSiteOffset = site }
+        }
+    }
+
+    private var layoutMoved: Bool {
+        model.project.sheetPlanOffset != nil || model.project.sheetSiteOffset != nil || model.project.sheetSiteScale != nil
+    }
+
+    /// Under the preview: how to move things, the site plan's size, and a way back.
+    private var layoutControls: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(hasSite && includeSite ? "Drag the plan or the site plan on the preview to move it."
+                                            : "Drag the plan on the preview to move it.")
+                    .font(.caption).foregroundStyle(Theme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 8)
+                if layoutMoved {
+                    Button("Reset layout") {
+                        model.editProject { p in
+                            p.sheetPlanOffset = nil
+                            p.sheetSiteOffset = nil
+                            p.sheetSiteScale = nil
+                        }
+                        render()
+                    }
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Theme.ink)
+                }
+            }
+            if hasSite && includeSite {
+                HStack(spacing: 10) {
+                    Text("Site plan size").font(.footnote).foregroundStyle(Theme.muted)
+                    Slider(value: Binding(get: { model.project.sheetSiteScale ?? 1 },
+                                          set: { v in model.setQuietly { $0.sheetSiteScale = v } }),
+                           in: 0.5...1.8, onEditingChanged: { editing in if !editing { render() } })
+                }
+            }
+        }
     }
 
     /// A site saved before the site plan became a drawing has a photo but nothing read from it yet.

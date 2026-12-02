@@ -14,7 +14,11 @@ struct FinishedPlanStep: View {
     @State private var showSettings = false
     @State private var siteSetup = false
 
-    private var pageSize: CGSize { SheetRenderer.page(model.project) }
+    private var pageSize: CGSize {
+        let p = model.project
+        return SheetRenderer.page(SheetRenderer.settled(p, template: p.template,
+                                                        showSite: p.site.showOnPlan && p.site.source != SiteSource.none))
+    }
 
     /// The site plan chosen last time, if this home doesn't have one yet. It needs lining up, so it is offered, not added.
     private var siteToOffer: SiteSource? {

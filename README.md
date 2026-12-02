@@ -271,3 +271,7 @@ The App Store Connect account currently lists Beleef and Snap & Ad. This build u
 
 The Inspections tab has a **Call agent** card: choose a contact or dial a number, then a call screen shows the camera, "Connected (demo)" and a timer. Nothing is sent anywhere yet.
 Real calling replaces `DemoCallService` behind the `CallService` protocol (`start(number:)`, `end()`) in `Inspections/CallAgent.swift`; set `CallAgent.isDemo` to false when it does.
+
+### Sheet layout
+
+The sheet picks landscape or portrait by itself (Export → Orientation → Auto), whichever draws the plan larger; choosing Landscape or Portrait fixes it. The plan fills its share of the page and the site plan sits beside a tall plan or under a wide one (`SheetFit` in `Core/Geometry.swift`, tested). On the Export preview the plan and the site plan can be dragged, the site plan resized with a slider, and "Reset layout" puts them back; nothing can leave the page or enter the footer. After a scan is completed, short wall stubs that stick out past the rooms and enclose nothing are removed (`Floor.removeStubs`).

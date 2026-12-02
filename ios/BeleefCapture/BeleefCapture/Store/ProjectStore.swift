@@ -243,6 +243,7 @@ final class ProjectStore: ObservableObject {
         d.set(true, forKey: "choicesRemembered")
         if defaultTemplateRaw != p.template.rawValue { defaultTemplateRaw = p.template.rawValue }
         d.set(p.orientation.rawValue, forKey: "choiceOrientation")
+        d.set(p.orientationFixed == true, forKey: "choiceOrientationFixed")
         d.set(p.northStyle.rawValue, forKey: "choiceNorthStyle")
         d.set(p.northSide.rawValue, forKey: "choiceNorthSide")
         d.set(p.showFixtures, forKey: "choiceFixtures")
@@ -258,7 +259,12 @@ final class ProjectStore: ObservableObject {
     private func applyRememberedChoices(to p: inout Project) {
         let d = UserDefaults.standard
         guard d.bool(forKey: "choicesRemembered") else { return }
-        if let o = SheetOrientation(rawValue: d.string(forKey: "choiceOrientation") ?? "") { p.orientation = o }
+        // Landscape or portrait is carried over only if it was chosen; otherwise each plan picks its own.
+        if d.bool(forKey: "choiceOrientationFixed"),
+           let o = SheetOrientation(rawValue: d.string(forKey: "choiceOrientation") ?? "") {
+            p.orientation = o
+            p.orientationFixed = true
+        }
         if let n = NorthStyle(rawValue: d.string(forKey: "choiceNorthStyle") ?? "") { p.northStyle = n }
         if let n = NorthSide(rawValue: d.string(forKey: "choiceNorthSide") ?? "") { p.northSide = n }
         if let v = d.object(forKey: "choiceFixtures") as? Bool { p.showFixtures = v }

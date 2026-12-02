@@ -625,6 +625,14 @@ public struct Project: Codable, Hashable, Identifiable, Sendable {
     public var styleOverrides: [String: BrandTemplate]?
     /// True when the brand's template is switched off for this home.
     public var templateOff: Bool?
+    /// True when the user (or a brand's plan style) picked landscape or portrait. Otherwise the sheet
+    /// picks whichever draws the plan larger. Optional so homes saved before this existed still load.
+    public var orientationFixed: Bool?
+    /// How far the user dragged the plan and the site plan on the sheet, as fractions of the page.
+    public var sheetPlanOffset: Point2?
+    public var sheetSiteOffset: Point2?
+    /// The site plan's size on the sheet, as a multiple of its usual size.
+    public var sheetSiteScale: Double?
 
     public var showLandSize: Bool {
         get { landSizeShown ?? false }
@@ -670,6 +678,7 @@ public struct Project: Codable, Hashable, Identifiable, Sendable {
         case agencyName, accentHex, disclaimer, calibrationScale, showFixtures, showFurniture, logo, showInternalSize
         case orientation, northStyle, northSide, showDisclaimer, sample, filmingConsent
         case landSizeShown, landSize, areaTableShown, brandID, styleOverrides, templateOff
+        case orientationFixed, sheetPlanOffset, sheetSiteOffset, sheetSiteScale
     }
 
     /// Reads homes saved by earlier versions, which lack the newer settings.
@@ -704,6 +713,10 @@ public struct Project: Codable, Hashable, Identifiable, Sendable {
         brandID = try c.decodeIfPresent(UUID.self, forKey: .brandID)
         styleOverrides = try? c.decodeIfPresent([String: BrandTemplate].self, forKey: .styleOverrides)
         templateOff = try c.decodeIfPresent(Bool.self, forKey: .templateOff)
+        orientationFixed = try? c.decodeIfPresent(Bool.self, forKey: .orientationFixed)
+        sheetPlanOffset = try? c.decodeIfPresent(Point2.self, forKey: .sheetPlanOffset)
+        sheetSiteOffset = try? c.decodeIfPresent(Point2.self, forKey: .sheetSiteOffset)
+        sheetSiteScale = try? c.decodeIfPresent(Double.self, forKey: .sheetSiteScale)
     }
 
     /// The land's area: what the user typed, otherwise the area inside the lot boundary.

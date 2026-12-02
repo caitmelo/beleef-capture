@@ -87,6 +87,16 @@ private struct EditorContent: View {
             }
             .padding(.horizontal, 12)
             .padding(.bottom, 8)
+            .padding(.top, 8)
+            .frame(maxWidth: .infinity)
+            // The size line and the type bar get their own strip, so they never sit on the drawing.
+            .background {
+                if model.tool == .select && model.panel == nil {
+                    Theme.paper
+                        .overlay(alignment: .top) { Rectangle().fill(Theme.line).frame(height: 1) }
+                        .ignoresSafeArea(edges: .bottom)
+                }
+            }
         }
         // Messages sit at the top of the plan, never over the bottom stack.
         .overlay(alignment: .top) {

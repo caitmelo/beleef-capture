@@ -140,3 +140,69 @@ public enum MeasureFormat {
         String(format: "%.1f m²", m2)
     }
 }
+
+/// Where the floor plan and the site plan go on the sheet, so the plan is drawn as large as the page allows.
+public enum SheetFit {
+    public struct Box: Equatable, Sendable {
+        public var x: Double, y: Double, w: Double, h: Double
+        public init(x: Double, y: Double, w: Double, h: Double) { self.x = x; self.y = y; self.w = w; self.h = h }
+    }
+
+    public struct Result: Equatable, Sendable {
+        public var plan: Box
+        public var site: Box?
+        /// Points per metre the plan is drawn at.
+        public var scale: Double
+        /// True when the site plan sits beside the plan, false when it sits under it.
+        public var siteBeside: Bool
+    }
+
+    /// Points per metre a plan of `planW` x `planH` metres can be drawn at in a box. `fixedW` and
+    /// `fixedH` are points the plan cannot use (gaps between levels, the caption under each).
+    public static func scale(planW: Double, planH: Double, boxW: Double, boxH: Double,
+                             fixedW: Double = 0, fixedH: Double = 0) -> Double {
+        guard planW > 0, planH > 0 else { return 0 }
+        return max(0, min((boxW - fixedW) / planW, (boxH - fixedH) / planH))
+    }
+
+    /// Splits the free area of the page between the plan and the site plan. The site plan goes beside
+    /// a tall plan and under a wide one, whichever leaves the plan larger, and never takes more than
+    /// about a third. It gives up a little of its share if that keeps the plan near full size.
+    public static func blocks(area: Box, planW: Double, planH: Double, fixedW: Double = 0, fixedH: Double = 0,
+                              site: Bool, gap: Double = 28) -> Result {
+        let full = scale(planW: planW, planH: planH, boxW: area.w, boxH: area.h, fixedW: fixedW, fixedH: fixedH)
+        guard site else { return Result(plan: area, site: nil, scale: full, siteBeside: false) }
+        var best: Result?
+        for share in [0.30, 0.25, 0.20] {
+            let sideW = area.w * share, underH = area.h * share
+            let besidePlan = Box(x: area.x, y: area.y, w: area.w - sideW - gap, h: area.h)
+            let besideSite = Box(x: area.x + area.w - sideW, y: area.y + 10, w: sideW, h: area.h - 20)
+            let underPlan = Box(x: area.x, y: area.y, w: area.w, h: area.h - underH - gap)
+            let underSite = Box(x: area.x + area.w * 0.15, y: area.y + area.h - underH, w: area.w * 0.7, h: underH)
+            let a = scale(planW: planW, planH: planH, boxW: besidePlan.w, boxH: besidePlan.h, fixedW: fixedW, fixedH: fixedH)
+            let b = scale(planW: planW, planH: planH, boxW: underPlan.w, boxH: underPlan.h, fixedW: fixedW, fixedH: fixedH)
+            let pick = a >= b
+                ? Result(plan: besidePlan, site: besideSite, scale: a, siteBeside: true)
+                : Result(plan: underPlan, site: underSite, scale: b, siteBeside: false)
+            if best == nil || pick.scale > best!.scale { best = pick }
+            if pick.scale >= 0.8 * full { return pick }
+        }
+        return best ?? Result(plan: area, site: nil, scale: full, siteBeside: false)
+    }
+
+    /// True when a portrait page draws the plan larger than a landscape one.
+    public static func prefersPortrait(landscape: Box, portrait: Box, planW: Double, planH: Double,
+                                       fixedW: Double = 0, fixedH: Double = 0, site: Bool) -> Bool {
+        let l = blocks(area: landscape, planW: planW, planH: planH, fixedW: fixedW, fixedH: fixedH, site: site).scale
+        let p = blocks(area: portrait, planW: planW, planH: planH, fixedW: fixedW, fixedH: fixedH, site: site).scale
+        return p > l * 1.02
+    }
+
+    /// Keeps a dragged block on the page: the shift (in points) nearest to `wanted` that leaves `block`
+    /// inside `region`. A block bigger than the region is not moved along that side.
+    public static func clampShift(block: Box, wanted: Point2, region: Box) -> Point2 {
+        func one(_ lo: Double, _ hi: Double, _ v: Double) -> Double { lo > hi ? 0 : min(max(v, lo), hi) }
+        return Point2(one(region.x - block.x, region.x + region.w - (block.x + block.w), wanted.x),
+                      one(region.y - block.y, region.y + region.h - (block.y + block.h), wanted.y))
+    }
+}

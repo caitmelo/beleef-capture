@@ -45,6 +45,8 @@ enum PlanScene {
     }
 
     static let roomPrefix = "room:"
+    /// Behind the model on screen: pale blue-grey, clearly darker than the walls.
+    static let backdrop = UIColor(red: 0.86, green: 0.88, blue: 0.91, alpha: 1)
 
     /// The room whose floor is under a point of the view, looking through any wall in the way.
     @MainActor
@@ -60,7 +62,8 @@ enum PlanScene {
 
     static func build(_ floor: Floor, options: Options = Options(), elevation: Double = 0) -> Built {
         let scene = SCNScene()
-        scene.background.contents = UIColor.white
+        // A pale backdrop the white walls stand out against. The exported sheet swaps it for white paper.
+        scene.background.contents = PlanScene.backdrop
         let root = scene.rootNode
         var solids: [(Point2, Point2)] = []
 
@@ -161,15 +164,14 @@ enum PlanScene {
         let ambient = SCNNode()
         ambient.light = SCNLight()
         ambient.light?.type = .ambient
-        ambient.light?.intensity = 700
+        // Soft fill, low enough that the sun still shades one side of every wall.
+        ambient.light?.intensity = 480
         root.addChildNode(ambient)
         let sun = SCNNode()
         sun.light = SCNLight()
         sun.light?.type = .directional
-        sun.light?.intensity = 600
-        sun.light?.castsShadow = true
-        sun.light?.shadowMode = .deferred
-        sun.light?.shadowColor = UIColor.black.withAlphaComponent(0.22)
+        sun.light?.intensity = 820
+        sun.light?.castsShadow = false
         sun.eulerAngles = SCNVector3(-Float.pi / 3, Float.pi / 5, 0)
         root.addChildNode(sun)
 
@@ -286,9 +288,10 @@ enum PlanScene {
         m.roughness.contents = 0.8
         m.isDoubleSided = true
         guard template == .iso3D else {
+            // Light grey rather than white, so the floor reads against white walls.
             m.diffuse.contents = template == .mono
-                ? UIColor(white: kind.isExternal ? 0.86 : 0.97, alpha: 1)
-                : (PlanStyle.colourFill(kind) ?? UIColor(white: 0.97, alpha: 1))
+                ? UIColor(white: kind.isExternal ? 0.74 : 0.82, alpha: 1)
+                : (PlanStyle.colourFill(kind) ?? UIColor(white: 0.82, alpha: 1))
             return m
         }
         let surface = surface(for: kind)
@@ -414,6 +417,8 @@ enum PlanScene {
     /// Renders the iso view to an image for the 3D template.
     static func snapshot(_ floor: Floor, options: Options, size: CGSize) -> UIImage? {
         let built = build(floor, options: options)
+        // On the sheet the model sits on white paper.
+        built.scene.background.contents = UIColor.white
         let renderer = SCNRenderer(device: MTLCreateSystemDefaultDevice(), options: nil)
         renderer.scene = built.scene
         let cam = isoCamera(for: built, pitchDegrees: options.pitchDegrees)
