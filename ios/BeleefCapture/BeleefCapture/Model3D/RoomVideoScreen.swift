@@ -49,7 +49,7 @@ struct RoomVideoScreen: View {
             }
             .padding(18)
         }
-        .preferredColorScheme(.dark)
+        .environment(\.colorScheme, .dark)
         .onAppear { open() }
         .onDisappear { walk.close() }
         .onChange(of: roomID) { _, _ in show() }
