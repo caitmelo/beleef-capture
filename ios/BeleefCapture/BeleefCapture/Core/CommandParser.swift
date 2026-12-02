@@ -92,6 +92,13 @@ public enum CommandParser {
         "fridge": CatalogueItem(symbol: "refrigerator.fill", singular: "fridge", plural: "fridges", width: 0.9, depth: 0.7),
         "tv": CatalogueItem(symbol: "tv.fill", singular: "TV", plural: "TVs", width: 1.4, depth: 0.3),
         "plant": CatalogueItem(symbol: "tree.fill", singular: "plant", plural: "plants", width: 0.5, depth: 0.5),
+        "oven": CatalogueItem(symbol: "oven.fill", singular: "oven", plural: "ovens", width: 0.6, depth: 0.6),
+        "dishwasher": CatalogueItem(symbol: "dishwasher.fill", singular: "dishwasher", plural: "dishwashers", width: 0.6, depth: 0.6),
+        "cooktop": CatalogueItem(symbol: "stove.fill", singular: "cooktop", plural: "cooktops", width: 0.6, depth: 0.6),
+        "washer": CatalogueItem(symbol: "washer.fill", singular: "washer", plural: "washers", width: 0.6, depth: 0.6),
+        "dryer": CatalogueItem(symbol: "dryer.fill", singular: "dryer", plural: "dryers", width: 0.6, depth: 0.6),
+        "cupboard": CatalogueItem(symbol: "cabinet.fill", singular: "cupboard", plural: "cupboards", width: 1.2, depth: 0.6),
+        "robe": CatalogueItem(symbol: "robe.builtin", singular: "robe", plural: "robes", width: 1.8, depth: 0.6),
     ]
 
     /// Words people type for each catalogue item, singular and plural.
@@ -109,6 +116,13 @@ public enum CommandParser {
         "fridge": "fridge", "fridges": "fridge",
         "tv": "tv", "tvs": "tv", "television": "tv", "televisions": "tv",
         "plant": "plant", "plants": "plant",
+        "oven": "oven", "ovens": "oven",
+        "dishwasher": "dishwasher", "dishwashers": "dishwasher",
+        "cooktop": "cooktop", "cooktops": "cooktop", "stove": "cooktop", "stoves": "cooktop", "hob": "cooktop", "hotplate": "cooktop",
+        "washer": "washer", "washers": "washer", "washing machine": "washer", "washing machines": "washer",
+        "dryer": "dryer", "dryers": "dryer",
+        "cupboard": "cupboard", "cupboards": "cupboard", "cabinet": "cupboard", "cabinets": "cupboard",
+        "robe": "robe", "robes": "robe", "wardrobe": "robe", "wardrobes": "robe",
     ]
 
     static let numberWords: [String: Int] = ["a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6]

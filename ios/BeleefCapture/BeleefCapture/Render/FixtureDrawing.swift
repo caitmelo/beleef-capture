@@ -62,6 +62,7 @@ enum FixtureDrawing {
         case "washer.fill", "dryer.fill":
             ctx.stroke(r)
             oval(r.insetBy(dx: w * 0.18, dy: h * 0.18))
+            text(symbol == "washer.fill" ? "W" : "D", in: r, ctx: ctx, color: color)
         case "fireplace.fill":
             ctx.fill(CGRect(x: r.minX, y: r.minY, width: w, height: h * 0.45))
             ctx.stroke(r)

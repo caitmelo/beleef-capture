@@ -137,6 +137,7 @@ struct ClaudeAnalyzer: InspectionAnalyzer {
         - Only say clean or undamaged is false when a photo clearly shows dirt, a stain, mould, a scuff, a crack, a chip, a hole or something broken. Shadows and reflections are not damage.
         - "working" is only for things that work: lights, switches, fans, taps, appliances, locks, blinds, doors and windows. Say true only when a photo shows it working (a light that is on, a blind that is drawn), false when it is visibly broken, otherwise null. For walls, floors, ceilings, skirting boards and other surfaces it is always null.
         - "uncertain": true only when the item is hidden, out of frame for the most part, or too dark or blurred to judge at all. Then leave clean and undamaged null and say why in the comment. Otherwise false. Never return a comment with clean and undamaged both null unless uncertain is true.
+        - In a kitchen, look for each appliance and answer its row when you can see it: oven, griller, cooktop or stove, range hood or exhaust fan, dishwasher, sink and taps. Say in the comment which one you saw, for example "Oven and cooktop, stainless steel, clean".
         - "comment": at most 12 words, what and where, for example "Carpet stain near window". Use "" when there is nothing to note.
         - "frameIndex": the number of the photo that shows it best. "box": where the mark or damage is in that photo, as fractions of its width and height from the top left, or null.
         """
