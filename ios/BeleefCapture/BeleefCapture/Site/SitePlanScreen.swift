@@ -485,7 +485,16 @@ struct SitePlanScreen: View {
         }
         let s = site
         if let image, s.source != .none { model.setSiteImage(image) } else { model.setSiteImage(nil) }
-        model.editProject { $0.site = s }
+        model.editProject { project in
+            project.site = s
+            // A satellite image and the lot boundary both have north at the top, so once the plan is
+            // lined up on one, north is known from the map. That is more reliable than the compass.
+            if s.source == .satellite || s.source == .lot {
+                var up = (-s.rotation * 180 / .pi).truncatingRemainder(dividingBy: 360)
+                if up < 0 { up += 360 }
+                project.planUpBearing = up
+            }
+        }
         dismiss()
     }
 

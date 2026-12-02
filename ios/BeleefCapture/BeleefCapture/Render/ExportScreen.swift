@@ -187,7 +187,9 @@ struct ExportScreen: View {
                             }
                             Text(model.project.planUpBearing == nil
                                  ? "No compass reading on this plan. Slide to point north."
-                                 : "Set from the phone's compass during the scan. Adjust if needed.")
+                                 : (model.project.site.source == .satellite || model.project.site.source == .lot
+                                    ? "Set from the map your site plan is lined up on."
+                                    : "Set from the phone's compass during the scan. Adjust if needed."))
                                 .font(.caption).foregroundStyle(Theme.muted)
                         }
                     }
