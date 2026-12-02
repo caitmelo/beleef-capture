@@ -7,6 +7,8 @@ struct SitePlanScreen: View {
     @ObservedObject var model: EditorModel
     /// Start straight into satellite or the photo picker.
     var initial: SiteSource? = nil
+    /// Open on the drawn site plan, for fixing what is on the block.
+    var startInPreview = false
     @Environment(\.dismiss) private var dismiss
     @State private var showPicker = false
     @State private var started = false
@@ -20,21 +22,38 @@ struct SitePlanScreen: View {
     @State private var askScale = false
     @State private var scaleText = ""
     @State private var lockScale = true
+    @State private var selectedFeature: UUID?
+    @State private var detecting = false
+    /// The photo placement the current features were read from.
+    @State private var detectedKey: String?
 
     enum SiteMode: String, CaseIterable, Identifiable {
         case move = "Line up"
-        case boundary = "Boundary"
         case scale = "Set scale"
+        case boundary = "Boundary"
+        case preview = "Preview"
         var id: String { rawValue }
     }
+
+    /// A satellite image already has its scale, so that step is only offered for a photo.
+    private var modes: [SiteMode] {
+        site.source == .satellite ? [.move, .boundary, .preview] : [.move, .scale, .boundary, .preview]
+    }
+
+    private var houseFloor: Floor { SiteRenderer.house(model.project) ?? model.floor }
 
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
                 if image == nil {
                     chooser
+                } else if mode == .preview {
+                    // The drawing that goes on the sheet. The photo is only its source.
+                    SitePreviewView(site: $site, house: houseFloor, template: model.project.template,
+                                    selected: $selectedFeature)
+                    previewControls
                 } else {
-                    SiteAlignView(site: $site, image: image, floor: model.project.floors.first ?? model.floor,
+                    SiteAlignView(site: $site, image: image, floor: houseFloor,
                                   mode: mode, lockScale: lockScale && site.source == .satellite,
                                   scalePoints: $scalePoints, onScalePair: { askScale = true })
                     controls
@@ -52,6 +71,12 @@ struct SitePlanScreen: View {
                 image = model.siteImage
                 guard !started else { return }
                 started = true
+                // Features saved earlier were read from the photo as it is placed now.
+                if !site.features.isEmpty { detectedKey = SiteDetect.key(site) }
+                if startInPreview, image != nil {
+                    mode = .preview
+                    readPhoto()
+                }
                 if initial == .satellite, image == nil { loadSatellite() }
                 if initial == .photo { showPicker = true }
             }
@@ -113,11 +138,7 @@ struct SitePlanScreen: View {
 
     private var controls: some View {
         VStack(spacing: 12) {
-            Picker("Mode", selection: $mode) {
-                ForEach(SiteMode.allCases) { Text($0.rawValue).tag($0) }
-            }
-            .pickerStyle(.segmented)
-            .onChange(of: mode) { _, _ in scalePoints = [] }
+            modePicker
 
             Text(hint).font(.footnote).foregroundStyle(Theme.muted).frame(maxWidth: .infinity, alignment: .leading)
 
@@ -127,7 +148,7 @@ struct SitePlanScreen: View {
                     Spacer()
                     Button("Clear", role: .destructive) { site.boundary = [] }.disabled(site.boundary.isEmpty)
                 } else {
-                    Toggle("Show under the floor plan", isOn: $site.showOnPlan).font(.subheadline)
+                    Toggle("Show on the sheet", isOn: $site.showOnPlan).font(.subheadline)
                 }
             }
             if site.source == .satellite, mode == .move {
@@ -147,11 +168,146 @@ struct SitePlanScreen: View {
                 .font(.subheadline)
             }
             if site.source == .satellite {
-                Text("Imagery © Apple Maps and its data providers.").font(.caption2).foregroundStyle(Theme.muted)
+                Text("Imagery © Apple Maps and its data providers. Used here for tracing only; the sheet shows a drawing.")
+                    .font(.caption2).foregroundStyle(Theme.muted)
             }
         }
         .padding(16)
         .background(.bar)
+    }
+
+    private var modePicker: some View {
+        Picker("Step", selection: $mode) {
+            ForEach(modes) { Text($0.rawValue).tag($0) }
+        }
+        .pickerStyle(.segmented)
+        .onChange(of: mode) { _, new in
+            scalePoints = []
+            selectedFeature = nil
+            if new == .preview { readPhoto() }
+        }
+    }
+
+    // MARK: The drawn site plan
+
+    private var previewControls: some View {
+        VStack(spacing: 12) {
+            modePicker
+            if detecting {
+                HStack(spacing: 8) {
+                    ProgressView()
+                    Text("Reading the photo…").font(.footnote).foregroundStyle(Theme.muted)
+                    Spacer()
+                }
+            } else if let id = selectedFeature, let feature = site.features.first(where: { $0.id == id }) {
+                HStack(spacing: 10) {
+                    Text(feature.kind.title).font(.subheadline.weight(.semibold))
+                    Spacer()
+                    if !feature.isTree {
+                        Menu("Change to") {
+                            ForEach(changeKinds(for: feature)) { kind in
+                                Button(kind.title) { setKind(kind, of: id) }
+                            }
+                        }
+                    }
+                    Button("Remove", role: .destructive) { removeFeature(id) }
+                }
+                Text("Drag it to move it.").font(.footnote).foregroundStyle(Theme.muted)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                Text("This drawing goes beside the floor plan. Tap anything on the block to change it.")
+                    .font(.footnote).foregroundStyle(Theme.muted).frame(maxWidth: .infinity, alignment: .leading)
+            }
+            HStack {
+                Menu {
+                    Button("Tree") { addFeature(.tree) }
+                    Button("Pool") { addFeature(.pool) }
+                    Button("Driveway") { addFeature(.driveway) }
+                    Button("Paving") { addFeature(.paving) }
+                    Button("Garden bed") { addFeature(.garden) }
+                    Button("Deck") { addFeature(.deck) }
+                } label: {
+                    Label("Add", systemImage: "plus")
+                }
+                Spacer()
+                Button("Read photo again") { readPhoto(force: true) }.disabled(detecting || image == nil)
+            }
+            .font(.subheadline)
+            Toggle("Show on the sheet", isOn: $site.showOnPlan).font(.subheadline)
+        }
+        .padding(16)
+        .background(.bar)
+    }
+
+    private func changeKinds(for feature: SiteFeature) -> [SiteFeatureKind] {
+        // A tree is a circle and everything else is an outline, so they don't swap.
+        feature.isTree ? [] : [.lawn, .garden, .driveway, .paving, .pool, .deck]
+    }
+
+    private func setKind(_ kind: SiteFeatureKind, of id: UUID) {
+        guard let i = site.features.firstIndex(where: { $0.id == id }) else { return }
+        site.features[i].kind = kind
+        site.features[i].label = nil
+        site.features[i].isManual = true
+    }
+
+    private func removeFeature(_ id: UUID) {
+        guard let i = site.features.firstIndex(where: { $0.id == id }) else { return }
+        if site.features[i].isManual || site.features[i].isTree {
+            site.features.remove(at: i)
+        } else {
+            // Something read from the photo: turn it back into lawn, so reading again doesn't bring it back.
+            site.features[i].kind = .lawn
+            site.features[i].isManual = true
+        }
+        selectedFeature = nil
+    }
+
+    private func addFeature(_ kind: SiteFeatureKind) {
+        guard let lot = site.lot(houseBounds: houseFloor.bounds) else { return }
+        let lo = Point2(lot.map(\.x).min() ?? 0, lot.map(\.y).min() ?? 0)
+        let hi = Point2(lot.map(\.x).max() ?? 0, lot.map(\.y).max() ?? 0)
+        // Start it in the lower right of the block, clear of most houses. The user drags it into place.
+        let at = Point2(lo.x + (hi.x - lo.x) * 0.8, lo.y + (hi.y - lo.y) * 0.85)
+        var feature: SiteFeature
+        if kind == .tree {
+            feature = SiteFeature(kind: .tree, center: at, radius: 1.5)
+        } else {
+            let size: Point2
+            switch kind {
+            case .pool: size = Point2(6, 3)
+            case .driveway: size = Point2(3, 7)
+            default: size = Point2(4, 3)
+            }
+            let a = at - size / 2, b = at + size / 2
+            feature = SiteFeature(kind: kind, polygon: [a, Point2(b.x, a.y), b, Point2(a.x, b.y)])
+        }
+        feature.isManual = true
+        site.features.append(feature)
+        selectedFeature = feature.id
+    }
+
+    /// Reads what is on the block from the photo, off the main thread. Skipped when nothing has moved
+    /// since the last read, unless forced. The user's own additions and changes are kept.
+    private func readPhoto(force: Bool = false) {
+        guard !detecting, let cg = image?.cgImage else { return }
+        let key = SiteDetect.key(site)
+        if !force, key == detectedKey { return }
+        detecting = true
+        let snapshot = site
+        let floor = houseFloor
+        Task {
+            let found = await Self.detectOffMain(cg, snapshot, floor)
+            site.features = SiteDetect.merge(detected: found, into: site.features)
+            detectedKey = key
+            detecting = false
+        }
+    }
+
+    private nonisolated static func detectOffMain(_ image: CGImage, _ site: SitePlan, _ house: Floor) async -> [SiteFeature] {
+        await Task.detached(priority: .userInitiated) {
+            SiteDetect.detect(image: image, site: site, house: house)
+        }.value
     }
 
     private var hint: String {
@@ -159,6 +315,7 @@ struct SitePlanScreen: View {
         case .move: return "Drag the image so the roof sits under the walls. Twist with two fingers to rotate."
         case .boundary: return "Tap each corner of the block in order."
         case .scale: return scalePoints.isEmpty ? "Tap one end of something you know the length of." : "Now tap the other end."
+        case .preview: return ""
         }
     }
 
@@ -235,6 +392,11 @@ struct SitePlanScreen: View {
     }
 
     private func save() {
+        // Make sure the drawing matches the photo as it was last placed, even if Preview was never opened.
+        if let cg = image?.cgImage, site.source != .none, SiteDetect.key(site) != detectedKey {
+            let found = SiteDetect.detect(image: cg, site: site, house: houseFloor)
+            site.features = SiteDetect.merge(detected: found, into: site.features)
+        }
         let s = site
         if let image, s.source != .none { model.setSiteImage(image) } else { model.setSiteImage(nil) }
         model.editProject { $0.site = s }
@@ -415,8 +577,83 @@ private final class SiteAlignUIView: UIView, UIGestureRecognizerDelegate {
             pts.append(p)
             host.scalePoints = pts
             if pts.count == 2 { host.onScalePair() }
-        case .move:
+        case .move, .preview:
             break
+        }
+    }
+}
+
+/// The drawn site plan, as it will appear on the sheet. Tap a feature to select it; drag to move it.
+private struct SitePreviewView: UIViewRepresentable {
+    @Binding var site: SitePlan
+    var house: Floor
+    var template: PlanTemplate
+    @Binding var selected: UUID?
+
+    func makeUIView(context: Context) -> SitePreviewUIView {
+        let v = SitePreviewUIView()
+        v.host = self
+        return v
+    }
+
+    func updateUIView(_ v: SitePreviewUIView, context: Context) {
+        v.host = self
+        v.setNeedsDisplay()
+    }
+}
+
+private final class SitePreviewUIView: UIView {
+    var host: SitePreviewView?
+    private var dragging: UUID?
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .white
+        contentMode = .redraw
+        addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(onTap(_:))))
+        addGestureRecognizer(UIPanGestureRecognizer(target: self, action: #selector(onPan(_:))))
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    private var drawingRect: CGRect { bounds.insetBy(dx: 16, dy: 16) }
+
+    private func viewport() -> PlanViewport? {
+        guard let host else { return nil }
+        return SiteRenderer.viewport(site: host.site, house: host.house, in: drawingRect)
+    }
+
+    override func draw(_ rect: CGRect) {
+        guard let host, let ctx = UIGraphicsGetCurrentContext() else { return }
+        ctx.setFillColor(UIColor.white.cgColor)
+        ctx.fill(bounds)
+        SiteRenderer.draw(site: host.site, house: host.house, template: host.template, in: drawingRect, ctx: ctx,
+                          selected: host.selected)
+    }
+
+    @objc private func onTap(_ g: UITapGestureRecognizer) {
+        guard let host, let vp = viewport() else { return }
+        let p = vp.plan(g.location(in: self))
+        host.selected = SiteRenderer.feature(at: p, in: host.site)?.id
+    }
+
+    @objc private func onPan(_ g: UIPanGestureRecognizer) {
+        guard let host, let vp = viewport() else { return }
+        switch g.state {
+        case .began:
+            let start = g.location(in: self) - g.translation(in: self)
+            dragging = SiteRenderer.feature(at: vp.plan(start), in: host.site)?.id
+            if let dragging { host.selected = dragging }
+        case .changed:
+            guard let id = dragging, let i = host.site.features.firstIndex(where: { $0.id == id }) else { return }
+            let t = g.translation(in: self)
+            var features = host.site.features
+            features[i].translate(by: Point2(Double(t.x / vp.scale), Double(t.y / vp.scale)))
+            features[i].isManual = true
+            host.site.features = features
+            g.setTranslation(.zero, in: self)
+        default:
+            dragging = nil
         }
     }
 }

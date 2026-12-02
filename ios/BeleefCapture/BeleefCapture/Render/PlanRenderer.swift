@@ -71,13 +71,12 @@ enum PlanRenderer {
     /// Pass a `layout` worked out earlier for the same floor and viewport to skip recomputing it.
     @discardableResult
     static func draw(_ floor: Floor, in ctx: CGContext, viewport vp: PlanViewport, style: PlanStyle,
-                     options: PlanDrawOptions = PlanDrawOptions(), site: SitePlan? = nil, siteImage: UIImage? = nil,
-                     layout precomputed: PlanLayout? = nil) -> PlanLayout {
+                     options: PlanDrawOptions = PlanDrawOptions(), layout precomputed: PlanLayout? = nil) -> PlanLayout {
         UIGraphicsPushContext(ctx)
         defer { UIGraphicsPopContext() }
         let layout = precomputed ?? makeLayout(floor, vp: vp, style: style, options: options)
 
-        if let site, let siteImage, site.showOnPlan { drawSite(site, image: siteImage, ctx: ctx, vp: vp, options: options) }
+        // The floor plan is always on white. The site photo is never drawn under it.
         drawRoomFills(floor, ctx: ctx, vp: vp, style: style, options: options)
         drawIcons(floor, ctx: ctx, vp: vp, style: style, options: options)
         drawWalls(floor, ctx: ctx, vp: vp, style: style, options: options)
@@ -95,6 +94,7 @@ enum PlanRenderer {
 
     // MARK: Site
 
+    /// The site photo, placed to scale. Only the site plan screen uses this, as a tracing background.
     static func drawSite(_ site: SitePlan, image: UIImage, ctx: CGContext, vp: PlanViewport, options: PlanDrawOptions) {
         guard let cg = image.cgImage else { return }
         let w = CGFloat(cg.width) * CGFloat(site.metresPerPixel) * vp.scale

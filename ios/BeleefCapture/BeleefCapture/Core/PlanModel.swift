@@ -302,6 +302,99 @@ public enum SiteSource: String, Codable, Sendable {
 }
 
 /// The site photo sits under the plan. Its scale and position map pixels to metres.
+/// One thing drawn on the site plan: a driveway, a pool, a garden bed, a tree.
+public enum SiteFeatureKind: String, Codable, CaseIterable, Identifiable, Sendable {
+    case lawn, garden, tree, driveway, paving, pool, deck, shed, other
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .lawn: return "Lawn"
+        case .garden: return "Garden"
+        case .tree: return "Tree"
+        case .driveway: return "Driveway"
+        case .paving: return "Paving"
+        case .pool: return "Pool"
+        case .deck: return "Deck"
+        case .shed: return "Shed"
+        case .other: return "Other"
+        }
+    }
+
+    /// Printed on the drawing when it fits. Paving and planting carry no label.
+    public var defaultLabel: String? {
+        switch self {
+        case .driveway: return "Driveway"
+        case .pool: return "Pool"
+        case .deck: return "Deck"
+        case .shed: return "Shed"
+        default: return nil
+        }
+    }
+}
+
+public struct SiteFeature: Codable, Hashable, Identifiable, Sendable {
+    public var id: UUID
+    public var kind: SiteFeatureKind
+    /// Outline in plan metres. Empty for a tree.
+    public var polygon: [Point2]
+    /// A tree's centre and canopy radius, in plan metres.
+    public var center: Point2?
+    public var radius: Double?
+    public var label: String?
+    /// Added or changed by the user. Kept when the photo is read again.
+    public var isManual: Bool
+
+    public init(id: UUID = UUID(), kind: SiteFeatureKind, polygon: [Point2] = [], center: Point2? = nil,
+                radius: Double? = nil, label: String? = nil, isManual: Bool = false) {
+        self.id = id
+        self.kind = kind
+        self.polygon = polygon
+        self.center = center
+        self.radius = radius
+        self.label = label
+        self.isManual = isManual
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        kind = try c.decodeIfPresent(SiteFeatureKind.self, forKey: .kind) ?? .other
+        polygon = try c.decodeIfPresent([Point2].self, forKey: .polygon) ?? []
+        center = try c.decodeIfPresent(Point2.self, forKey: .center)
+        radius = try c.decodeIfPresent(Double.self, forKey: .radius)
+        label = try c.decodeIfPresent(String.self, forKey: .label)
+        isManual = try c.decodeIfPresent(Bool.self, forKey: .isManual) ?? false
+    }
+
+    public var isTree: Bool { kind == .tree && center != nil }
+
+    /// Middle of the feature, for labels and hit testing.
+    public var middle: Point2 {
+        if let center { return center }
+        return Geometry.centroid(polygon)
+    }
+
+    public func contains(_ p: Point2) -> Bool {
+        if let center, let radius { return center.distance(to: p) <= radius }
+        return Geometry.contains(polygon, p)
+    }
+
+    public mutating func translate(by d: Point2) {
+        polygon = polygon.map { $0 + d }
+        if let c = center { center = c + d }
+    }
+
+    public mutating func scale(by s: Double) {
+        polygon = polygon.map { $0 * s }
+        if let c = center { center = c * s }
+        if let r = radius { radius = r * s }
+    }
+}
+
+/// The site photo is only the source. It gives the scale and what is on the block; the sheet shows a
+/// drawing made from it, never the photo and never under the floor plan.
 public struct SitePlan: Codable, Hashable, Sendable {
     public var source: SiteSource
     public var imageFileName: String?
@@ -315,11 +408,15 @@ public struct SitePlan: Codable, Hashable, Sendable {
     public var boundary: [Point2]
     public var latitude: Double?
     public var longitude: Double?
+    /// Whether the site drawing goes on the sheet. (The name is from when the photo sat under the plan.)
     public var showOnPlan: Bool
+    /// What is drawn on the block besides the house.
+    public var features: [SiteFeature]
 
     public init(source: SiteSource = .none, imageFileName: String? = nil, metresPerPixel: Double = 0.05,
                 center: Point2 = .zero, rotation: Double = 0, boundary: [Point2] = [],
-                latitude: Double? = nil, longitude: Double? = nil, showOnPlan: Bool = true) {
+                latitude: Double? = nil, longitude: Double? = nil, showOnPlan: Bool = true,
+                features: [SiteFeature] = []) {
         self.source = source
         self.imageFileName = imageFileName
         self.metresPerPixel = metresPerPixel
@@ -329,7 +426,33 @@ public struct SitePlan: Codable, Hashable, Sendable {
         self.latitude = latitude
         self.longitude = longitude
         self.showOnPlan = showOnPlan
+        self.features = features
     }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        source = try c.decodeIfPresent(SiteSource.self, forKey: .source) ?? .none
+        imageFileName = try c.decodeIfPresent(String.self, forKey: .imageFileName)
+        metresPerPixel = try c.decodeIfPresent(Double.self, forKey: .metresPerPixel) ?? 0.05
+        center = try c.decodeIfPresent(Point2.self, forKey: .center) ?? .zero
+        rotation = try c.decodeIfPresent(Double.self, forKey: .rotation) ?? 0
+        boundary = try c.decodeIfPresent([Point2].self, forKey: .boundary) ?? []
+        latitude = try c.decodeIfPresent(Double.self, forKey: .latitude)
+        longitude = try c.decodeIfPresent(Double.self, forKey: .longitude)
+        showOnPlan = try c.decodeIfPresent(Bool.self, forKey: .showOnPlan) ?? true
+        features = try c.decodeIfPresent([SiteFeature].self, forKey: .features) ?? []
+    }
+
+    /// The block as drawn: the traced boundary, or a rectangle around the house padded by 60% of its size.
+    public func lot(houseBounds: (min: Point2, max: Point2)?) -> [Point2]? {
+        if boundary.count >= 3 { return boundary }
+        guard let b = houseBounds else { return nil }
+        let pad = Point2((b.max.x - b.min.x) * 0.6, (b.max.y - b.min.y) * 0.6)
+        let lo = b.min - pad, hi = b.max + pad
+        return [lo, Point2(hi.x, lo.y), hi, Point2(lo.x, hi.y)]
+    }
+
+    public var hasTracedBoundary: Bool { boundary.count >= 3 }
 }
 
 public enum PlanTemplate: String, Codable, CaseIterable, Identifiable, Sendable {

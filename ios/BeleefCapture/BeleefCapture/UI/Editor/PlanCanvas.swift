@@ -137,7 +137,7 @@ final class PlanCanvasView: UIView, UIGestureRecognizerDelegate {
             reuse = layout.shifted(by: viewport.offset - layoutOffset)
         }
         let drawn = PlanRenderer.draw(model.floor, in: ctx, viewport: viewport, style: model.style, options: options,
-                                      site: model.project.site, siteImage: model.siteImage, layout: reuse)
+                                      layout: reuse)
         layout = drawn
         layoutKey = key
         layoutOffset = viewport.offset

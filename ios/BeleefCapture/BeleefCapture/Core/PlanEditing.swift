@@ -383,6 +383,7 @@ extension Project {
         for i in floors.indices { floors[i].scale(by: s) }
         site.center = site.center * s
         site.boundary = site.boundary.map { $0 * s }
+        for i in site.features.indices { site.features[i].scale(by: s) }
         calibrationScale *= s
         return s
     }

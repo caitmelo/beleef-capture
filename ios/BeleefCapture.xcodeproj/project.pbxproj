@@ -58,6 +58,9 @@
 		B1EEF1000000000000000156 /* cutout-sofa.png in Resources */ = {isa = PBXBuildFile; fileRef = B1EEF1000000000000000155 /* cutout-sofa.png */; };
 		B1EEF1000000000000000158 /* cutout-toilet.png in Resources */ = {isa = PBXBuildFile; fileRef = B1EEF1000000000000000157 /* cutout-toilet.png */; };
 		B1EEF100000000000000015A /* cutout-vanity.png in Resources */ = {isa = PBXBuildFile; fileRef = B1EEF1000000000000000159 /* cutout-vanity.png */; };
+		B1EEF1000000000000000E72 /* SiteGeometry.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF1000000000000000E71 /* SiteGeometry.swift */; };
+		B1EEF1000000000000000E74 /* SiteDetect.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF1000000000000000E73 /* SiteDetect.swift */; };
+		B1EEF1000000000000000E76 /* SiteRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF1000000000000000E75 /* SiteRenderer.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -115,6 +118,9 @@
 		B1EEF1000000000000000155 /* cutout-sofa.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; name = "cutout-sofa.png"; path = "Resources/Cutouts/cutout-sofa.png"; sourceTree = "<group>"; };
 		B1EEF1000000000000000157 /* cutout-toilet.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; name = "cutout-toilet.png"; path = "Resources/Cutouts/cutout-toilet.png"; sourceTree = "<group>"; };
 		B1EEF1000000000000000159 /* cutout-vanity.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; name = "cutout-vanity.png"; path = "Resources/Cutouts/cutout-vanity.png"; sourceTree = "<group>"; };
+		B1EEF1000000000000000E71 /* SiteGeometry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "SiteGeometry.swift"; path = "Core/SiteGeometry.swift"; sourceTree = "<group>"; };
+		B1EEF1000000000000000E73 /* SiteDetect.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "SiteDetect.swift"; path = "Site/SiteDetect.swift"; sourceTree = "<group>"; };
+		B1EEF1000000000000000E75 /* SiteRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "SiteRenderer.swift"; path = "Render/SiteRenderer.swift"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -153,6 +159,9 @@
 				B1EEF1000000000000000115 /* FixtureDrawing.swift */,
 				B1EEF1000000000000000117 /* PlanRenderer.swift */,
 				B1EEF1000000000000000901 /* PlanLayout.swift */,
+				B1EEF1000000000000000E75 /* SiteRenderer.swift */,
+				B1EEF1000000000000000E73 /* SiteDetect.swift */,
+				B1EEF1000000000000000E71 /* SiteGeometry.swift */,
 				B1EEF1000000000000000119 /* PlanStyle.swift */,
 				B1EEF100000000000000011B /* SheetRenderer.swift */,
 				B1EEF100000000000000011D /* AddressLocator.swift */,
@@ -303,6 +312,9 @@
 				B1EEF1000000000000000116 /* FixtureDrawing.swift in Sources */,
 				B1EEF1000000000000000118 /* PlanRenderer.swift in Sources */,
 				B1EEF1000000000000000902 /* PlanLayout.swift in Sources */,
+				B1EEF1000000000000000E76 /* SiteRenderer.swift in Sources */,
+				B1EEF1000000000000000E74 /* SiteDetect.swift in Sources */,
+				B1EEF1000000000000000E72 /* SiteGeometry.swift in Sources */,
 				B1EEF100000000000000011A /* PlanStyle.swift in Sources */,
 				B1EEF100000000000000011C /* SheetRenderer.swift in Sources */,
 				B1EEF100000000000000011E /* AddressLocator.swift in Sources */,

@@ -13,6 +13,7 @@ struct ExportScreen: View {
     @State private var placement = LogoPlacement.corner(.topRight)
     @State private var dragStart: LogoPlacement?
     @State private var siteSetup: SiteChoice?
+    @State private var editSite = false
 
     /// The site plan row: which image sits beside the floor plan, or none.
     enum SiteChoice: String, CaseIterable, Identifiable {
@@ -56,7 +57,7 @@ struct ExportScreen: View {
         render()
     }
 
-    private var hasSite: Bool { model.siteImage != nil && model.project.site.source != .none }
+    private var hasSite: Bool { model.project.site.source != .none }
     private var logo: UIImage? { model.store.logo }
 
     @State private var logoItem: PhotosPickerItem?
@@ -144,6 +145,25 @@ struct ExportScreen: View {
                             }
                             .buttonStyle(PrimaryButton())
                         }
+                        if hasSite, siteChoice != .none {
+                            // The site as it is drawn on the sheet. Tap to fix what is on the block.
+                            Button { editSite = true } label: {
+                                HStack(spacing: 12) {
+                                    Image(uiImage: SiteRenderer.image(project: model.project, template: template,
+                                                                      size: CGSize(width: 144, height: 144)))
+                                        .resizable().scaledToFit().frame(width: 72, height: 72)
+                                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(Theme.line))
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text("Site drawing").font(.subheadline.weight(.semibold))
+                                        Text("Tap to fix what's on the block.").font(.footnote).foregroundStyle(Theme.muted)
+                                    }
+                                    Spacer()
+                                    Image(systemName: "chevron.right").foregroundStyle(Theme.muted)
+                                }
+                            }
+                            .buttonStyle(.plain)
+                        }
                     }
 
                     card("Logo") {
@@ -219,6 +239,7 @@ struct ExportScreen: View {
                 placement = model.project.logo ?? model.store.logoPlacement
                 disclaimerText = model.project.disclaimer
                 render()
+                drawSiteIfNeeded()
             }
             .onChange(of: template) { _, t in
                 if model.project.template != t { model.editProject { $0.template = t } }
@@ -244,6 +265,9 @@ struct ExportScreen: View {
                 render()
             }) { choice in
                 SitePlanScreen(model: model, initial: choice == .photo ? .photo : .satellite)
+            }
+            .sheet(isPresented: $editSite, onDismiss: { render() }) {
+                SitePlanScreen(model: model, startInPreview: true)
             }
         }
     }
@@ -329,6 +353,21 @@ struct ExportScreen: View {
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Theme.line))
         .shadow(color: .black.opacity(0.06), radius: 10, y: 4)
+    }
+
+    /// A site saved before the site plan became a drawing has a photo but nothing read from it yet.
+    private func drawSiteIfNeeded() {
+        let site = model.project.site
+        guard site.source != .none, site.features.isEmpty, let cg = model.siteImage?.cgImage else { return }
+        let house = SiteRenderer.house(model.project)
+        Task {
+            let found = await Task.detached(priority: .userInitiated) {
+                SiteDetect.detect(image: cg, site: site, house: house)
+            }.value
+            guard !found.isEmpty, model.project.site.features.isEmpty else { return }
+            model.editProject { $0.site.features = found }
+            render()
+        }
     }
 
     private func saveLogo() {

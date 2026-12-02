@@ -387,4 +387,62 @@ final class CommandParserTests: XCTestCase {
         let old = #"{"id":"\#(UUID().uuidString)","name":"Bed","kind":"bedroom","vertexIDs":[],"showSize":true,"labelOffset":{"x":0,"y":0}}"#
         XCTAssertFalse(try JSONDecoder().decode(Room.self, from: Data(old.utf8)).isApproximate)
     }
+
+    // MARK: Site plan drawing
+
+    func testSiteImageMappingRoundTrips() {
+        // A 1000 × 800 px photo at 5 cm a pixel, centred at (10, 20), turned a quarter turn clockwise.
+        let m = SiteImageMapping(width: 1000, height: 800, metresPerPixel: 0.05, center: Point2(10, 20), rotation: .pi / 2)
+        let middle = m.plan(px: 500, py: 400)
+        XCTAssertEqual(middle.x, 10, accuracy: 1e-9)
+        XCTAssertEqual(middle.y, 20, accuracy: 1e-9)
+        // 100 px to the right of centre is 5 m; a quarter turn clockwise on the page points it down.
+        let right = m.plan(px: 600, py: 400)
+        XCTAssertEqual(right.x, 10, accuracy: 1e-9)
+        XCTAssertEqual(right.y, 25, accuracy: 1e-9)
+        let back = m.pixel(of: right)
+        XCTAssertEqual(back.x, 600, accuracy: 1e-6)
+        XCTAssertEqual(back.y, 400, accuracy: 1e-6)
+    }
+
+    func testSimplifyKeepsCornersAndDropsStairSteps() {
+        // A 10 × 6 rectangle with extra points along each side.
+        var ring: [Point2] = []
+        for x in 0..<10 { ring.append(Point2(Double(x), 0)) }
+        for y in 0..<6 { ring.append(Point2(10, Double(y))) }
+        for x in 0..<10 { ring.append(Point2(10 - Double(x), 6)) }
+        for y in 0..<6 { ring.append(Point2(0, 6 - Double(y))) }
+        let simple = SiteGeometry.simplify(ring, tolerance: 0.1)
+        XCTAssertEqual(simple.count, 4)
+        XCTAssertEqual(Geometry.area(simple), 60, accuracy: 1e-9)
+    }
+
+    func testGridRegionOutline() {
+        // An L-shaped block of class 5 in an 8 × 8 grid: 4 × 2 on top of 2 × 3.
+        var grid = ClassGrid(width: 8, height: 8, fill: 1)
+        for y in 1..<3 { for x in 1..<5 { grid[x, y] = 5 } }
+        for y in 3..<6 { for x in 1..<3 { grid[x, y] = 5 } }
+        let regions = grid.regions(of: [5])
+        XCTAssertEqual(regions.count, 1)
+        XCTAssertEqual(regions[0].cells.count, 14)
+        let ring = grid.outline(of: regions[0])
+        XCTAssertEqual(ring.count, 6)
+        XCTAssertEqual(Geometry.area(ring), 14, accuracy: 1e-9)
+        // A lone speck is smoothed away.
+        var speck = ClassGrid(width: 5, height: 5, fill: 1)
+        speck[2, 2] = 5
+        XCTAssertEqual(speck.smoothed()[2, 2], 1)
+    }
+
+    func testDefaultLotAndFeatureDecoding() throws {
+        let site = SitePlan(source: .satellite)
+        let lot = try XCTUnwrap(site.lot(houseBounds: (min: Point2(0, 0), max: Point2(10, 20))))
+        // Padded by 60% of the house on every side.
+        XCTAssertEqual(Geometry.area(lot), 22 * 44, accuracy: 1e-9)
+        // A site saved before features existed still loads.
+        let old = #"{"source":"photo","metresPerPixel":0.1,"center":{"x":1,"y":2},"rotation":0,"boundary":[],"showOnPlan":true}"#
+        let decoded = try JSONDecoder().decode(SitePlan.self, from: Data(old.utf8))
+        XCTAssertTrue(decoded.features.isEmpty)
+        XCTAssertEqual(decoded.source, .photo)
+    }
 }

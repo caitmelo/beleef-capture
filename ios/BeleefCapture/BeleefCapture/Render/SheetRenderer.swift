@@ -19,6 +19,7 @@ enum SheetRenderer {
         var project: Project
         var template: PlanTemplate
         var includeSite: Bool
+        /// No longer drawn. Kept so older callers still build.
         var siteImage: UIImage?
         /// 3D renders, one per floor, for the 3D template.
         var isoImages: [UIImage] = []
@@ -110,18 +111,21 @@ enum SheetRenderer {
         }
 
         // Areas.
-        let showSite = input.includeSite && input.siteImage != nil && p.site.source != .none
+        // The site is a drawing made from the photo. The photo itself never goes on the sheet.
+        let showSite = input.includeSite && p.site.source != .none
         let top: CGFloat = mono ? 56 : 140
         let footer: CGFloat = 130
         let contentH = B - top - footer
         let planRect: CGRect, siteRect: CGRect
         if portrait {
             // Plan on top, site underneath.
-            planRect = CGRect(x: m, y: top, width: W - 2 * m, height: showSite ? contentH * 0.62 : contentH)
-            siteRect = CGRect(x: m + (W - 2 * m) * 0.2, y: top + contentH * 0.66, width: (W - 2 * m) * 0.6, height: contentH * 0.34 - 30)
+            planRect = CGRect(x: m, y: top, width: W - 2 * m, height: showSite ? contentH * 0.6 : contentH)
+            siteRect = CGRect(x: m + (W - 2 * m) * 0.15, y: top + contentH * 0.64, width: (W - 2 * m) * 0.7, height: contentH * 0.36)
         } else {
-            planRect = CGRect(x: m, y: top, width: (showSite ? W * 0.64 : W - 2 * m) - m, height: contentH)
-            siteRect = CGRect(x: W * 0.66, y: top + 10, width: W * 0.34 - m, height: contentH - 30)
+            // Plan on the left (about 62%), site on the right, with clear space between.
+            let full = W - 2 * m
+            planRect = CGRect(x: m, y: top, width: showSite ? full * 0.62 : full, height: contentH)
+            siteRect = CGRect(x: m + full * 0.66, y: top + 10, width: full * 0.34, height: contentH - 20)
         }
 
         let floors = p.floors.filter { !$0.walls.isEmpty || !$0.rooms.isEmpty }
@@ -131,7 +135,7 @@ enum SheetRenderer {
         } else {
             drawnScale = drawFloors(floors, in: planRect, style: style, ink: ink, ctx: ctx, drawOptions: .forProject(p))
         }
-        if showSite, let img = input.siteImage { drawSite(p, image: img, in: siteRect, ctx: ctx, ink: ink) }
+        if showSite { drawSite(p, template: input.template, in: siteRect, ctx: ctx) }
 
         // Footer: address (black and white plan), internal size, scale, north, disclaimer.
         if mono, !p.addressLine1.isEmpty {
@@ -228,71 +232,9 @@ enum SheetRenderer {
 
     // MARK: Site
 
-    static func drawSite(_ p: Project, image: UIImage, in rect: CGRect, ctx: CGContext, ink: UIColor) {
-        let site = p.site
-        let house = p.floors.min { abs($0.level) < abs($1.level) }
-        // Frame the block if it was traced, otherwise about three house-widths around the home.
-        var lo: Point2, hi: Point2
-        if site.boundary.count >= 3 {
-            lo = Point2(site.boundary.map(\.x).min()!, site.boundary.map(\.y).min()!)
-            hi = Point2(site.boundary.map(\.x).max()!, site.boundary.map(\.y).max()!)
-        } else if let b = house?.bounds {
-            let pad = max(b.max.x - b.min.x, b.max.y - b.min.y)
-            lo = b.min - Point2(pad, pad)
-            hi = b.max + Point2(pad, pad)
-        } else {
-            return
-        }
-        let vp = PlanViewport.fit(min: lo, max: hi, in: rect, margin: 6)
-
-        ctx.saveGState()
-        if site.boundary.count >= 3 {
-            ctx.addPath(PlanRenderer.polygonPath(site.boundary, vp))
-        } else {
-            ctx.addPath(UIBezierPath(roundedRect: rect, cornerRadius: 6).cgPath)
-        }
-        ctx.clip()
-        var s = site
-        s.showOnPlan = true
-        var options = PlanDrawOptions()
-        options.showBoundary = false
-        PlanRenderer.drawSite(s, image: image, ctx: ctx, vp: vp, options: options)
-        ctx.restoreGState()
-
-        if site.boundary.count >= 3 {
-            ctx.addPath(PlanRenderer.polygonPath(site.boundary, vp))
-            ctx.setStrokeColor(ink.cgColor)
-            ctx.setLineWidth(1.5)
-            ctx.strokePath()
-        }
-
-        // The house footprint from the scan, on top.
-        if let house {
-            var footprint = house
-            footprint.icons = []
-            footprint.labels = []
-            footprint.dimensions = []
-            var style = PlanStyle.make(.mono, accent: .black)
-            style.fill = { _ in UIColor(white: 1, alpha: 0.92) }
-            var options = PlanDrawOptions()
-            options.showText = false
-            PlanRenderer.draw(footprint, in: ctx, viewport: vp, style: style, options: options)
-            if let b = house.bounds {
-                let c = vp.screen((b.min + b.max) / 2)
-                let a = NSAttributedString(string: "RESIDENCE", attributes: [
-                    .font: UIFont.systemFont(ofSize: 10, weight: .medium), .foregroundColor: ink, .kern: 0.8,
-                ])
-                a.draw(at: CGPoint(x: c.x - a.size().width / 2, y: c.y - a.size().height / 2))
-            }
-        }
-        if site.boundary.count >= 3 {
-            text(String(format: "LOT %.0f sqm", Geometry.area(site.boundary).rounded()),
-                 at: CGPoint(x: rect.minX, y: rect.maxY + 10), font: .systemFont(ofSize: 12, weight: .medium), color: ink)
-        }
-        if site.source == .satellite {
-            text("Imagery © Apple Maps", at: CGPoint(x: rect.maxX - 110, y: rect.maxY + 10),
-                 font: .systemFont(ofSize: 8), color: UIColor(white: 0.4, alpha: 1))
-        }
+    /// The site plan as a drawing in the sheet's own style, in its own block beside or under the floor plan.
+    static func drawSite(_ p: Project, template: PlanTemplate, in rect: CGRect, ctx: CGContext) {
+        SiteRenderer.draw(site: p.site, house: SiteRenderer.house(p), template: template, in: rect, ctx: ctx)
     }
 
     // MARK: Furniture of the sheet
