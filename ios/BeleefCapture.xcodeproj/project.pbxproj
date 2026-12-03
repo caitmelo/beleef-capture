@@ -38,6 +38,7 @@
 		CC0E000200000000000000B1 /* CommercialReport.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0E000200000000000000A1 /* CommercialReport.swift */; };
 		CC0E000100000000000000B1 /* Commercial.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0E000100000000000000A1 /* Commercial.swift */; };
 		CC0F0001000000000000B0D1 /* LevelSteps.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0F0001000000000000A0D1 /* LevelSteps.swift */; };
+		DE31E9913AC31363ED979EF6 /* LevelArrange.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD31E9913AC31363ED979EF6 /* LevelArrange.swift */; };
 		DEC5D6E36EA10FF31A7B5F56 /* ThinLevels.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDC5D6E36EA10FF31A7B5F56 /* ThinLevels.swift */; };
 		DE1F249741DD02632AE5A3DE /* WallTypes.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD1F249741DD02632AE5A3DE /* WallTypes.swift */; };
 		DE7E8ACD0EE87AD2367833E5 /* UnscannedRooms.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD7E8ACD0EE87AD2367833E5 /* UnscannedRooms.swift */; };
@@ -195,6 +196,7 @@
 		CC0E000200000000000000A1 /* CommercialReport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "CommercialReport.swift"; path = "Core/CommercialReport.swift"; sourceTree = "<group>"; };
 		CC0E000100000000000000A1 /* Commercial.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "Commercial.swift"; path = "Core/Commercial.swift"; sourceTree = "<group>"; };
 		CC0F0001000000000000A0D1 /* LevelSteps.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "LevelSteps.swift"; path = "Core/LevelSteps.swift"; sourceTree = "<group>"; };
+		DD31E9913AC31363ED979EF6 /* LevelArrange.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "LevelArrange.swift"; path = "Core/LevelArrange.swift"; sourceTree = "<group>"; };
 		DDC5D6E36EA10FF31A7B5F56 /* ThinLevels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ThinLevels.swift"; path = "Core/ThinLevels.swift"; sourceTree = "<group>"; };
 		DD1F249741DD02632AE5A3DE /* WallTypes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "WallTypes.swift"; path = "Core/WallTypes.swift"; sourceTree = "<group>"; };
 		DD7E8ACD0EE87AD2367833E5 /* UnscannedRooms.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "UnscannedRooms.swift"; path = "Core/UnscannedRooms.swift"; sourceTree = "<group>"; };
@@ -373,6 +375,7 @@
 				CC0E000200000000000000A1 /* CommercialReport.swift */,
 				CC0E000100000000000000A1 /* Commercial.swift */,
 				CC0F0001000000000000A0D1 /* LevelSteps.swift */,
+				DD31E9913AC31363ED979EF6 /* LevelArrange.swift */,
 				DDC5D6E36EA10FF31A7B5F56 /* ThinLevels.swift */,
 				DD1F249741DD02632AE5A3DE /* WallTypes.swift */,
 				DD7E8ACD0EE87AD2367833E5 /* UnscannedRooms.swift */,
@@ -624,6 +627,7 @@
 				CC0E000200000000000000B1 /* CommercialReport.swift in Sources */,
 				CC0E000100000000000000B1 /* Commercial.swift in Sources */,
 				CC0F0001000000000000B0D1 /* LevelSteps.swift in Sources */,
+				DE31E9913AC31363ED979EF6 /* LevelArrange.swift in Sources */,
 				DEC5D6E36EA10FF31A7B5F56 /* ThinLevels.swift in Sources */,
 				DE1F249741DD02632AE5A3DE /* WallTypes.swift in Sources */,
 				DE7E8ACD0EE87AD2367833E5 /* UnscannedRooms.swift in Sources */,

@@ -345,6 +345,21 @@ private struct EditorContent: View {
                     }
                 }
                 Button("Rename this level", systemImage: "pencil") { floorName = model.floor.name; renamingFloor = true }
+                if model.project.floors.count > 1 {
+                    if model.floorIndex > 0 {
+                        Button("Move this level down", systemImage: "arrow.down") { model.moveFloor(by: -1) }
+                    }
+                    if model.floorIndex < model.project.floors.count - 1 {
+                        Button("Move this level up", systemImage: "arrow.up") { model.moveFloor(by: 1) }
+                    }
+                    Menu("Combine with…") {
+                        ForEach(Array(model.project.floors.enumerated()), id: \.element.id) { i, f in
+                            if i != model.floorIndex {
+                                Button(model.project.levelTitle(f)) { model.mergeFloor(into: i) }
+                            }
+                        }
+                    }
+                }
                 Button("Add a level", systemImage: "plus") { model.addFloor() }
                 // An apartment's storage cage or car space: its own block, never in the internal size.
                 Menu("Add area on another level") {

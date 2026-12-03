@@ -431,6 +431,23 @@ final class EditorModel: ObservableObject {
         show("\(title) added. Tap it to type its size.")
     }
 
+    /// Moves this level up or down the list (Ground, First…). Undoable.
+    func moveFloor(by step: Int) {
+        let i = floorIndex
+        var landed = i
+        editProject { landed = $0.moveLevel(at: i, by: step) }
+        floorIndex = landed
+    }
+
+    /// Folds this level into another, for a floor the scan split in two. Undoable.
+    func mergeFloor(into target: Int) {
+        let i = floorIndex
+        var landed = target
+        editProject { landed = $0.mergeLevel(at: i, into: target) }
+        floorIndex = landed
+        show("Levels combined. Undo to separate them again.")
+    }
+
     func deleteFloor() {
         guard project.floors.count > 1 else { return }
         let i = floorIndex
