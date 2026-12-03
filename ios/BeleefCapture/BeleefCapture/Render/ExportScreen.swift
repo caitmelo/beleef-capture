@@ -144,6 +144,8 @@ struct ExportScreen: View {
     /// A plan or site plan being dragged on the preview.
     private struct BlockDrag {
         var site: Bool
+        /// One level being moved on its own, when the home has more than one.
+        var level: UUID? = nil
         var start: Point2
         var translation: CGSize = .zero
     }
@@ -855,20 +857,37 @@ struct ExportScreen: View {
                     Image(uiImage: preview).resizable().frame(width: geo.size.width, height: geo.size.height)
                     // The plan and the site plan can be picked up; the white around them still scrolls.
                     let blocks = SheetRenderer.blocks(for: input(withLogo: false))
-                    dragHandle(blocks.planDrawn, site: false, scale: scale)
+                    let levels = SheetRenderer.levelBoxes(for: input(withLogo: false))
+                    if moveMode && levels.count > 1 {
+                        // Several levels: each one is picked up on its own.
+                        ForEach(levels) { item in
+                            Color.clear
+                                .contentShape(Rectangle())
+                                .frame(width: max(item.box.width * scale, 30), height: max(item.box.height * scale, 30))
+                                .position(x: item.box.midX * scale, y: item.box.midY * scale)
+                                .gesture(levelDragGesture(item.id, plan: blocks.plan, scale: scale))
+                        }
+                    } else {
+                        dragHandle(blocks.planDrawn, site: false, scale: scale)
+                    }
                     if let site = blocks.site {
                         dragHandle(site, site: true, scale: scale)
                     }
                     if moveMode, blockDrag == nil {
-                        // What can be picked up, while moving is on.
-                        moveOutline(blocks.planDrawn, scale: scale)
+                        // What can be picked up, while moving is on: one outline per level.
+                        if levels.count > 1 {
+                            ForEach(levels) { item in moveOutline(item.box, scale: scale) }
+                        } else {
+                            moveOutline(blocks.planDrawn, scale: scale)
+                        }
                         if let site = blocks.site { moveOutline(site, scale: scale) }
                     }
                 }
                 if let drag = blockDrag {
                     // Where the block will land, while the finger is down.
                     let blocks = SheetRenderer.blocks(for: input(withLogo: false))
-                    let from = drag.site ? (blocks.site ?? .zero) : blocks.planDrawn
+                    let levelBox = drag.level.flatMap { id in SheetRenderer.levelBoxes(for: input(withLogo: false)).first(where: { $0.id == id })?.box }
+                    let from = levelBox ?? (drag.site ? (blocks.site ?? .zero) : blocks.planDrawn)
                     RoundedRectangle(cornerRadius: 3)
                         .stroke(style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
                         .foregroundStyle(Theme.ink)
@@ -937,6 +956,29 @@ struct ExportScreen: View {
             .frame(width: rect.width * scale, height: rect.height * scale)
             .position(x: rect.midX * scale, y: rect.midY * scale)
             .allowsHitTesting(false)
+    }
+
+    /// Moves one level on the sheet; the others stay where they are.
+    private func levelDragGesture(_ id: UUID, plan: CGRect, scale: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 6)
+            .onChanged { v in
+                if blockDrag == nil {
+                    let start = model.project.floors.first(where: { $0.id == id })?.sheetOffset ?? Point2(0, 0)
+                    blockDrag = BlockDrag(site: false, level: id, start: start)
+                }
+                blockDrag?.translation = v.translation
+            }
+            .onEnded { v in
+                guard let drag = blockDrag else { return }
+                blockDrag = nil
+                let w = max(Double(plan.width), 1), h = max(Double(plan.height), 1)
+                let moved = Point2(drag.start.x + Double(v.translation.width / scale) / w,
+                                   drag.start.y + Double(v.translation.height / scale) / h)
+                model.editProject { p in
+                    if let i = p.floors.firstIndex(where: { $0.id == id }) { p.floors[i].sheetOffset = moved }
+                }
+                render()
+            }
     }
 
     private func blockDragGesture(site: Bool, scale: CGFloat) -> some Gesture {
@@ -1035,6 +1077,7 @@ struct ExportScreen: View {
                             p.sheetPlanOffset = nil
                             p.sheetSiteOffset = nil
                             p.sheetSiteScale = nil
+                            for i in p.floors.indices { p.floors[i].sheetOffset = nil }
                         }
                         render()
                     }

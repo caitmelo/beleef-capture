@@ -388,6 +388,9 @@ public struct Floor: Codable, Hashable, Identifiable, Sendable {
     public var building: String?
     /// Words for under this level on the sheet, set on a copy just before drawing. Never saved with a value.
     public var captionOnSheet: String?
+    /// Where the user dragged this level on the sheet, as a fraction of the plan area. Nil where the
+    /// sheet put it. Optional so older homes still load.
+    public var sheetOffset: Point2? = nil
 
     public init(id: UUID = UUID(), name: String, level: Int = 0, vertices: [Vertex] = [], walls: [Wall] = [],
                 openings: [Opening] = [], rooms: [Room] = [], icons: [PlacedIcon] = [],
