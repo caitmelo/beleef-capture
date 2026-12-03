@@ -539,6 +539,13 @@ public enum PlanBuilder {
                 floor.walls[i].baseHeight = bestBase
             }
         }
+        // Where the scan saw both faces of a wall, keep the gap between them: rooms either side are
+        // then measured to their own face, not to the middle of the wall.
+        let scannedFaces = walls.filter { !$0.glass }.map { (a: $0.a, b: $0.b) }
+        for i in floor.walls.indices {
+            guard case let (a, b)? = floor.ends(of: floor.walls[i]) else { continue }
+            floor.walls[i].scanThickness = InsideFace.thickness(lineFrom: a, to: b, faces: scannedFaces)
+        }
         // A bridged gap is an open doorway: a wall that is all opening.
         for id in bridgeWalls {
             guard let w = floor.wall(id) else { continue }

@@ -533,11 +533,11 @@ enum PlanRenderer {
     static func drawDimensions(_ floor: Floor, ctx: CGContext, vp: PlanViewport, style: PlanStyle, options: PlanDrawOptions) {
         for dim in floor.dimensions {
             let selected = options.editing && options.selection == .dimension(dim.id)
-            dimensionLine(dim.start, dim.end, offset: dim.offset, text: String(format: "%.2f m", dim.length),
+            dimensionLine(dim.start, dim.end, offset: dim.offset, text: PlanNumbers.wallLength(dim.length),
                           ctx: ctx, vp: vp, color: selected ? style.accent : style.thinLine, style: style, options: options)
         }
         if case let (p, q)? = options.draft {
-            dimensionLine(p, q, offset: 0, text: String(format: "%.2f m", p.distance(to: q)),
+            dimensionLine(p, q, offset: 0, text: PlanNumbers.wallLength(p.distance(to: q)),
                           ctx: ctx, vp: vp, color: style.accent, style: style, options: options)
         }
     }

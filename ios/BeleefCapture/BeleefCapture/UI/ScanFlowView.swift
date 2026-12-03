@@ -1066,7 +1066,7 @@ private struct ScanReview: View {
         let open = session.preview.reduce(0) { $0 + $1.openEnds.count }
         let tail = open == 0 ? "Every room has a size."
             : "\(open) wall end\(open == 1 ? " is" : "s are") still open: the app won't guess a wall across a wide gap. Keep scanning there, or close it on the plan."
-        return "\(roomCount) room\(roomCount == 1 ? "" : "s") on \(levels) level\(levels == 1 ? "" : "s"), about \(MeasureFormat.area(area)) inside. Turn it with one finger. \(tail)"
+        return "\(roomCount) room\(roomCount == 1 ? "" : "s") on \(levels) level\(levels == 1 ? "" : "s"), about \(PlanNumbers.area(area)) inside. Turn it with one finger. \(tail)"
     }
 }
 

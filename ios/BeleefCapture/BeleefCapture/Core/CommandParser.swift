@@ -424,17 +424,22 @@ extension Floor {
         guard ex > 0.01, ey > 0.01, measured.length > 0.01, measured.width > 0.01 else { return false }
         // Which way across the page the longer side runs.
         let lengthIsHorizontal = ex >= ey
+        // The sizes typed are inside sizes: wall face to wall face. Where the scan measured a wall's
+        // thickness, the wall lines sit that much further apart than the faces.
+        let inside = Geometry.orientedExtents(insidePolygon(of: room)) ?? measured
+        let lengthAllowance = max(0, measured.length - inside.length)
+        let widthAllowance = max(0, measured.width - inside.width)
         var ok = true
         if let length {
             let page = lengthIsHorizontal ? ex : ey
-            ok = setRoomExtent(roomID, horizontal: lengthIsHorizontal, to: length * page / measured.length) && ok
+            ok = setRoomExtent(roomID, horizontal: lengthIsHorizontal, to: (length + lengthAllowance) * page / measured.length) && ok
         }
         if let width {
             let page = lengthIsHorizontal ? ey : ex
-            ok = setRoomExtent(roomID, horizontal: !lengthIsHorizontal, to: width * page / measured.width) && ok
+            ok = setRoomExtent(roomID, horizontal: !lengthIsHorizontal, to: (width + widthAllowance) * page / measured.width) && ok
         }
         if ok, let i = rooms.firstIndex(where: { $0.id == roomID }) {
-            rooms[i].typedSize = [length ?? measured.length, width ?? measured.width]
+            rooms[i].typedSize = [length ?? inside.length, width ?? inside.width]
         }
         return ok
     }

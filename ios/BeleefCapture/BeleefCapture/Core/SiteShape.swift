@@ -442,7 +442,7 @@ public extension Floor {
     /// since the sheet's Internal Size line is the total for every building.
     var sheetCaption: String {
         guard building != nil, internalArea >= 0.5 else { return name }
-        return "\(name) · \(Int(internalArea.rounded())) m²"
+        return "\(name) · \(PlanNumbers.area(internalArea))"
     }
 }
 

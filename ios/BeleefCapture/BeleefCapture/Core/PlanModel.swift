@@ -121,8 +121,12 @@ public struct Wall: Codable, Hashable, Identifiable, Sendable {
     /// The height the wall stands on in the scan's own axes, metres. Lets a sunken or raised room be
     /// told from the rest of its level. Optional so homes saved before this existed still load.
     public var baseHeight: Double?
+    /// The wall's real thickness, when the scan saw both of its faces: the gap between them, in
+    /// metres. The wall's line then runs down its middle, and rooms are measured to its faces.
+    /// Nil when only one face was seen (the line is that face) or the wall was drawn by hand.
+    public var scanThickness: Double?
 
-    enum CodingKeys: String, CodingKey { case id, start, end, thickness, height, labelOffset, isAssumed, divider, material, baseHeight }
+    enum CodingKeys: String, CodingKey { case id, start, end, thickness, height, labelOffset, isAssumed, divider, material, baseHeight, scanThickness }
 
     // Homes saved before label dragging have no labelOffset.
     public init(from decoder: Decoder) throws {
@@ -137,6 +141,7 @@ public struct Wall: Codable, Hashable, Identifiable, Sendable {
         divider = try c.decodeIfPresent(Bool.self, forKey: .divider)
         material = try c.decodeIfPresent(String.self, forKey: .material)
         baseHeight = try c.decodeIfPresent(Double.self, forKey: .baseHeight)
+        scanThickness = try c.decodeIfPresent(Double.self, forKey: .scanThickness)
     }
 }
 

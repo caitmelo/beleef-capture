@@ -242,6 +242,14 @@ public enum PlanNumbers {
         }
     }
 
+    /// One wall's length as the editor writes it: "3.42 m", or 11'3" with feet chosen.
+    public static func wallLength(_ metresValue: Double, units u: Units = PlanNumbers.units) -> String {
+        switch u {
+        case .metric: return String(format: "%.2f m", (metresValue * 100).rounded() / 100)
+        case .imperial: return feetInches(metresValue)
+        }
+    }
+
     /// A room's two sizes in feet and inches: 12'6" x 10'0".
     public static func imperialSize(_ a: Double, _ b: Double) -> String { "\(feetInches(a)) x \(feetInches(b))" }
 

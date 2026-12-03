@@ -356,7 +356,7 @@ struct ProjectRow: View {
 
     private var summary: String {
         let rooms = project.floors.reduce(0) { $0 + $1.rooms.count }
-        let area = MeasureFormat.area(project.internalArea)
+        let area = PlanNumbers.area(project.internalArea, units: project.planUnits)
         let date = project.updatedAt.formatted(date: .abbreviated, time: .omitted)
         return "\(rooms) rooms · \(area) · \(date)"
     }

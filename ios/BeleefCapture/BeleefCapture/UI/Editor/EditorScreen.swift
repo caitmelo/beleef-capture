@@ -499,8 +499,8 @@ private struct DetailsSheet: View {
                         TextField("Disclaimer", text: binding(\.disclaimer), axis: .vertical).lineLimit(3...8)
                     }
                     Section {
-                        LabeledContent("Internal area", value: MeasureFormat.area(model.project.internalArea))
-                        LabeledContent("External area", value: MeasureFormat.area(model.project.externalArea))
+                        LabeledContent("Internal area", value: PlanNumbers.area(model.project.internalArea, units: model.project.planUnits))
+                        LabeledContent("External area", value: PlanNumbers.area(model.project.externalArea, units: model.project.planUnits))
                         if abs(model.project.calibrationScale - 1) > 0.0001 {
                             LabeledContent("Calibration", value: String(format: "%+.2f%%", (model.project.calibrationScale - 1) * 100))
                         }

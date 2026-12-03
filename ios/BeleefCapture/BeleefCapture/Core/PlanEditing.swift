@@ -21,12 +21,13 @@ extension Floor {
 
     public func polygon(of room: Room) -> [Point2] { room.vertexIDs.compactMap { point($0) } }
 
-    public func area(of room: Room) -> Double { Geometry.area(polygon(of: room)) }
+    /// A room's floor area, measured to the inside face of its walls (see `insidePolygon`).
+    public func area(of room: Room) -> Double { Geometry.area(insidePolygon(of: room)) }
 
-    /// Length × width of the room along its longest wall.
+    /// Length × width of the room along its longest wall, measured to the inside face of its walls.
     /// A size the user typed is shown exactly as typed for as long as the walls still agree with it.
     public func size(of room: Room) -> (length: Double, width: Double)? {
-        guard let measured = Geometry.orientedExtents(polygon(of: room)) else { return nil }
+        guard let measured = Geometry.orientedExtents(insidePolygon(of: room)) else { return nil }
         if let t = room.typedSize, t.count == 2,
            abs(t[0] - measured.length) < 0.06, abs(t[1] - measured.width) < 0.06 {
             return (t[0], t[1])
@@ -310,6 +311,7 @@ extension Floor {
         var second = Wall(start: mid.id, end: old.end, thickness: old.thickness, height: old.height, isAssumed: old.isAssumed)
         second.id = UUID()
         second.divider = old.divider
+        second.scanThickness = old.scanThickness
         walls[wi].end = mid.id
         walls.append(second)
         for i in openings.indices where openings[i].wallID == old.id && openings[i].offset > t {
