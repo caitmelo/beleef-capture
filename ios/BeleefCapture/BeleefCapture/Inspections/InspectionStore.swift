@@ -173,10 +173,37 @@ final class InspectionStore: ObservableObject {
     }
 
     /// The most recent ingoing report for this address, to compare an outgoing inspection with.
-    func ingoing(for address: String) -> ConditionReport? {
-        let key = address.lowercased().filter { $0.isLetter || $0.isNumber }
-        guard !key.isEmpty else { return nil }
-        return reports.first { $0.kind == .ingoing && $0.address.lowercased().filter { $0.isLetter || $0.isNumber } == key }
+    /// "14 Short Street, Waterloo NSW 2017" and "14 short st waterloo" are the same place. With
+    /// `exactOnly` off, an address that is probably the same (same numbers, most words shared) is
+    /// offered too, for the user to confirm: a different unit number never matches.
+    func ingoing(for address: String, exactOnly: Bool = true) -> ConditionReport? {
+        let candidates = reports.filter { $0.kind == .ingoing }
+            .map { (report: $0, likeness: ConditionReport.addressLikeness($0.address, address)) }
+            .filter { $0.likeness >= (exactOnly ? 1 : 0.6) }
+        return candidates.max { a, b in
+            a.likeness != b.likeness ? a.likeness < b.likeness : a.report.createdAt < b.report.createdAt
+        }?.report
+    }
+
+    /// Reports for the list: newest first, narrowed by what was typed, grouped by address.
+    func grouped(matching search: String) -> [ReportGroup] {
+        let words = search.lowercased().split(separator: " ").map(String.init)
+        let shown = reports.filter { r in
+            let hay = (r.address + " " + r.kind.title).lowercased()
+            return words.allSatisfy { hay.contains($0) }
+        }.sorted { $0.updatedAt > $1.updatedAt }
+        var order: [String] = []
+        var groups: [String: [ConditionReport]] = [:]
+        var titles: [String: String] = [:]
+        for r in shown {
+            let key = r.address.isEmpty ? r.id.uuidString : ConditionReport.addressKey(r.address)
+            if groups[key] == nil {
+                order.append(key)
+                titles[key] = r.address
+            }
+            groups[key, default: []].append(r)
+        }
+        return order.map { ReportGroup(id: $0, address: titles[$0] ?? "", reports: groups[$0] ?? []) }
     }
 
     /// Starts a report. An outgoing one carries over what was recorded at the start, with its photos.
@@ -205,9 +232,20 @@ final class InspectionStore: ObservableObject {
 
     /// Saves a picture into the report's photos and returns its record.
     nonisolated static func addPhoto(_ image: UIImage, to id: UUID, time: Double?, phase: ReportPhase, caption: String = "") -> ReportPhoto? {
-        guard let data = image.jpegData(compressionQuality: 0.8) else { return nil }
+        // The date and time go into the file itself as well as onto the report.
+        let now = Date()
+        guard let data = ReportPhotoTools.jpeg(image, taken: now) else { return nil }
         let name = "\(UUID().uuidString).jpg"
         do { try data.write(to: photoURL(id, name), options: .atomic) } catch { return nil }
-        return ReportPhoto(fileName: name, time: time, phase: phase, caption: caption)
+        var photo = ReportPhoto(fileName: name, time: time, phase: phase, caption: caption)
+        photo.takenAt = now
+        return photo
     }
+}
+
+/// The reports for one address, newest first.
+struct ReportGroup: Identifiable {
+    var id: String
+    var address: String
+    var reports: [ConditionReport]
 }

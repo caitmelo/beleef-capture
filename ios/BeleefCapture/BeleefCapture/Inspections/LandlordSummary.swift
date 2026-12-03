@@ -3,11 +3,10 @@ import UIKit
 extension InspectionStore {
     /// The report made before this one for the same address, to say what changed since.
     func previous(for report: ConditionReport) -> ConditionReport? {
-        let key = report.address.lowercased().filter { $0.isLetter || $0.isNumber }
-        guard !key.isEmpty else { return nil }
+        guard !ConditionReport.addressKey(report.address).isEmpty else { return nil }
         return reports
             .filter { $0.id != report.id && $0.createdAt < report.createdAt
-                && $0.address.lowercased().filter { $0.isLetter || $0.isNumber } == key }
+                && ConditionReport.addressLikeness($0.address, report.address) == 1 }
             .max { $0.createdAt < $1.createdAt }
     }
 }

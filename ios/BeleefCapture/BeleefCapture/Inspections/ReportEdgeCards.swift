@@ -378,3 +378,40 @@ struct ReportPropertyCard: View {
         }
     }
 }
+
+/// Before filming: is there room and battery for it, and a reminder about a home that is lived in.
+struct FilmingReadiness: View {
+    @State private var lines: [String] = []
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            ForEach(lines, id: \.self) { line in
+                Label(line, systemImage: "exclamationmark.triangle").font(.footnote.weight(.medium)).foregroundStyle(Theme.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Text("Is someone living here? Avoid filming people and personal papers. Faces can be blurred in the report (Blur faces, on the report).")
+                .font(.caption).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
+        }
+        .onAppear { lines = FilmingReadiness.check() }
+    }
+
+    /// A ten-minute walk-through is about a gigabyte of video.
+    static func check() -> [String] {
+        var out: [String] = []
+        let home = URL(fileURLWithPath: NSHomeDirectory())
+        if let free = (try? home.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?.volumeAvailableCapacityForImportantUsage {
+            let gb = Double(free) / 1_000_000_000
+            if gb < 0.5 {
+                out.append("This iPhone is almost full (\(String(format: "%.1f", gb)) GB free). Free up space before filming or the video may stop.")
+            } else if gb < 2 {
+                out.append("Storage is low (\(String(format: "%.1f", gb)) GB free). A long walk-through may not fit.")
+            }
+        }
+        UIDevice.current.isBatteryMonitoringEnabled = true
+        let level = UIDevice.current.batteryLevel
+        if level >= 0, level < 0.2, UIDevice.current.batteryState != .charging, UIDevice.current.batteryState != .full {
+            out.append("Battery is at \(Int((level * 100).rounded()))%. Filming uses a lot of power.")
+        }
+        return out
+    }
+}

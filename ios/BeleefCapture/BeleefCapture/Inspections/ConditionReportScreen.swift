@@ -557,6 +557,7 @@ private struct ConditionReportContent: View {
                 Menu {
                     Toggle("Show tenant's answers", isOn: $showTenant)
                     Button("Landlord summary (PDF)", systemImage: "doc.text") { exportSummary() }
+                    Button("Damage summary (text for an email)", systemImage: "text.alignleft") { exportDamages() }
                     if !locked {
                         Button("Hand to tenant to sign", systemImage: "signature") { model.saveNow(); withTenant = true }
                     }
@@ -749,6 +750,14 @@ private struct ConditionReportContent: View {
     private func exportSummary() {
         model.saveNow()
         shareFile = LandlordSummaryPDF.write(model.report, previous: model.store.previous(for: model.report)).map { ShareFile(url: $0) }
+    }
+
+    /// The damage and cleaning points as a plain text file, to paste into an email.
+    private func exportDamages() {
+        model.saveNow()
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(model.report.fileName(suffix: "txt"))
+        guard (try? model.report.damagesText().write(to: url, atomically: true, encoding: .utf8)) != nil else { return }
+        shareFile = ShareFile(url: url)
     }
 
     private func export() {

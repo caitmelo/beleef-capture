@@ -83,6 +83,8 @@ public struct ReportPhoto: Codable, Equatable, Identifiable, Sendable {
     public var planY: Double?
     /// The scanned home that plan belongs to.
     public var homeID: UUID?
+    /// When the picture was taken or added. Optional so reports saved before this existed still load.
+    public var takenAt: Date?
 
     public init(id: UUID = UUID(), fileName: String, time: Double? = nil, phase: ReportPhase, caption: String = "",
                 planX: Double? = nil, planY: Double? = nil, homeID: UUID? = nil) {

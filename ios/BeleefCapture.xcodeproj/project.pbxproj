@@ -65,6 +65,7 @@
 		B1EEF10000000000000A0062 /* LandlordSummary.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF10000000000000A0061 /* LandlordSummary.swift */; };
 		B1EEF10000000000000A0052 /* TenantSignOff.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF10000000000000A0051 /* TenantSignOff.swift */; };
 		B1EEF10000000000000A0042 /* ReportChecksCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF10000000000000A0041 /* ReportChecksCard.swift */; };
+		ABB941B5BE07AC4B872E73A8 /* ReportPhotoTools.swift in Sources */ = {isa = PBXBuildFile; fileRef = 45389F001316AC7699844A5D /* ReportPhotoTools.swift */; };
 		F481DC852DAF0CD1D536D4D0 /* ReportEdgeCards.swift in Sources */ = {isa = PBXBuildFile; fileRef = A54741B014479E30572E1D7B /* ReportEdgeCards.swift */; };
 		B1EEF100000000000000012A /* ReportWalkthrough.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF1000000000000000129 /* ReportWalkthrough.swift */; };
 		B1EEF1000000000000000311 /* SpokenNotes.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF1000000000000000310 /* SpokenNotes.swift */; };
@@ -202,6 +203,7 @@
 		B1EEF10000000000000A0061 /* LandlordSummary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "LandlordSummary.swift"; path = "Inspections/LandlordSummary.swift"; sourceTree = "<group>"; };
 		B1EEF10000000000000A0051 /* TenantSignOff.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "TenantSignOff.swift"; path = "Inspections/TenantSignOff.swift"; sourceTree = "<group>"; };
 		B1EEF10000000000000A0041 /* ReportChecksCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ReportChecksCard.swift"; path = "Inspections/ReportChecksCard.swift"; sourceTree = "<group>"; };
+		45389F001316AC7699844A5D /* ReportPhotoTools.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ReportPhotoTools.swift"; path = "Inspections/ReportPhotoTools.swift"; sourceTree = "<group>"; };
 		A54741B014479E30572E1D7B /* ReportEdgeCards.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ReportEdgeCards.swift"; path = "Inspections/ReportEdgeCards.swift"; sourceTree = "<group>"; };
 		B1EEF1000000000000000129 /* ReportWalkthrough.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ReportWalkthrough.swift"; path = "Inspections/ReportWalkthrough.swift"; sourceTree = "<group>"; };
 		B1EEF1000000000000000310 /* SpokenNotes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "SpokenNotes.swift"; path = "Inspections/SpokenNotes.swift"; sourceTree = "<group>"; };
@@ -360,6 +362,7 @@
 				B1EEF10000000000000A0061 /* LandlordSummary.swift */,
 				B1EEF10000000000000A0051 /* TenantSignOff.swift */,
 				B1EEF10000000000000A0041 /* ReportChecksCard.swift */,
+				45389F001316AC7699844A5D /* ReportPhotoTools.swift */,
 				A54741B014479E30572E1D7B /* ReportEdgeCards.swift */,
 				B1EEF1000000000000000129 /* ReportWalkthrough.swift */,
 				B1EEF1000000000000000310 /* SpokenNotes.swift */,
@@ -591,6 +594,7 @@
 				B1EEF10000000000000A0062 /* LandlordSummary.swift in Sources */,
 				B1EEF10000000000000A0052 /* TenantSignOff.swift in Sources */,
 				B1EEF10000000000000A0042 /* ReportChecksCard.swift in Sources */,
+				ABB941B5BE07AC4B872E73A8 /* ReportPhotoTools.swift in Sources */,
 				F481DC852DAF0CD1D536D4D0 /* ReportEdgeCards.swift in Sources */,
 				B1EEF100000000000000012A /* ReportWalkthrough.swift in Sources */,
 				B1EEF1000000000000000311 /* SpokenNotes.swift in Sources */,

@@ -42,6 +42,7 @@ struct InspectionsHome: View {
     @State private var path: [UUID] = []
     @State private var recording: ConditionReport?
     @State private var confirmDelete: ConditionReport?
+    @State private var search = ""
     @State private var askCompare = false
     @AppStorage("guidedFilming") private var guided = false
     @State private var showServer = false
@@ -66,15 +67,35 @@ struct InspectionsHome: View {
                     newCard
                     // Hidden until real calling replaces the demo.
                     if !CallAgent.isDemo { CallAgentCard { target in calling = target } }
+                    FilmingReadiness()
                     if !store.reports.isEmpty {
                         sectionTitle("Reports").padding(.top, 6)
-                        LazyVStack(spacing: 12) {
-                            ForEach(store.reports) { report in
-                                Button { path.append(report.id) } label: { row(report) }
-                                    .buttonStyle(.plain)
-                                    .contextMenu {
-                                        Button("Delete", systemImage: "trash", role: .destructive) { confirmDelete = report }
-                                    }
+                        if store.reports.count > 5 {
+                            TextField("Search by address", text: $search)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                                .padding(.horizontal, 14).frame(height: 44)
+                                .background(Color.white, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Theme.line))
+                        }
+                        // Newest first; every report for one address sits together.
+                        LazyVStack(alignment: .leading, spacing: 12) {
+                            ForEach(store.grouped(matching: search)) { group in
+                                if group.reports.count > 1 {
+                                    Text("\(group.address) · \(group.reports.count) reports")
+                                        .font(.footnote.weight(.semibold)).foregroundStyle(Theme.muted).padding(.top, 4)
+                                }
+                                ForEach(group.reports) { report in
+                                    Button { path.append(report.id) } label: { row(report) }
+                                        .buttonStyle(.plain)
+                                        .contextMenu {
+                                            Button("Duplicate", systemImage: "plus.square.on.square") { _ = store.duplicate(report) }
+                                            Button("Delete", systemImage: "trash", role: .destructive) { confirmDelete = report }
+                                        }
+                                }
+                            }
+                            if store.grouped(matching: search).isEmpty {
+                                Text("No reports match.").font(.footnote).foregroundStyle(Theme.muted)
                             }
                         }
                     }
@@ -105,7 +126,9 @@ struct InspectionsHome: View {
             CallAgentScreen(target: target) { calling = nil }
         }
         .confirmationDialog("Compare with the ingoing report?", isPresented: $askCompare, titleVisibility: .visible) {
-            Button("Use the ingoing report for this address") { start(comparing: store.ingoing(for: address)) }
+            Button("Use the ingoing report for \(store.ingoing(for: address, exactOnly: false)?.address ?? "this address")") {
+                start(comparing: store.ingoing(for: address, exactOnly: false))
+            }
             Button("Start a blank outgoing report") { start(comparing: nil) }
             Button("Cancel", role: .cancel) {}
         } message: {
@@ -167,7 +190,7 @@ struct InspectionsHome: View {
                 NeedsInternetNote(queued: "Film now; the report is filled in from the video when you're back online.")
             }
             Button("Start video walk-through") {
-                if kind == .outgoing, store.ingoing(for: address) != nil { askCompare = true } else { start(comparing: nil) }
+                if kind == .outgoing, store.ingoing(for: address, exactOnly: false) != nil { askCompare = true } else { start(comparing: nil) }
             }
             .buttonStyle(PrimaryButton())
             .disabled(address.trimmingCharacters(in: .whitespaces).isEmpty)
