@@ -75,7 +75,8 @@ enum LandlordSummaryPDF {
                 case .better: title = "Improved"
                 case .newDamage: title = "New damage"
                 }
-                let image = change.photo.flatMap { UIImage(contentsOfFile: InspectionStore.photoURL(report.id, $0.fileName).path) }
+                let rawPhoto = change.photo.flatMap { UIImage(contentsOfFile: InspectionStore.photoURL(report.id, $0.fileName).path) }
+                let image = report.edgeData.blurFaces == true ? rawPhoto.map { ReportPhotoTools.facesBlurred($0) } : rawPhoto
                 let textW = image == nil ? w : w - 96
                 let line1 = "\(change.room) · \(change.item)"
                 let line2 = change.before.isEmpty ? "Now: \(change.now)" : "Was: \(change.before)\nNow: \(change.now)"

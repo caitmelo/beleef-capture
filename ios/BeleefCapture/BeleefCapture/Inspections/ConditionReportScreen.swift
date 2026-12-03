@@ -116,6 +116,27 @@ final class ReportModel: ObservableObject {
         }
     }
 
+    /// Reads the rooms that were left when the still limit was reached. Rows already filled in are kept.
+    func analyseRest() {
+        let rest = report.unreadRooms
+        guard !analysing, !rest.isEmpty, !report.isLocked, let pending = PendingAnalysis.load(id) else { return }
+        analysing = true
+        analysedNote = nil
+        saveNow()
+        let before = report
+        let server = store.analysisServer
+        Task { @MainActor in
+            let (filled, _) = await InspectionAnalysis.run(report: before, frames: pending.frames, server: server,
+                                                           positions: pending.positions, homeID: pending.homeID,
+                                                           track: InspectionStore.track(before.id), keepFilled: true, onlyRooms: rest)
+            let merged = ConditionReport.merging(filled, onto: self.report, since: before)
+            self.setQuietly(merged)
+            self.analysing = false
+            self.analysedNote = merged.unreadRooms.isEmpty ? "The rest of the video has been read" : nil
+            self.saveNow()
+        }
+    }
+
     var id: UUID { report.id }
     var phase: ReportPhase { report.phase }
 
@@ -176,6 +197,15 @@ private struct ConditionReportContent: View {
     @State private var tab = ReportTab.form
     @State private var attentionOnly = false
     @State private var changesOnly = false
+    /// A periodic report: only rows that differ from the last visit.
+    @State private var sinceLastOnly = false
+    /// The report "last visit" is read from, and how its rooms pair with this one's.
+    @State private var lastVisit: ConditionReport?
+    @State private var lastPairs: [UUID: UUID] = [:]
+    /// Filming more for this report: a second go, added to the same video.
+    @State private var filmingMore = false
+    /// The photo being drawn on.
+    @State private var marking: PhotoRef?
     /// The phone has been handed to the tenant to read and sign.
     @State private var withTenant = false
     /// The tenant's own app: only filling in, signing and sharing.
@@ -204,12 +234,25 @@ private struct ConditionReportContent: View {
     }
 
     private var locked: Bool { model.report.isLocked }
-    private var filtering: Bool { attentionOnly || changesOnly }
+    private var filtering: Bool { attentionOnly || changesOnly || sinceLastOnly }
 
     private func shows(_ item: ReportItem) -> Bool {
-        if attentionOnly, !model.report.wantsAttention(item) { return false }
+        // Needs attention: damaged, unsure, blank, a No with nothing to back it, or filled in from the video and not yet checked.
+        if attentionOnly, !(model.report.wantsAttention(item) || model.report.isAIFilled(item)) { return false }
         if changesOnly, !item.gotWorse { return false }
+        if sinceLastOnly, lastValue(item)?.changed != true { return false }
         return true
+    }
+
+    /// What this row said at the last visit, on a periodic report.
+    private func lastValue(_ item: ReportItem) -> LastVisitValue? {
+        guard let earlier = lastVisit, let room = model.report.rooms.first(where: { $0.items.contains { $0.id == item.id } }) else { return nil }
+        return model.report.lastValue(for: item, in: room, from: earlier, pairs: lastPairs)
+    }
+
+    private func findLastVisit() {
+        lastVisit = model.report.lastVisit(among: model.store.reports)
+        lastPairs = lastVisit.map { model.report.roomPairs(with: $0) } ?? [:]
     }
 
     private func focusForm() {
@@ -262,6 +305,8 @@ private struct ConditionReportContent: View {
             }
         }
         .onAppear {
+            findLastVisit()
+            if model.report.edgeData.addLocation == true { PhotoLocation.shared.turnOn() }
             model.store.openReports.insert(model.id)
             // A report that was waiting for a connection reads its video as soon as there is one.
             if net.state != .offline, model.report.analysisPending == PendingAnalysis.offlineReason { model.analyseNow() }
@@ -283,11 +328,26 @@ private struct ConditionReportContent: View {
         .fullScreenCover(isPresented: $withTenant) {
             TenantSignOffView(model: model) { withTenant = false }
         }
+        .fullScreenCover(isPresented: $filmingMore) {
+            InspectionRecordView(report: model.report, server: model.store.analysisServer, continuing: true) { saved in
+                filmingMore = false
+                if let saved, saved != model.report { model.setQuietly(saved) }
+            }
+            .environmentObject(model.store)
+        }
+        .sheet(item: $marking) { ref in
+            if let image = InspectionStore.image(model.id, ref.photo) {
+                PhotoMarkupView(image: image) { drawn in saveMarkup(drawn, of: ref) }
+            }
+        }
         .sheet(item: $signing) { slot in
             SignatureSheet(title: slot.title) { image in sign(slot, image) }
         }
         .fullScreenCover(item: $viewing) { ref in
-            PhotoViewer(reportID: model.id, photo: ref.photo) { remove(ref) }
+            PhotoViewer(reportID: model.id, photo: ref.photo, draw: locked ? nil : {
+                // The drawing screen opens once this one has closed.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { marking = ref }
+            }) { remove(ref) }
         }
         .sheet(item: $adding) { target in
             switch target.source {
@@ -345,6 +405,9 @@ private struct ConditionReportContent: View {
             Toggle("Only show what needs attention", isOn: $attentionOnly)
             if model.report.hasComparison {
                 Toggle("Changes only", isOn: $changesOnly)
+            }
+            if lastVisit != nil {
+                Toggle("Changed since last visit", isOn: $sinceLastOnly)
             }
         }
         .font(.system(size: 15))
@@ -440,6 +503,16 @@ private struct ConditionReportContent: View {
                        add: { adding = AddTarget(room: room.id, item: value.id, source: $0) })
                 .disabled(locked)
             ItemEdgeBar(model: model, roomID: room.id, item: value, showTenant: showTenant || tenantMode, locked: locked)
+            if attentionOnly, let why = model.report.attentionReason(value) {
+                Text(why).font(.caption).foregroundStyle(Theme.muted).padding(.leading, 22)
+            }
+            if let last = lastValue(value) { LastVisitLine(value: last) }
+        }
+        .contextMenu {
+            if !locked {
+                Button("Move row up", systemImage: "arrow.up") { model.report.moveItem(value.id, by: -1) }
+                Button("Move row down", systemImage: "arrow.down") { model.report.moveItem(value.id, by: 1) }
+            }
         }
     }
 
@@ -504,7 +577,7 @@ private struct ConditionReportContent: View {
                     roomSection($room)
                 }
                 if nothingShown {
-                    Text(changesOnly ? "Nothing is worse than at the start." : "Nothing needs attention.")
+                    Text(sinceLastOnly ? "Nothing has changed since the last visit." : changesOnly ? "Nothing is worse than at the start." : "Nothing needs attention.")
                         .font(.footnote).foregroundStyle(Theme.muted)
                         .frame(maxWidth: .infinity).padding(.vertical, 14)
                 }
@@ -513,6 +586,8 @@ private struct ConditionReportContent: View {
                     ReportQuestionsView(model: model).disabled(locked)
                     ReportDetailsView(model: model).disabled(locked)
                     if !tenantMode { ReportPropertyCard(model: model).disabled(locked) }
+                    // An outgoing report with nothing from the start: the ingoing report can be attached.
+                    if !tenantMode, model.report.kind == .outgoing, !model.report.hasComparison { ReferenceCard(model: model, locked: locked) }
                     signatures.disabled(locked)
                     if !tenantMode {
                         ReportPeopleCard(model: model).disabled(locked)
@@ -608,6 +683,7 @@ private struct ConditionReportContent: View {
             } else if let done = model.analysedNote {
                 Text(done).font(.footnote.weight(.medium)).foregroundStyle(Theme.muted)
             }
+            ReportSummaryExtras(model: model, locked: locked, continueFilming: { filmingMore = true })
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(16)
@@ -734,8 +810,27 @@ private struct ConditionReportContent: View {
         model.report[keyPath: slot.path] = ReportSignature(fileName: name, date: ReportModel.today)
     }
 
+    /// A copy of a photo with marks drawn on it goes on the same row, straight after the original.
+    private func saveMarkup(_ drawn: UIImage, of ref: PhotoRef) {
+        guard var copy = InspectionStore.addPhoto(drawn, to: model.id, time: ref.photo.time, phase: ref.photo.phase,
+                                                  caption: ref.photo.caption.isEmpty ? "Marked up" : ref.photo.caption + " (marked up)"),
+              let r = model.report.rooms.firstIndex(where: { $0.id == ref.room }),
+              let i = model.report.rooms[r].items.firstIndex(where: { $0.id == ref.item }) else { return }
+        copy.markupOf = ref.photo.id
+        copy.planX = ref.photo.planX
+        copy.planY = ref.photo.planY
+        copy.homeID = ref.photo.homeID
+        copy.latitude = ref.photo.latitude
+        copy.longitude = ref.photo.longitude
+        let at = model.report.rooms[r].items[i].photos.firstIndex { $0.id == ref.photo.id }.map { $0 + 1 } ?? model.report.rooms[r].items[i].photos.count
+        model.report.rooms[r].items[i].photos.insert(copy, at: at)
+        model.show("Saved as a copy. The original is kept.")
+    }
+
     private func attach(_ image: UIImage, time: Double?, to target: AddTarget) {
-        guard let photo = InspectionStore.addPhoto(image, to: model.id, time: time, phase: model.phase),
+        // A photo taken now, at the property, carries where it was taken when that is switched on.
+        let place = time == nil && model.report.edgeData.addLocation == true ? PhotoLocation.shared.coordinate : nil
+        guard let photo = InspectionStore.addPhoto(image, to: model.id, time: time, phase: model.phase, location: place),
               let r = model.report.rooms.firstIndex(where: { $0.id == target.room }),
               let i = model.report.rooms[r].items.firstIndex(where: { $0.id == target.item }) else { return }
         model.report.rooms[r].items[i].photos.append(photo)
@@ -1132,6 +1227,8 @@ struct LabeledField: View {
 private struct PhotoViewer: View {
     var reportID: UUID
     var photo: ReportPhoto
+    /// Opens the drawing screen. Nil when the report is finalised.
+    var draw: (() -> Void)? = nil
     var remove: () -> Void
     @Environment(\.dismiss) private var dismiss
 
@@ -1150,6 +1247,9 @@ private struct PhotoViewer: View {
                             .padding(.horizontal, 12).frame(height: 36).background(.black.opacity(0.55), in: Capsule())
                     }
                     Spacer()
+                    if let draw {
+                        FloatingIconButton(system: "pencil.tip", label: "Draw on this photo") { dismiss(); draw() }
+                    }
                     FloatingIconButton(system: "trash", label: "Remove photo") { remove(); dismiss() }
                 }
                 .padding(20)

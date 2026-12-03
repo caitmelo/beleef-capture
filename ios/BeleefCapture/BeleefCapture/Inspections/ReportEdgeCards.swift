@@ -34,12 +34,15 @@ struct ItemEdgeBar: View {
         return s.isChecked || !s.comment.isEmpty || item.photos.contains { $0.phase == report.phase }
     }
 
+    private var fromVideo: Bool { report.isAIFilled(item) }
+    private var canWork: Bool { ConditionReport.asksWorking(item.name) }
+    private var worse: Bool { report.kind == .outgoing && item.gotWorse }
+    private var tenantNote: TenantRowNote? { report.tenantNote(item) }
+    private var hasAnything: Bool { fromVideo || canWork || worse || hasFinding || showTenant || tenantNote != nil }
+    @State private var takingTenantPhoto = false
+
     var body: some View {
-        let fromVideo = report.isAIFilled(item)
-        let canWork = ConditionReport.asksWorking(item.name)
-        let worse = report.kind == .outgoing && item.gotWorse
-        let tenantNote = report.tenantNote(item)
-        if fromVideo || canWork || worse || hasFinding || showTenant || tenantNote != nil {
+        if hasAnything {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 6) {
                     if fromVideo {
@@ -63,17 +66,46 @@ struct ItemEdgeBar: View {
                         set: { model.report.setWearNote($0, item: item.id) }))
                 }
                 if showTenant || tenantNote != nil {
-                    edgeField("Tenant's comment on this row", text: Binding(
-                        get: { model.report.tenantNote(item)?.comment ?? "" },
-                        set: { text in
-                            var note = model.report.tenantNote(item) ?? TenantRowNote()
-                            note.comment = text
-                            model.report.setTenantNote(note, item: item.id)
-                        }))
+                    HStack(alignment: .top, spacing: 8) {
+                        edgeField("\(report.partyWord)'s comment on this row", text: Binding(
+                            get: { model.report.tenantNote(item)?.comment ?? "" },
+                            set: { text in
+                                var note = model.report.tenantNote(item) ?? TenantRowNote()
+                                note.comment = text
+                                model.report.setTenantNote(note, item: item.id)
+                            }))
+                        if let photo = tenantNote?.photo {
+                            PhotoThumb(reportID: model.id, photo: photo)
+                                .contextMenu {
+                                    Button("Remove", systemImage: "trash", role: .destructive) {
+                                        var note = model.report.tenantNote(item) ?? TenantRowNote()
+                                        note.photo = nil
+                                        model.report.setTenantNote(note, item: item.id)
+                                    }
+                                }
+                        } else {
+                            Button { takingTenantPhoto = true } label: {
+                                Image(systemName: "camera").font(.system(size: 14)).foregroundStyle(Theme.ink).frame(width: 34, height: 34)
+                                    .background(Theme.paper, in: Circle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Add the \(report.partyWord.lowercased())'s photo")
+                        }
+                    }
                 }
             }
             .padding(.leading, 22).padding(.trailing, 4)
             .disabled(locked)
+            .sheet(isPresented: $takingTenantPhoto) {
+                CameraPicker { image in
+                    guard let photo = InspectionStore.addPhoto(image, to: model.id, time: nil, phase: report.phase,
+                                                               caption: "\(report.partyWord)'s photo") else { return }
+                    var note = model.report.tenantNote(item) ?? TenantRowNote()
+                    note.photo = photo
+                    model.report.setTenantNote(note, item: item.id)
+                }
+                .ignoresSafeArea()
+            }
         }
     }
 
@@ -85,6 +117,8 @@ struct ItemEdgeBar: View {
     /// "Move to…": the finding was put on the wrong row or in the wrong room.
     private var moveMenu: some View {
         Menu {
+            Button("Move row up", systemImage: "arrow.up") { model.report.moveItem(item.id, by: -1) }
+            Button("Move row down", systemImage: "arrow.down") { model.report.moveItem(item.id, by: 1) }
             ForEach(report.rooms) { room in
                 Menu(room.name) {
                     ForEach(room.items.filter { $0.id != item.id }) { target in
@@ -129,8 +163,10 @@ struct ReportRemindersCard: View {
     /// Rooms that are new since the ingoing report, or were on it and are no longer listed.
     private var pairingLines: [String] {
         guard model.report.kind == .outgoing, let id = model.report.comparedWith, let earlier = model.store.report(id) else { return [] }
-        let m = model.report.roomMatches(against: earlier)
+        // Rooms are paired by name and then by where they sit on the plan, so a renamed room is not "new".
+        let m = model.report.roomDifferences(against: earlier)
         var out: [String] = []
+        if !m.renamed.isEmpty { out.append("Renamed since the ingoing report: " + m.renamed.joined(separator: "; ")) }
         if !m.new.isEmpty { out.append("New since the ingoing report, so nothing to compare with: " + m.new.joined(separator: ", ")) }
         if !m.gone.isEmpty { out.append("On the ingoing report but no longer listed: " + m.gone.joined(separator: ", ")) }
         return out
@@ -148,8 +184,8 @@ struct ReportPeopleCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             sectionTitle("People")
-            LabeledField(title: "Inspected by", text: text(\.inspectedBy), placeholder: "Name")
-            LabeledField(title: "Inspected on", text: text(\.inspectedOn), placeholder: "dd/mm/yyyy")
+            LabeledField(title: "Inspected by", text: inspectedBy, placeholder: "Name")
+            LabeledField(title: "Inspected on", text: inspectedOn, placeholder: "dd/mm/yyyy")
 
             ForEach(model.report.tenants) { tenant in
                 tenantCard(tenant)
@@ -157,13 +193,13 @@ struct ReportPeopleCard: View {
             Button {
                 model.report.setTenants(model.report.tenants + [TenantParty()])
             } label: {
-                Label(model.report.tenants.isEmpty ? "Add a tenant" : "Add another tenant", systemImage: "plus")
+                Label(model.report.tenants.isEmpty ? "Add a \(party.lowercased())" : "Add another \(party.lowercased())", systemImage: "plus")
                     .font(.system(size: 14, weight: .medium)).foregroundStyle(Theme.ink)
             }
 
-            LabeledField(title: "Landlord's name (if signing)", text: text(\.landlordName), placeholder: "Name")
+            LabeledField(title: "\(owner)'s name (if signing)", text: landlordName, placeholder: "Name")
             Button { signingLandlord = true } label: {
-                signatureBox(edge.landlord, id: "landlord", title: "Landlord")
+                signatureBox(edge.landlord, id: "landlord", title: owner)
             }
             .buttonStyle(.plain)
 
@@ -184,19 +220,33 @@ struct ReportPeopleCard: View {
         }
         .padding(.top, 10)
         .sheet(item: $signingTenant) { tenant in
-            SignatureSheet(title: tenant.name.isEmpty ? "Tenant" : tenant.name) { image in sign(tenant, image) }
+            SignatureSheet(title: tenant.name.isEmpty ? party : tenant.name) { image in sign(tenant, image) }
         }
         .sheet(isPresented: $signingLandlord) {
-            SignatureSheet(title: "Landlord") { image in
+            SignatureSheet(title: owner) { image in
                 let saved = save(image, name: "signature-landlord.png")
                 model.report.editEdge { $0.landlord = saved }
             }
         }
     }
 
-    private func text(_ path: WritableKeyPath<ReportEdgeData, String?>) -> Binding<String> {
-        Binding(get: { (model.report.edge ?? ReportEdgeData())[keyPath: path] ?? "" },
-                set: { value in model.report.editEdge { $0[keyPath: path] = value.isEmpty ? nil : value } })
+    /// "Tenant" on a residential report, "Lessee" on a commercial one; and "Landlord" or "Lessor".
+    private var party: String { model.report.partyWord }
+    private var owner: String { model.report.ownerWord }
+
+    private var inspectedBy: Binding<String> {
+        Binding(get: { model.report.edgeData.inspectedBy ?? "" },
+                set: { value in model.report.editEdge { $0.inspectedBy = value.isEmpty ? nil : value } })
+    }
+
+    private var inspectedOn: Binding<String> {
+        Binding(get: { model.report.edgeData.inspectedOn ?? "" },
+                set: { value in model.report.editEdge { $0.inspectedOn = value.isEmpty ? nil : value } })
+    }
+
+    private var landlordName: Binding<String> {
+        Binding(get: { model.report.edgeData.landlordName ?? "" },
+                set: { value in model.report.editEdge { $0.landlordName = value.isEmpty ? nil : value } })
     }
 
     private func update(_ tenant: TenantParty, _ change: (inout TenantParty) -> Void) {
@@ -240,15 +290,15 @@ struct ReportPeopleCard: View {
     private func tenantCard(_ tenant: TenantParty) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
-                TextField("Tenant's name", text: Binding(get: { tenant.name }, set: { name in update(tenant) { $0.name = name } }))
+                TextField("\(party)'s name", text: Binding(get: { tenant.name }, set: { name in update(tenant) { $0.name = name } }))
                     .font(.system(size: 15, weight: .medium))
                 Button { model.report.setTenants(model.report.tenants.filter { $0.id != tenant.id }) } label: {
                     Image(systemName: "xmark").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.muted).frame(width: 30, height: 30)
                 }
-                .accessibilityLabel("Remove tenant")
+                .accessibilityLabel("Remove \(party.lowercased())")
             }
             Button { signingTenant = tenant } label: {
-                signatureBox(tenant.signature, id: tenant.id.uuidString, title: tenant.name.isEmpty ? "Tenant" : tenant.name)
+                signatureBox(tenant.signature, id: tenant.id.uuidString, title: tenant.name.isEmpty ? party : tenant.name)
             }
             .buttonStyle(.plain)
             if !tenant.signature.isSigned {
@@ -269,7 +319,7 @@ struct ReportPeopleCard: View {
                     Text("Recorded \(tenant.notSignedOn). The report can still be finalised.").font(.caption).foregroundStyle(Theme.muted)
                 }
             }
-            edgeField("This tenant's comments", text: Binding(get: { tenant.comment }, set: { text in update(tenant) { $0.comment = text } }))
+            edgeField("This \(party.lowercased())'s comments", text: Binding(get: { tenant.comment }, set: { text in update(tenant) { $0.comment = text } }))
         }
         .padding(12)
         .background(Color.white, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
@@ -280,8 +330,18 @@ struct ReportPeopleCard: View {
 /// What comes with the property: furniture, keys, pets, garden, bins; and whether it is lived in.
 struct ReportPropertyCard: View {
     @ObservedObject var model: ReportModel
+    /// Which key, item or note a photo is being taken for.
+    @State private var photoFor: SitePhotoTarget?
 
     private var edge: ReportEdgeData { model.report.edge ?? ReportEdgeData() }
+
+    private var addLocation: Binding<Bool> {
+        Binding(get: { model.report.edgeData.addLocation ?? false },
+                set: { on in
+                    model.report.editEdge { $0.addLocation = on ? true : nil }
+                    if on { PhotoLocation.shared.turnOn() } else { PhotoLocation.shared.turnOff() }
+                })
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -299,6 +359,8 @@ struct ReportPropertyCard: View {
                 }
                 .padding(.horizontal, 12).padding(.vertical, 6)
                 .background(Color.white, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                SitePhotoStrip(model: model, key: key.id.uuidString) { photoFor = SitePhotoTarget(key: key.id.uuidString) }
+                    .padding(.leading, 12)
             }
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 6) {
@@ -325,6 +387,7 @@ struct ReportPropertyCard: View {
                         .accessibilityLabel("Remove")
                     }
                     edgeField("Condition", text: Binding(get: { thing.condition }, set: { v in editThing(thing) { $0.condition = v } }))
+                    SitePhotoStrip(model: model, key: thing.id.uuidString) { photoFor = SitePhotoTarget(key: thing.id.uuidString) }
                 }
                 .padding(12)
                 .background(Color.white, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -344,7 +407,31 @@ struct ReportPropertyCard: View {
                             $0.siteNotes = notes.isEmpty ? nil : notes
                         }
                     }), placeholder: heading == "Pets" ? "None, or what and how many" : "Condition")
+                SitePhotoStrip(model: model, key: heading) { photoFor = SitePhotoTarget(key: heading) }
+                    .padding(.leading, 4)
             }
+
+            sectionTitle("Meters that could not be reached")
+            ForEach(ConditionReport.meterNames, id: \.self) { meter in
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(meter.prefix(1).uppercased() + meter.dropFirst() + " meter").font(.system(size: 14, weight: .medium))
+                    MeterAccessRow(model: model, meter: meter)
+                }
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.white, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            }
+
+            Toggle(isOn: addLocation) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Add location to photos").font(.system(size: 15))
+                    Text("Photos you take from now on carry where they were taken, in the caption and in the file. Stills from the video do not.")
+                        .font(.caption).foregroundStyle(Theme.muted)
+                }
+            }
+            .tint(Theme.ink)
+            .padding(12)
+            .background(Color.white, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
 
             Toggle(isOn: Binding(get: { edge.blurFaces ?? false }, set: { on in model.report.editEdge { $0.blurFaces = on ? true : nil } })) {
                 VStack(alignment: .leading, spacing: 2) {
@@ -358,6 +445,14 @@ struct ReportPropertyCard: View {
             .background(Color.white, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
         .padding(.top, 10)
+        .sheet(item: $photoFor) { target in
+            CameraPicker { image in
+                let place = model.report.edgeData.addLocation == true ? PhotoLocation.shared.coordinate : nil
+                guard let photo = InspectionStore.addPhoto(image, to: model.id, time: nil, phase: model.report.phase, location: place) else { return }
+                model.report.addSitePhoto(photo, key: target.key)
+            }
+            .ignoresSafeArea()
+        }
     }
 
     private func editKey(_ key: KeyItem, _ change: (inout KeyItem) -> Void) {

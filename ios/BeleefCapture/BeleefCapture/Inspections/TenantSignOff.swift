@@ -17,6 +17,21 @@ struct TenantSignOffView: View {
     @State private var commenting: Set<String> = []
     @State private var signing = false
     @State private var signature: UIImage?
+    /// Which named tenant is signing, when the report names more than one.
+    @State private var turn = 0
+    /// Rows the tenant has opened to comment on, and the row a photo is being taken for.
+    @State private var openRows: Set<UUID> = []
+    @State private var photoRow: ReportItem?
+
+    /// Everyone named on the report. Empty when nobody was named: then one person signs, as before.
+    private var parties: [TenantParty] { model.report.tenants }
+    private var party: String { model.report.partyWord }
+    private var isLastTurn: Bool { parties.isEmpty || turn >= parties.count - 1 }
+    private var turnTitle: String {
+        guard parties.count > 1, parties.indices.contains(turn) else { return "Sign" }
+        let name = parties[turn].name
+        return "\(party) \(turn + 1) of \(parties.count)" + (name.isEmpty ? "" : ": \(name)")
+    }
 
     private var phase: ReportPhase { model.phase }
     private var roomNames: [String] { model.report.rooms.map(\.name) }
@@ -28,7 +43,7 @@ struct TenantSignOffView: View {
         VStack(spacing: 0) {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("For the tenant").font(Theme.title(22)).foregroundStyle(Theme.ink)
+                    Text("For the \(party.lowercased())").font(Theme.title(22)).foregroundStyle(Theme.ink)
                     Text(model.report.address).font(.footnote).foregroundStyle(Theme.muted).lineLimit(1)
                 }
                 Spacer()
@@ -50,7 +65,9 @@ struct TenantSignOffView: View {
             }
             .scrollDismissesKeyboard(.interactively)
 
-            Button("Finish and hand back") { finish() }
+            Button(isLastTurn ? "Finish and hand back" : "Sign and pass to the next \(party.lowercased())") {
+                if isLastTurn { finish() } else { passOn() }
+            }
                 .buttonStyle(PrimaryButton())
                 .disabled(!ready)
                 .opacity(ready ? 1 : 0.4)
@@ -61,9 +78,89 @@ struct TenantSignOffView: View {
         .onAppear {
             record = model.report.tenantSign ?? TenantSignOffRecord()
             record.signedAt = nil
+            // Start with the first named tenant who has not signed yet.
+            turn = parties.firstIndex { !$0.isSettled } ?? 0
+            if parties.indices.contains(turn), record.name.isEmpty { record.name = parties[turn].name }
         }
         .sheet(isPresented: $signing) {
-            SignatureSheet(title: "Tenant") { image in signature = image }
+            SignatureSheet(title: party) { image in signature = image }
+        }
+        .sheet(item: $photoRow) { row in
+            CameraPicker { image in
+                guard let photo = InspectionStore.addPhoto(image, to: model.id, time: nil, phase: phase, caption: "\(party)'s photo") else { return }
+                var note = model.report.tenantNote(row) ?? TenantRowNote()
+                note.photo = photo
+                model.report.setTenantNote(note, item: row.id)
+            }
+            .ignoresSafeArea()
+        }
+    }
+
+    /// Saves this person's signature against their name on the report.
+    private func saveTurn() {
+        guard let signature, let data = signature.pngData(), parties.indices.contains(turn) else { return }
+        var list = parties
+        let name = "signature-tenant-\(list[turn].id.uuidString).png"
+        try? data.write(to: InspectionStore.signatureURL(model.id, name), options: .atomic)
+        list[turn].signature = ReportSignature(fileName: name, date: ReportModel.today)
+        list[turn].notSigned = ""
+        list[turn].notSignedOn = ""
+        let typed = record.name.trimmingCharacters(in: .whitespaces)
+        if !typed.isEmpty { list[turn].name = typed }
+        model.report.setTenants(list)
+    }
+
+    /// One tenant has signed: the next named tenant reads the same answers and signs in turn.
+    private func passOn() {
+        saveTurn()
+        // The first signature is also the one on the form's own tenant line.
+        if turn == 0 { writeFormSignature() }
+        turn += 1
+        signature = nil
+        record.name = parties.indices.contains(turn) ? parties[turn].name : ""
+        model.saveNow()
+    }
+
+    private func writeFormSignature() {
+        guard let signature, let data = signature.pngData() else { return }
+        let slot = phase == .start ? "start-tenant" : "end-tenant"
+        let name = "signature-\(slot).png"
+        try? data.write(to: InspectionStore.signatureURL(model.id, name), options: .atomic)
+        let sig = ReportSignature(fileName: name, date: ReportModel.today)
+        if phase == .start { model.report.startTenant = sig } else { model.report.endTenant = sig }
+    }
+
+    /// A row the tenant wants to say something about: a comment, and a photo if they have one.
+    @ViewBuilder
+    private func rowNote(_ item: ReportItem) -> some View {
+        if openRows.contains(item.id) || model.report.tenantNote(item) != nil {
+            HStack(alignment: .top, spacing: 8) {
+                TextField("What isn't right here?", text: Binding(
+                    get: { model.report.tenantNote(item)?.comment ?? "" },
+                    set: { text in
+                        var n = model.report.tenantNote(item) ?? TenantRowNote()
+                        n.comment = text
+                        model.report.setTenantNote(n, item: item.id)
+                    }), axis: .vertical)
+                    .font(.system(size: 13))
+                    .lineLimit(1...3)
+                    .padding(.horizontal, 10).padding(.vertical, 7)
+                    .background(Theme.paper, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                if let photo = model.report.tenantNote(item)?.photo {
+                    PhotoThumb(reportID: model.id, photo: photo)
+                } else {
+                    Button { photoRow = item } label: {
+                        Image(systemName: "camera").font(.system(size: 14)).foregroundStyle(Theme.ink).frame(width: 34, height: 34)
+                            .background(Theme.paper, in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Add a photo")
+                }
+            }
+        } else {
+            Button("Comment on this") { openRows.insert(item.id) }
+                .font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.muted)
+                .buttonStyle(.plain)
         }
     }
 
@@ -82,6 +179,7 @@ struct TenantSignOffView: View {
                         Text([s.words, s.comment].filter { !$0.isEmpty }.joined(separator: ". "))
                             .font(.system(size: 13)).foregroundStyle(s.needsAttention ? Color.red : Theme.muted)
                             .fixedSize(horizontal: false, vertical: true)
+                        rowNote(item)
                     }
                 }
             }
@@ -125,7 +223,11 @@ struct TenantSignOffView: View {
 
     private var signCard: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Sign").font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.ink)
+            Text(turnTitle).font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.ink)
+            if parties.count > 1 {
+                Text("Each \(party.lowercased()) signs in turn. The answers above are shared.")
+                    .font(.caption).foregroundStyle(Theme.muted)
+            }
             TextField("Your full name", text: $record.name)
                 .font(.system(size: 15))
                 .textContentType(.name)
@@ -152,14 +254,13 @@ struct TenantSignOffView: View {
     }
 
     private func finish() {
-        guard let signature, let data = signature.pngData() else { return }
-        let slot = phase == .start ? "start-tenant" : "end-tenant"
-        let name = "signature-\(slot).png"
-        try? data.write(to: InspectionStore.signatureURL(model.id, name), options: .atomic)
+        guard signature != nil else { return }
+        saveTurn()
+        // With several tenants the form's own line already carries the first signature.
+        if parties.count <= 1 || turn == 0 { writeFormSignature() }
         var done = record
         done.signedAt = Date()
-        let sig = ReportSignature(fileName: name, date: ReportModel.today)
-        if phase == .start { model.report.startTenant = sig } else { model.report.endTenant = sig }
+        if parties.count > 1 { done.name = parties.map(\.name).filter { !$0.isEmpty }.joined(separator: ", ") }
         model.report.tenantSign = done
         if model.report.tenantReceivedCopyOn.isEmpty { model.report.tenantReceivedCopyOn = ReportModel.today }
         model.saveNow()
