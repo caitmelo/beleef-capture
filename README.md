@@ -355,3 +355,15 @@ A plan is residential unless "Property type: Commercial" is chosen on the step b
 - **Feature spotting:** after a scan, up to 24 stills from its video go to Claude to find built-in features the room scanner doesn't report. Each is placed by its line of sight and added with a Keep / Remove row. Waits for a connection when offline.
 - **Floor tracking** (`Core/FloorTracker.swift`): the floor comes from the phone's height. Under 1.2 m of change stays on the same floor; settling more than 1.2 m from every known floor starts a new one; within 0.6 m of a known floor carries on with it. There are no Upstairs or Downstairs buttons. The pill under the top bar shows the floor and opens the checklist, where a floor can be renamed or merged.
 - **Damage Mark (inspections only):** when the live check sees damage it shows a glow over that part of the picture and a card with Dismiss and Mark. Mark records the moment in the video (the still comes from there), takes an optional note, and the report marks that row as damaged.
+
+
+### Inspection edge cases
+
+- **Damage Mark** keeps its still on the report row with the answer and note (scan and recorder).
+- **Rows filled from the video** carry an "AI" tag until confirmed (Confirm, Confirm room, or editing the row). The video never sets "working" unless the comment shows it was seen operating (it becomes "Not tested"), and a "No" with no comment or photo goes back to a question.
+- **Rooms** can be marked not applicable (printed N/A, left out of counts), not clearly visible, reordered, or duplicated. **Rows** have Not tested, a fair-wear note on outgoing rows that got worse, a tenant comment, and "Move to…".
+- **People:** several tenants, each signing or with a recorded reason (not present / declined); landlord signature; inspected by/on; the form's own 7-day return wording with the date worked out.
+- **Also recorded:** keys and remotes, furniture, pets, garden, bins; all in `ConditionReport.edge` (optional, older reports load).
+- **Output:** PDF written straight to file with "page x of y", date on every page, signatures last, numbered photo appendix with timestamps, optional face blur (Vision, on device); file name from address, type and date; damage summary as text.
+- **List:** search, grouped by address, duplicate; addresses typed differently still pair (a different unit number never does).
+- **Undo** for any change on the report (top bar).

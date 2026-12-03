@@ -252,9 +252,10 @@ public struct ConditionReport: Codable, Equatable, Identifiable, Sendable {
 
     public var phase: ReportPhase { kind.phase }
 
-    public var attentionCount: Int { rooms.reduce(0) { $0 + $1.attentionCount(phase) } }
-    public var itemCount: Int { rooms.reduce(0) { $0 + $1.items.count } }
-    public var checkedCount: Int { rooms.reduce(0) { $0 + $1.items.filter { $0.state(phase).isChecked }.count } }
+    // Rooms marked "not applicable to this property" are left out of what is still to do.
+    public var attentionCount: Int { applicableRooms.reduce(0) { $0 + $1.attentionCount(phase) } }
+    public var itemCount: Int { applicableRooms.reduce(0) { $0 + $1.items.count } }
+    public var checkedCount: Int { applicableRooms.reduce(0) { $0 + $1.items.filter { $0.state(phase).isChecked }.count } }
     public var photoCount: Int { rooms.reduce(0) { $0 + $1.loosePhotos.count + $1.items.reduce(0) { $0 + $1.photos.count } } }
 
     public var summary: String {
