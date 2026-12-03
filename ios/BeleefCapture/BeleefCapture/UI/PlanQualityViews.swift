@@ -81,6 +81,8 @@ struct PlanFixList: View {
 struct PlanFixChip: View {
     var issues: [PlanIssue]
     var open: Bool
+    /// Other optional questions folded under the same chip (what the mesh showed).
+    var extra = 0
     var action: () -> Void
 
     var body: some View {
@@ -88,7 +90,7 @@ struct PlanFixChip: View {
         Button(action: action) {
             HStack(spacing: 6) {
                 Image(systemName: blockers > 0 ? "exclamationmark.triangle.fill" : "info.circle")
-                Text(blockers > 0 ? "\(blockers) to fix" : "\(issues.count) to check")
+                Text(blockers > 0 ? "\(blockers) to fix" : (issues.count + extra == 1 ? "1 thing to check" : "\(issues.count + extra) things to check"))
                 Image(systemName: open ? "chevron.down" : "chevron.up").font(.caption.weight(.semibold))
             }
             .font(.footnote.weight(.semibold))

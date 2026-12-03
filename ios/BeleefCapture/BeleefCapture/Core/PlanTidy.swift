@@ -19,7 +19,13 @@ extension Floor {
 
         // 2. Walls a few degrees off square, squared with their corners still joined.
         let squared = straighten(within: 5)
-        if squared > 0 { done.append(squared == 1 ? "Squared 1 wall" : "Squared \(squared) walls") }
+        // A lone wall still a little off ("A wall is slightly crooked") is squared too, rather than asked about.
+        var lone = 0
+        for group in PlanQuality.turnedGroups(self) where !(group.walls.count >= 2 && group.length >= 3) {
+            for id in group.walls where wall(id) != nil { lone += straighten(only: id) }
+        }
+        let allSquared = squared + lone
+        if allSquared > 0 { done.append(allSquared == 1 ? "Squared 1 wall" : "Squared \(allSquared) walls") }
 
         // 3. Walls drawn twice.
         var merged = 0

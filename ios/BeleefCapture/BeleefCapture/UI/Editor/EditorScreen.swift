@@ -92,13 +92,18 @@ private struct EditorContent: View {
                         model.undo()
                     }, dismiss: { model.tidied = [] })
                 }
-                if !model.issues.isEmpty, model.tool == .select, model.panel == nil {
-                    // What the quality check found. Blockers keep Export closed until they are fixed.
+                if !model.issues.isEmpty || !model.meshChecks.isEmpty, model.tool == .select, model.panel == nil {
+                    // What the quality check and the mesh found, under one small chip. Nothing opens
+                    // until it is tapped; what the app worked out is already on the plan.
                     HStack {
-                        PlanFixChip(issues: model.issues, open: model.showingFixes) { model.showingFixes.toggle() }
+                        PlanFixChip(issues: model.issues, open: model.showingFixes, extra: model.meshChecks.count) { model.showingFixes.toggle() }
                         Spacer(minLength: 0)
                     }
-                    if model.showingFixes {
+                    if model.showingFixes, !model.meshChecks.isEmpty {
+                        PlanChecksBox(rows: model.meshChecks, keep: { model.resolveCheck($0, keep: true) },
+                                      remove: { model.resolveCheck($0, keep: false) })
+                    }
+                    if model.showingFixes, !model.issues.isEmpty {
                         PlanFixList(issues: model.issues, levelName: { id in
                             model.project.floors.count > 1 ? model.project.floors.first(where: { $0.id == id })?.name : nil
                         }, apply: { issue, fix in
@@ -125,10 +130,6 @@ private struct EditorContent: View {
                         .overlay(Capsule().stroke(Theme.line))
                     }
                     .buttonStyle(.plain)
-                }
-                if !model.meshChecks.isEmpty, model.tool == .select, model.panel == nil {
-                    PlanChecksBox(rows: model.meshChecks, keep: { model.resolveCheck($0, keep: true) },
-                                  remove: { model.resolveCheck($0, keep: false) })
                 }
                 if !olderSeen, model.tool == .select, model.panel == nil,
                    ScanPackage.isOlder(model.project.madeWithBuild), model.store.hasScan(model.project.id) {
