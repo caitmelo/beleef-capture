@@ -70,7 +70,21 @@ enum ScanInspection {
         // Damage recorded with Mark during the scan goes on its row, in the room it was seen in.
         for damage in extracted.damage {
             let frame = extracted.frames.min { abs($0.time - damage.time) < abs($1.time - damage.time) }
-            report2.applyDamage(damage, room: frame?.room ?? fallback)
+            // The still taken at that moment goes on the row with the answer and the note.
+            var fresh: ReportPhoto?
+            if let frame, abs(frame.time - damage.time) <= 1.5,
+               let image = UIImage(contentsOfFile: InspectionStore.frameURL(id, frame.index).path) {
+                fresh = InspectionStore.addPhoto(image, to: id, time: frame.time, phase: report2.phase)
+                if let spot = extracted.positions[frame.index] {
+                    fresh?.planX = spot.x
+                    fresh?.planY = spot.y
+                    fresh?.homeID = project.id
+                }
+            }
+            let before = report2
+            report2.applyDamage(damage, room: frame?.room ?? fallback, photo: fresh)
+            // A still that wasn't needed (the same moment was already there) is not left on disk.
+            if let fresh, report2.photoCount == before.photoCount { try? FileManager.default.removeItem(at: InspectionStore.photoURL(id, fresh.fileName)) }
         }
         inspections.save(report2)
         if let note { UserDefaults.standard.set(note, forKey: "inspectionNote-\(filled.id.uuidString)") }

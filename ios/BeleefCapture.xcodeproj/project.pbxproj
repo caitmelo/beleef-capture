@@ -44,6 +44,7 @@
 		C1A0F2000000000000000604 /* ReportHandoff.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A0F2000000000000000603 /* ReportHandoff.swift */; };
 		C1A0F2000000000000000606 /* ScanVideoScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A0F2000000000000000605 /* ScanVideoScreen.swift */; };
 		B1EEF10000000000000A0012 /* ReportChecks.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF10000000000000A0011 /* ReportChecks.swift */; };
+		CCEA013F39FA124AA11224F0 /* ReportEdge.swift in Sources */ = {isa = PBXBuildFile; fileRef = F3ABCE5A7855520657A7C167 /* ReportEdge.swift */; };
 		B1EEF1000000000000000110 /* PlanModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF100000000000000010F /* PlanModel.swift */; };
 		B1EEF1000000000000000112 /* PlanTopology.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF1000000000000000111 /* PlanTopology.swift */; };
 		B1EEF1000000000000000114 /* ReportPins.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF1000000000000000113 /* ReportPins.swift */; };
@@ -177,6 +178,7 @@
 		C1A0F2000000000000000603 /* ReportHandoff.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ReportHandoff.swift"; path = "Store/ReportHandoff.swift"; sourceTree = "<group>"; };
 		C1A0F2000000000000000605 /* ScanVideoScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ScanVideoScreen.swift"; path = "Model3D/ScanVideoScreen.swift"; sourceTree = "<group>"; };
 		B1EEF10000000000000A0011 /* ReportChecks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ReportChecks.swift"; path = "Core/ReportChecks.swift"; sourceTree = "<group>"; };
+		F3ABCE5A7855520657A7C167 /* ReportEdge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ReportEdge.swift"; path = "Core/ReportEdge.swift"; sourceTree = "<group>"; };
 		B1EEF100000000000000010F /* PlanModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "PlanModel.swift"; path = "Core/PlanModel.swift"; sourceTree = "<group>"; };
 		B1EEF1000000000000000111 /* PlanTopology.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "PlanTopology.swift"; path = "Core/PlanTopology.swift"; sourceTree = "<group>"; };
 		B1EEF1000000000000000113 /* ReportPins.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ReportPins.swift"; path = "Core/ReportPins.swift"; sourceTree = "<group>"; };
@@ -331,6 +333,7 @@
 				C1A0F2000000000000000603 /* ReportHandoff.swift */,
 				C1A0F2000000000000000605 /* ScanVideoScreen.swift */,
 				B1EEF10000000000000A0011 /* ReportChecks.swift */,
+				F3ABCE5A7855520657A7C167 /* ReportEdge.swift */,
 				B1EEF100000000000000010F /* PlanModel.swift */,
 				B1EEF1000000000000000111 /* PlanTopology.swift */,
 				B1EEF1000000000000000113 /* ReportPins.swift */,
@@ -558,6 +561,7 @@
 				C1A0F2000000000000000604 /* ReportHandoff.swift in Sources */,
 				C1A0F2000000000000000606 /* ScanVideoScreen.swift in Sources */,
 				B1EEF10000000000000A0012 /* ReportChecks.swift in Sources */,
+				CCEA013F39FA124AA11224F0 /* ReportEdge.swift in Sources */,
 				B1EEF1000000000000000110 /* PlanModel.swift in Sources */,
 				B1EEF1000000000000000112 /* PlanTopology.swift in Sources */,
 				B1EEF1000000000000000114 /* ReportPins.swift in Sources */,

@@ -15,6 +15,8 @@ final class InspectionRecorder: NSObject, ObservableObject, AVCaptureVideoDataOu
     /// What the live check thinks is damaged, in a word or two.
     @Published var damageWhat = ""
     @Published var marks = 0
+    /// Damage recorded with Mark on the prompt: when, and what it was. Put on its row when filming ends.
+    private(set) var damageMarks: [DamageNote] = []
     @Published var torchOn = false
     @Published var denied = false
     @Published var roomIsManual = false
@@ -180,6 +182,12 @@ final class InspectionRecorder: NSObject, ObservableObject, AVCaptureVideoDataOu
     func markThis() {
         frameQueue.async { self.markRequested = true }
         marks += 1
+    }
+
+    /// Mark on the damage prompt: the still is kept, and what looked damaged goes with it.
+    func markDamage() {
+        damageMarks.append(DamageNote(time: elapsed, item: damageWhat))
+        markThis()
     }
 
     /// "Dismiss" on the damage prompt: the box and the prompt go until something else is seen.
@@ -593,7 +601,7 @@ struct InspectionRecordView: View {
                             .overlay(Capsule().stroke(Color.black))
                             .buttonStyle(.plain)
                         Button("Mark") {
-                            recorder.markThis()
+                            recorder.markDamage()
                             recorder.dismissDamage()
                         }
                         .font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
@@ -685,13 +693,30 @@ struct InspectionRecordView: View {
         let done = self.done
         speech.stop()
         let said = speech.notes
+        let damaged = recorder.damageMarks
         recorder.stop { frames, seconds in
             Task { @MainActor in
                 var started = base
                 started.spokenNotes = said.isEmpty ? nil : said
                 started.hasVideo = true
                 started.videoSeconds = seconds
-                let (filled, note) = await InspectionAnalysis.run(report: started, frames: frames, server: server)
+                let (read, note) = await InspectionAnalysis.run(report: started, frames: frames, server: server)
+                var filled = read
+                // Damage recorded with Mark goes on its row with the still taken at that moment.
+                for damage in damaged {
+                    let frame = frames.filter(\.marked).min { abs($0.time - damage.time) < abs($1.time - damage.time) }
+                        ?? frames.min { abs($0.time - damage.time) < abs($1.time - damage.time) }
+                    var fresh: ReportPhoto?
+                    if let frame, abs(frame.time - damage.time) <= 2.5,
+                       let image = UIImage(contentsOfFile: InspectionStore.frameURL(filled.id, frame.index).path) {
+                        fresh = InspectionStore.addPhoto(image, to: filled.id, time: frame.time, phase: filled.phase)
+                    }
+                    let count = filled.photoCount
+                    var timed = damage
+                    if let frame { timed.time = frame.time }
+                    filled.applyDamage(timed, room: frame?.room ?? filled.rooms.first?.name ?? "", photo: fresh)
+                    if let fresh, filled.photoCount == count { try? FileManager.default.removeItem(at: InspectionStore.photoURL(filled.id, fresh.fileName)) }
+                }
                 store.save(filled)
                 if let note { UserDefaults.standard.set(note, forKey: "inspectionNote-\(filled.id.uuidString)") }
                 done(filled)

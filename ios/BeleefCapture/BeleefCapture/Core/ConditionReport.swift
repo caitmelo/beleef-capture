@@ -244,6 +244,9 @@ public struct ConditionReport: Codable, Equatable, Identifiable, Sendable {
     public var analysisPending: String?
     /// True for a commercial condition or make-good report. Optional so older reports still load.
     public var commercial: Bool?
+    /// Everything the form does not have a box for: rooms that don't apply, inventory, keys, more than
+    /// one tenant, rows the video filled in, and so on. Optional so older reports still load.
+    public var edge: ReportEdgeData?
 
     public var phase: ReportPhase { kind.phase }
 

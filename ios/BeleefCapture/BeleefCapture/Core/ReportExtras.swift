@@ -606,6 +606,8 @@ extension ConditionReport {
                     if !list.contains(item.id.uuidString) { list.append(item.id.uuidString) }
                     out.uncertainItems = list
                 }
+                if filled.isAIFilled(fi) { out.setAIFilled(true, item: item.id) }
+                if filled.isNotTested(fi) { out.setNotTested(true, item: item.id) }
             }
         }
         // New bubbles the reading added.

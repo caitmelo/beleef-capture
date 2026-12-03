@@ -170,6 +170,7 @@ enum InspectionAnalysis {
     static func run(report: ConditionReport, frames: [KeyFrame], server: String,
                     positions: [Int: Point2] = [:], homeID: UUID? = nil, track: WalkTrack? = nil,
                     keepFilled: Bool = false) async -> (ConditionReport, String?) {
+        let asGiven = report
         var report = report
         if report.roomSpans == nil || !keepFilled {
             report.roomSpans = ConditionReport.spans(from: frames.map { (time: $0.time, room: $0.room) })
@@ -241,6 +242,12 @@ enum InspectionAnalysis {
             _ = try? await OnDeviceAnalyzer().analyse(frames: frames, report: report)
             if !keepFilled { report.analysis = "none" }
         }
+
+        // Rows the video filled in are marked as such until someone confirms them. The video can show
+        // damage but not that something works, and a "No" with nothing to back it is only a question.
+        report.markAIFilled(since: asGiven)
+        report.dropUnbackedAINos()
+        report.temperAIWorking()
 
         // Marked moments were placed the first time; a later reading only fills in rows.
         if !keepFilled { addMarked(to: &report, frames: frames, used: used, positions: positions, homeID: homeID, track: track) }
