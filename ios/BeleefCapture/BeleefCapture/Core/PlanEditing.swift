@@ -38,11 +38,19 @@ extension Floor {
     /// A hand-drawn section counts only when it is a real indoor room kind: a void or an unnamed
     /// section never adds to the internal size.
     public var internalArea: Double {
-        rooms.filter { !$0.kind.isExternal && !($0.isSection && $0.kind == .other) && !$0.isVoid && !$0.isHiddenOnPlan }.reduce(0) { $0 + area(of: $1) }
+        rooms.filter { countsTowardInternal($0) }.reduce(0) { $0 + area(of: $1) }
+    }
+
+    /// Whether a room adds to the internal size. A void or a hidden section never does; a hand-added
+    /// room follows the user's switch when they have set it, and otherwise its kind.
+    public func countsTowardInternal(_ room: Room) -> Bool {
+        if room.isVoid || room.isHiddenOnPlan { return false }
+        if let chosen = room.countInInternal { return chosen }
+        return !room.kind.isExternal && !(room.isSection && room.kind == .other)
     }
     /// Outdoor living: alfresco, patio, deck, balcony. The garage is counted on its own.
-    public var externalArea: Double { rooms.filter { $0.kind.isExternal && $0.kind != .garage && !$0.isHiddenOnPlan && !$0.isVoid }.reduce(0) { $0 + area(of: $1) } }
-    public var garageArea: Double { rooms.filter { $0.kind == .garage && !$0.isHiddenOnPlan }.reduce(0) { $0 + area(of: $1) } }
+    public var externalArea: Double { rooms.filter { $0.kind.isExternal && $0.kind != .garage && !$0.isHiddenOnPlan && !$0.isVoid && $0.countInInternal != true }.reduce(0) { $0 + area(of: $1) } }
+    public var garageArea: Double { rooms.filter { $0.kind == .garage && !$0.isHiddenOnPlan && $0.countInInternal != true }.reduce(0) { $0 + area(of: $1) } }
 
 
     public func walls(touching vertexID: UUID) -> [Wall] {

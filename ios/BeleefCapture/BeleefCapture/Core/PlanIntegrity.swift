@@ -136,7 +136,7 @@ extension Project {
 
 extension Project {
     /// The levels of one building, lowest first.
-    private func levels(ofBuilding name: String?) -> [Floor] {
+    func levels(ofBuilding name: String?) -> [Floor] {
         floors.filter { $0.building == name }.sorted { $0.level < $1.level }
     }
 

@@ -252,6 +252,8 @@ public struct Room: Codable, Hashable, Identifiable, Sendable {
     /// How far the printed name is turned, radians clockwise. Nil prints it level.
     public var nameTurn: Double?
     public var voidSpace: Bool?
+    /// The user's own answer to "Count in Internal Size" for a hand-added room. Nil: go by its kind.
+    public var countInInternal: Bool?
     /// How far this room's floor sits above (+) or below (−) the level's main floor, in metres: a
     /// sunken lounge is about −0.5. Nil when it is level. Optional so older homes still load.
     public var floorOffset: Double?
@@ -384,6 +386,8 @@ public struct Floor: Codable, Hashable, Identifiable, Sendable {
     /// Which building this level belongs to when the home has more than one ("Granny Flat").
     /// Nil is the main house.
     public var building: String?
+    /// Words for under this level on the sheet, set on a copy just before drawing. Never saved with a value.
+    public var captionOnSheet: String?
 
     public init(id: UUID = UUID(), name: String, level: Int = 0, vertices: [Vertex] = [], walls: [Wall] = [],
                 openings: [Opening] = [], rooms: [Room] = [], icons: [PlacedIcon] = [],

@@ -441,6 +441,7 @@ public extension Floor {
     /// The name under this level on the sheet. A separate building carries its own internal size,
     /// since the sheet's Internal Size line is the total for every building.
     var sheetCaption: String {
+        if let captionOnSheet { return captionOnSheet }
         guard building != nil, internalArea >= 0.5 else { return name }
         return "\(name) · \(PlanNumbers.area(internalArea))"
     }

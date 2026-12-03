@@ -481,7 +481,8 @@ enum SheetRenderer {
             if cleared.width > 80, cleared.height > 80 { planRect = cleared }
         }
 
-        let floors = p.floors.filter { !$0.walls.isEmpty || !$0.rooms.isEmpty }
+        // With several buildings each one's first level names the building and gives its own size.
+        let floors = p.withSheetCaptions(p.floors.filter { !$0.walls.isEmpty || !$0.rooms.isEmpty })
         var drawnScale: CGFloat = 0
         if input.template == .iso3D {
             drawIso(input.isoImages, floors: floors, in: planRect, ink: ink)

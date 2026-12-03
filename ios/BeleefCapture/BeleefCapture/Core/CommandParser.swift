@@ -430,6 +430,23 @@ extension Floor {
         guard ex > 0.01, ey > 0.01, measured.length > 0.01, measured.width > 0.01 else { return false }
         // Which way across the page the longer side runs.
         let lengthIsHorizontal = ex >= ey
+        // A hand-drawn section has no walls and shares its corners with nothing: it is stretched on
+        // its own, from its top-left corner, and nothing else on the plan moves.
+        if room.isSection {
+            let targetX = lengthIsHorizontal ? (length ?? ex) : (width ?? ex)
+            let targetY = lengthIsHorizontal ? (width ?? ey) : (length ?? ey)
+            guard targetX > 0.2, targetY > 0.2, targetX < 200, targetY < 200 else { return false }
+            let minX = xs.min()!, minY = ys.min()!
+            for vid in room.vertexIDs {
+                guard let vi = vertexIndex(vid) else { continue }
+                let pos = vertices[vi].position
+                vertices[vi].position = Point2(minX + (pos.x - minX) * targetX / ex, minY + (pos.y - minY) * targetY / ey)
+            }
+            if let i = rooms.firstIndex(where: { $0.id == roomID }) {
+                rooms[i].typedSize = [max(targetX, targetY), min(targetX, targetY)]
+            }
+            return true
+        }
         // The sizes typed are inside sizes: wall face to wall face. Where the scan measured a wall's
         // thickness, the wall lines sit that much further apart than the faces.
         let inside = Geometry.orientedExtents(insidePolygon(of: room)) ?? measured

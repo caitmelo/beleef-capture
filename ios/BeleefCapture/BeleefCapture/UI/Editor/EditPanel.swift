@@ -546,6 +546,12 @@ private struct RoomPanel: View {
                         Text("Hidden: a dashed outline here, and left off the finished plan.")
                             .font(.caption).foregroundStyle(Theme.muted)
                     }
+                    // A room added by hand (locked, too dark to scan): the user says whether it is living space.
+                    Toggle("Count in Internal Size", isOn: Binding(get: { model.floor.countsTowardInternal(room) }, set: { on in
+                        model.edit { f in if let i = f.rooms.firstIndex(where: { $0.id == id }) { f.rooms[i].countInInternal = on } }
+                    }))
+                    .font(.system(size: 14))
+                    .disabled(room.isHiddenOnPlan || room.isVoid)
                 }
                 HStack(spacing: 8) {
                     PanelChip(title: room.showSize ? "Hide size" : "Show size") {
