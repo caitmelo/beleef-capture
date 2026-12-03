@@ -108,3 +108,23 @@ final class ScanBudgetTests: XCTestCase {
         XCTAssertTrue(ScanBudget.keeps(offered: 0, budget: 0))
     }
 }
+
+final class UnscannedRoomTests: XCTestCase {
+    func testAnOpenWallEndOffersARoomByHand() {
+        var f = Floor(name: "Ground")
+        let pts = [Point2(0, 0), Point2(6, 0), Point2(6, 4), Point2(0, 4)]
+        for i in pts.indices { _ = f.addWall(from: pts[i], to: pts[(i + 1) % pts.count], snap: 0.01) }
+        _ = f.addRoom(at: Point2(3, 2), kind: .living)
+        // A wall that runs off towards a room nobody could get into.
+        _ = f.addWall(from: Point2(6, 4), to: Point2(9, 4), snap: 0.01)
+        let before = f.rooms.count
+        XCTAssertEqual(f.flagUnscannedSpaces(), 1)
+        XCTAssertEqual(f.flagUnscannedSpaces(), 0, "asked once only")
+        guard let check = f.checks?.first(where: { $0.kind == "unscanned" }) else { return XCTFail("no question") }
+        f.keepCheck(check.id)
+        XCTAssertEqual(f.rooms.count, before + 1)
+        XCTAssertTrue(f.rooms.last?.isSection == true)
+        XCTAssertTrue(f.countsTowardInternal(f.rooms[f.rooms.count - 1]))
+        XCTAssertNil(f.checks?.first(where: { $0.kind == "unscanned" }))
+    }
+}

@@ -7,6 +7,8 @@ struct PlanChecksBox: View {
         var id: UUID
         var floor: Int
         var text: String
+        /// True for "a room couldn't be scanned": the buttons read differently.
+        var asksToAdd = false
     }
 
     var rows: [Row]
@@ -18,7 +20,7 @@ struct PlanChecksBox: View {
         for (i, floor) in floors.enumerated() {
             for check in floor.checks ?? [] {
                 let level = floors.count > 1 ? " · \(floor.name)" : ""
-                out.append(Row(id: check.id, floor: i, text: check.text + level))
+                out.append(Row(id: check.id, floor: i, text: check.text + level, asksToAdd: check.kind == "unscanned"))
             }
         }
         return out
@@ -33,11 +35,11 @@ struct PlanChecksBox: View {
                     Text(row.text).font(.footnote).foregroundStyle(Theme.ink)
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
-                    Button("Remove") { remove(row) }
+                    Button(row.asksToAdd ? "Nothing there" : "Remove") { remove(row) }
                         .font(.footnote.weight(.semibold)).foregroundStyle(Theme.muted)
                         .padding(.horizontal, 10).frame(height: 32)
                         .background(Theme.paper, in: Capsule())
-                    Button("Keep") { keep(row) }
+                    Button(row.asksToAdd ? "Add by hand" : "Keep") { keep(row) }
                         .font(.footnote.weight(.semibold)).foregroundStyle(Color.white)
                         .padding(.horizontal, 12).frame(height: 32)
                         .background(Theme.ink, in: Capsule())

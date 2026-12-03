@@ -673,6 +673,12 @@ extension Floor {
 
     /// "Keep": the user agrees with what the app worked out.
     public mutating func keepCheck(_ id: UUID) {
+        // "Add by hand" for a room the scan couldn't reach: the room is drawn now.
+        if let check = checks?.first(where: { $0.id == id }), check.kind == "unscanned", let wid = check.wallID {
+            checks?.removeAll { $0.id == id }
+            addRoomByHand(pastWall: wid)
+            return
+        }
         checks?.removeAll { $0.id == id }
     }
 
@@ -687,6 +693,9 @@ extension Floor {
                 labels.removeAll { $0.position.distance(to: icon.position) < 0.01 }
                 icons.removeAll { $0.id == iconID }
             }
+        case "unscanned":
+            // "Nothing there": only the question goes away.
+            break
         case "phantom":
             if let rid = check.roomID { removePhantomRoom(rid) }
         case "void":

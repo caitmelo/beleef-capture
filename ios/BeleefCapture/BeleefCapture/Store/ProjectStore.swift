@@ -524,7 +524,11 @@ final class ProjectStore: ObservableObject {
             project.applyCommercialIfNeeded()
         }
         // A room nothing leads into may be a reflection: offered as keep or remove, never removed here.
-        for i in project.floors.indices { project.floors[i].flagDoorlessRooms() }
+        for i in project.floors.indices {
+            project.floors[i].flagDoorlessRooms()
+            // A locked or dark room behind an open wall end: asked once, added by hand in one tap.
+            project.floors[i].flagUnscannedSpaces()
+        }
         // One Bed 1 for the whole home, a sound model, and the units used last time.
         project.repairIntegrity()
         project.renumberRoomsAcrossLevels()
@@ -581,7 +585,11 @@ final class ProjectStore: ObservableObject {
         project.markVoidsOverStairs()
         project.separateBuildings()
         project.applyCommercialIfNeeded()
-        for i in project.floors.indices { project.floors[i].flagDoorlessRooms() }
+        for i in project.floors.indices {
+            project.floors[i].flagDoorlessRooms()
+            // A locked or dark room behind an open wall end: asked once, added by hand in one tap.
+            project.floors[i].flagUnscannedSpaces()
+        }
         project.repairIntegrity()
         project.renumberRoomsAcrossLevels()
         save(project)
