@@ -2,21 +2,22 @@ import Foundation
 import XCTest
 @testable import FloorPlanCore
 
+/// A 4 × 3 m room with a 1 m deep room beside it, sharing the right-hand wall. Shared by the test classes in this file.
+func twoRooms() -> Floor {
+    var f = Floor(name: "Test")
+    f.addWall(from: Point2(0, 0), to: Point2(4, 0))
+    f.addWall(from: Point2(4, 0), to: Point2(4, 3))
+    f.addWall(from: Point2(4, 3), to: Point2(0, 3))
+    f.addWall(from: Point2(0, 3), to: Point2(0, 0))
+    f.addWall(from: Point2(4, 0), to: Point2(5, 0))
+    f.addWall(from: Point2(5, 0), to: Point2(5, 3))
+    f.addWall(from: Point2(5, 3), to: Point2(4, 3))
+    f.addRoom(at: Point2(2, 1.5), kind: RoomKind.bedroom)
+    f.addRoom(at: Point2(4.5, 1.5), kind: RoomKind.wir)
+    return f
+}
+
 final class FloorPlanCoreTests: XCTestCase {
-    /// A 4 × 3 m room with a 1 m deep room beside it, sharing the right-hand wall.
-    private func twoRooms() -> Floor {
-        var f = Floor(name: "Test")
-        f.addWall(from: Point2(0, 0), to: Point2(4, 0))
-        f.addWall(from: Point2(4, 0), to: Point2(4, 3))
-        f.addWall(from: Point2(4, 3), to: Point2(0, 3))
-        f.addWall(from: Point2(0, 3), to: Point2(0, 0))
-        f.addWall(from: Point2(4, 0), to: Point2(5, 0))
-        f.addWall(from: Point2(5, 0), to: Point2(5, 3))
-        f.addWall(from: Point2(5, 3), to: Point2(4, 3))
-        f.addRoom(at: Point2(2, 1.5), kind: .bedroom)
-        f.addRoom(at: Point2(4.5, 1.5), kind: .wir)
-        return f
-    }
 
     func testAreasAndSizes() {
         let f = twoRooms()

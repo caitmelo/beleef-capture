@@ -14,15 +14,32 @@ final class FloorRulesTests: XCTestCase {
 
     private func climb(from start: Double, to end: Double, at t0: Double, seconds: Double) -> [(Double, Double)] {
         let steps = Int(seconds * 2)
-        return (1...steps).map { (t0 + Double($0) * 0.5, start + (end - start) * Double($0) / Double(steps)) }
+        var out: [(Double, Double)] = []
+        for i in 1...steps {
+            let k = Double(i)
+            let time: Double = t0 + k * 0.5
+            let height: Double = start + (end - start) * k / Double(steps)
+            out.append((time, height))
+        }
+        return out
     }
 
     private func stand(at h: Double, from t0: Double, seconds: Double) -> [(Double, Double)] {
-        (1...Int(seconds * 2)).map { (t0 + Double($0) * 0.5, h) }
+        var out: [(Double, Double)] = []
+        for i in 1...Int(seconds * 2) {
+            let time: Double = t0 + Double(i) * 0.5
+            out.append((time, h))
+        }
+        return out
     }
 
     func testSlowDriftOnOneFloorNeverMakesAFloor() {
-        let readings = (0...360).map { (Double($0) * 0.5, 1.5 * Double($0) * 0.5 / 180) }
+        var readings: [(Double, Double)] = []
+        for i in 0...360 {
+            let time: Double = Double(i) * 0.5
+            let height: Double = 1.5 * time / 180
+            readings.append((time, height))
+        }
         let result = run(readings)
         XCTAssertFalse(result.events.contains(where: isNew))
         XCTAssertEqual(result.tracker.current, 0)

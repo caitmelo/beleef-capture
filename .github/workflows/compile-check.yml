@@ -43,4 +43,6 @@ jobs:
       - uses: actions/checkout@v4
       - name: Plan tests
         working-directory: ios
-        run: swift test 2>&1 | tail -120
+        run: |
+          set -o pipefail
+          swift test 2>&1 | tee test.log | grep -E "error:|failed|Executed|passed after" | tail -150
