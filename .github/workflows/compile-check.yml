@@ -1,0 +1,46 @@
+name: Compile check
+
+# Builds the app (no signing) and runs the plan tests on every push to new-ui,
+# so a compile error shows up here before anyone starts an App Store build.
+on:
+  push:
+    branches: [new-ui]
+  workflow_dispatch:
+
+concurrency:
+  group: compile-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Show Xcode
+        run: xcodebuild -version
+      - name: Build the app (simulator, no signing)
+        working-directory: ios
+        run: |
+          set -o pipefail
+          xcodebuild -project BeleefCapture.xcodeproj -scheme BeleefCapture \
+            -destination 'generic/platform=iOS Simulator' \
+            -configuration Debug CODE_SIGNING_ALLOWED=NO build > build.log 2>&1 || true
+          grep -E "error:" build.log | sort -u | head -60 || true
+          grep -q "BUILD SUCCEEDED" build.log
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: ios/build.log
+
+  tests:
+    runs-on: macos-15
+    timeout-minutes: 30
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - name: Plan tests
+        working-directory: ios
+        run: swift test 2>&1 | tail -120
