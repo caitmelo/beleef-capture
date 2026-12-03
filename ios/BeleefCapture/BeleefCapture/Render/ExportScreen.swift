@@ -188,6 +188,11 @@ struct ExportScreen: View {
     /// The sheet stays in view at the top while the options scroll underneath.
     private var pinnedPreview: some View {
         VStack(spacing: 8) {
+            // The style tabs sit above the sheet, as on the plan.
+            Picker("Template", selection: $template) {
+                ForEach(PlanTemplate.allCases) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.segmented)
             sheetPreview
                 .frame(maxWidth: .infinity)
                 .frame(height: UIScreen.main.bounds.height * previewFraction)
@@ -212,7 +217,28 @@ struct ExportScreen: View {
         .overlay(alignment: .bottom) { Rectangle().fill(Theme.line).frame(height: 1) }
     }
 
+    /// PDF, PNG and the video, always within reach at the bottom.
+    private func shareBar(_ proxy: ScrollViewProxy) -> some View {
+        HStack(spacing: 10) {
+            if let pdfURL {
+                ShareLink(item: pdfURL) { Text("PDF") }.buttonStyle(PrimaryButton())
+            } else {
+                Button("PDF") {}.buttonStyle(PrimaryButton()).disabled(true).opacity(0.4)
+            }
+            Button("PNG") { share(.png) }.buttonStyle(SecondaryButton())
+            Button("Video") {
+                withAnimation { proxy.scrollTo("walkVideo", anchor: .top) }
+            }
+            .buttonStyle(SecondaryButton())
+        }
+        .disabled(working)
+        .padding(.horizontal, 16).padding(.vertical, 10)
+        .background(Theme.paper)
+        .overlay(alignment: .top) { Rectangle().fill(Theme.line).frame(height: 1) }
+    }
+
     private var exportBody: some View {
+        ScrollViewReader { proxy in
         VStack(spacing: 0) {
             pinnedPreview
             ScrollView {
@@ -236,19 +262,6 @@ struct ExportScreen: View {
                             }
                         }
                     }
-                    Picker("Template", selection: $template) {
-                        ForEach(PlanTemplate.allCases) { Text($0.title).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
-
-                    HStack(spacing: 12) {
-                        if let pdfURL {
-                            ShareLink(item: pdfURL) { Label("PDF", systemImage: "doc.richtext") }
-                                .buttonStyle(PrimaryButton())
-                        }
-                    }
-                    .disabled(working)
-
                     formatsCard
                     Group {
                         brandCard
@@ -418,11 +431,13 @@ struct ExportScreen: View {
                         }
                     }
 
-                    WalkthroughVideoSection(model: model)
+                    WalkthroughVideoSection(model: model).id("walkVideo")
                     }
                 }
                 .padding(16)
                 .tint(Theme.ink)
+            }
+            shareBar(proxy)
             }
             .background(Theme.paper)
             .connectionTag()
@@ -526,10 +541,9 @@ struct ExportScreen: View {
             .pickerStyle(.segmented)
             Text(imageSize.detail).font(.caption).foregroundStyle(Theme.muted)
             HStack(spacing: 10) {
-                Button("PNG") { share(.png) }.buttonStyle(SecondaryButton())
                 Button("JPEG") { share(.jpeg) }.buttonStyle(SecondaryButton())
+                Button("Share all") { share(.all) }.buttonStyle(SecondaryButton())
             }
-            Button("Share all") { share(.all) }.buttonStyle(SecondaryButton())
         }
         .disabled(working)
     }

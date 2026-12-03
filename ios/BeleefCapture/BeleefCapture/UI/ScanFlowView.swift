@@ -2,8 +2,8 @@ import CoreLocation
 import SceneKit
 import SwiftUI
 
-/// Scan → check the scan (only if a room was estimated) → address → the finished plan, ready to share.
-/// The first scan also asks about the site plan and what goes on the plan; later scans reuse those choices.
+/// Scan → check the 3D scan → address → site plan → what goes on the plan → the editor.
+/// Every step is shown, with last time's choices already selected, and every step has a back button.
 /// Calls `done` with the saved home to open it for editing, or nil if the scan was discarded.
 struct ScanFlowView: View {
     /// The filming-permission tick made before the camera opened.
@@ -18,6 +18,11 @@ struct ScanFlowView: View {
     @State private var step = Step.capture
     @State private var editor: EditorModel?
     @State private var siteChoice: SiteChoice?
+    /// The site plan picked on the site step. Starts on what was chosen last time.
+    @State private var sitePick = SiteSource.none
+    @State private var sitePickSet = false
+    /// The scan was approved: the camera has gone, so coming back to the check can't scan more.
+    @State private var approved = false
     @State private var confirmCancel = false
     @State private var line1 = ""
     /// Where the phone was, kept even when the address couldn't be looked up (no connection).
@@ -48,17 +53,14 @@ struct ScanFlowView: View {
     @State private var pickingOutdoor = false
     @State private var namingOutdoor = false
 
-    enum Step { case capture, address, site, options, finished }
+    enum Step { case capture, address, site, options }
 
-    /// Nothing was estimated and the choices are already known, so there is nothing to check.
-    private var skipsReview: Bool {
-        guard store.hasRememberedChoices else { return false }
-        // Anything the user should look at brings the review up: an estimated room, a wall end left
-        // open, or an outside door with nothing beyond it and no outdoor area captured.
-        if session.preview.contains(where: { !$0.approximateRooms.isEmpty || !$0.openEnds.isEmpty }) { return false }
-        if session.outdoorCount == 0, session.preview.contains(where: { !$0.doorsToNowhere().isEmpty }) { return false }
-        if session.preview.contains(where: { !($0.checks ?? []).isEmpty }) { return false }
-        return true
+    /// One row of the site step.
+    struct SiteOption: Identifiable {
+        var source: SiteSource
+        var title: String
+        var detail: String
+        var id: String { source.rawValue }
     }
 
     struct SiteChoice: Identifiable {
@@ -75,11 +77,8 @@ struct ScanFlowView: View {
                 case .scanning, .paused: scanningChrome
                 case .processing: processing
                 case .review:
-                    if skipsReview {
-                        processing
-                    } else {
-                        ScanReview(session: session, approve: approve, keepScanning: { session.resume() })
-                    }
+                    // The 3D scan is always shown to be checked before anything is made from it.
+                    ScanReview(session: session, approved: approved, approve: approve, keepScanning: { session.resume() })
                 case .failed(let message): failure(message)
                 }
             case .address:
@@ -87,24 +86,8 @@ struct ScanFlowView: View {
             case .site:
                 siteStep
             case .options:
-                if let editor { OptionsStep(model: editor) { finishChoices(editor) } }
-            case .finished:
-                if let editor {
-                    FinishedPlanStep(model: editor, edit: { finish(editor) }, close: {
-                        editor.saveNow()
-                        closed(editor.project)
-                    })
-                }
+                if let editor { OptionsStep(model: editor, back: { step = .site }) { finishChoices(editor) } }
             }
-        }
-        .onChange(of: step) { _, now in
-            if now == .finished, let editor {
-                editor.saveNow()
-                prepared(editor.project)
-            }
-        }
-        .onChange(of: session.phase) { _, phase in
-            if phase == .review, step == .capture, skipsReview { approve() }
         }
         .statusBarHidden(step == .capture && session.phase == .scanning)
         .animation(.easeInOut(duration: 0.2), value: step)
@@ -121,6 +104,7 @@ struct ScanFlowView: View {
             Text("What you've scanned so far will be lost.")
         }
         .sheet(item: $siteChoice, onDismiss: { if step == .site { step = .options } }) { choice in
+            // Lined up on its own page; closing it carries on to the next step.
             if let editor { SitePlanScreen(model: editor, initial: choice.source) }
         }
         .onAppear {
@@ -558,18 +542,22 @@ struct ScanFlowView: View {
     }
 
     private func approve() {
-        // Close the video of the walk before the camera goes, so it can become an inspection.
-        session.video.finish { _ in }
-        // The camera isn't needed any more.
-        session.cancel()
+        if !approved {
+            // Close the video of the walk before the camera goes, so it can become an inspection.
+            session.video.finish { _ in }
+            // The camera isn't needed any more.
+            session.cancel()
+            approved = true
+        }
         step = .address
     }
 
     // MARK: Address
 
     private var addressStep: some View {
-        StepPage(number: 1, total: store.hasRememberedChoices ? 1 : 3, title: "Address",
-                 detail: "Printed on the plan and used to find the satellite image.") {
+        StepPage(number: 1, title: "Where is it?",
+                 detail: "Filled from your location. Printed on the plan.",
+                 back: { step = .capture }) {
             VStack(spacing: 12) {
                 TextField("Street address", text: $line1)
                     .textContentType(.fullStreetAddress)
@@ -590,7 +578,7 @@ struct ScanFlowView: View {
         if let editor {
             let a = line1, b = line2
             editor.editProject { $0.addressLine1 = a; $0.addressLine2 = b }
-            step = store.hasRememberedChoices ? .finished : .site
+            step = .site
             return
         }
         guard let json = session.scanJSON,
@@ -616,61 +604,104 @@ struct ScanFlowView: View {
             store.save(made)
         }
         editor = EditorModel(project: made, store: store)
-        // The choices made last time are already on the plan, so later scans go straight to it.
-        step = store.hasRememberedChoices ? .finished : .site
+        // The choices made last time are already selected on the next two steps.
+        step = .site
     }
 
     // MARK: Site
 
+    /// The site plans on offer for this home, in the order shown.
+    private var siteSources: [SiteOption] {
+        var list = [
+            SiteOption(source: SiteSource.satellite, title: "Satellite", detail: "Aerial image for the address, to scale"),
+            SiteOption(source: SiteSource.photo, title: "Drone photo", detail: "A straight-down photo of the block"),
+        ]
+        if LotGeometry.addressIsNSW(line1 + " " + line2) ?? true {
+            list.append(SiteOption(source: SiteSource.lot, title: "Lot boundary (NSW)", detail: "The block's outline from the NSW land records"))
+        }
+        if let id = editor?.project.id, ProjectStore.hasOutdoor(id) {
+            list.append(SiteOption(source: SiteSource.walk, title: "Your walk outside", detail: "The yard as you filmed it on this scan"))
+        }
+        list.append(SiteOption(source: SiteSource.none, title: "No site plan", detail: "Floor plan only"))
+        return list
+    }
+
     private var siteStep: some View {
-        StepPage(number: 2, title: "Site plan", detail: "Put the home on its block. You can change this later.") {
+        StepPage(number: 2, title: "Site plan", detail: "Shown beside the floor plan on the sheet.",
+                 back: { step = .address }) {
             VStack(spacing: 12) {
-                choiceRow("globe.asia.australia", "Satellite", "Aerial image for the address, to scale") {
-                    siteChoice = SiteChoice(source: .satellite)
-                }
-                .disabled(line1.isEmpty)
-                choiceRow("photo", "Drone photo", "A straight-down photo of the block") {
-                    siteChoice = SiteChoice(source: .photo)
-                }
-                if LotGeometry.addressIsNSW(line1 + " " + line2) ?? true {
-                    choiceRow("square.dashed", "Lot boundary (NSW)", "The block's outline from the NSW land records") {
-                        siteChoice = SiteChoice(source: .lot)
-                    }
-                    .disabled(line1.isEmpty)
+                ForEach(siteSources) { option in
+                    siteRow(option.source, option.title, option.detail)
                 }
                 NeedsInternetNote(queued: "Satellite and the lot boundary are fetched when you're back online. A drone photo works now.")
             }
         } actions: {
-            Button("No site plan") { step = .options }.buttonStyle(SecondaryButton())
+            Button("Continue") { continueFromSite() }.buttonStyle(PrimaryButton())
+        }
+        .onAppear {
+            guard !sitePickSet else { return }
+            sitePickSet = true
+            // Last time's choice is already selected, so this step is one tap.
+            let wanted = store.rememberedSiteSource
+            sitePick = siteSources.contains(where: { $0.source == wanted }) ? wanted : SiteSource.none
+            if sitePick == SiteSource.none, let id = editor?.project.id, ProjectStore.hasOutdoor(id), !store.hasRememberedChoices {
+                sitePick = SiteSource.walk
+            }
         }
     }
 
-    private func choiceRow(_ symbol: String, _ title: String, _ detail: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+    private func siteRow(_ source: SiteSource, _ title: String, _ detail: String) -> some View {
+        let needsAddress = (source == SiteSource.satellite || source == SiteSource.lot) && line1.isEmpty
+        return Button {
+            sitePick = source
+        } label: {
             HStack(spacing: 14) {
-                Image(systemName: symbol).font(.title2).frame(width: 40)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.headline)
-                    Text(detail).font(.footnote).foregroundStyle(Theme.muted)
+                    Text(title).font(.headline).foregroundStyle(Theme.ink)
+                    Text(needsAddress ? "Needs the address. Go back to add it." : detail)
+                        .font(.footnote).foregroundStyle(Theme.muted)
                 }
                 Spacer()
-                Image(systemName: "chevron.right").foregroundStyle(Theme.muted)
+                ZStack {
+                    Circle().stroke(Theme.ink, lineWidth: 2).frame(width: 22, height: 22)
+                    if sitePick == source { Circle().fill(Theme.ink).frame(width: 10, height: 10) }
+                }
             }
             .padding(16)
-            .cardStyle()
+            .background(Color.white, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .stroke(sitePick == source ? Theme.ink : Theme.line, lineWidth: sitePick == source ? 2 : 1))
         }
         .buttonStyle(.plain)
+        .disabled(needsAddress)
+        .opacity(needsAddress ? 0.5 : 1)
+        .accessibilityAddTraits(sitePick == source ? .isSelected : [])
+    }
+
+    /// Satellite, a drone photo and the lot boundary are lined up on their own page, then the flow carries on.
+    private func continueFromSite() {
+        guard let editor else { return }
+        switch sitePick {
+        case .none:
+            editor.editProject { $0.site.showOnPlan = false }
+            step = .options
+        case .walk:
+            // The yard is drawn from the walk in the background and appears on the sheet when ready.
+            editor.editProject { p in
+                if p.site.source == SiteSource.none { p.site.source = SiteSource.walk }
+                p.site.showOnPlan = true
+            }
+            step = .options
+        case .satellite, .photo, .lot:
+            siteChoice = SiteChoice(source: sitePick)
+        }
     }
 
     /// The first scan's choices are kept for every scan after it.
     private func finishChoices(_ editor: EditorModel) {
         editor.saveNow()
         store.rememberChoices(from: editor.project)
-        step = .finished
-    }
-
-    private func finish(_ editor: EditorModel) {
-        editor.saveNow()
+        // "Make the floor plan": straight into the editor, with the labelled, measured plan.
         done(editor.project)
     }
 }
@@ -683,6 +714,8 @@ struct ScanFlowView: View {
 /// had to estimate. Each can be scanned by itself or given a typed size, or left as it is.
 private struct ScanReview: View {
     @ObservedObject var session: ScanSession
+    /// Already approved once (the user came back from the address): the camera has gone.
+    var approved = false
     var approve: () -> Void
     var keepScanning: () -> Void
     @State private var view = Mode.scan
@@ -776,8 +809,10 @@ private struct ScanReview: View {
                     .background(Color.white, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Theme.line))
                 }
-                Button("Save") { approve() }.buttonStyle(PrimaryButton())
-                Button("Keep scanning") { keepScanning() }.buttonStyle(SecondaryButton())
+                Button("Looks right") { approve() }.buttonStyle(PrimaryButton())
+                if !approved {
+                    Button("Keep scanning") { keepScanning() }.buttonStyle(SecondaryButton())
+                }
             }
             .padding(20)
         }
@@ -799,7 +834,7 @@ private struct ScanReview: View {
         let open = session.preview.reduce(0) { $0 + $1.openEnds.count }
         let tail = open == 0 ? "Every room has a size."
             : "\(open) wall end\(open == 1 ? " is" : "s are") still open: the app won't guess a wall across a wide gap. Keep scanning there, or close it on the plan."
-        return "\(roomCount) room\(roomCount == 1 ? "" : "s") on \(levels) level\(levels == 1 ? "" : "s"), about \(MeasureFormat.area(area)) inside. \(tail)"
+        return "\(roomCount) room\(roomCount == 1 ? "" : "s") on \(levels) level\(levels == 1 ? "" : "s"), about \(MeasureFormat.area(area)) inside. Turn it with one finger. \(tail)"
     }
 }
 
@@ -961,14 +996,15 @@ private struct ScanSceneView: UIViewRepresentable {
 
 private struct OptionsStep: View {
     @ObservedObject var model: EditorModel
+    var back: () -> Void
     var finish: () -> Void
 
     var body: some View {
-        StepPage(number: 3, title: "On the plan", detail: "Choose what the scan puts on the plan. You can switch these any time.") {
+        StepPage(number: 3, title: "What goes on the plan?", detail: "You can change these any time.", back: back) {
             VStack(spacing: 12) {
-                toggleRow("toilet", "Fixtures", "Toilet, bath, basin, cooktop, fridge, washer",
+                toggleRow("toilet", "Fixtures", "Toilet, bath, basin, shower, cooktop, laundry",
                           isOn: Binding(get: { model.project.showFixtures }, set: { v in model.editProject { $0.showFixtures = v } }))
-                toggleRow("bed.double", "Furniture", "Beds, sofas, tables and desks, chairs, TV",
+                toggleRow("bed.double", "Furniture", "Beds, sofas, tables, desks, cars",
                           isOn: Binding(get: { model.project.showFurniture }, set: { v in model.editProject { $0.showFurniture = v } }))
                 FloorPreview(floors: model.project.floors, template: model.project.template,
                              showFixtures: model.project.showFixtures, showFurniture: model.project.showFurniture)
@@ -1007,6 +1043,8 @@ struct StepPage<Content: View, Actions: View>: View {
     var total: Int = 3
     var title: String
     var detail: String
+    /// The step before this one. Every step after the scan can be stepped back from.
+    var back: (() -> Void)? = nil
     @ViewBuilder var content: Content
     @ViewBuilder var actions: Actions
 
@@ -1014,6 +1052,18 @@ struct StepPage<Content: View, Actions: View>: View {
         VStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
+                    if let back {
+                        Button(action: back) {
+                            Image(systemName: "chevron.left")
+                                .font(.system(size: 18, weight: .semibold))
+                                .foregroundStyle(Theme.ink)
+                                .frame(width: 44, height: 44, alignment: .leading)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Back")
+                        .padding(.bottom, -10)
+                    }
                     if total > 1 {
                         Text("Step \(number) of \(total)").font(.footnote.weight(.semibold)).foregroundStyle(Theme.muted)
                     }

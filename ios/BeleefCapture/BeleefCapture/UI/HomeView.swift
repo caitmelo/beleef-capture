@@ -110,7 +110,7 @@ struct HomeView: View {
             }) { project in
                 scanning = false
                 guard let project else { return }
-                // "Edit plan": the editor first. The report follows when the editor is closed.
+                // "Make the floor plan": the editor first, then Next to Export and on to the report.
                 startReport(for: project)
                 path = [project.id]
             }
@@ -195,7 +195,7 @@ struct HomeView: View {
                 .font(.system(size: 28, weight: .medium))
                 .foregroundStyle(Theme.ink)
             Text("Scan a home").font(Theme.title(22)).foregroundStyle(Theme.ink)
-            Text("Walk the whole home in one go, room to room and up the stairs. The plan is ready to edit when you finish.")
+            Text("Walk the whole home in one go, room to room and up the stairs. Check the 3D scan, then the plan is ready, labelled and measured.")
                 .foregroundStyle(Theme.muted)
                 .fixedSize(horizontal: false, vertical: true)
             Button("Start scanning") {
