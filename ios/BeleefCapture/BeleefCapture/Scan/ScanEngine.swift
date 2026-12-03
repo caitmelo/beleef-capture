@@ -53,6 +53,8 @@ final class ScanSession: ObservableObject {
     @Published var findingPlace = false
     /// It has been trying for a while: offer to carry on as a separate part.
     @Published var placeLost = false
+    /// What the camera saw just before the pause, shown faintly so the user can point back at it.
+    @Published var lastView: UIImage?
     /// The level being scanned (0 is where the scan started), and how many there are so far.
     @Published var level = 0
     @Published var levelCount = 1
@@ -364,6 +366,11 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
     private var lastGapCheck: CFTimeInterval = 0
     /// When what has been scanned so far was last written to disk, in case the app is closed mid-scan.
     private var lastCheckpoint: CFTimeInterval = 0
+    /// The camera's map of the place, kept so a resume after the camera was stopped (screen lock, app
+    /// in the background) can find its place against it.
+    private var savedWorldMap: ARWorldMap?
+    /// True when the camera itself was stopped; a resume then starts it with the saved map.
+    private var arWasStopped = false
     private var lastMapAt: CFTimeInterval = 0
     private var lastPhoneAt: CFTimeInterval = 0
     /// Walls from stretches of the walk that have already ended (after a pause or "Keep scanning").
@@ -506,20 +513,52 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         session.video.pause()
         clearMesh()
         finishOutdoor(nil)
+        // What the camera sees now, and its map, before anything stops.
+        noteLastView()
+        keepWorldMap()
         if roomResting {
             roomResting = false
             session.betweenFloors = false
             clearLost()
-            arSession.pause()
+            restAR()
         } else {
-            // didEndWith follows and writes this stretch, with every earlier one, to disk.
-            stopRoom(pauseAR: true)
+            // didEndWith follows and writes this stretch, with every earlier one, to disk. The camera
+            // keeps tracking (lightly) so a resume carries on in the same place without searching.
+            stopRoom(pauseAR: false)
+            restAR()
         }
         UIApplication.shared.isIdleTimerDisabled = false
         Task { @MainActor in
             self.session.phase = .paused(message)
             self.session.coach = CoachCopy.relocalize
         }
+    }
+
+    /// While paused the camera keeps tracking with nothing else running: no mesh, no plane search.
+    /// It costs little and means the resume never has to find its place again.
+    private func restAR() {
+        let light = ARWorldTrackingConfiguration()
+        light.planeDetection = []
+        arSession.run(light, options: [])
+    }
+
+    /// Keeps the camera's map of the place, whatever its state: a partial map is better than none.
+    private func keepWorldMap() {
+        arSession.getCurrentWorldMap { [weak self] map, _ in
+            guard let map else { return }
+            DispatchQueue.main.async { self?.savedWorldMap = map }
+        }
+    }
+
+    /// The camera's picture just before a pause, upright and small.
+    private func noteLastView() {
+        guard let buffer = arSession.currentFrame?.capturedImage else { return }
+        let image = CIImage(cvPixelBuffer: buffer).oriented(.right)
+        let scale = 640 / max(image.extent.width, 1)
+        let small = image.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+        guard let cg = CIContext().createCGImage(small, from: small.extent) else { return }
+        let picture = UIImage(cgImage: cg)
+        Task { @MainActor in self.session.lastView = picture }
     }
 
     /// The camera could not find its place. Carry on with fresh axes; the plan builder fits this part
@@ -1204,8 +1243,13 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
             partAxes.append(axes)
             arSession.run(world, options: [])
         } else {
+            if arWasStopped, let map = savedWorldMap {
+                // The camera was stopped: start it with its earlier map so it finds its place.
+                world.initialWorldMap = map
+            }
             arSession.run(world, options: [])
         }
+        arWasStopped = false
         yard.blocked = saidInside
         stretchBegan = CACurrentMediaTime()
         lostSince = nil
@@ -1377,6 +1421,9 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         running = false
         stopDisplayLink()
         session.video.pause()
+        noteLastView()
+        // iOS stops the camera in the background; the map kept every 20 s lets the resume find its place.
+        arWasStopped = true
         if roomResting {
             roomResting = false
             session.betweenFloors = false
@@ -1441,6 +1488,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
             if self.running, now - self.lastCheckpoint >= 20 {
                 self.lastCheckpoint = now
                 Self.saveCheckpoint(self.rooms + [room], parts: self.roomParts + [self.part], levels: self.partLevels, axes: self.partAxes)
+                self.keepWorldMap()
             }
             if let frame {
                 self.noteHeading(frame)
@@ -1724,7 +1772,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         }
         // Only while the scan is in its own first axes: a later part has axes of its own.
         if axes == 0 {
-            meshGrid.ingest(frame.anchors.compactMap { $0 as? ARMeshAnchor }, now: now, every: lowPower ? 3 : 1)
+            meshGrid.ingest(frame.anchors.compactMap { $0 as? ARMeshAnchor }, now: now, every: lowPower ? 5 : 2)
         }
         // Outside needs the camera to have been steady for a while, and is never guessed on the stairs.
         yard.blocked = saidInside || session.climbing || now - lastTrackingProblem < 8
@@ -1766,7 +1814,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         if finding {
             if findingSince == nil { findingSince = now }
             if !session.findingPlace { session.findingPlace = true }
-            if let since = findingSince, now - since > 12, !session.placeLost { session.placeLost = true }
+            if let since = findingSince, now - since > 10, !session.placeLost { session.placeLost = true }
         } else if session.findingPlace {
             if case .normal = frame.camera.trackingState {
                 findingSince = nil

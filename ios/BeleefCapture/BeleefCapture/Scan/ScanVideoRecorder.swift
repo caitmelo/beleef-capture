@@ -81,19 +81,30 @@ final class ScanVideoRecorder {
     func setLive(_ checker: (check: InspectionAI.LiveCheck, every: Double)?) {
         queue.async {
             self.live = checker?.check
+            if checker != nil { self.forInspection = true }
             self.liveEvery = checker?.every ?? 4
         }
     }
 
-    /// A warm phone records every other frame and stops the live damage checks.
+    /// A warm phone stops the live damage checks. A floor-plan scan also stops recording video until
+    /// the phone cools, so the scan itself can carry on; an inspection keeps every other frame.
     func setLowPower(_ on: Bool) {
         queue.async {
             self.lowPower = on
+            self.pausedForHeat = on && !self.forInspection
             if on { self.live = nil }
         }
     }
 
+    /// True while video is not being recorded because the phone is warm.
+    var isPausedForHeat: Bool { queue.sync { pausedForHeat } }
+
     private var lowPower = false
+    private var pausedForHeat = false
+    /// Set when live damage checks are on: the scan is for an inspection, so video is kept even when warm.
+    private var forInspection = false
+    /// Video is written at no more than 24 frames a second.
+    private var lastWritten: Double?
     private var skipNext = false
 
     /// Starts, or carries on after a pause.
@@ -184,11 +195,14 @@ final class ScanVideoRecorder {
 
     private func tick() {
         guard !failed, !finished, let frame = session?.currentFrame else { return }
+        if pausedForHeat { return }
         if lowPower {
             skipNext.toggle()
             if skipNext { return }
         }
         let stamp = frame.timestamp
+        if let last = lastWritten, stamp > last, stamp - last < 1.0 / 25 { return }
+        lastWritten = stamp
         guard stamp != lastStamp else { return }
         if let last = lastStamp, stamp - last > 1 {
             // The scan was paused. Close the gap.
@@ -261,13 +275,22 @@ final class ScanVideoRecorder {
     }
 
     private func startWriter(_ buffer: CVPixelBuffer) -> Bool {
-        let width = CVPixelBufferGetWidth(buffer), height = CVPixelBufferGetHeight(buffer)
+        let sourceWidth = CVPixelBufferGetWidth(buffer), sourceHeight = CVPixelBufferGetHeight(buffer)
+        // Recorded at 1280 across at most, in H.264: far less work for the phone than the camera's
+        // full picture, and plenty for room-by-room playback. The aspect is kept, so positions on the
+        // picture (pins, marks) still line up.
+        let shrink = min(1.0, 1280.0 / Double(max(sourceWidth, sourceHeight)))
+        let width = Int((Double(sourceWidth) * shrink / 2).rounded()) * 2
+        let height = Int((Double(sourceHeight) * shrink / 2).rounded()) * 2
         guard width > 0, height > 0, let writer = try? AVAssetWriter(outputURL: Self.pendingVideoURL, fileType: .mov) else { return false }
         let settings: [String: Any] = [
-            AVVideoCodecKey: AVVideoCodecType.hevc,
+            AVVideoCodecKey: AVVideoCodecType.h264,
             AVVideoWidthKey: width,
             AVVideoHeightKey: height,
-            AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: 6_000_000],
+            AVVideoScalingModeKey: AVVideoScalingModeResizeAspect,
+            AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: 3_000_000,
+                                              AVVideoExpectedSourceFrameRateKey: 24,
+                                              AVVideoMaxKeyFrameIntervalKey: 48],
         ]
         let input = AVAssetWriterInput(mediaType: .video, outputSettings: settings)
         input.expectsMediaDataInRealTime = true

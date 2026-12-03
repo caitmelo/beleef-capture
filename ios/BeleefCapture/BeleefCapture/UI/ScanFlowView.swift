@@ -743,7 +743,8 @@ struct ScanFlowView: View {
     private var heatCard: some View {
         VStack(spacing: 10) {
             Text("The iPhone is getting hot").font(.headline)
-            Text("Pause for a minute or two. Nothing is lost, and you carry on from where you stopped.")
+            Text(alsoInspect ? "Pause for a minute or two. Nothing is lost, and you carry on from where you stopped."
+                 : "Video is paused to keep scanning. Pause for a minute or two if it gets hotter; nothing is lost.")
                 .font(.footnote).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
             Button("Pause to cool down") { session.pause("Paused to cool down. Your scan is saved.") }.buttonStyle(PrimaryButton())
         }
@@ -754,11 +755,17 @@ struct ScanFlowView: View {
 
     private var findingPlaceCard: some View {
         VStack(spacing: 10) {
-            Text("Point at somewhere you already scanned").font(.headline).multilineTextAlignment(.center)
+            if let view = session.lastView {
+                Image(uiImage: view).resizable().scaledToFit().frame(maxHeight: 180)
+                    .opacity(0.55).clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .accessibilityLabel("What the camera saw before the pause")
+            }
+            Text(session.lastView == nil ? "Point at somewhere you already scanned" : "Point the phone at this view")
+                .font(.headline).multilineTextAlignment(.center)
             Text("The app is finding its place so new rooms join the old ones.")
                 .font(.footnote).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
             if session.placeLost {
-                Button("Can't find it. Carry on anyway") { session.startNewPart() }.buttonStyle(SecondaryButton())
+                Button("Continue from here") { session.startNewPart() }.buttonStyle(SecondaryButton())
                 Text("What you scan next is kept as its own part and fitted to the plan afterwards.")
                     .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
