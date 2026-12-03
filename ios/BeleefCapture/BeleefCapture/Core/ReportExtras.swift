@@ -158,6 +158,11 @@ extension ConditionReport {
                 rooms[r].items[i].setState(s, phase)
                 changed += 1
             }
+            // Confirming the room is the agent agreeing with what the video filled in.
+            if isAIFilled(item) {
+                setAIFilled(false, item: item.id)
+                changed += 1
+            }
         }
         return changed
     }

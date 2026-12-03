@@ -6,10 +6,67 @@ import UIKit
 @MainActor
 final class ReportModel: ObservableObject {
     @Published var report: ConditionReport {
-        didSet { if report != oldValue { scheduleSave() } }
+        didSet {
+            guard report != oldValue else { return }
+            if !quiet { remember(oldValue) }
+            scheduleSave()
+        }
     }
     let store: InspectionStore
     private var saveTask: Task<Void, Never>?
+
+    /// Earlier states of the report, newest last, so any change can be taken back.
+    @Published private(set) var history: [ConditionReport] = []
+    private var lastRemembered = Date.distantPast
+    /// Set while the app itself changes the report (reading the video, undo), so that isn't an edit to undo.
+    private var quiet = false
+    /// The report as it was when hand edits were last looked at.
+    private var settled: ConditionReport?
+
+    private func remember(_ old: ConditionReport) {
+        // Typing in a field is one step, not one per letter.
+        let now = Date()
+        if now.timeIntervalSince(lastRemembered) < 1.2, !history.isEmpty { return }
+        lastRemembered = now
+        history.append(old)
+        if history.count > 40 { history.removeFirst(history.count - 40) }
+    }
+
+    var canUndo: Bool { !history.isEmpty && !report.isLocked }
+
+    /// Takes back the last change, whatever it was.
+    func undoStep() {
+        guard let last = history.popLast() else { return }
+        quiet = true
+        report = last
+        settled = last
+        quiet = false
+        lastRemembered = .distantPast
+    }
+
+    /// Changes the report without it counting as a hand edit (the video being read).
+    func setQuietly(_ new: ConditionReport) {
+        quiet = true
+        report = new
+        settled = new
+        quiet = false
+    }
+
+    /// A row changed by hand is no longer "filled in from the video".
+    private func settleHandEdits() {
+        guard let before = settled else {
+            settled = report
+            return
+        }
+        var r = report
+        r.noteHandEdits(since: before)
+        if r != report {
+            quiet = true
+            report = r
+            quiet = false
+        }
+        settled = report
+    }
 
     // The type bar: what it last did, what it is asking, and the report as it was before.
     @Published var toast: String?
@@ -31,6 +88,7 @@ final class ReportModel: ObservableObject {
     init(report: ConditionReport, store: InspectionStore) {
         self.report = report
         self.store = store
+        self.settled = report
         store.openReports.insert(report.id)
     }
 
@@ -51,7 +109,7 @@ final class ReportModel: ObservableObject {
                                                            positions: pending.positions, homeID: pending.homeID,
                                                            track: InspectionStore.track(before.id), keepFilled: true)
             // Anything typed while the video was being read stays: only rows still empty take the new answers.
-            self.report = ConditionReport.merging(filled, onto: self.report, since: before)
+            self.setQuietly(ConditionReport.merging(filled, onto: self.report, since: before))
             self.analysing = false
             if self.report.analysisPending == nil { self.analysedNote = "Filled in from the video" }
             self.saveNow()
@@ -66,6 +124,7 @@ final class ReportModel: ObservableObject {
         saveTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 400_000_000)
             guard !Task.isCancelled, let self else { return }
+            self.settleHandEdits()
             self.store.save(self.report)
             self.savedAt = Date()
         }
@@ -73,6 +132,7 @@ final class ReportModel: ObservableObject {
 
     func saveNow() {
         saveTask?.cancel()
+        settleHandEdits()
         store.save(report)
         savedAt = Date()
     }
@@ -160,7 +220,17 @@ private struct ConditionReportContent: View {
 
     private func makeCopy() {
         model.saveNow()
-        let copy = model.store.duplicate(model.report)
+        var copy = model.store.duplicate(model.report)
+        if model.report.isLocked {
+            // The copy of a finalised report says which report it amends.
+            let source = model.id
+            let label = "\(model.report.displayTitle), finalised \(model.report.finalisedAt.map { ReportSeal.dateText($0) } ?? "")"
+            copy.editEdge {
+                $0.amends = source
+                $0.amendsLabel = label
+            }
+            model.store.save(copy)
+        }
         openCopy(copy.id)
     }
 
@@ -332,9 +402,19 @@ private struct ConditionReportContent: View {
     @ViewBuilder
     private func roomSection(_ room: Binding<ReportRoom>) -> some View {
         let value = room.wrappedValue
-        if !filtering || value.items.contains(where: { shows($0) }) {
+        if !filtering || (!model.report.isNotApplicable(value) && value.items.contains(where: { shows($0) })) {
             roomHeader(value)
-            if openRoom == value.id || filtering {
+            if model.report.isNotApplicable(value) {
+                if openRoom == value.id, !filtering {
+                    HStack {
+                        Text("Printed as N/A.").font(.footnote).foregroundStyle(Theme.muted)
+                        Spacer()
+                        Button("This property has this room") { model.report.setNotApplicable(false, room: value.id) }
+                            .font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.ink).disabled(locked)
+                    }
+                    .padding(.horizontal, 14)
+                }
+            } else if openRoom == value.id || filtering {
                 if !value.loosePhotos.isEmpty, !filtering { looseRow(room).disabled(locked) }
                 if !filtering { roomNotes(value) }
                 if !filtering, let said = model.report.tenantSign?.answer(for: value.name) { TenantRoomNote(answer: said) }
@@ -350,14 +430,17 @@ private struct ConditionReportContent: View {
 
     private func row(_ item: Binding<ReportItem>, in room: ReportRoom) -> some View {
         let value = item.wrappedValue
-        return ItemRow(item: item, phase: model.phase, showTenant: showTenant, reportID: model.id,
+        return VStack(alignment: .leading, spacing: 6) {
+            ItemRow(item: item, phase: model.phase, showTenant: showTenant, reportID: model.id,
                        uncertain: model.report.isUncertain(value),
                        compare: model.report.hasComparison,
                        pair: model.report.hasComparison && value.gotWorse ? model.report.comparisonPhotos(room: room, item: value) : (nil, nil),
                        clearUncertain: { model.report.setUncertain(false, item: value.id) },
                        view: { viewing = PhotoRef(room: room.id, item: value.id, photo: $0) },
                        add: { adding = AddTarget(room: room.id, item: value.id, source: $0) })
-            .disabled(locked)
+                .disabled(locked)
+            ItemEdgeBar(model: model, roomID: room.id, item: value, showTenant: showTenant || tenantMode, locked: locked)
+        }
     }
 
     private func roomButtons(_ room: Binding<ReportRoom>) -> some View {
@@ -366,6 +449,22 @@ private struct ConditionReportContent: View {
                 room.wrappedValue.items.append(ReportItem(name: "other"))
             } label: {
                 Label("Add an item", systemImage: "plus").font(.system(size: 14, weight: .medium))
+            }
+            Menu {
+                let value = room.wrappedValue
+                Button("Not applicable to this property", systemImage: "nosign") { model.report.setNotApplicable(true, room: value.id) }
+                Button(model.report.isNotVisible(value) ? "Could be seen clearly" : "Could not be seen clearly", systemImage: "eye.slash") {
+                    model.report.setNotVisible(!model.report.isNotVisible(value), room: value.id)
+                }
+                Button("Move up", systemImage: "arrow.up") { model.report.moveRoom(value.id, by: -1) }
+                Button("Move down", systemImage: "arrow.down") { model.report.moveRoom(value.id, by: 1) }
+                Button("Add another like this", systemImage: "plus.square.on.square") {
+                    if let id = model.report.duplicateRoom(value.id) { openRoom = id }
+                }
+                Button("Rename", systemImage: "pencil") { newName = value.name; renaming = value.id }
+                Button("Remove room", systemImage: "trash", role: .destructive) { model.report.rooms.removeAll { $0.id == value.id } }
+            } label: {
+                Label("Room", systemImage: "ellipsis").font(.system(size: 14, weight: .medium))
             }
             Spacer()
             Button { confirm(room.wrappedValue) } label: {
@@ -413,8 +512,13 @@ private struct ConditionReportContent: View {
                     if !locked { addRoomButton }
                     ReportQuestionsView(model: model).disabled(locked)
                     ReportDetailsView(model: model).disabled(locked)
+                    if !tenantMode { ReportPropertyCard(model: model).disabled(locked) }
                     signatures.disabled(locked)
-                    if !tenantMode { ReportFinishCard(model: model, makeCopy: makeCopy) }
+                    if !tenantMode {
+                        ReportPeopleCard(model: model).disabled(locked)
+                        if !locked { ReportRemindersCard(model: model) }
+                        ReportFinishCard(model: model, makeCopy: makeCopy)
+                    }
                 }
                 if tenantMode {
                     Button(tenantHasSigned ? "Share the signed report" : "Sign and share") { signAndShare() }
@@ -443,6 +547,12 @@ private struct ConditionReportContent: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             SavedTick(savedAt: model.savedAt)
+            Button { model.undoStep() } label: {
+                Image(systemName: "arrow.uturn.backward").font(.system(size: 16)).frame(width: 34, height: 40)
+            }
+            .disabled(!model.canUndo)
+            .opacity(model.canUndo ? 1 : 0.3)
+            .accessibilityLabel("Undo")
             if !tenantMode {
                 Menu {
                     Toggle("Show tenant's answers", isOn: $showTenant)
@@ -516,7 +626,9 @@ private struct ConditionReportContent: View {
     private func roomHeader(_ room: ReportRoom) -> some View {
         let bad = room.attentionCount(model.phase)
         let unchecked = room.items.filter { !$0.state(model.phase).isChecked }.count
-        let status = bad > 0 ? "\(bad) to check" : unchecked == room.items.count ? "Not checked" : unchecked > 0 ? "\(unchecked) left" : "All good"
+        let notApplicable = model.report.isNotApplicable(room)
+        let usual = bad > 0 ? "\(bad) to check" : unchecked == room.items.count ? "Not checked" : unchecked > 0 ? "\(unchecked) left" : "All good"
+        let status = notApplicable ? "Not applicable" : model.report.isNotVisible(room) ? "Not clearly visible" : usual
         return Button {
             withAnimation(.snappy(duration: 0.2)) { openRoom = openRoom == room.id ? nil : room.id }
         } label: {
@@ -534,6 +646,17 @@ private struct ConditionReportContent: View {
         .contextMenu {
             if !locked {
                 Button("Rename", systemImage: "pencil") { newName = room.name; renaming = room.id }
+                Button(notApplicable ? "This property has this room" : "Not applicable to this property", systemImage: "nosign") {
+                    model.report.setNotApplicable(!notApplicable, room: room.id)
+                }
+                Button(model.report.isNotVisible(room) ? "Could be seen clearly" : "Could not be seen clearly", systemImage: "eye.slash") {
+                    model.report.setNotVisible(!model.report.isNotVisible(room), room: room.id)
+                }
+                Button("Move up", systemImage: "arrow.up") { model.report.moveRoom(room.id, by: -1) }
+                Button("Move down", systemImage: "arrow.down") { model.report.moveRoom(room.id, by: 1) }
+                Button("Add another like this", systemImage: "plus.square.on.square") {
+                    if let id = model.report.duplicateRoom(room.id) { openRoom = id }
+                }
                 Button("Delete room", systemImage: "trash", role: .destructive) { model.report.rooms.removeAll { $0.id == room.id } }
             }
         }
