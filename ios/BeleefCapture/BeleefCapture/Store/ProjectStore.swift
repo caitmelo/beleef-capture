@@ -563,6 +563,7 @@ final class ProjectStore: ObservableObject {
         project.renumberRoomsAcrossLevels()
         if UserDefaults.standard.string(forKey: "beleef.units") == "imperial" { project.units = "imperial" }
         project.createdAt = Date()
+        project.madeWithBuild = ScanPackage.appBuild
         try? scanJSON.write(to: Self.scanURL(project.id), options: .atomic)
         if let usdz { try? usdz.write(to: Self.modelURL(project.id), options: .atomic) }
         if let mesh { try? mesh.write(to: Self.meshURL(project.id), options: .atomic) }
@@ -621,8 +622,43 @@ final class ProjectStore: ObservableObject {
         }
         project.repairIntegrity()
         project.renumberRoomsAcrossLevels()
+        project.madeWithBuild = ScanPackage.appBuild
         save(project)
         return project
+    }
+
+    /// A copy of the home, rebuilt from its scan with this version. The original is left as it was.
+    func rebuildAsCopy(_ id: UUID) -> Project? {
+        guard let original = project(id),
+              let data = try? Data(contentsOf: Self.scanURL(id)) else { return nil }
+        let usdz = try? Data(contentsOf: Self.modelURL(id))
+        let mesh = try? Data(contentsOf: Self.meshURL(id))
+        guard var copy = createProject(scanJSON: data, usdz: usdz, mesh: mesh,
+                                       addressLine1: original.addressLine1 + " (rebuilt)",
+                                       addressLine2: original.addressLine2,
+                                       consent: original.filmingConsent) else { return nil }
+        ScanPackage.copyExtras(from: Self.folder(id), to: Self.folder(copy.id))
+        copy.site = original.site
+        save(copy)
+        return copy
+    }
+
+    /// Makes a new home from a shared scan file, built afresh by this version.
+    func importScan(at url: URL) -> Project? {
+        guard let package = ScanPackage.read(url) else { return nil }
+        guard let project = createProject(scanJSON: package.scan, usdz: package.files["model.usdz"],
+                                          mesh: package.files["mesh.bin"],
+                                          addressLine1: (package.addressLine1.isEmpty ? "Imported scan" : package.addressLine1) + " (imported)",
+                                          addressLine2: package.addressLine2) else { return nil }
+        let folder = Self.folder(project.id)
+        let fm = FileManager.default
+        for (name, data) in package.files where !ScanPackage.builtFiles.contains(name) {
+            let target = folder.appendingPathComponent(name)
+            try? fm.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+            if !fm.fileExists(atPath: target.path) { try? data.write(to: target, options: .atomic) }
+        }
+        reload()
+        return self.project(project.id) ?? project
     }
 
     func hasScan(_ id: UUID) -> Bool { FileManager.default.fileExists(atPath: Self.scanURL(id).path) }

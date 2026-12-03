@@ -386,6 +386,16 @@ final class EditorModel: ObservableObject {
 
     // MARK: Whole-home actions
 
+    /// Rebuilds the scan into a new home and leaves this one as it is.
+    func rebuildAsCopy() {
+        saveNow()
+        if store.rebuildAsCopy(project.id) != nil {
+            show("A rebuilt copy is on the home screen.")
+        } else {
+            show("The original scan couldn't be read.")
+        }
+    }
+
     func rebuildFromScan() {
         record()
         if let rebuilt = store.rebuildFromScan(project.id) {

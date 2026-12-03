@@ -827,6 +827,8 @@ public struct Project: Codable, Hashable, Identifiable, Sendable {
     public var scanDiagnostic: ScanDiagnostic?
     /// Outside doors the user said have no balcony or deck beyond them, so the question isn't asked again.
     public var outdoorAsked: Bool?
+    /// The app build the plan was last built with from its scan, so a newer version can offer to rebuild.
+    public var madeWithBuild: String?
     /// "commercial" for offices, shops and warehouses. Nil is residential.
     public var propertyType: String?
     /// Which area a commercial sheet prints: nil is NLA, else "gla" or "internal".
@@ -886,7 +888,7 @@ public struct Project: Codable, Hashable, Identifiable, Sendable {
         case orientation, northStyle, northSide, showDisclaimer, sample, filmingConsent
         case landSizeShown, landSize, areaTableShown, brandID, styleOverrides, templateOff
         case orientationFixed, sheetPlanOffset, sheetSiteOffset, sheetSiteScale, pendingSite, openPlanNote
-        case loosePieces, scanDiagnostic, outdoorAsked
+        case loosePieces, scanDiagnostic, outdoorAsked, madeWithBuild
         case propertyType, areaBasis, units, dressEmptyRooms
     }
 
@@ -931,6 +933,7 @@ public struct Project: Codable, Hashable, Identifiable, Sendable {
         loosePieces = try? c.decodeIfPresent([LoosePiece].self, forKey: .loosePieces)
         scanDiagnostic = try? c.decodeIfPresent(ScanDiagnostic.self, forKey: .scanDiagnostic)
         outdoorAsked = try? c.decodeIfPresent(Bool.self, forKey: .outdoorAsked)
+        madeWithBuild = try? c.decodeIfPresent(String.self, forKey: .madeWithBuild)
         propertyType = try? c.decodeIfPresent(String.self, forKey: .propertyType)
         areaBasis = try? c.decodeIfPresent(String.self, forKey: .areaBasis)
         units = try? c.decodeIfPresent(String.self, forKey: .units)

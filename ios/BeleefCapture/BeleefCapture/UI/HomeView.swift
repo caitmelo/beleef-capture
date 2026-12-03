@@ -1,5 +1,6 @@
 import AVFoundation
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct HomeView: View {
     @EnvironmentObject private var store: ProjectStore
@@ -27,6 +28,9 @@ struct HomeView: View {
     @State private var consent: FilmingConsent?
     @State private var reporting: Project?
     @State private var filesFor: Project?
+    @State private var sharingScan: Project?
+    @State private var importing = false
+    @State private var importNote: String?
     @AppStorage("scanGuideSeen") private var guideSeen = false
     /// The "Your plan style" screen, shown once before the first scan while no style has been matched.
     @AppStorage("planStyleAsked") private var styleAsked = false
@@ -83,6 +87,10 @@ struct HomeView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(Color.white, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                     }
+                    if let importNote {
+                        Text(importNote).font(.footnote.weight(.semibold)).foregroundStyle(Theme.ink)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                     if store.projects.isEmpty {
                         emptyState
                     } else {
@@ -101,6 +109,13 @@ struct HomeView: View {
                                         }
                                         Button("Export files", systemImage: "square.and.arrow.up") { filesFor = project }
                                         if store.hasScan(project.id) {
+                                            Button("Share scan file", systemImage: "square.and.arrow.up.on.square") { sharingScan = project }
+                                            if ScanPackage.isOlder(project.madeWithBuild) {
+                                                Button("Rebuild as a copy", systemImage: "arrow.clockwise") {
+                                                    importNote = store.rebuildAsCopy(project.id) == nil
+                                                        ? "The original scan couldn't be read." : "A rebuilt copy is at the top."
+                                                }
+                                            }
                                             Button("Report a problem with this scan", systemImage: "exclamationmark.bubble") { reporting = project }
                                         }
                                         Button("Delete", systemImage: "trash", role: .destructive) { confirmDelete = project }
@@ -160,6 +175,12 @@ struct HomeView: View {
         }
         .sheet(item: $reporting) { project in ProblemReportSheet(project: project) }
         .sheet(item: $filesFor) { project in HomeFilesScreen(project: project).environmentObject(store) }
+        .sheet(item: $sharingScan) { project in ScanShareSheet(project: project) }
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.beleefScan, .json]) { result in
+            if case .success(let url) = result { importFile(url) }
+        }
+        // A .beleefscan opened from Files, Mail or AirDrop.
+        .onOpenURL { url in importFile(url) }
         // Asked once. Whatever is chosen, the scan carries on afterwards.
         .sheet(isPresented: $askStyle, onDismiss: {
             styleAsked = true
@@ -207,6 +228,7 @@ struct HomeView: View {
             Spacer()
             Menu {
                 Button("Settings", systemImage: "gearshape") { showSettings = true }
+                Button("Import a scan…", systemImage: "square.and.arrow.down") { importing = true }
                 Button("Draw a plan by hand", systemImage: "pencil.and.ruler") {
                     let p = store.createBlank(addressLine1: "", addressLine2: "")
                     path.append(p.id)
@@ -265,6 +287,16 @@ struct HomeView: View {
     }
 
     /// Starts the inspection report chosen before the scan, once, from the scan's video.
+    /// Builds a new home from a scan file with this version of the app.
+    private func importFile(_ url: URL) {
+        if let p = store.importScan(at: url) {
+            importNote = "Imported and rebuilt with this version."
+            path.append(p.id)
+        } else {
+            importNote = "That file isn't a Beleef scan this app can read."
+        }
+    }
+
     private func startReport(for project: Project) {
         guard let kind = InspectionKind(rawValue: inspectKindRaw), handoff.homeID != project.id else { return }
         guard ProjectStore.hasVideo(project.id) else {
@@ -379,6 +411,9 @@ struct ProjectRow: View {
                 // Only homes that came from a scan say how much of the plan the scanner read.
                 if FileManager.default.fileExists(atPath: ProjectStore.scanURL(project.id).path) {
                     Text(project.accuracy.title).font(.footnote.weight(.semibold)).foregroundStyle(Theme.ink).lineLimit(1)
+                    if ScanPackage.isOlder(project.madeWithBuild) {
+                        Text("Made with an older version · Rebuild").font(.footnote).foregroundStyle(Theme.muted).lineLimit(1)
+                    }
                 }
             }
             Spacer()

@@ -25,6 +25,7 @@ private struct EditorContent: View {
     @State private var showExport = false
     @State private var showScanVideo = false
     @State private var confirmRebuild = false
+    @State private var olderSeen = false
     @State private var addingRoom = false
     @State private var addingBuilding = false
     @State private var liningUp: LoosePiece?
@@ -38,7 +39,7 @@ private struct EditorContent: View {
 
     enum Sheet: String, Identifiable {
         case details, site, siteSatellite, siteLot, sitePhoto, model3D, icons, branding, problem, yard
-        case files
+        case files, shareScan
         var id: String { rawValue }
     }
 
@@ -107,6 +108,12 @@ private struct EditorContent: View {
                 if !model.meshChecks.isEmpty, model.tool == .select, model.panel == nil {
                     PlanChecksBox(rows: model.meshChecks, keep: { model.resolveCheck($0, keep: true) },
                                   remove: { model.resolveCheck($0, keep: false) })
+                }
+                if !olderSeen, model.tool == .select, model.panel == nil,
+                   ScanPackage.isOlder(model.project.madeWithBuild), model.store.hasScan(model.project.id) {
+                    OlderVersionLine(project: model.project,
+                                     rebuild: { confirmRebuild = true },
+                                     rebuildCopy: { olderSeen = true; model.rebuildAsCopy() })
                 }
                 if let note = model.project.openPlanNote, model.tool == .select, model.panel == nil {
                     // Said once after a scan split an open-plan space by itself.
@@ -211,6 +218,7 @@ private struct EditorContent: View {
             case .branding: SettingsView().environmentObject(model.store)
             case .problem: ProblemReportSheet(project: model.project)
             case .files: HomeFilesScreen(project: model.project).environmentObject(model.store)
+            case .shareScan: ScanShareSheet(project: model.project)
             case .yard: YardScreen(model: model)
             case .icons:
                 IconPicker { symbol in
@@ -419,7 +427,7 @@ private struct EditorContent: View {
                     sheet = .files
                 }
                 if model.store.hasScan(model.project.id) {
-                    ShareLink(items: scanFiles) { Label("Share scan file", systemImage: "square.and.arrow.up.on.square") }
+                    Button("Share scan file", systemImage: "square.and.arrow.up.on.square") { sheet = .shareScan }
                     Button("Report a problem with this scan", systemImage: "exclamationmark.bubble") {
                         model.saveNow()
                         sheet = .problem

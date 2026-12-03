@@ -1558,10 +1558,23 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         let order = groups.keys.sorted()
         let main = order.first { key in (groups[key] ?? []).contains { !$0.walls.isEmpty } } ?? order.first ?? 0
         let captured = groups[main] ?? everything
-        let notes = await MainActor.run { () -> [String: Any] in
+        var notes = await MainActor.run { () -> [String: Any] in
             self.mainPart = main
             return self.captureNotes()
         }
+        // The raw RoomPlan stretches as they came off the scanner, so a later version of the app can
+        // build the home again from scratch. Older apps ignore this.
+        var raw: [[String: Any]] = []
+        let encoder = JSONEncoder()
+        for (i, room) in everything.enumerated() {
+            guard let data = try? encoder.encode(room),
+                  let object = try? JSONSerialization.jsonObject(with: data) else { continue }
+            let part = i < parts.count ? parts[i] : 0
+            raw.append(["part": part, "level": part < levels.count ? levels[part] : 0, "room": object])
+        }
+        notes["rawStretches"] = raw
+        notes["appBuild"] = ScanPackage.appBuild
+        notes["deviceModel"] = ProblemReport.deviceModel
         do {
             let structure = try await StructureBuilder(options: [.beautifyObjects]).capturedStructure(from: captured)
             var pieces: [(structure: CapturedStructure, level: Int, extras: [String: Any])] = []
