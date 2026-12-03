@@ -421,6 +421,17 @@ struct ExportScreen: View {
                         }))
                         .font(.subheadline)
                         Text("Hides them on the plan without deleting anything.").font(.caption).foregroundStyle(Theme.muted)
+                        if template == .iso3D {
+                            Toggle("Dress empty rooms", isOn: Binding(
+                                get: { UserDefaults.standard.bool(forKey: PlanScene.dressKey) },
+                                set: { v in
+                                    UserDefaults.standard.set(v, forKey: PlanScene.dressKey)
+                                    render()
+                                }))
+                            .font(.subheadline)
+                            Text("3D only. Adds a bed, a sofa or a table to rooms the scan found empty. Nothing is added to the plan itself.")
+                                .font(.caption).foregroundStyle(Theme.muted)
+                        }
                     }
 
                     if model.project.isCommercial {
@@ -1119,7 +1130,7 @@ struct ExportScreen: View {
             try? await Task.sleep(nanoseconds: 50_000_000)
             isoImages = t == .iso3D
                 ? project.floors.filter { !$0.walls.isEmpty }.compactMap {
-                    PlanScene.snapshot($0, options: .cutaway(project), size: CGSize(width: 1800, height: 1400))
+                    PlanScene.snapshot($0, options: .cutaway(project), size: CGSize(width: 2400, height: 1800))
                 }
                 : []
             let previewInput = input(withLogo: false)

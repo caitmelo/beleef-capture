@@ -79,6 +79,7 @@
 		B1EEF1000000000000000323 /* Brands.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF1000000000000000322 /* Brands.swift */; };
 		B1EEF1000000000000000325 /* LotBoundary.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF1000000000000000324 /* LotBoundary.swift */; };
 		B1EEF1000000000000000327 /* ExportFormats.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF1000000000000000326 /* ExportFormats.swift */; };
+		C0DFE376167306D23BDD581B /* Furniture3D.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DEE376167306D23BDD581B /* Furniture3D.swift */; };
 		C0DF550644B86B4F4814E0C1 /* SheetColumns.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DE550644B86B4F4814E0C1 /* SheetColumns.swift */; };
 		C0DFA16AD0A583F845CBF24D /* ReferenceDrawing.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DEA16AD0A583F845CBF24D /* ReferenceDrawing.swift */; };
 		B1EEF1000000000000000329 /* BrandsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1EEF1000000000000000328 /* BrandsView.swift */; };
@@ -225,6 +226,7 @@
 		B1EEF1000000000000000322 /* Brands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "Brands.swift"; path = "Core/Brands.swift"; sourceTree = "<group>"; };
 		B1EEF1000000000000000324 /* LotBoundary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "LotBoundary.swift"; path = "Site/LotBoundary.swift"; sourceTree = "<group>"; };
 		B1EEF1000000000000000326 /* ExportFormats.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ExportFormats.swift"; path = "Render/ExportFormats.swift"; sourceTree = "<group>"; };
+		C0DEE376167306D23BDD581B /* Furniture3D.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "Furniture3D.swift"; path = "Model3D/Furniture3D.swift"; sourceTree = "<group>"; };
 		C0DE550644B86B4F4814E0C1 /* SheetColumns.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "SheetColumns.swift"; path = "Core/SheetColumns.swift"; sourceTree = "<group>"; };
 		C0DEA16AD0A583F845CBF24D /* ReferenceDrawing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ReferenceDrawing.swift"; path = "Render/ReferenceDrawing.swift"; sourceTree = "<group>"; };
 		B1EEF1000000000000000328 /* BrandsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "BrandsView.swift"; path = "UI/BrandsView.swift"; sourceTree = "<group>"; };
@@ -392,6 +394,7 @@
 				B1EEF1000000000000000322 /* Brands.swift */,
 				B1EEF1000000000000000324 /* LotBoundary.swift */,
 				B1EEF1000000000000000326 /* ExportFormats.swift */,
+				C0DEE376167306D23BDD581B /* Furniture3D.swift */,
 				C0DE550644B86B4F4814E0C1 /* SheetColumns.swift */,
 				C0DEA16AD0A583F845CBF24D /* ReferenceDrawing.swift */,
 				B1EEF1000000000000000328 /* BrandsView.swift */,
@@ -632,6 +635,7 @@
 				B1EEF1000000000000000323 /* Brands.swift in Sources */,
 				B1EEF1000000000000000325 /* LotBoundary.swift in Sources */,
 				B1EEF1000000000000000327 /* ExportFormats.swift in Sources */,
+				C0DFE376167306D23BDD581B /* Furniture3D.swift in Sources */,
 				C0DF550644B86B4F4814E0C1 /* SheetColumns.swift in Sources */,
 				C0DFA16AD0A583F845CBF24D /* ReferenceDrawing.swift in Sources */,
 				B1EEF1000000000000000329 /* BrandsView.swift in Sources */,

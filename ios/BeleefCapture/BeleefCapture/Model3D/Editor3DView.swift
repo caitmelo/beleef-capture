@@ -33,8 +33,8 @@ final class Editor3DSceneView: UIView {
     private var yaw: Float = PlanScene.defaultYaw
     private var yawAtStart: Float = 0
     /// How steeply the view looks down, in degrees, and where it started when a drag began.
-    private var pitch: Double = 55
-    private var pitchAtStart: Double = 55
+    private var pitch: Double = PlanScene.defaultPitch
+    private var pitchAtStart: Double = PlanScene.defaultPitch
     /// Zoom: 1 shows the whole level. Bigger is closer.
     private var zoom: Double = 1
     private var zoomAtStart: Double = 1
@@ -49,7 +49,7 @@ final class Editor3DSceneView: UIView {
     /// Back to the view the model opens in. Also a double tap.
     @objc private func resetView() {
         yaw = PlanScene.defaultYaw
-        pitch = 55
+        pitch = PlanScene.defaultPitch
         zoom = 1
         slide = .zero
         aim()

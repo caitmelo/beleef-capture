@@ -396,3 +396,10 @@ The standard 2D and 3D looks are taken from the reference listing plans (53 Llew
 **Sheet** (`Render/SheetRenderer.swift`, `Core/SheetColumns.swift`)
 - Levels are set out in columns at one scale: tall levels side by side, short levels stacked in a column, the site plan as the last block.
 - Footer on the black and white sheet: north symbol in a circle bottom left, the address in large light type (Helvetica Neue Light 26 pt), a hairline rule, then the disclaimer at 10.5 pt. Internal Size sits right-aligned on the address baseline.
+
+**3D plan** (`Model3D/PlanScene.swift`, `Furniture3D.swift`)
+- Camera: orthographic, 62° down from the horizon, square to the page. Walls cut at 1.2 m with black tops (`#0F0F0F`) and white faces (`#F7F7F7`); outside walls 0.25 m, inside walls 0.11 m, as on the 2D plan.
+- Floors: warm sand carpet `#F3E0A5` in living areas and bedrooms, blue-green tiles `#9EC7CC` in wet areas and the kitchen, grey pavers on balconies and patios, timber boards on decks, concrete `#B8B8B8` in garages.
+- Glass is pale cyan and see-through, doors are thin white leaves standing open, balustrades are slatted rails. One soft sun shadow plus screen-space ambient occlusion; white paper behind.
+- Furniture is built in code from soft-edged boxes in greys, whites and timber (beds, sofas, dining sets, vanities, baths, shower screens, robes with a hanging rail, cars). Rooms the scan left empty stay empty unless "Dress empty rooms" is turned on in Export.
+- 3D sheet: address top left, logo top right, disclaimer centred along the bottom.

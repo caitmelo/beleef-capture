@@ -548,8 +548,12 @@ enum SheetRenderer {
             ctx.move(to: CGPoint(x: m, y: H - strip))
             ctx.addLine(to: CGPoint(x: W - m, y: H - strip))
             ctx.strokePath()
+            // Centred under a 3D plan, as on the reference render; left-aligned under a 2D plan.
+            let paragraph = NSMutableParagraphStyle()
+            paragraph.alignment = input.template == .iso3D ? .center : .left
             let disclaimer = NSAttributedString(string: p.disclaimer, attributes: [
                 .font: FontLibrary.font(family: family, weight: .regular, size: 10.5), .foregroundColor: UIColor(white: 0.25, alpha: 1),
+                .paragraphStyle: paragraph,
             ])
             disclaimer.draw(with: CGRect(x: m, y: H - strip + 6, width: W - 2 * m, height: strip - 12),
                             options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], context: nil)
