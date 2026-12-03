@@ -125,6 +125,7 @@ struct EditPanel: View {
 
     @ViewBuilder private func openingChips(_ id: UUID) -> some View {
         if let o = model.floor.openings.first(where: { $0.id == id }) {
+            VStack(alignment: .leading, spacing: 8) {
             FlowLayout(spacing: 8) {
                 if o.leaf == nil, o.drawnKind == .door || o.drawnKind == .doubleDoor {
                     PanelChip(title: "Flip swing") { updateOpening(id) { $0.flipSide.toggle() } }
@@ -135,14 +136,6 @@ struct EditPanel: View {
                 }
                 if o.leaf == "pocket" {
                     PanelChip(title: "Other end") { updateOpening(id) { $0.hingeAtEnd.toggle() } }
-                }
-                if o.kind != .window, o.kind != .opening {
-                    PanelChip(title: "Bifold", selected: o.leaf == "bifold") {
-                        updateOpening(id) { $0.leaf = $0.leaf == "bifold" ? nil : "bifold" }
-                    }
-                    PanelChip(title: "Pocket", selected: o.leaf == "pocket") {
-                        updateOpening(id) { $0.leaf = $0.leaf == "pocket" ? nil : "pocket" }
-                    }
                 }
                 if o.kind != .window {
                     PanelChip(title: o.drawnKind == .slidingDoor ? "Hinged" : "Sliding") {
@@ -160,6 +153,17 @@ struct EditPanel: View {
                 }
                 PanelChip(title: "Delete", destructive: true) { model.deleteSelection() }
             }
+            if o.kind != .window, o.kind != .opening {
+                PanelMore {
+                    PanelChip(title: "Bifold", selected: o.leaf == "bifold") {
+                        updateOpening(id) { $0.leaf = $0.leaf == "bifold" ? nil : "bifold" }
+                    }
+                    PanelChip(title: "Pocket", selected: o.leaf == "pocket") {
+                        updateOpening(id) { $0.leaf = $0.leaf == "pocket" ? nil : "pocket" }
+                    }
+                }
+            }
+            }
         }
     }
 
@@ -174,6 +178,7 @@ struct EditPanel: View {
 
     @ViewBuilder private func iconChips(_ id: UUID) -> some View {
         if let icon = model.floor.icons.first(where: { $0.id == id }) {
+            VStack(alignment: .leading, spacing: 8) {
             FlowLayout(spacing: 8) {
                 if FixtureSymbols.isBuiltIn(icon.symbol) {
                     // What kind of built-in this is: one tap changes its name on the plan.
@@ -189,6 +194,9 @@ struct EditPanel: View {
                     if !grew { model.show("There's no gap to fill either end. Drag a round grip to stretch it.") }
                 }
                 PanelChip(title: "Rotate 90°") { updateIcon(id) { $0.rotation += .pi / 2 } }
+                PanelChip(title: FixtureSymbols.isBuiltIn(icon.symbol) ? "Remove" : "Delete", destructive: true) { model.deleteSelection() }
+            }
+            PanelMore {
                 PanelChip(title: "Rotate 45°") { updateIcon(id) { $0.rotation += .pi / 4 } }
                 if FixtureSymbols.isBuiltIn(icon.symbol) {
                     // The printed name is upright by default; this turns it a quarter each tap, then back.
@@ -225,7 +233,7 @@ struct EditPanel: View {
                     model.edit { $0.icons.append(copy) }
                     model.selection = .icon(copy.id)
                 }
-                PanelChip(title: FixtureSymbols.isBuiltIn(icon.symbol) ? "Remove" : "Delete", destructive: true) { model.deleteSelection() }
+            }
             }
         }
     }
@@ -352,6 +360,21 @@ struct PanelChip: View {
                 .overlay(Capsule().stroke(Color(white: 0.87)))
         }
         .buttonStyle(.plain)
+    }
+}
+
+/// "More" on a panel: the less common actions, folded away until asked for. Nothing is removed, only tucked.
+struct PanelMore<Content: View>: View {
+    @ViewBuilder var content: () -> Content
+    @State private var open = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            PanelChip(title: open ? "Less" : "More…", selected: open) { open.toggle() }
+            if open {
+                FlowLayout(spacing: 8) { content() }
+            }
+        }
     }
 }
 
@@ -520,26 +543,6 @@ private struct RoomPanel: View {
                         .font(.footnote)
                         .foregroundStyle(Theme.muted)
                 }
-                if !room.isSection {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 8) {
-                            // The room ran out through a glass door onto the balcony: cut it at the door.
-                            PanelChip(title: "Part of this is outside") {
-                                model.outsideSplit = true
-                                model.closePanel()
-                                model.tool = .divider
-                                model.show("Drag a line along the door, from wall to wall. The smaller side becomes the balcony.")
-                            }
-                            PanelChip(title: room.isVoid ? "Not a void" : "Void") {
-                                model.edit { $0.setVoid(id, !room.isVoid) }
-                            }
-                        }
-                    }
-                }
-                if ProjectStore.hasVideo(model.project.id) {
-                    // The part of the scan video filmed in this room.
-                    PanelChip(title: "Watch video") { model.watchingRoom = RoomVideoTarget(roomID: id) }
-                }
                 if room.isSection {
                     Toggle("Show on plan", isOn: Binding(get: { !room.isHiddenOnPlan }, set: { on in
                         model.edit { f in if let i = f.rooms.firstIndex(where: { $0.id == id }) { f.rooms[i].hidden = on ? nil : true } }
@@ -556,7 +559,12 @@ private struct RoomPanel: View {
                     .font(.system(size: 14))
                     .disabled(room.isHiddenOnPlan || room.isVoid)
                 }
-                FlowLayout(spacing: 8) {
+                HStack(alignment: .top, spacing: 8) {
+                PanelMore {
+                    if !room.isSection {
+                        // Open plan: an unprinted line gives each part its own name and size.
+                        PanelChip(title: "Split room") { model.outsideSplit = false; model.closePanel(); model.tool = .divider }
+                    }
                     PanelChip(title: room.showSize ? "Hide size" : "Show size") {
                         model.edit { f in if let i = f.rooms.firstIndex(where: { $0.id == id }) { f.rooms[i].showSize.toggle() } }
                     }
@@ -572,11 +580,25 @@ private struct RoomPanel: View {
                         }
                     }
                     if !room.isSection {
-                        // Open plan: an unprinted line gives each part its own name and size.
-                        PanelChip(title: "Split room") { model.outsideSplit = false; model.closePanel(); model.tool = .divider }
+                        // The room ran out through a glass door onto the balcony: cut it at the door.
+                        PanelChip(title: "Part of this is outside") {
+                            model.outsideSplit = true
+                            model.closePanel()
+                            model.tool = .divider
+                            model.show("Drag a line along the door, from wall to wall. The smaller side becomes the balcony.")
+                        }
+                        PanelChip(title: room.isVoid ? "Not a void" : "Void") {
+                            model.edit { $0.setVoid(id, !room.isVoid) }
+                        }
+                    }
+                    if ProjectStore.hasVideo(model.project.id) {
+                        // The part of the scan video filmed in this room.
+                        PanelChip(title: "Watch video") { model.watchingRoom = RoomVideoTarget(roomID: id) }
                     }
                     PanelChip(title: "Remove", destructive: true) { model.deleteSelection() }
-                    SaveButton(action: save)
+                }
+                Spacer(minLength: 0)
+                SaveButton(action: save)
                 }
             }
             .onAppear {
@@ -678,10 +700,6 @@ private struct WallPanel: View {
                     PanelChip(title: "Move") { moving.toggle() }
                     PanelChip(title: "\(moveLabels.0) 5 cm") { model.moveWall(id, by: -0.05) }
                     PanelChip(title: "\(moveLabels.1) 5 cm") { model.moveWall(id, by: 0.05) }
-                    if model.floor.run(of: id).count > 1 {
-                        // A straight wall is usually several pieces; the whole run moves unless this is on.
-                        PanelChip(title: model.partOnly ? "Whole wall" : "This part only") { model.partOnly.toggle() }
-                    }
                     // What this wall is. The whole straight run changes unless "This part only" is on;
                     // a slider or opening on it is replaced, so the choice always shows on the plan.
                     ForEach(WallType.allCases, id: \.self) { type in
@@ -690,11 +708,17 @@ private struct WallPanel: View {
                             model.edit { f in f.setWallType(type, walls: part ? [id] : f.run(of: id)) }
                         }
                     }
+                }
+                PanelMore {
                     PanelChip(title: "Line up with…") {
                         model.liningUp = id
                         model.show("Tap the wall to line this one up with.")
                     }
                     PanelChip(title: "Straighten") { model.straighten(wall: id) }
+                    if model.floor.run(of: id).count > 1 {
+                        // A straight wall is usually several pieces; the whole run moves unless this is on.
+                        PanelChip(title: model.partOnly ? "Whole wall" : "This part only") { model.partOnly.toggle() }
+                    }
                     PanelChip(title: "This is exact") { trueLength = MetresField.parse(length) ?? current; calibrating = true }
                     PanelChip(title: "Split") {
                         model.edit { _ = $0.splitWall(id, at: (a + b) / 2) }

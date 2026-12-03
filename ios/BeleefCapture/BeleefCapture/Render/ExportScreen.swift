@@ -13,6 +13,8 @@ struct ExportScreen: View {
     @State private var nextReport: ReportHandoff.Ref?
     /// Next was tapped while the report was still being made; it opens as soon as it is ready.
     @State private var waitingForReport = false
+    /// Which groups of settings are open. Layout and Sizes are what most plans need.
+    @State private var openSections: Set<String> = ["Layout", "Sizes"]
     /// How much of the screen the pinned preview takes. Drag the handle under it to change it.
     @State private var previewFraction: CGFloat = 0.42
     @State private var previewFractionStart: CGFloat?
@@ -245,11 +247,13 @@ struct ExportScreen: View {
                     }
                     Button("Play", systemImage: "play") {
                         _ = footage
-                        withAnimation { proxy.scrollTo("walkVideo", anchor: .top) }
+                        openSections.insert("More formats")
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { withAnimation { proxy.scrollTo("walkVideo", anchor: .top) } }
                     }
                 } else {
                     Button("Make a 3D preview video", systemImage: "film") {
-                        withAnimation { proxy.scrollTo("walkVideo", anchor: .top) }
+                        openSections.insert("More formats")
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { withAnimation { proxy.scrollTo("walkVideo", anchor: .top) } }
                     }
                 }
                 Button("All files", systemImage: "folder") { showFiles = true }
@@ -289,12 +293,7 @@ struct ExportScreen: View {
                             }
                         }
                     }
-                    formatsCard
-                    Group {
-                        brandCard
-                        templateCard
-                    }
-
+                    exportSection("Layout") {
                     card("Orientation") {
                         Picker("Orientation", selection: Binding(get: { orientationChoice }, set: { choice in
                             model.editProject { p in
@@ -319,6 +318,109 @@ struct ExportScreen: View {
                         }
                     }
 
+                    card("Fixtures and furniture") {
+                        Toggle("Fixtures", isOn: Binding(get: { model.project.showFixtures }, set: { v in
+                            model.setShow(fixtures: v)
+                            render()
+                        }))
+                        .font(.subheadline)
+                        Toggle("Furniture", isOn: Binding(get: { model.project.showFurniture }, set: { v in
+                            model.setShow(furniture: v)
+                            render()
+                        }))
+                        .font(.subheadline)
+                        Text("Hides them on the plan without deleting anything.").font(.caption).foregroundStyle(Theme.muted)
+                        if template == .iso3D {
+                            Toggle("Dress empty rooms", isOn: Binding(
+                                get: { model.project.dressEmptyRooms ?? UserDefaults.standard.bool(forKey: PlanScene.dressKey) },
+                                set: { v in
+                                    UserDefaults.standard.set(v, forKey: PlanScene.dressKey)
+                                    model.editProject { $0.dressEmptyRooms = v }
+                                    render()
+                                }))
+                            .font(.subheadline)
+                            Text("3D only. Adds a bed, a sofa or a table to rooms the scan found empty. Nothing is added to the plan itself.")
+                                .font(.caption).foregroundStyle(Theme.muted)
+                        }
+                    }
+
+                    if model.project.isCommercial {
+                        CommercialAreaCard(model: model) { render() }
+                    }
+                    card(model.project.isCommercial ? "Area on the sheet" : "Internal size") {
+                        Toggle(model.project.internalSizeText, isOn: Binding(get: { model.project.showInternalSize }, set: { v in
+                            model.editProject { $0.showInternalSize = v }
+                            render()
+                        }))
+                        .font(.subheadline)
+                        Picker("Units", selection: Binding(get: { model.project.planUnits }, set: { v in
+                            model.editProject { $0.planUnits = v }
+                            UserDefaults.standard.set(v == .imperial ? "imperial" : "metric", forKey: "beleef.units")
+                            render()
+                        })) {
+                            Text("Metres").tag(PlanNumbers.Units.metric)
+                            Text("Feet").tag(PlanNumbers.Units.imperial)
+                        }
+                        .pickerStyle(.segmented)
+                    }
+
+                    }
+                    exportSection("Sizes") {
+                    landCard
+                    areasCard
+                    }
+                    exportSection("Branding") {
+                    Group {
+                        brandCard
+                        templateCard
+                    }
+
+                    card("Logo") {
+                        if logo != nil {
+                            Picker("Corner", selection: Binding(get: { nearestCorner(placement) }, set: { c in
+                                placement = .corner(c, width: placement.width)
+                                saveLogo()
+                            })) {
+                                ForEach(LogoPlacement.Corner.allCases) { Text($0.title).tag($0) }
+                            }
+                            .pickerStyle(.segmented)
+                            HStack(spacing: 10) {
+                                Text("Size").font(.footnote).foregroundStyle(Theme.muted)
+                                Slider(value: Binding(get: { placement.width }, set: { placement.width = $0 }),
+                                       in: 0.06...0.3, onEditingChanged: { editing in if !editing { saveLogo() } })
+                            }
+                            Text("Drag the logo on the preview to move it on this plan.")
+                                .font(.caption).foregroundStyle(Theme.muted)
+                        }
+                        PhotosPicker(selection: $logoItem, matching: .images) {
+                            Text(logo == nil ? "Upload logo" : "Change logo").frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.bordered)
+                        Toggle("Save this for future scans", isOn: Binding(get: { saveLogoForFuture }, set: { setSaveLogoForFuture($0) }))
+                            .font(.subheadline)
+                    }
+
+                    card("Disclaimer") {
+                        Toggle("Disclaimer along the bottom", isOn: Binding(get: { model.project.showDisclaimer }, set: { v in
+                            model.editProject { $0.showDisclaimer = v }
+                            model.store.defaultShowDisclaimer = v
+                            render()
+                        }))
+                        .font(.subheadline)
+                        if model.project.showDisclaimer {
+                            TextField("Disclaimer", text: $disclaimerText, axis: .vertical)
+                                .font(.footnote)
+                                .lineLimit(3...8)
+                                .focused($disclaimerFocused)
+                                .padding(10)
+                                .background(Theme.paper, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            Text("Write your own, or keep this one. It's saved for every new plan.")
+                                .font(.caption).foregroundStyle(Theme.muted)
+                        }
+                    }
+
+                    }
+                    exportSection("Site plan") {
                     card("North symbol") {
                         Picker("North symbol", selection: Binding(get: { model.project.northStyle }, set: { n in
                             model.editProject { $0.northStyle = n }
@@ -385,100 +487,9 @@ struct ExportScreen: View {
                         }
                     }
 
-                    card("Logo") {
-                        if logo != nil {
-                            Picker("Corner", selection: Binding(get: { nearestCorner(placement) }, set: { c in
-                                placement = .corner(c, width: placement.width)
-                                saveLogo()
-                            })) {
-                                ForEach(LogoPlacement.Corner.allCases) { Text($0.title).tag($0) }
-                            }
-                            .pickerStyle(.segmented)
-                            HStack(spacing: 10) {
-                                Text("Size").font(.footnote).foregroundStyle(Theme.muted)
-                                Slider(value: Binding(get: { placement.width }, set: { placement.width = $0 }),
-                                       in: 0.06...0.3, onEditingChanged: { editing in if !editing { saveLogo() } })
-                            }
-                            Text("Drag the logo on the preview to move it on this plan.")
-                                .font(.caption).foregroundStyle(Theme.muted)
-                        }
-                        PhotosPicker(selection: $logoItem, matching: .images) {
-                            Text(logo == nil ? "Upload logo" : "Change logo").frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(.bordered)
-                        Toggle("Save this for future scans", isOn: Binding(get: { saveLogoForFuture }, set: { setSaveLogoForFuture($0) }))
-                            .font(.subheadline)
                     }
-
-                    Group {
-                    card("Fixtures and furniture") {
-                        Toggle("Fixtures", isOn: Binding(get: { model.project.showFixtures }, set: { v in
-                            model.setShow(fixtures: v)
-                            render()
-                        }))
-                        .font(.subheadline)
-                        Toggle("Furniture", isOn: Binding(get: { model.project.showFurniture }, set: { v in
-                            model.setShow(furniture: v)
-                            render()
-                        }))
-                        .font(.subheadline)
-                        Text("Hides them on the plan without deleting anything.").font(.caption).foregroundStyle(Theme.muted)
-                        if template == .iso3D {
-                            Toggle("Dress empty rooms", isOn: Binding(
-                                get: { model.project.dressEmptyRooms ?? UserDefaults.standard.bool(forKey: PlanScene.dressKey) },
-                                set: { v in
-                                    UserDefaults.standard.set(v, forKey: PlanScene.dressKey)
-                                    model.editProject { $0.dressEmptyRooms = v }
-                                    render()
-                                }))
-                            .font(.subheadline)
-                            Text("3D only. Adds a bed, a sofa or a table to rooms the scan found empty. Nothing is added to the plan itself.")
-                                .font(.caption).foregroundStyle(Theme.muted)
-                        }
-                    }
-
-                    if model.project.isCommercial {
-                        CommercialAreaCard(model: model) { render() }
-                    }
-                    card(model.project.isCommercial ? "Area on the sheet" : "Internal size") {
-                        Toggle(model.project.internalSizeText, isOn: Binding(get: { model.project.showInternalSize }, set: { v in
-                            model.editProject { $0.showInternalSize = v }
-                            render()
-                        }))
-                        .font(.subheadline)
-                        Picker("Units", selection: Binding(get: { model.project.planUnits }, set: { v in
-                            model.editProject { $0.planUnits = v }
-                            UserDefaults.standard.set(v == .imperial ? "imperial" : "metric", forKey: "beleef.units")
-                            render()
-                        })) {
-                            Text("Metres").tag(PlanNumbers.Units.metric)
-                            Text("Feet").tag(PlanNumbers.Units.imperial)
-                        }
-                        .pickerStyle(.segmented)
-                    }
-
-                    landCard
-                    areasCard
-
-                    card("Disclaimer") {
-                        Toggle("Disclaimer along the bottom", isOn: Binding(get: { model.project.showDisclaimer }, set: { v in
-                            model.editProject { $0.showDisclaimer = v }
-                            model.store.defaultShowDisclaimer = v
-                            render()
-                        }))
-                        .font(.subheadline)
-                        if model.project.showDisclaimer {
-                            TextField("Disclaimer", text: $disclaimerText, axis: .vertical)
-                                .font(.footnote)
-                                .lineLimit(3...8)
-                                .focused($disclaimerFocused)
-                                .padding(10)
-                                .background(Theme.paper, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                            Text("Write your own, or keep this one. It's saved for every new plan.")
-                                .font(.caption).foregroundStyle(Theme.muted)
-                        }
-                    }
-
+                    exportSection("More formats") {
+                    formatsCard
                     WalkthroughVideoSection(model: model).id("walkVideo")
 
                     Button {
@@ -719,6 +730,26 @@ struct ExportScreen: View {
                     .font(.caption).foregroundStyle(Theme.muted)
             }
         }
+    }
+
+    /// A heading that folds a group of cards away. The ones used most start open.
+    @ViewBuilder private func exportSection<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        let open = openSections.contains(title)
+        Button {
+            withAnimation(.easeInOut(duration: 0.2)) {
+                if open { openSections.remove(title) } else { openSections.insert(title) }
+            }
+        } label: {
+            HStack {
+                Text(title).font(.system(size: 17, weight: .bold)).foregroundStyle(Theme.ink)
+                Spacer()
+                Image(systemName: open ? "chevron.up" : "chevron.down").font(.footnote.weight(.semibold)).foregroundStyle(Theme.muted)
+            }
+            .contentShape(Rectangle())
+            .padding(.top, 4)
+        }
+        .buttonStyle(.plain)
+        if open { content() }
     }
 
     /// A titled white card.

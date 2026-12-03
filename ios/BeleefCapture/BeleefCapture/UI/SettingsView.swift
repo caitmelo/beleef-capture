@@ -13,8 +13,6 @@ struct SettingsView: View {
             Form {
                 BrandsSection(actions: $brandActions)
 
-                AIKeySection()
-
                 Section {
                     Toggle("Tenant mode", isOn: $tenantMode).tint(Theme.ink)
                 } footer: {
@@ -26,6 +24,8 @@ struct SettingsView: View {
                 } footer: {
                     Text("How to scan, and answers to common questions.")
                 }
+
+                AIKeySection()
 
                 Section("About") {
                     LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")

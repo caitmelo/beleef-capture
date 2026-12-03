@@ -38,7 +38,8 @@ struct ItemEdgeBar: View {
     private var canWork: Bool { ConditionReport.asksWorking(item.name) }
     private var worse: Bool { report.kind == .outgoing && item.gotWorse }
     private var tenantNote: TenantRowNote? { report.tenantNote(item) }
-    private var hasAnything: Bool { fromVideo || canWork || worse || hasFinding || showTenant || tenantNote != nil }
+    private var marked: Bool { report.isNotInspected(item) || report.isRowNotApplicable(item) }
+    private var hasAnything: Bool { fromVideo || canWork || worse || hasFinding || showTenant || tenantNote != nil || marked || !report.isComplete(item) }
     @State private var takingTenantPhoto = false
 
     var body: some View {
@@ -59,6 +60,22 @@ struct ItemEdgeBar: View {
                     }
                     Spacer(minLength: 0)
                     if hasFinding { moveMenu }
+                }
+                if marked || !report.isComplete(item) {
+                    // Answers for a row that can't be Yes or No: never a blank on the finished report.
+                    HStack(spacing: 6) {
+                        if !report.isNotInspected(item) {
+                            Button { model.report.setRowNotApplicable(!report.isRowNotApplicable(item), item: item.id) } label: {
+                                smallChip("N/A", on: report.isRowNotApplicable(item))
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        Button { model.report.setNotInspected(!report.isNotInspected(item), item: item.id) } label: {
+                            smallChip("Not inspected", on: report.isNotInspected(item))
+                        }
+                        .buttonStyle(.plain)
+                        Spacer(minLength: 0)
+                    }
                 }
                 if worse {
                     edgeField("Fair wear and tear? Add a note", text: Binding(

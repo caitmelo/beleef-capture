@@ -25,7 +25,7 @@ struct BrandsSection: View {
                     PlanStyleHub(brandID: main.id)
                 } label: {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Change style")
+                        Text("Plan style")
                         Text(main.hasTemplate ? "Plans are drawn in your own style" : "Plans are drawn in the standard style")
                             .font(.footnote).foregroundStyle(Theme.muted)
                     }

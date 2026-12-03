@@ -66,6 +66,8 @@ enum InspectionReminder {
 struct ReportFinishCard: View {
     @ObservedObject var model: ReportModel
     var makeCopy: () -> Void
+    /// Opens the first row still blank, with "Needs attention" on.
+    var jumpToBlank: () -> Void = {}
     @State private var date = Calendar.current.date(byAdding: .month, value: 6, to: Date()) ?? Date()
     @State private var confirming = false
     @State private var refused = false
@@ -121,9 +123,17 @@ struct ReportFinishCard: View {
                         Text("Fill in the Checks card at the top first: \(missing.joined(separator: ", ")). Each can be marked Not applicable.")
                             .font(.footnote.weight(.medium)).foregroundStyle(Color.red).fixedSize(horizontal: false, vertical: true)
                     }
-                    Button("Finalise report") { confirming = true }.buttonStyle(SecondaryButton())
-                        .disabled(!missing.isEmpty)
-                        .opacity(missing.isEmpty ? 1 : 0.4)
+                    let left = model.report.leftCount
+                    if left > 0 {
+                        // No blanks on a finalised report. Any answer will do, including N/A or Not inspected.
+                        Text("Every row needs an answer before the report is finalised. N/A, Not inspected and Not tested all count.")
+                            .font(.footnote).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
+                        Button("\(left) left · show me") { jumpToBlank() }.buttonStyle(SecondaryButton())
+                    } else {
+                        Button("Finalise report") { confirming = true }.buttonStyle(SecondaryButton())
+                            .disabled(!missing.isEmpty)
+                            .opacity(missing.isEmpty ? 1 : 0.4)
+                    }
                 }
             }
             .padding(14)

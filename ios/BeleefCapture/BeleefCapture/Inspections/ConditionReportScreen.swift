@@ -196,6 +196,10 @@ private struct ConditionReportContent: View {
     @State private var note: String?
     @State private var tab = ReportTab.form
     @State private var attentionOnly = false
+    @State private var scrollTarget: UUID?
+    /// Room-by-room review, the easy way through.
+    @State private var reviewing = false
+    @State private var detailsOpen = false
     @State private var changesOnly = false
     /// A periodic report: only rows that differ from the last visit.
     @State private var sinceLastOnly = false
@@ -238,7 +242,7 @@ private struct ConditionReportContent: View {
 
     private func shows(_ item: ReportItem) -> Bool {
         // Needs attention: damaged, unsure, blank, a No with nothing to back it, or filled in from the video and not yet checked.
-        if attentionOnly, !(model.report.wantsAttention(item) || model.report.isAIFilled(item)) { return false }
+        if attentionOnly, !(model.report.wantsAttention(item) || model.report.isAIFilled(item) || !model.report.isComplete(item)) { return false }
         if changesOnly, !item.gotWorse { return false }
         if sinceLastOnly, lastValue(item)?.changed != true { return false }
         return true
@@ -325,6 +329,12 @@ private struct ConditionReportContent: View {
             if tenantHasSigned { DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { export() } }
         }
         .sheet(item: $shareFile) { file in ShareSheet(items: [file.url]) }
+        .fullScreenCover(isPresented: $reviewing) {
+            ReportReviewView(model: model, startRoom: openRoom) { landed in
+                reviewing = false
+                if let landed { openRoom = landed }
+            }
+        }
         .fullScreenCover(isPresented: $withTenant) {
             TenantSignOffView(model: model) { withTenant = false }
         }
@@ -508,6 +518,7 @@ private struct ConditionReportContent: View {
             }
             if let last = lastValue(value) { LastVisitLine(value: last) }
         }
+        .id(value.id)
         .contextMenu {
             if !locked {
                 Button("Move row up", systemImage: "arrow.up") { model.report.moveItem(value.id, by: -1) }
@@ -567,7 +578,16 @@ private struct ConditionReportContent: View {
         .cardStyle()
     }
 
+    /// The first row still blank: its room opened, "Needs attention" on, and the form scrolled to it.
+    private func jumpToBlank() {
+        guard let first = model.report.firstIncomplete else { return }
+        attentionOnly = true
+        openRoom = first.room
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { scrollTarget = first.item }
+    }
+
     private var form: some View {
+        ScrollViewReader { proxy in
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 10) {
                 summaryCard
@@ -583,16 +603,32 @@ private struct ConditionReportContent: View {
                 }
                 if !filtering {
                     if !locked { addRoomButton }
-                    ReportQuestionsView(model: model).disabled(locked)
-                    ReportDetailsView(model: model).disabled(locked)
-                    if !tenantMode { ReportPropertyCard(model: model).disabled(locked) }
-                    // An outgoing report with nothing from the start: the ingoing report can be attached.
-                    if !tenantMode, model.report.kind == .outgoing, !model.report.hasComparison { ReferenceCard(model: model, locked: locked) }
+                    // Questions, keys, inventory, pets, people: one fold, so the rooms and Finalise stay in reach.
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.2)) { detailsOpen.toggle() }
+                    } label: {
+                        HStack {
+                            Text("Property details").font(.system(size: 17, weight: .bold))
+                            Spacer()
+                            Image(systemName: detailsOpen ? "chevron.up" : "chevron.down").font(.footnote.weight(.semibold)).foregroundStyle(Theme.muted)
+                        }
+                        .foregroundStyle(Theme.ink)
+                        .contentShape(Rectangle())
+                        .padding(.top, 8)
+                    }
+                    .buttonStyle(.plain)
+                    if detailsOpen {
+                        ReportQuestionsView(model: model).disabled(locked)
+                        ReportDetailsView(model: model).disabled(locked)
+                        if !tenantMode { ReportPropertyCard(model: model).disabled(locked) }
+                        // An outgoing report with nothing from the start: the ingoing report can be attached.
+                        if !tenantMode, model.report.kind == .outgoing, !model.report.hasComparison { ReferenceCard(model: model, locked: locked) }
+                        if !tenantMode { ReportPeopleCard(model: model).disabled(locked) }
+                    }
                     signatures.disabled(locked)
                     if !tenantMode {
-                        ReportPeopleCard(model: model).disabled(locked)
                         if !locked { ReportRemindersCard(model: model) }
-                        ReportFinishCard(model: model, makeCopy: makeCopy)
+                        ReportFinishCard(model: model, makeCopy: makeCopy, jumpToBlank: jumpToBlank)
                     }
                 }
                 if tenantMode {
@@ -607,6 +643,12 @@ private struct ConditionReportContent: View {
             .padding(.bottom, 30)
         }
         .scrollDismissesKeyboard(.interactively)
+        .onChange(of: scrollTarget) { _, target in
+            guard let target else { return }
+            withAnimation { proxy.scrollTo(target, anchor: .top) }
+            scrollTarget = nil
+        }
+        }
     }
 
     private var topBar: some View {
@@ -682,6 +724,13 @@ private struct ConditionReportContent: View {
                 }
             } else if let done = model.analysedNote {
                 Text(done).font(.footnote.weight(.medium)).foregroundStyle(Theme.muted)
+            }
+            if !locked, !tenantMode, !model.report.rooms.isEmpty {
+                // The easy way through: one room at a time, the video's answers already in.
+                let left = r.leftCount
+                Button(left == 0 ? "Review room by room" : "Review room by room · \(left) left") { model.saveNow(); reviewing = true }
+                    .buttonStyle(PrimaryButton())
+                    .padding(.top, 6)
             }
             ReportSummaryExtras(model: model, locked: locked, continueFilming: { filmingMore = true })
         }

@@ -290,6 +290,7 @@ enum ConditionReportPDF {
                     if !startRefs.isEmpty { item.start.comment += (item.start.comment.isEmpty ? "" : " ") + "(\(startRefs))" }
                     if !endRefs.isEmpty { item.end.comment += (item.end.comment.isEmpty ? "" : " ") + "(\(endRefs))" }
                     let untested = report.isNotTested(original)
+                    let notSeen = report.isNotInspected(original)
                     let hs = [height(item.name, width: 146, font: body),
                               height(item.start.comment, width: P.colAgree - P.colAgent - 6, font: body),
                               height(item.start.tenantComment, width: P.colEnd - P.colTenant - 6, font: body),
@@ -301,14 +302,14 @@ enum ConditionReportPDF {
                     }
                     draw(item.name, in: CGRect(x: P.colItem + 3, y: y + 2.5, width: 146, height: h), font: body)
                     for (i, v) in [item.start.clean, item.start.undamaged, item.start.working].enumerated() {
-                        let letter = i == 2 && untested && report.phase == .start && v == .unset ? "NT" : v.letter
+                        let letter = notSeen && report.phase == .start ? "NI" : i == 2 && untested && report.phase == .start && v == .unset ? "NT" : v.letter
                         draw(letter, in: CGRect(x: P.colStart + CGFloat(i) * 20, y: y + 2.5, width: 20, height: 9), font: font(7, .semibold), align: .center)
                     }
                     draw(item.start.comment, in: CGRect(x: P.colAgent + 3, y: y + 2.5, width: P.colAgree - P.colAgent - 6, height: h), font: body)
                     draw(item.start.tenantAgrees.letter, in: CGRect(x: P.colAgree, y: y + 2.5, width: 24, height: 9), font: font(7, .semibold), align: .center)
                     draw(item.start.tenantComment, in: CGRect(x: P.colTenant + 3, y: y + 2.5, width: P.colEnd - P.colTenant - 6, height: h), font: body)
                     for (i, v) in [item.end.clean, item.end.undamaged, item.end.working].enumerated() {
-                        let letter = i == 2 && untested && report.phase == .end && v == .unset ? "NT" : v.letter
+                        let letter = notSeen && report.phase == .end ? "NI" : i == 2 && untested && report.phase == .end && v == .unset ? "NT" : v.letter
                         draw(letter, in: CGRect(x: P.colEnd + CGFloat(i) * 20, y: y + 2.5, width: 20, height: 9), font: font(7, .semibold), align: .center)
                     }
                     draw(item.end.comment, in: CGRect(x: P.colEndComment + 3, y: y + 2.5, width: P.colRight - P.colEndComment - 6, height: h), font: body)
@@ -323,6 +324,11 @@ enum ConditionReportPDF {
             if !(edge.notTested ?? []).isEmpty {
                 if y + 12 > bottom { newPage("") }
                 draw("NT = not tested at this inspection (for example, power or water was off).", in: CGRect(x: P.colItem, y: y, width: 500, height: 10), font: font(7), color: grey)
+                y += 12
+            }
+            if !(edge.notInspected ?? []).isEmpty {
+                if y + 12 > bottom { newPage("") }
+                draw("NI = not inspected at this inspection (for example, locked or out of reach).", in: CGRect(x: P.colItem, y: y, width: 500, height: 10), font: font(7), color: grey)
                 y += 12
             }
         }

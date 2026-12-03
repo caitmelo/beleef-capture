@@ -93,6 +93,8 @@ public struct ReportEdgeData: Codable, Equatable, Sendable {
     public var notVisibleRooms: [String]?
     /// Ids of rows whose "working" could not be tested (power or water off).
     public var notTested: [String]?
+    /// Ids of rows that were not inspected at all this time (locked, blocked, out of reach). Printed "NI".
+    public var notInspected: [String]?
     /// Fair wear and tear, by row id, for an outgoing row that is worse than at the start.
     public var wearNotes: [String: String]?
     /// Ids of rows the video filled in that nobody has confirmed yet.

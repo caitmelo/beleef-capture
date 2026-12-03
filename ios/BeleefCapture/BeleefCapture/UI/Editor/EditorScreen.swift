@@ -336,7 +336,7 @@ private struct EditorContent: View {
                         if i == model.floorIndex { Label(title, systemImage: "checkmark") } else { Text(title) }
                     }
                 }
-                Divider()
+                Section("This level") {
                 if let building = model.floor.building {
                     Menu("This building is a…") {
                         ForEach(BuildingNames.choices.filter { $0 != "Other" }, id: \.self) { name in
@@ -369,7 +369,8 @@ private struct EditorContent: View {
                 if model.project.floors.count > 1 {
                     Button("Delete this level", systemImage: "trash", role: .destructive) { confirmDeleteFloor = true }
                 }
-                Divider()
+                }
+                Section("Plan") {
                 Button("Address", systemImage: "textformat") { sheet = .details }
                 Toggle(isOn: Binding(get: { model.project.showFixtures }, set: { v in model.setShow(fixtures: v) })) {
                     Label("Fixtures", systemImage: "toilet")
@@ -385,6 +386,8 @@ private struct EditorContent: View {
                     Label("Property type", systemImage: "building.2")
                 }
                 .pickerStyle(.menu)
+                }
+                Section("Scan") {
                 if Device.canScan {
                     // A missed room is added to this plan; nothing is scanned again.
                     Button("Scan another room", systemImage: "viewfinder") {
@@ -397,17 +400,22 @@ private struct EditorContent: View {
                         addingBuilding = true
                     }
                 }
+                if model.store.hasScan(model.project.id) {
+                    Button("Rebuild from the scan", systemImage: "arrow.clockwise") { confirmRebuild = true }
+                }
+                }
+                Section("Files") {
                 Button("Export files", systemImage: "square.and.arrow.up") {
                     model.saveNow()
                     sheet = .files
                 }
                 if model.store.hasScan(model.project.id) {
                     ShareLink(items: scanFiles) { Label("Share scan file", systemImage: "square.and.arrow.up.on.square") }
-                    Button("Rebuild from scan", systemImage: "arrow.clockwise") { confirmRebuild = true }
                     Button("Report a problem with this scan", systemImage: "exclamationmark.bubble") {
                         model.saveNow()
                         sheet = .problem
                     }
+                }
                 }
             } label: {
                 VStack(alignment: .leading, spacing: 0) {
