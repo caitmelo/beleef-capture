@@ -137,4 +137,34 @@ final class AccuracyTests: XCTestCase {
         XCTAssertEqual(PlanNumbers.wallLength(3.416, units: .metric), "3.42 m")
         XCTAssertEqual(PlanNumbers.wallLength(3.048, units: .imperial), "10'0\"")
     }
+
+    // MARK: The sheet
+
+    func testABlockIsShrunkClearOfWhatIsInItsWay() {
+        let page = SheetFit.Box(x: 0, y: 0, w: 1000, h: 700)
+        let plan = SheetFit.Box(x: 100, y: 100, w: 800, h: 500)
+        // A logo in the top right corner of the plan's block.
+        let logo = SheetFit.Box(x: 780, y: 90, w: 150, h: 80)
+        let cleared = SheetFit.keepClear(plan, of: [logo], inside: page)
+        XCTAssertFalse(SheetFit.overlap(cleared, logo))
+        XCTAssertTrue(SheetFit.contains(page, cleared))
+        XCTAssertGreaterThan(cleared.w * cleared.h, 800 * 500 * 0.7)
+        // A block hanging off the page is brought inside it.
+        let off = SheetFit.keepClear(SheetFit.Box(x: -50, y: 600, w: 300, h: 300), of: [], inside: page)
+        XCTAssertTrue(SheetFit.contains(page, off))
+        // Nothing in the way: unchanged.
+        XCTAssertEqual(SheetFit.keepClear(plan, of: [], inside: page), plan)
+    }
+
+    func testSmallRoomsGetTheShortNamesPlansUse() {
+        XCTAssertEqual(RoomAbbreviations.short(for: "Linen"), "LIN")
+        XCTAssertEqual(RoomAbbreviations.short(for: "Walk-in robe"), "WIR")
+        XCTAssertEqual(RoomAbbreviations.short(for: "Butler's Pantry"), "BP")
+        XCTAssertEqual(RoomAbbreviations.short(for: "Pantry"), "PTY")
+        XCTAssertEqual(RoomAbbreviations.short(for: "Laundry"), "L'DRY")
+        XCTAssertEqual(RoomAbbreviations.short(for: "Bedroom 2"), "BED 2")
+        XCTAssertEqual(RoomAbbreviations.short(for: "Ensuite 2"), "ENS 2")
+        XCTAssertNil(RoomAbbreviations.short(for: "WC"))
+        XCTAssertNil(RoomAbbreviations.short(for: "Sauna"))
+    }
 }

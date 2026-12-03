@@ -88,7 +88,7 @@ enum HomeFiles {
 
     /// The finished plans, written to a temporary folder: a PDF and a PNG and JPEG in each 2D style.
     @MainActor
-    static func makePlans(for project: Project, store: ProjectStore) -> [HomeFileItem] {
+    static func makePlans(for project: Project, store: ProjectStore, imageScale: CGFloat = 2) -> [HomeFileItem] {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("files-\(project.id.uuidString)", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let address = project.addressLine1.isEmpty ? "Floor plan" : project.addressLine1
@@ -102,11 +102,15 @@ enum HomeFiles {
             let base = PlanNumbers.fileName(from: "\(address) - \(suffix)")
             let pdf = dir.appendingPathComponent("\(base).pdf")
             if (try? SheetRenderer.pdf(input).write(to: pdf, options: .atomic)) != nil { pdfs.append(pdf) }
-            let image = SheetRenderer.image(input, scale: 2)
-            let png = dir.appendingPathComponent("\(base).png")
-            if let data = image.pngData(), (try? data.write(to: png, options: .atomic)) != nil { images.append(png) }
-            let jpg = dir.appendingPathComponent("\(base).jpg")
-            if let data = image.jpegData(compressionQuality: 0.92), (try? data.write(to: jpg, options: .atomic)) != nil { images.append(jpg) }
+            let pageTotal = SheetRenderer.pageCount(input)
+            for n in 0..<pageTotal {
+                let image = SheetRenderer.image(input, scale: imageScale, page: n)
+                let name = pageTotal > 1 ? "\(base) page \(n + 1)" : base
+                let png = dir.appendingPathComponent("\(name).png")
+                if let data = image.pngData(), (try? data.write(to: png, options: .atomic)) != nil { images.append(png) }
+                let jpg = dir.appendingPathComponent("\(name).jpg")
+                if let data = image.jpegData(compressionQuality: 0.92), (try? data.write(to: jpg, options: .atomic)) != nil { images.append(jpg) }
+            }
         }
         var items: [HomeFileItem] = []
         if !pdfs.isEmpty {
@@ -121,8 +125,10 @@ enum HomeFiles {
     /// Inspection reports made at this address: each one's PDF, video and photos.
     @MainActor
     static func inspections(for project: Project) -> [HomeFileItem] {
-        let key = project.addressLine1.lowercased().filter { $0.isLetter || $0.isNumber }
-        guard !key.isEmpty else { return [] }
+        // The same matching the reports use between themselves: "12 Smith St" is "12 Smith Street",
+        // and a different unit or street number is never the same place.
+        let home = [project.addressLine1, project.addressLine2].filter { !$0.isEmpty }.joined(separator: ", ")
+        guard !project.addressLine1.trimmingCharacters(in: .whitespaces).isEmpty else { return [] }
         let root = InspectionStore.root
         let folders = (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
         var items: [HomeFileItem] = []
@@ -130,8 +136,9 @@ enum HomeFiles {
             let file = folder.appendingPathComponent("report.json")
             guard let data = try? Data(contentsOf: file),
                   let report = try? JSONDecoder().decode(ConditionReport.self, from: data) else { continue }
-            let theirs = report.address.lowercased().filter { $0.isLetter || $0.isNumber }
-            guard !theirs.isEmpty, theirs.hasPrefix(key) || key.hasPrefix(theirs) else { continue }
+            let likeness = max(ConditionReport.addressLikeness(home, report.address),
+                               ConditionReport.addressLikeness(project.addressLine1, report.address))
+            guard likeness >= 0.6 else { continue }
             var urls: [URL] = []
             if let pdf = ConditionReportPDF.write(report) { urls.append(pdf) }
             let all = files(under: folder)
@@ -178,6 +185,8 @@ struct HomeFilesScreen: View {
     @State private var preparing = true
     @State private var note: String?
     @State private var message: String?
+    /// How big the plan images are made: for the web, or for print.
+    @State private var imageSize: ExportImageSize = .web
 
     private var everything: [URL] { items.flatMap(\.urls) }
 
@@ -202,6 +211,18 @@ struct HomeFilesScreen: View {
                             ProgressView()
                             Text("Making the floor plan files…").font(.footnote).foregroundStyle(Theme.muted)
                         }
+                    }
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Image size").font(.footnote).foregroundStyle(Theme.muted)
+                        Picker("Image size", selection: $imageSize) {
+                            ForEach(ExportImageSize.allCases) { size in Text(size.title).tag(size) }
+                        }
+                        .pickerStyle(.segmented)
+                        Text(imageSize.detail).font(.caption).foregroundStyle(Theme.muted)
+                    }
+                    .onChange(of: imageSize) { _, _ in
+                        preparing = true
+                        Task { await load() }
                     }
                     ForEach(items) { item in row(item) }
                     if let note {
@@ -265,7 +286,8 @@ struct HomeFilesScreen: View {
         note = HomeFiles.missingVideoNote(for: project, items: stored)
         // The plans take a moment to draw; the rest of the list is already up.
         try? await Task.sleep(nanoseconds: 80_000_000)
-        let plans = HomeFiles.makePlans(for: project, store: store)
+        let pageSize = SheetRenderer.page(SheetRenderer.settled(project, template: .colour))
+        let plans = HomeFiles.makePlans(for: project, store: store, imageScale: imageSize.scale(for: pageSize))
         let reports = HomeFiles.inspections(for: project)
         items = plans + stored + reports
         preparing = false

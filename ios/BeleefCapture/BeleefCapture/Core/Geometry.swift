@@ -208,6 +208,44 @@ public enum SheetFit {
         return p > l * 1.02
     }
 
+    /// The largest part of `block` that lies inside `region` and touches none of `obstacles`.
+    /// A block is only ever made smaller, never moved or cut through: for each thing in the way, the
+    /// side that costs the least area is pulled back past it.
+    public static func keepClear(_ block: Box, of obstacles: [Box], inside region: Box, gap: Double = 8) -> Box {
+        var x0 = max(block.x, region.x), y0 = max(block.y, region.y)
+        var x1 = min(block.x + block.w, region.x + region.w), y1 = min(block.y + block.h, region.y + region.h)
+        for o in obstacles {
+            let ox0 = o.x - gap, oy0 = o.y - gap, ox1 = o.x + o.w + gap, oy1 = o.y + o.h + gap
+            guard x1 > x0, y1 > y0, ox0 < x1, ox1 > x0, oy0 < y1, oy1 > y0 else { continue }
+            // Four ways to step clear; keep the one that leaves the most room.
+            let w = x1 - x0, h = y1 - y0
+            let options: [(area: Double, apply: Int)] = [
+                (max(0, ox0 - x0) * h, 0),   // stop short of it on the right
+                (max(0, x1 - ox1) * h, 1),   // start after it on the left
+                (w * max(0, oy0 - y0), 2),   // stop above it
+                (w * max(0, y1 - oy1), 3),   // start below it
+            ]
+            let best = options.max { $0.area < $1.area }!
+            switch best.apply {
+            case 0: x1 = max(x0, ox0)
+            case 1: x0 = min(x1, ox1)
+            case 2: y1 = max(y0, oy0)
+            default: y0 = min(y1, oy1)
+            }
+        }
+        return Box(x: x0, y: y0, w: max(0, x1 - x0), h: max(0, y1 - y0))
+    }
+
+    /// Whether `inner` lies wholly inside `outer`.
+    public static func contains(_ outer: Box, _ inner: Box) -> Bool {
+        inner.x >= outer.x - 0.5 && inner.y >= outer.y - 0.5 && inner.x + inner.w <= outer.x + outer.w + 0.5 && inner.y + inner.h <= outer.y + outer.h + 0.5
+    }
+
+    /// Whether two boxes share any area.
+    public static func overlap(_ a: Box, _ b: Box) -> Bool {
+        a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
+    }
+
     /// Keeps a dragged block on the page: the shift (in points) nearest to `wanted` that leaves `block`
     /// inside `region`. A block bigger than the region is not moved along that side.
     public static func clampShift(block: Box, wanted: Point2, region: Box) -> Point2 {

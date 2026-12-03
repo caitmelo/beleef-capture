@@ -19,6 +19,9 @@ struct ExportScreen: View {
     @State private var template: PlanTemplate = .colour
     @State private var includeSite = true
     @State private var preview: UIImage?
+    /// A home whose levels flow onto more pages: which one the preview shows, and how many there are.
+    @State private var previewPage = 0
+    @State private var previewPages = 1
     @State private var pdfURL: URL?
     /// PNG and JPEG are drawn when asked for, at this size.
     @State private var imageSize = ExportImageSize.web
@@ -797,14 +800,19 @@ struct ExportScreen: View {
             var urls: [URL] = []
             if format == .all, let pdfURL { urls.append(pdfURL) }
             if format == .png || format == .jpeg || format == .all {
-                let image = SheetRenderer.image(i, scale: imageSize.scale(for: pageSize))
-                if format != .jpeg, let data = image.pngData() {
-                    let url = dir.appendingPathComponent("\(base).png")
-                    if (try? data.write(to: url, options: .atomic)) != nil { urls.append(url) }
-                }
-                if format != .png, let data = image.jpegData(compressionQuality: 0.92) {
-                    let url = dir.appendingPathComponent("\(base).jpg")
-                    if (try? data.write(to: url, options: .atomic)) != nil { urls.append(url) }
+                // One image per page, the same pages as the PDF.
+                let pageTotal = SheetRenderer.pageCount(i)
+                for n in 0..<pageTotal {
+                    let image = SheetRenderer.image(i, scale: imageSize.scale(for: pageSize), page: n)
+                    let name = pageTotal > 1 ? "\(base) page \(n + 1)" : base
+                    if format != .jpeg, let data = image.pngData() {
+                        let url = dir.appendingPathComponent("\(name).png")
+                        if (try? data.write(to: url, options: .atomic)) != nil { urls.append(url) }
+                    }
+                    if format != .png, let data = image.jpegData(compressionQuality: 0.92) {
+                        let url = dir.appendingPathComponent("\(name).jpg")
+                        if (try? data.write(to: url, options: .atomic)) != nil { urls.append(url) }
+                    }
                 }
             }
             if format == .svg, let data = SheetSVG.svg(i).data(using: .utf8) {
@@ -972,6 +980,29 @@ struct ExportScreen: View {
     /// Under the preview: how to move things, the site plan's size, and a way back.
     private var layoutControls: some View {
         VStack(alignment: .leading, spacing: 8) {
+            if previewPages > 1 {
+                HStack(spacing: 12) {
+                    Button {
+                        previewPage = max(0, previewPage - 1)
+                        render()
+                    } label: { Image(systemName: "chevron.left").frame(width: 32, height: 28) }
+                        .disabled(previewPage == 0)
+                        .accessibilityLabel("Previous page")
+                    Text("Page \(previewPage + 1) of \(previewPages)").font(.footnote.weight(.semibold)).foregroundStyle(Theme.ink)
+                    Button {
+                        previewPage = min(previewPages - 1, previewPage + 1)
+                        render()
+                    } label: { Image(systemName: "chevron.right").frame(width: 32, height: 28) }
+                        .disabled(previewPage >= previewPages - 1)
+                        .accessibilityLabel("Next page")
+                    Spacer()
+                    Text("The levels take \(previewPages) pages so each stays readable.")
+                        .font(.caption).foregroundStyle(Theme.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(Theme.ink)
+            }
             HStack {
                 Text(moveMode
                      ? (hasSite && includeSite ? "Drag the plan or the site plan to where you want it." : "Drag the plan to where you want it.")
@@ -1091,7 +1122,10 @@ struct ExportScreen: View {
                     PlanScene.snapshot($0, options: .cutaway(project), size: CGSize(width: 1800, height: 1400))
                 }
                 : []
-            preview = SheetRenderer.image(input(withLogo: false), scale: 1.5)
+            let previewInput = input(withLogo: false)
+            previewPages = SheetRenderer.pageCount(previewInput)
+            if previewPage >= previewPages { previewPage = 0 }
+            preview = SheetRenderer.image(previewInput, scale: 1.5, page: previewPage)
             writeFiles()
             working = false
         }

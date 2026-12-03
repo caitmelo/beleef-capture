@@ -210,7 +210,8 @@ extension PlanRenderer {
         let rawName = room.name.trimmingCharacters(in: .whitespaces).isEmpty ? room.kind.title : room.name
         let fullName = style.uppercaseLabels ? rawName.uppercased() : rawName
         let digits = rawName.filter(\.isNumber)
-        let shortRaw = room.kind.planLabel + (digits.isEmpty ? "" : " \(digits)")
+        // Too small for its name: the short form plans use (WC, LIN, ROBE, PTY, ENS, WIR, L'DRY).
+        let shortRaw = RoomAbbreviations.short(for: rawName) ?? (room.kind.planLabel + (digits.isEmpty ? "" : " \(digits)"))
         let shortName = style.uppercaseLabels ? shortRaw.uppercased() : shortRaw
         let sizeText: String? = {
             guard options.showRoomSizes, room.showSize, let s = floor.size(of: room) else { return nil }

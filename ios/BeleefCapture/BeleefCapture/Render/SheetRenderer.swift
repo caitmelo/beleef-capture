@@ -334,8 +334,18 @@ enum SheetRenderer {
         return out
     }
 
-    static func image(_ raw: Input, scale: CGFloat = 3) -> UIImage {
-        let input = settle(raw)
+    /// How many pages this sheet takes: one, unless the levels flow onto more.
+    static func pageCount(_ raw: Input) -> Int { max(1, pageInputs(settle(raw)).count) }
+
+    /// Every page as an image, in order.
+    static func images(_ raw: Input, scale: CGFloat = 3) -> [UIImage] {
+        (0..<pageCount(raw)).map { image(raw, scale: scale, page: $0) }
+    }
+
+    /// One page of the sheet as an image. Pages match the PDF's.
+    static func image(_ raw: Input, scale: CGFloat = 3, page index: Int = 0) -> UIImage {
+        let pages = pageInputs(settle(raw))
+        let input = pages.isEmpty ? settle(raw) : settle(pages[min(max(index, 0), pages.count - 1)])
         let format = UIGraphicsImageRendererFormat()
         format.scale = scale
         format.opaque = true
@@ -440,8 +450,29 @@ enum SheetRenderer {
         // under a wide one. Both can be dragged on the Export preview.
         let north = northRect(p)
         let layout = blocks(p, template: input.template, showSite: showSite)
-        let planRect = layout.plan
-        let siteRect = layout.site ?? .zero
+        // Last check before drawing: the plan and the site plan stay on the page and clear of the
+        // logo, the north symbol, the size lines and each other. A block in the way is drawn
+        // smaller, never clipped.
+        let safePage = SheetFit.Box(x: 24, y: 24, w: Double(W) - 48, h: Double(B - footerHeight(p)) - 24)
+        var inTheWay: [SheetFit.Box] = []
+        if let logoBox { inTheWay.append(box(logoBox)) }
+        if let north { inTheWay.append(box(north)) }
+        let sizeLines = sizeStack(p)
+        if let r = sizeLines.internalSize { inTheWay.append(box(r)) }
+        var siteRect = layout.site ?? .zero
+        if showSite, layout.site != nil {
+            siteRect = rect(SheetFit.keepClear(box(siteRect), of: inTheWay, inside: safePage))
+            // The site plan gives way to the drawing itself, not the other way round.
+            if siteRect.intersects(layout.planDrawn) {
+                siteRect = rect(SheetFit.keepClear(box(siteRect), of: [box(layout.planDrawn)], inside: safePage))
+            }
+        }
+        var planRect = layout.plan
+        let planObstacles = inTheWay.filter { SheetFit.overlap($0, box(layout.planDrawn)) }
+        if !planObstacles.isEmpty || !SheetFit.contains(safePage, box(layout.planDrawn)) {
+            let cleared = rect(SheetFit.keepClear(box(layout.plan), of: planObstacles, inside: safePage))
+            if cleared.width > 80, cleared.height > 80 { planRect = cleared }
+        }
 
         let floors = p.floors.filter { !$0.walls.isEmpty || !$0.rooms.isEmpty }
         var drawnScale: CGFloat = 0
@@ -450,7 +481,7 @@ enum SheetRenderer {
         } else {
             drawnScale = drawFloors(floors, in: planRect, style: style, ink: ink, ctx: ctx, drawOptions: .forProject(p))
         }
-        if showSite { drawSite(p, template: input.template, in: siteRect, ctx: ctx) }
+        if showSite, siteRect.width > 40, siteRect.height > 40 { drawSite(p, template: input.template, in: siteRect, ctx: ctx) }
 
         // Footer: address (black and white plan), internal size, scale, north, disclaimer.
         if addressBottom, !p.addressLine1.isEmpty {
@@ -458,7 +489,20 @@ enum SheetRenderer {
             if addressCaps { address = address.uppercased() }
             // Moves right of the north symbol when that sits bottom left.
             let addressX = (p.northSide == .left && north != nil) ? m + 2 * northRadius + 16 : m
-            let addressFont = FontLibrary.font(family: family, weight: .regular, size: 21 * min(addressScale, 1.2))
+            var addressFont = FontLibrary.font(family: family, weight: .regular, size: 21 * min(addressScale, 1.2))
+            // A long address is made smaller, then cut with an ellipsis, before it can reach the size line.
+            let addressRight: CGFloat = (sizeStack(p).internalSize?.minX ?? ((p.northSide == .right && north != nil) ? W - m - 2 * northRadius : W - m)) - 18
+            let addressRoom = max(120, addressRight - addressX)
+            var addressWidth = NSAttributedString(string: address, attributes: [.font: addressFont]).size().width
+            if addressWidth > addressRoom {
+                let shrink = max(0.6, addressRoom / addressWidth)
+                addressFont = FontLibrary.font(family: family, weight: .regular, size: 21 * min(addressScale, 1.2) * shrink)
+                addressWidth = NSAttributedString(string: address, attributes: [.font: addressFont]).size().width
+                while addressWidth > addressRoom, address.count > 8 {
+                    address = String(address.dropLast(4)).trimmingCharacters(in: .whitespaces) + "…"
+                    addressWidth = NSAttributedString(string: address, attributes: [.font: addressFont]).size().width
+                }
+            }
             // The address and the internal size sit on one baseline.
             var addressY = B - 44
             if let size = sizeStack(p).internalSize, let sizeFont = internalSizeAttributes(ink, family: family)[.font] as? UIFont {
