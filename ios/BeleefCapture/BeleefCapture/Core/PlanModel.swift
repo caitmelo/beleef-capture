@@ -826,6 +826,8 @@ public struct Project: Codable, Hashable, Identifiable, Sendable {
     public var areaBasis: String?
     /// "imperial" prints sizes in feet and inches and areas in ft². Nil is metres.
     public var units: String?
+    /// "Dress empty rooms" on the 3D plan, kept with this home. Nil: follow the phone's last choice.
+    public var dressEmptyRooms: Bool?
     /// Set only while one page of a many-page sheet is drawn, so every page prints the whole home's
     /// totals. Never saved.
     public var sheetSizeText: String? = nil
@@ -878,7 +880,7 @@ public struct Project: Codable, Hashable, Identifiable, Sendable {
         case landSizeShown, landSize, areaTableShown, brandID, styleOverrides, templateOff
         case orientationFixed, sheetPlanOffset, sheetSiteOffset, sheetSiteScale, pendingSite, openPlanNote
         case loosePieces, scanDiagnostic, outdoorAsked
-        case propertyType, areaBasis, units
+        case propertyType, areaBasis, units, dressEmptyRooms
     }
 
     /// Reads homes saved by earlier versions, which lack the newer settings.
@@ -925,6 +927,7 @@ public struct Project: Codable, Hashable, Identifiable, Sendable {
         propertyType = try? c.decodeIfPresent(String.self, forKey: .propertyType)
         areaBasis = try? c.decodeIfPresent(String.self, forKey: .areaBasis)
         units = try? c.decodeIfPresent(String.self, forKey: .units)
+        dressEmptyRooms = try? c.decodeIfPresent(Bool.self, forKey: .dressEmptyRooms)
     }
 
     /// The land's area: what the user typed, otherwise the area inside the lot boundary.

@@ -275,6 +275,30 @@ extension PlanRenderer {
             return best.map { ($0.0, $0.1, $0.2) }
         }
 
+        // A long narrow room (a galley kitchen) has its name printed on its side at full size rather
+        // than shrunk to fit across. Only when the user has not turned the name themselves.
+        if room.nameTurn == nil {
+            let l = lines(name: fullName, withSize: sizeText != nil)
+            let flat = LayoutGeometry.textSize(l)
+            if LabelTurn.turnsOnItsSide(roomWidth: Double(box.width), roomHeight: Double(box.height),
+                                        textWidth: Double(flat.width), textHeight: Double(flat.height), margin: Double(inset)) {
+                var bestTurned: (CGPoint, CGRect, CGFloat)?
+                for j in 0...12 {
+                    for i in 0...4 {
+                        let c = CGPoint(x: box.minX + box.width * (0.3 + 0.1 * CGFloat(i)),
+                                        y: box.minY + box.height * CGFloat(j) / 12)
+                        let r = CGRect(x: c.x - flat.height / 2, y: c.y - flat.width / 2, width: flat.height, height: flat.width)
+                        guard LayoutGeometry.polygon(screenPoly, contains: r.insetBy(dx: -inset, dy: -inset)) else { continue }
+                        let score = obstacles.cost(r) + hypot(c.x - centroid.x, c.y - centroid.y) / reach * 20
+                        if bestTurned == nil || score < bestTurned!.2 { bestTurned = (c, r, score) }
+                    }
+                }
+                if let t = bestTurned, obstacles.cost(t.1) < 0.5 {
+                    return PlanLayout.RoomLabel(roomID: room.id, center: t.0, rect: t.1, lines: l, turn: -CGFloat.pi / 2)
+                }
+            }
+        }
+
         // A room's size is never dropped to make space: only the user hides it. The text shrinks, then
         // the name shortens, and if it is still crowded the label goes in the least crowded spot.
         var useShort = false

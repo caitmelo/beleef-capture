@@ -40,8 +40,10 @@ enum SheetRenderer {
 
     /// The project with its orientation settled, so nothing further down has to work it out again.
     static func settled(_ p: Project, template: PlanTemplate? = nil, showSite: Bool? = nil) -> Project {
-        guard p.orientationFixed != true else { return p }
+        // The copy carries the style being drawn, so the page furniture can follow it.
         var out = p
+        if let template { out.template = template }
+        guard p.orientationFixed != true else { return out }
         out.orientation = autoOrientation(p, template: template ?? p.template,
                                           showSite: showSite ?? (p.site.source != .none && p.site.showOnPlan))
         out.orientationFixed = true
@@ -263,6 +265,9 @@ enum SheetRenderer {
     /// Radius that holds the north symbol and its "N" at any rotation.
     static let northRadius: CGFloat = 56
 
+    /// Which bottom corner the north symbol takes. The 3D sheet always uses the right.
+    static func northOnRight(_ p: Project) -> Bool { p.northSide == .right || p.template == .iso3D }
+
     /// The square the north symbol is drawn in: a bottom corner only, or nil when it isn't shown.
     /// Left: in the bottom-left margin, above the disclaimer strip. Right: above the internal size line.
     static func northRect(_ p: Project) -> CGRect? {
@@ -270,8 +275,10 @@ enum SheetRenderer {
         let pageSize = page(p)
         let m: CGFloat = 48, r = northRadius
         var bottom = pageSize.height - disclaimerHeight(p) - 8
-        if p.northSide == .right, let stack = sizeStack(p).bounds { bottom = stack.minY - 8 }
-        let x = p.northSide == .left ? m : pageSize.width - m - 2 * r
+        // The 3D sheet carries its north arrow bottom right, as the reference render does.
+        let onRight = northOnRight(p)
+        if onRight, let stack = sizeStack(p).bounds { bottom = stack.minY - 8 }
+        let x = onRight ? pageSize.width - m - 2 * r : m
         return CGRect(x: x, y: bottom - 2 * r, width: 2 * r, height: 2 * r)
     }
 
@@ -488,7 +495,7 @@ enum SheetRenderer {
             var address = [p.addressLine1, p.addressLine2].filter { !$0.isEmpty }.joined(separator: ", ")
             if addressCaps { address = address.uppercased() }
             // Moves right of the north symbol when that sits bottom left.
-            let addressX = (p.northSide == .left && north != nil) ? m + 2 * northRadius + 16 : m
+            let addressX = (!northOnRight(p) && north != nil) ? m + 2 * northRadius + 16 : m
             // Large and light, as on the reference plan; a brand's own typeface when it has one.
             func bottomAddressFont(_ size: CGFloat) -> UIFont {
                 if family == nil, let light = UIFont(name: "HelveticaNeue-Light", size: size) { return light }
@@ -496,7 +503,7 @@ enum SheetRenderer {
             }
             var addressFont = bottomAddressFont(26 * min(addressScale, 1.2))
             // A long address is made smaller, then cut with an ellipsis, before it can reach the size line.
-            let addressRight: CGFloat = (sizeStack(p).internalSize?.minX ?? ((p.northSide == .right && north != nil) ? W - m - 2 * northRadius : W - m)) - 18
+            let addressRight: CGFloat = (sizeStack(p).internalSize?.minX ?? ((northOnRight(p) && north != nil) ? W - m - 2 * northRadius : W - m)) - 18
             let addressRoom = max(120, addressRight - addressX)
             var addressWidth = NSAttributedString(string: address, attributes: [.font: addressFont]).size().width
             if addressWidth > addressRoom {

@@ -17,3 +17,14 @@ final class SecondPassTests: XCTestCase {
         }
     }
 }
+
+final class LabelTurnTests: XCTestCase {
+    func testOnlyALongNarrowRoomTurnsItsName() {
+        // A galley 60 wide and 200 tall on the page, text 80 x 20: turned.
+        XCTAssertTrue(LabelTurn.turnsOnItsSide(roomWidth: 60, roomHeight: 200, textWidth: 80, textHeight: 20, margin: 4))
+        // The same text fits across a wider room: left level.
+        XCTAssertFalse(LabelTurn.turnsOnItsSide(roomWidth: 120, roomHeight: 300, textWidth: 80, textHeight: 20, margin: 4))
+        // A squarish small room is never turned; the text shrinks instead.
+        XCTAssertFalse(LabelTurn.turnsOnItsSide(roomWidth: 60, roomHeight: 70, textWidth: 80, textHeight: 20, margin: 4))
+    }
+}

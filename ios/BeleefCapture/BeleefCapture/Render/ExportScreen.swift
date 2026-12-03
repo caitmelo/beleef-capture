@@ -423,9 +423,10 @@ struct ExportScreen: View {
                         Text("Hides them on the plan without deleting anything.").font(.caption).foregroundStyle(Theme.muted)
                         if template == .iso3D {
                             Toggle("Dress empty rooms", isOn: Binding(
-                                get: { UserDefaults.standard.bool(forKey: PlanScene.dressKey) },
+                                get: { model.project.dressEmptyRooms ?? UserDefaults.standard.bool(forKey: PlanScene.dressKey) },
                                 set: { v in
                                     UserDefaults.standard.set(v, forKey: PlanScene.dressKey)
+                                    model.editProject { $0.dressEmptyRooms = v }
                                     render()
                                 }))
                             .font(.subheadline)

@@ -41,7 +41,8 @@ enum PlanScene {
             var o = forProject(p, template: .iso3D)
             o.wallHeight = 1.2
             o.softShadows = true
-            o.dressEmptyRooms = UserDefaults.standard.bool(forKey: PlanScene.dressKey)
+            // Kept with the home once chosen there; otherwise the phone's last choice.
+            o.dressEmptyRooms = p.dressEmptyRooms ?? UserDefaults.standard.bool(forKey: PlanScene.dressKey)
             if let t = p.brandTemplate(for: .iso3D) {
                 if let h = t.wallHeight { o.wallHeight = min(max(h, 0.3), 3) }
                 o.wallHex = t.wall3DHex

@@ -38,6 +38,7 @@
 		CC0E000200000000000000B1 /* CommercialReport.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0E000200000000000000A1 /* CommercialReport.swift */; };
 		CC0E000100000000000000B1 /* Commercial.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0E000100000000000000A1 /* Commercial.swift */; };
 		CC0F0001000000000000B0D1 /* LevelSteps.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0F0001000000000000A0D1 /* LevelSteps.swift */; };
+		DE2BD4FD881BCDFCB73D7F98 /* LabelTurn.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD2BD4FD881BCDFCB73D7F98 /* LabelTurn.swift */; };
 		DE6801A6E6039F3A8188549A /* GarageCars.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD6801A6E6039F3A8188549A /* GarageCars.swift */; };
 		DE812D1A160B097B802A500B /* LevelSeparation.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD812D1A160B097B802A500B /* LevelSeparation.swift */; };
 		EDA5124D15BF4126C6B73F38 /* HomeFiles.swift in Sources */ = {isa = PBXBuildFile; fileRef = ECA5124D15BF4126C6B73F38 /* HomeFiles.swift */; };
@@ -189,6 +190,7 @@
 		CC0E000200000000000000A1 /* CommercialReport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "CommercialReport.swift"; path = "Core/CommercialReport.swift"; sourceTree = "<group>"; };
 		CC0E000100000000000000A1 /* Commercial.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "Commercial.swift"; path = "Core/Commercial.swift"; sourceTree = "<group>"; };
 		CC0F0001000000000000A0D1 /* LevelSteps.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "LevelSteps.swift"; path = "Core/LevelSteps.swift"; sourceTree = "<group>"; };
+		DD2BD4FD881BCDFCB73D7F98 /* LabelTurn.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "LabelTurn.swift"; path = "Core/LabelTurn.swift"; sourceTree = "<group>"; };
 		DD6801A6E6039F3A8188549A /* GarageCars.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "GarageCars.swift"; path = "Core/GarageCars.swift"; sourceTree = "<group>"; };
 		DD812D1A160B097B802A500B /* LevelSeparation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "LevelSeparation.swift"; path = "Core/LevelSeparation.swift"; sourceTree = "<group>"; };
 		ECA5124D15BF4126C6B73F38 /* HomeFiles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "HomeFiles.swift"; path = "UI/HomeFiles.swift"; sourceTree = "<group>"; };
@@ -361,6 +363,7 @@
 				CC0E000200000000000000A1 /* CommercialReport.swift */,
 				CC0E000100000000000000A1 /* Commercial.swift */,
 				CC0F0001000000000000A0D1 /* LevelSteps.swift */,
+				DD2BD4FD881BCDFCB73D7F98 /* LabelTurn.swift */,
 				DD6801A6E6039F3A8188549A /* GarageCars.swift */,
 				DD812D1A160B097B802A500B /* LevelSeparation.swift */,
 				ECA5124D15BF4126C6B73F38 /* HomeFiles.swift */,
@@ -606,6 +609,7 @@
 				CC0E000200000000000000B1 /* CommercialReport.swift in Sources */,
 				CC0E000100000000000000B1 /* Commercial.swift in Sources */,
 				CC0F0001000000000000B0D1 /* LevelSteps.swift in Sources */,
+				DE2BD4FD881BCDFCB73D7F98 /* LabelTurn.swift in Sources */,
 				DE6801A6E6039F3A8188549A /* GarageCars.swift in Sources */,
 				DE812D1A160B097B802A500B /* LevelSeparation.swift in Sources */,
 				EDA5124D15BF4126C6B73F38 /* HomeFiles.swift in Sources */,
