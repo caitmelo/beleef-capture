@@ -18,6 +18,9 @@ struct PrimaryButton: ButtonStyle {
         configuration.label
             .font(.system(size: 17, weight: .semibold))
             .foregroundStyle(.white)
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
+            .padding(.horizontal, 16)
             .frame(maxWidth: .infinity, minHeight: 54)
             .background(tint.opacity(configuration.isPressed ? 0.8 : 1), in: Capsule())
             .scaleEffect(configuration.isPressed ? 0.98 : 1)
@@ -29,6 +32,9 @@ struct SecondaryButton: ButtonStyle {
         configuration.label
             .font(.system(size: 17, weight: .semibold))
             .foregroundStyle(Theme.ink)
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
+            .padding(.horizontal, 16)
             .frame(maxWidth: .infinity, minHeight: 54)
             .background(Color.white.opacity(configuration.isPressed ? 0.7 : 1), in: Capsule())
             .overlay(Capsule().stroke(Theme.line))

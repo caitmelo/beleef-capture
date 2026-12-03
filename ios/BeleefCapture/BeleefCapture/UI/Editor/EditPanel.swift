@@ -345,8 +345,9 @@ struct PanelChip: View {
                 .font(.system(size: 14))
                 .foregroundStyle(selected ? Color.white : (destructive ? Color(red: 0.70, green: 0.15, blue: 0.12) : Theme.ink))
                 .lineLimit(1)
+                .fixedSize()
                 .padding(.horizontal, 14)
-                .frame(height: 36)
+                .frame(minHeight: 36)
                 .background(selected ? Theme.ink : Color.white, in: Capsule())
                 .overlay(Capsule().stroke(Color(white: 0.87)))
         }
@@ -409,8 +410,10 @@ private struct SaveButton: View {
             Text("Save")
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(.white)
+                .lineLimit(1)
+                .fixedSize()
                 .padding(.horizontal, 20)
-                .frame(height: 36)
+                .frame(minHeight: 36)
                 .background(Theme.ink, in: Capsule())
         }
         .buttonStyle(.plain)
@@ -553,7 +556,7 @@ private struct RoomPanel: View {
                     .font(.system(size: 14))
                     .disabled(room.isHiddenOnPlan || room.isVoid)
                 }
-                HStack(spacing: 8) {
+                FlowLayout(spacing: 8) {
                     PanelChip(title: room.showSize ? "Hide size" : "Show size") {
                         model.edit { f in if let i = f.rooms.firstIndex(where: { $0.id == id }) { f.rooms[i].showSize.toggle() } }
                     }
@@ -573,7 +576,6 @@ private struct RoomPanel: View {
                         PanelChip(title: "Split room") { model.outsideSplit = false; model.closePanel(); model.tool = .divider }
                     }
                     PanelChip(title: "Remove", destructive: true) { model.deleteSelection() }
-                    Spacer(minLength: 0)
                     SaveButton(action: save)
                 }
             }
@@ -843,13 +845,12 @@ private struct LabelPanel: View {
                     PanelField(label: "Text", text: $text)
                     PanelField(label: "Angle °", text: $angle, decimal: true).frame(width: 70)
                 }
-                HStack(spacing: 8) {
+                FlowLayout(spacing: 8) {
                     PanelChip(title: "Turn 45°") { update { $0.rotation += .pi / 4; if $0.rotation >= 2 * .pi - 0.01 { $0.rotation = 0 } } }
                     PanelChip(title: "S") { update { $0.size = 0.2 } }
                     PanelChip(title: "M") { update { $0.size = 0.28 } }
                     PanelChip(title: "L") { update { $0.size = 0.42 } }
                     PanelChip(title: "Delete", destructive: true) { model.deleteSelection() }
-                    Spacer(minLength: 0)
                     SaveButton {
                         let t = text.trimmingCharacters(in: .whitespaces)
                         let turn = Double(angle.replacingOccurrences(of: ",", with: ".").trimmingCharacters(in: .whitespaces))
