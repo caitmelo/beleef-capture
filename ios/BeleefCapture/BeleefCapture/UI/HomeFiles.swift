@@ -1,4 +1,5 @@
 import SwiftUI
+import SceneKit
 import Photos
 
 /// Everything that exists for one home, each thing shareable: the plans, the scan video, the 3D
@@ -118,6 +119,26 @@ enum HomeFiles {
         }
         if !images.isEmpty {
             items.append(HomeFileItem(id: "images", title: "Floor plan images", detail: "PNG and JPEG in each style", kind: .image, urls: images))
+        }
+        // The 3D plan as a model file, one per level. Skipped for a very large home, where writing
+        // it would hold the screen up.
+        let levels = project.floors.filter { !$0.walls.isEmpty }
+        let wallTotal = levels.reduce(0) { $0 + $1.walls.count }
+        if !levels.isEmpty, wallTotal <= 600 {
+            var models: [URL] = []
+            for level in levels {
+                let built = PlanScene.build(level, options: .cutaway(project))
+                let label = levels.count > 1 ? " \(level.name)" : ""
+                let file = dir.appendingPathComponent(PlanNumbers.fileName(from: "\(address) - 3D plan\(label)") + ".usdz")
+                try? FileManager.default.removeItem(at: file)
+                if built.scene.write(to: file, options: nil, delegate: nil, progressHandler: nil),
+                   FileManager.default.fileExists(atPath: file.path) {
+                    models.append(file)
+                }
+            }
+            if !models.isEmpty {
+                items.append(HomeFileItem(id: "planModel", title: "3D plan model", detail: "USDZ of the drawn plan, opens in Files and AR Quick Look", kind: .model, urls: models))
+            }
         }
         return items
     }
