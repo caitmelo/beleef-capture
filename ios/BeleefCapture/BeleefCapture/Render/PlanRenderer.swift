@@ -349,6 +349,16 @@ enum PlanRenderer {
             ctx.setStrokeColor(color.cgColor)
             ctx.setLineWidth(selected ? thin * 2 : thin)
 
+            // A roller or panel door on a garage: one dashed line across the opening.
+            if floor.isGarageDoor(o) {
+                ctx.saveGState()
+                ctx.setLineDash(phase: 0, lengths: [max(2, vp.scale * 0.12), max(2, vp.scale * 0.08)])
+                line(ctx, vp, s, e)
+                ctx.restoreGState()
+                line(ctx, vp, s - d.perpendicular * half, s + d.perpendicular * half)
+                line(ctx, vp, e - d.perpendicular * half, e + d.perpendicular * half)
+                continue
+            }
             switch o.drawnKind {
             case .window:
                 for k in [-half, 0, half] {

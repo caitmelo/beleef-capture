@@ -523,6 +523,8 @@ final class ProjectStore: ObservableObject {
             project.setProperty(.commercial)
             project.applyCommercialIfNeeded()
         }
+        // A room nothing leads into may be a reflection: offered as keep or remove, never removed here.
+        for i in project.floors.indices { project.floors[i].flagDoorlessRooms() }
         // One Bed 1 for the whole home, a sound model, and the units used last time.
         project.repairIntegrity()
         project.renumberRoomsAcrossLevels()

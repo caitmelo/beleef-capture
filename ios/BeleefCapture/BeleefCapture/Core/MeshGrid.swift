@@ -687,6 +687,8 @@ extension Floor {
                 labels.removeAll { $0.position.distance(to: icon.position) < 0.01 }
                 icons.removeAll { $0.id == iconID }
             }
+        case "phantom":
+            if let rid = check.roomID { removePhantomRoom(rid) }
         case "void":
             if let rid = check.roomID {
                 rooms.removeAll { $0.id == rid && $0.isSection }

@@ -160,4 +160,78 @@ final class EdgeCaseTests: XCTestCase {
         XCTAssertEqual(PlanNumbers.scaleBarMetres(pointsPerMetre: 150), 1)    // a studio
         XCTAssertEqual(PlanNumbers.scaleBarMetres(pointsPerMetre: 250), 0.5)  // a single tiny room
     }
+
+    // MARK: Curved walls
+
+    func testACurvedWallBecomesShortWallsThatStillMeetItsNeighbours() {
+        let a = Point2(0, 0), b = Point2(4, 0)
+        let pts = ScanCurve.points(from: a, to: b, radius: 2.5, side: 1)
+        XCTAssertGreaterThanOrEqual(pts.count, 3)
+        XCTAssertEqual(pts.first, a)
+        XCTAssertEqual(pts.last, b)
+        // Every point is on the circle, and the middle bulges to the chosen side by the sagitta.
+        let sagitta = 2.5 - (2.5 * 2.5 - 2 * 2).squareRoot()
+        let mid = pts[pts.count / 2]
+        XCTAssertEqual(abs(mid.y), sagitta, accuracy: 0.02)
+        let other = ScanCurve.points(from: a, to: b, radius: 2.5, side: -1)
+        XCTAssertEqual(other[other.count / 2].y, -mid.y, accuracy: 1e-9)
+        // No piece is longer than asked for.
+        for k in 0..<(pts.count - 1) { XCTAssertLessThanOrEqual(pts[k].distance(to: pts[k + 1]), 0.36) }
+        // A radius too small for the chord is a half circle, not a crash.
+        XCTAssertGreaterThanOrEqual(ScanCurve.points(from: a, to: b, radius: 0.5, side: 1).count, 3)
+        // Nonsense in, straight wall out.
+        XCTAssertEqual(ScanCurve.points(from: a, to: b, radius: .nan, side: 1), [a, b])
+    }
+
+    // MARK: A room that may not be there
+
+    /// Three rooms in a row. The left two have doors; the right one has none.
+    private func threeRooms() -> Floor {
+        var f = Floor(name: "Ground")
+        let xs: [Double] = [0, 4, 8, 12]
+        for x in xs { _ = f.addWall(from: Point2(x, 0), to: Point2(x, 3), snap: 0.01) }
+        for k in 0..<3 {
+            _ = f.addWall(from: Point2(xs[k], 0), to: Point2(xs[k + 1], 0), snap: 0.01)
+            _ = f.addWall(from: Point2(xs[k], 3), to: Point2(xs[k + 1], 3), snap: 0.01)
+            _ = f.addRoom(at: Point2(xs[k] + 2, 1.5), kind: k == 2 ? .bedroom : .living)
+        }
+        _ = f.addOpening(.door, near: Point2(2, 0))
+        _ = f.addOpening(.door, near: Point2(4, 1.5))
+        return f
+    }
+
+    func testARoomWithNoWayInIsOfferedForRemovalNotRemoved() {
+        var f = threeRooms()
+        XCTAssertEqual(f.rooms.count, 3)
+        XCTAssertEqual(f.flagDoorlessRooms(), 1)
+        XCTAssertEqual(f.rooms.count, 3)                       // nothing removed yet
+        XCTAssertEqual(f.flagDoorlessRooms(), 0)               // not offered twice
+        guard let check = f.checks?.first(where: { $0.kind == "phantom" }) else { return XCTFail("no row") }
+        f.removeCheck(check.id)
+        XCTAssertEqual(f.rooms.count, 2)
+        XCTAssertTrue(f.integrityProblems().isEmpty)
+        // The wall it shared with its neighbour is still there: the neighbour is still a closed room.
+        XCTAssertTrue(f.rooms.allSatisfy { f.area(of: $0) > 11.9 })
+    }
+
+    func testAHomeWhereNoDoorsWereFoundFlagsNothing() {
+        var f = threeRooms()
+        f.openings.removeAll()
+        XCTAssertEqual(f.flagDoorlessRooms(), 0)
+    }
+
+    // MARK: Garage doors
+
+    func testAWideDoorOnAGarageIsAGarageDoor() {
+        var f = Floor(name: "Ground")
+        _ = box(&f, 6, 6, kind: .garage)
+        guard let wide = f.addOpening(.slidingDoor, near: Point2(3, 0)), let i = f.openings.firstIndex(where: { $0.id == wide }) else { return XCTFail("no door") }
+        f.openings[i].width = 4.8
+        XCTAssertTrue(f.isGarageDoor(f.openings[i]))
+        f.openings[i].width = 0.82
+        XCTAssertFalse(f.isGarageDoor(f.openings[i]))
+        f.openings[i].width = 4.8
+        f.rooms[0].kind = .living
+        XCTAssertFalse(f.isGarageDoor(f.openings[i]))
+    }
 }

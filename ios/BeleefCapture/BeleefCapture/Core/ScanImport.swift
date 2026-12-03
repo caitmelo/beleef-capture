@@ -142,7 +142,14 @@ public enum ScanParser {
         for src in sources {
             for (key, kind) in [("walls", ScanSurface.Kind.wall), ("doors", .door), ("windows", .window), ("openings", .opening)] {
                 for item in src[key] as? [[String: Any]] ?? [] {
-                    if let s = surface(item, kind: kind) { scan.surfaces.append(s) }
+                    guard let s = surface(item, kind: kind) else { continue }
+                    // A curved wall becomes a run of short straight ones; it is never dropped.
+                    if kind == .wall, let t = transform(item["transform"]),
+                       let pieces = ScanCurve.pieces(of: s, item: item, transform: t) {
+                        scan.surfaces.append(contentsOf: pieces)
+                    } else {
+                        scan.surfaces.append(s)
+                    }
                 }
             }
             for item in src["objects"] as? [[String: Any]] ?? [] {
