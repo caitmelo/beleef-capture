@@ -95,6 +95,16 @@ final class LevelSeparationTests: XCTestCase {
         XCTAssertEqual(scan.stories.count, 2)
     }
 
+    /// The scanner's two levels, one turned 20° against the other, both come out square.
+    func testEachLevelIsSquaredToTheSameDirections() {
+        var scan = ScanData()
+        scan.surfaces = floorOfWalls(turned: 0, story: 0) + floorOfWalls(turned: 20, story: 1)
+        XCTAssertEqual(LevelSeparation.squareLevelsTogether(&scan), 1)
+        for w in scan.surfaces {
+            XCTAssertLessThan(LevelSeparation.apart(LevelSeparation.folded(w.axis), 0), 0.5)
+        }
+    }
+
     /// Two parts scanned on different tracked floors are different levels, whatever their heights.
     func testTrackedFloorsAreNeverMerged() {
         var ground = ScanData()

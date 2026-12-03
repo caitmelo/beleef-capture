@@ -170,7 +170,11 @@ struct ScanFlowView: View {
                     VStack(alignment: .leading, spacing: 8) {
                         levelPill
                         if listOpen { checklist }
-                        if session.outside, session.outdoorMode == nil { darkTag("Outside · recording the yard", light: true) }
+                        if session.outside, session.outdoorMode == nil {
+                            darkTag("Outside · recording the yard", light: true)
+                            Button { session.sayInside() } label: { darkTag("I'm inside", light: false) }
+                                .buttonStyle(.plain)
+                        }
                         if let note = session.levelNote { darkTag(note, light: false) }
                     }
                     Spacer(minLength: 0)
@@ -205,7 +209,12 @@ struct ScanFlowView: View {
         }
         .background {
             // A paused scan dims, so it is plain the camera has stopped.
-            if case .paused = session.phase { Color.black.opacity(0.55).ignoresSafeArea() }
+            if case .paused = session.phase {
+                Color.black.opacity(0.55).ignoresSafeArea()
+            } else if session.trackingLost {
+                // Lost its place: the picture dims so it is plain nothing is being added.
+                Color.black.opacity(0.45).ignoresSafeArea()
+            }
         }
         .overlay { damageGlow }
         .overlay {
@@ -234,7 +243,11 @@ struct ScanFlowView: View {
     /// Everything along the bottom of the scan screen: one card at a time, the map, a cue, Finish.
     private var scanningBottom: some View {
         VStack(spacing: 12) {
-            if let id = session.labelling {
+            if session.betweenFloors {
+                betweenFloorsCard
+            } else if session.trackingLost {
+                lostCard
+            } else if let id = session.labelling {
                 labelBar(id)
             } else if noting {
                 damageNoteCard
@@ -244,7 +257,7 @@ struct ScanFlowView: View {
             HStack(alignment: .bottom) {
                 ScanMiniMap(map: session.map)
                 Spacer()
-                if alsoInspect, session.damagePrompt == nil, !noting, session.labelling == nil, session.outdoorMode == nil {
+                if alsoInspect, !resting, session.damagePrompt == nil, !noting, session.labelling == nil, session.outdoorMode == nil {
                     // One tap: a photo of what the camera is on, for the report.
                     Button("Mark") { markDamage("") }
                         .font(.system(size: 15, weight: .semibold))
@@ -256,7 +269,10 @@ struct ScanFlowView: View {
                 }
             }
             .padding(.horizontal, 20)
-            if session.findingPlace {
+            if resting {
+                // One card at a time: the lost-place or next-floor card above says what to do.
+                EmptyView()
+            } else if session.findingPlace {
                 findingPlaceCard
             } else if session.heat == .warm {
                 heatCard
@@ -269,7 +285,7 @@ struct ScanFlowView: View {
             } else if !holdHintSeen, session.wallCount >= 2 {
                 coachPill("Hold on anything to label it.")
             }
-            if let warning = session.warning, warning != session.coach, session.heat == .fine { coachPill(warning) }
+            if let warning = session.warning, warning != session.coach, session.heat == .fine, !resting { coachPill(warning) }
             if session.outdoorMode != nil {
                 outdoorControls
             } else if finishCheck {
@@ -284,6 +300,47 @@ struct ScanFlowView: View {
             }
         }
         .padding(.bottom, 12)
+    }
+
+    /// The camera has lost its place, or the scanner is resting between floors.
+    private var resting: Bool { session.trackingLost || session.betweenFloors }
+
+    /// Shown while the camera doesn't know where it is. Nothing is added to the scan meanwhile.
+    private var lostCard: some View {
+        VStack(spacing: 10) {
+            Text("Lost position").font(.headline)
+            Text("Hold still, then point the phone back at where you just were.")
+                .font(.subheadline).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+            if !session.lostReason.isEmpty {
+                Text(session.lostReason)
+                    .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if session.canContinueFromHere {
+                Button("Continue from here") { session.continueFromHere() }.buttonStyle(PrimaryButton())
+                Text("Everything so far is kept. What you scan next is lined up with it automatically, and each floor stays separate.")
+                    .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(16)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .padding(.horizontal, 20)
+    }
+
+    /// After "Finish this floor": the scanner rests while the phone is carried to the next one.
+    private var betweenFloorsCard: some View {
+        VStack(spacing: 10) {
+            Text("This floor is saved").font(.headline)
+            Text("Go to the next floor, then tap Start next floor.")
+                .font(.subheadline).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+            Button("Start next floor") { session.startNextFloor() }.buttonStyle(PrimaryButton())
+            Text("Floors are kept separate and lined up for you.")
+                .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
+        }
+        .padding(16)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .padding(.horizontal, 20)
     }
 
     private func darkTag(_ text: String, light: Bool) -> some View {
@@ -557,6 +614,16 @@ struct ScanFlowView: View {
                     }
                 }
             }
+            Divider().overlay(Color.white.opacity(0.25))
+            // The dependable way up a staircase the camera can't follow.
+            Button("Finish this floor") {
+                listOpen = false
+                session.finishFloor()
+            }
+            .font(.system(size: 13, weight: .semibold)).buttonStyle(.plain)
+            .disabled(resting)
+            Text("If the scan loses its place on the stairs: finish this floor, walk up, then start the next one.")
+                .font(.system(size: 10)).opacity(0.7).fixedSize(horizontal: false, vertical: true)
             Divider().overlay(Color.white.opacity(0.25))
             // Rarely needed: outside is recorded by itself and the app finds most glass doors.
             if pickingOutdoor {
@@ -1160,6 +1227,11 @@ private struct ReviewPlanView: View {
                     options.minimumFontSize = 8
                     options.markAssumed = true
                     PlanRenderer.draw(floor, in: cg, viewport: vp, style: .make(.mono, accent: .black), options: options)
+                }
+                if floors.count > 1 {
+                    // Levels sit side by side, each under its own name: never one over another.
+                    context.draw(Text(floor.name).font(.system(size: 11, weight: .semibold)).foregroundColor(.black),
+                                 at: CGPoint(x: rect.midX, y: 12))
                 }
             }
         }

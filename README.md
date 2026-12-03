@@ -403,3 +403,7 @@ The standard 2D and 3D looks are taken from the reference listing plans (53 Llew
 - Glass is pale cyan and see-through, doors are thin white leaves standing open, balustrades are slatted rails. One soft sun shadow plus screen-space ambient occlusion; white paper behind.
 - Furniture is built in code from soft-edged boxes in greys, whites and timber (beds, sofas, dining sets, vanities, baths, shower screens, robes with a hanging rail, cars). Rooms the scan left empty stay empty unless "Dress empty rooms" is turned on in Export.
 - 3D sheet: address top left, logo top right, disclaimer centred along the bottom.
+
+### Levels never overlap
+
+A scan that loses its place on the stairs used to come back with the upper floor drawn over the ground floor. Now each part of a scan is tagged with the floor it was scanned on (`trackedLevel`) and the axes it was scanned in (`axes`); the barometer (`HeightFusion` in `Core/FloorTracker.swift`) carries the floor across a lost place; the room scanner rests while the camera is lost and the user can tap "Continue from here" or use "Finish this floor" / "Start next floor". `Core/LevelSeparation.swift` is the safety net for any scan, old ones included ("Rebuild from the scan"): walls at two angles lying over each other on one level are split into two levels, each squared, and a floor in its own axes is set over the one below by the stairs, the outline or the compass. Outside is only shown with open sky, no new walls and daylight.

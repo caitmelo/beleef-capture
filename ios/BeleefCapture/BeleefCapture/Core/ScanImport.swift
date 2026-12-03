@@ -362,6 +362,9 @@ public enum PlanBuilder {
             notes.append("\(split) level\(split == 1 ? "" : "s") separated: walls at two angles lay over each other")
             diag.levelsSplit = split
         }
+        // Every level square to the same directions, each turned about its own middle.
+        let squaredLevels = LevelSeparation.squareLevelsTogether(&scan)
+        if squaredLevels > 0 { notes.append("\(squaredLevels) level\(squaredLevels == 1 ? "" : "s") turned square with the rest") }
         diag.piecesAligned = fitted
         diag.piecesLoose = loose.count
 

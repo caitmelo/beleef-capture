@@ -21,7 +21,7 @@ struct ScanGuideCards: View {
         Card(id: 4, symbol: "map", title: "Finish when the map shows no red dots",
              detail: "The small map shows the walls so far. A red dot is a wall end the scanner hasn't joined up yet."),
         Card(id: 5, symbol: "stairs", title: "Floors, balconies and things to label",
-             detail: "Floors are tracked by themselves: walk up or down the stairs and the app starts or carries on with that floor. A few steps down to a sunken room stay on the same floor. Balconies and the yard are recorded when you step out. To name something the scanner won't know, like a fireplace or an indoor garden, press and hold on it and type or say what it is. If the iPhone gets hot, tap Pause and carry on when it has cooled."),
+             detail: "Floors are tracked by themselves: walk up or down the stairs and the app starts or carries on with that floor. A few steps down to a sunken room stay on the same floor. Balconies and the yard are recorded when you step out. To name something the scanner won't know, like a fireplace or an indoor garden, press and hold on it and type or say what it is. If the scan loses its place on the stairs, tap Continue from here: floors are kept separate and lined up for you. If the iPhone gets hot, tap Pause and carry on when it has cooled."),
     ]
 
     var body: some View {

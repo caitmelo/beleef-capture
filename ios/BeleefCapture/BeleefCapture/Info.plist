@@ -6,6 +6,8 @@
 	<string></string>
 	<key>UIUserInterfaceStyle</key>
 	<string>Light</string>
+	<key>NSMotionUsageDescription</key>
+	<string>The barometer tells which floor you are on while you scan, so each floor of the plan is kept separate.</string>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en-AU</string>
 	<key>CFBundleDisplayName</key>

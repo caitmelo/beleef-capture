@@ -23,6 +23,11 @@ final class OutdoorRecorder {
 
     // Read and written on the main thread.
     private(set) var outside = false
+    /// Set by the scan: a tracking problem in the last few seconds, on the stairs, or "I'm inside".
+    var blocked = false
+    /// The camera's light estimate for the current frame.
+    var brightness: Double?
+    private var skySince: CFTimeInterval?
     private var lastTick: CFTimeInterval = 0
     private var lastWallCount = -1
     private var wallsChangedAt: CFTimeInterval = 0
@@ -52,6 +57,20 @@ final class OutdoorRecorder {
         try? fm.removeItem(at: Self.pendingFolder)
         try? fm.createDirectory(at: Self.pendingFolder, withIntermediateDirectories: true)
     }
+
+    /// The user said they are indoors: what was recorded since "outside" began is not a yard.
+    @MainActor
+    func forgetOutside() {
+        outside = false
+        skySince = nil
+        let since = outsideBegan
+        queue.async {
+            guard let since else { return }
+            self.track.poses.removeAll { $0.time >= since }
+        }
+        outsideBegan = nil
+    }
+    private var outsideBegan: Double?
 
     /// Called from the scan's own tick, on the main thread. Does its own pacing.
     @MainActor
@@ -86,10 +105,19 @@ final class OutdoorRecorder {
         }
         if wallsChangedAt == 0 { wallsChangedAt = now }
         let quiet = now - wallsChangedAt
-        let nowOutside = OutdoorRules.isOutside(ceiling: ceiling, secondsWithoutWalls: quiet, wasOutside: outside)
+        // Outside needs to be shown, not assumed: floor with nothing overhead for a few seconds, no
+        // new walls, and daylight. A black or very high ceiling alone looks the same as open sky.
+        if ceiling == false {
+            if skySince == nil { skySince = now }
+        } else {
+            skySince = nil
+        }
+        let nowOutside = OutsideRule.isOutside(openSkySeconds: skySince.map { now - $0 } ?? 0, quietSeconds: quiet,
+                                               brightness: brightness, blocked: blocked, wasOutside: outside)
         if nowOutside != outside {
             outside = nowOutside
             session.outside = nowOutside
+            outsideBegan = nowOutside ? Date().timeIntervalSince(began) : nil
         }
 
         // The laser's mesh, about once a second: is there a ceiling, and what stands nearby.

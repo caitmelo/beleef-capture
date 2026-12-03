@@ -214,6 +214,46 @@ public enum LevelSeparation {
         return mainDirection(walls.filter { apart(folded($0.axis), centre) <= 7 }) ?? centre
     }
 
+    /// Turns each level so its walls run the same way as the biggest level's. Floors of one building
+    /// share their directions; a level that came back turned (the camera drifted or lost its place)
+    /// is brought square by the smallest turn, about its own middle. Returns how many were turned.
+    @discardableResult
+    static func squareLevelsTogether(_ scan: inout ScanData) -> Int {
+        let stories = scan.stories
+        guard stories.count >= 2 else { return 0 }
+        func walls(_ story: Int) -> [ScanSurface] { scan.surfaces.filter { $0.story == story && $0.kind == .wall } }
+        func length(_ story: Int) -> Double { walls(story).reduce(0) { $0 + $1.width } }
+        guard let lead = stories.max(by: { length($0) < length($1) }), let target = mainDirection(walls(lead)) else { return 0 }
+        var turnedCount = 0
+        for story in stories where story != lead {
+            let mine = walls(story)
+            guard mine.count >= 3, let direction = mainDirection(mine) else { continue }
+            var turn = target - direction
+            if turn > 45 { turn -= 90 }
+            if turn < -45 { turn += 90 }
+            guard abs(turn) > 3 else { continue }
+            let angle = turn * Double.pi / 180
+            let pivot = mine.map(\.center).reduce(Point2.zero, +) / Double(mine.count)
+            func moved(_ p: Point2) -> Point2 { StretchAligner.turn(p - pivot, angle) + pivot }
+            for i in scan.surfaces.indices where scan.surfaces[i].story == story {
+                scan.surfaces[i].center = moved(scan.surfaces[i].center)
+                scan.surfaces[i].axis = StretchAligner.turn(scan.surfaces[i].axis, angle)
+            }
+            for i in scan.objects.indices where scan.objects[i].story == story {
+                scan.objects[i].center = moved(scan.objects[i].center)
+                scan.objects[i].rotation += angle
+            }
+            for i in scan.sections.indices where scan.sections[i].story == story {
+                scan.sections[i].center = moved(scan.sections[i].center)
+            }
+            for i in scan.outdoor.indices where scan.outdoor[i].story == story {
+                scan.outdoor[i].points = scan.outdoor[i].points.map(moved)
+            }
+            turnedCount += 1
+        }
+        return turnedCount
+    }
+
     // MARK: Putting a floor over the one below
 
     public struct Placement: Sendable {
