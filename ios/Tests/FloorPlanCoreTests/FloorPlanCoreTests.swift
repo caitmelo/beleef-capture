@@ -454,7 +454,7 @@ final class CommandParserTests: XCTestCase {
         // These still mean what they did.
         XCTAssertEqual(CommandParser.parse("remove furniture"), .toggle(.furniture, on: false))
         XCTAssertEqual(CommandParser.parse("delete the bed 2 door"), .deleteDoor(room: "bed 2"))
-        XCTAssertEqual(CommandParser.parse("add two elephants in the garage"), .unknown)
+        XCTAssertEqual(CommandParser.parse("add two elephants in the garage"), .unknownItem(count: 2, word: "elephants", room: "garage"))
         XCTAssertEqual(CommandParser.suggestions.first, "add two cars in the garage")
     }
 

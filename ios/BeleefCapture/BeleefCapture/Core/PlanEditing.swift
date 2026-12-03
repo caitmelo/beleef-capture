@@ -873,7 +873,9 @@ extension Floor {
         // joins them squarely, once the wall that stops short is run on level with the other.
         if dot > 0.996 {
             let along = abs(gap.dot(e.direction)), across = abs(gap.cross(e.direction))
-            if across > 0.3, across <= straight, along <= corner { return across + along }
+            // The run-on is never longer than the end wall it leads to: two walls far apart along
+            // their own line are different rooms, not one room missing its end.
+            if across > 0.3, across <= straight, along <= min(corner, across) { return across + along }
             return nil
         }
         // Meeting at a right-angled corner (within about 12° of square).

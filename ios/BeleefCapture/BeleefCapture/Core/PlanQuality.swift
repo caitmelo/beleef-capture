@@ -97,7 +97,7 @@ public enum PlanQuality {
     static func selfIntersects(_ poly: [Point2]) -> Bool {
         let n = poly.count
         guard n >= 4 else { return false }
-        for i in 0..<n {
+        for i in 0..<(n - 2) {
             let a = poly[i], b = poly[(i + 1) % n]
             for j in (i + 2)..<n {
                 if i == 0 && j == n - 1 { continue }

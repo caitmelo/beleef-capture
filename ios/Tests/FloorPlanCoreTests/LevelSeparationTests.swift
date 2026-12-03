@@ -105,14 +105,19 @@ final class LevelSeparationTests: XCTestCase {
         }
     }
 
-    /// Two parts scanned on different tracked floors are different levels, whatever their heights.
+    /// Two parts scanned on different tracked floors, in one set of axes, are different levels.
+    /// (In one set of axes heights can be trusted, so the upper part stands a storey higher.)
     func testTrackedFloorsAreNeverMerged() {
         var ground = ScanData()
         ground.surfaces = floorOfWalls(turned: 0)
         ground.trackedLevel = 0
         ground.axes = 0
         var upper = ScanData()
-        upper.surfaces = floorOfWalls(turned: 0)
+        upper.surfaces = floorOfWalls(turned: 0).map { s in
+            var s = s
+            s.centerY += 2.9
+            return s
+        }
         upper.trackedLevel = 1
         upper.axes = 0
         ground.pieces = [upper]

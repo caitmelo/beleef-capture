@@ -121,7 +121,8 @@ extension Floor {
     @discardableResult
     public mutating func replaceTinyLoopsWithColumns(maxSide: Double = 0.6) -> Int {
         var made = 0
-        for ring in PlanTopology.faces(vertices: vertices, walls: walls) {
+        // The usual face search drops anything under 0.6 m², which is every post: look at small faces too.
+        for ring in PlanTopology.faces(vertices: vertices, walls: walls, minArea: 0.01) {
             let poly = ring.compactMap { point($0) }
             guard poly.count >= 3, poly.count == ring.count, Geometry.area(poly) >= 0.01,
                   let extents = Geometry.orientedExtents(poly), extents.length <= maxSide else { continue }

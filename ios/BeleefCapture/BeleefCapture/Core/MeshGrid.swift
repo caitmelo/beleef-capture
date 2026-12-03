@@ -386,10 +386,12 @@ public enum MeshGridPass {
         let view = GridView(grid: grid, level: level, transform: transform)
 
         outcome.lowWalls = markLowWalls(&floor, view: view)
-        outcome.glassWalls = addGlassBands(&floor, view: view, checks: &checks)
+        // Balconies first: glass on the line where the ceiling stops is the balcony's edge, and is drawn
+        // as part of it. Glass found anywhere else becomes a glass wall after.
         if ceilingsSeen(level) {
             outcome.balconies = splitBalconies(&floor, view: view, checks: &checks)
         }
+        outcome.glassWalls = addGlassBands(&floor, view: view, checks: &checks)
         if outcome.lowWalls > 0 { floor.markBalconies() }
         if upper { outcome.voids = addVoids(&floor, view: view, checks: &checks) }
         if outcome != Outcome() {
