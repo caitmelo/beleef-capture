@@ -319,7 +319,10 @@ extension Floor {
                 if let use = SpaceUse.use(ofSymbol: icon.symbol) { groups[use, default: []].append(icon.position) }
             }
             guard groups.count >= 2 else { continue }
-            let axis = longAxis(of: room)
+            // Read the room left to right (or top to bottom), whichever way its corners wind, so the
+            // names come back in the same order every time.
+            var axis = longAxis(of: room)
+            if axis.x < -1e-9 || (abs(axis.x) <= 1e-9 && axis.y < 0) { axis = -axis }
             let centres = groups.map { (use: $0.key, at: $0.value.reduce(.zero, +) / Double($0.value.count)) }
                 .sorted { $0.at.dot(axis) < $1.at.dot(axis) }
             // Every group must sit clear of its neighbour along the room.

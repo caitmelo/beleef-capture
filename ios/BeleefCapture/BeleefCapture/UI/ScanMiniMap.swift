@@ -1,13 +1,15 @@
 import SwiftUI
 
 /// The walls read so far, from above, on the scan screen. Tap to make it bigger.
-/// White lines are walls, red dots are wall ends that don't meet anything yet, and the white dot
+/// White lines are walls, red dashes are walls not scanned yet (open ends), and the white dot
 /// with a wedge is the phone and the way it faces.
 struct ScanMiniMap: View {
     var map: ScanMap
     @State private var large = false
 
     private static let red = Color(red: 0.95, green: 0.25, blue: 0.2)
+
+    private static func point(_ p: CGPoint) -> Point2 { Point2(Double(p.x), Double(p.y)) }
 
     var body: some View {
         let side: CGFloat = large ? 260 : 120
@@ -26,7 +28,7 @@ struct ScanMiniMap: View {
     private var label: String {
         if map.walls.isEmpty { return "Map: no walls yet" }
         let gaps = (map.loose.count + 1) / 2
-        return gaps == 0 ? "Map: \(map.walls.count) walls, no gaps" : "Map: \(map.walls.count) walls, \(gaps) gaps"
+        return gaps == 0 ? "Map: \(map.walls.count) walls, no gaps" : "Map: \(map.walls.count) walls, \(gaps) walls not scanned"
     }
 
     /// The walls of the level being shown: those standing within 1.3 m of its floor.
@@ -74,15 +76,19 @@ struct ScanMiniMap: View {
             context.stroke(trace, with: .color(Color(red: 0.4, green: 0.9, blue: 0.5)), style: StrokeStyle(lineWidth: 2, lineCap: .round, dash: [4, 3]))
         }
 
-        let dot: CGFloat = large ? 4.5 : 3
-        // Loose ends are shown for the level on the map only.
+        // Walls not scanned yet: red dashes from each open wall end to the end it most likely meets,
+        // or carrying the wall on a little. Shown for the level on the map only.
         let looseHere = map.floorY == nil ? map.loose : map.loose.filter { p in
             walls.contains { w in (abs(w.a.x - p.x) < 0.01 && abs(w.a.y - p.y) < 0.01) || (abs(w.b.x - p.x) < 0.01 && abs(w.b.y - p.y) < 0.01) }
         }
-        for p in looseHere {
-            let c = place(p)
-            context.fill(Path(ellipseIn: CGRect(x: c.x - dot, y: c.y - dot, width: dot * 2, height: dot * 2)), with: .color(Self.red))
+        let gaps = CoverageGaps.lines(loose: looseHere.map(Self.point),
+                                      walls: walls.map { (Self.point($0.a), Self.point($0.b)) })
+        var gapPath = Path()
+        for g in gaps {
+            gapPath.move(to: place(CGPoint(x: g.a.x, y: g.a.y)))
+            gapPath.addLine(to: place(CGPoint(x: g.b.x, y: g.b.y)))
         }
+        context.stroke(gapPath, with: .color(Self.red), style: StrokeStyle(lineWidth: large ? 3 : 2, lineCap: .round, dash: [4, 4]))
 
         // Things the user has labelled.
         for mark in map.marks {

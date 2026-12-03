@@ -289,7 +289,11 @@ struct ScanFlowView: View {
                 damageCard(prompt)
             }
             HStack(alignment: .bottom) {
-                ScanMiniMap(map: session.map)
+                VStack(alignment: .leading, spacing: 6) {
+                    if let tick = session.savedTick { SavedTick(text: tick) }
+                    ScanMiniMap(map: session.map)
+                }
+                .animation(.easeInOut(duration: 0.2), value: session.savedTick)
                 Spacer()
                 if alsoInspect, !resting, session.damagePrompt == nil, !noting, session.labelling == nil, session.outdoorMode == nil {
                     // One tap: a photo of what the camera is on, for the report.
@@ -728,7 +732,7 @@ struct ScanFlowView: View {
     /// What a whole-house scan still lacks, in plain words. Finishing is never blocked.
     private var missing: [String] {
         var out: [String] = []
-        if session.gapCount > 0 { out.append("\(session.gapCount) gap\(session.gapCount == 1 ? "" : "s") in the walls (red dots on the map)") }
+        if let line = CoverageGaps.finishLine(count: session.missingWalls, near: session.gapPlace) { out.append(line + " (red dashes on the map)") }
         if !session.stairsMarked && !noStairs { out.append("No stairs or upper floor captured. If there are none, carry on.") }
         if session.outdoorCount == 0 && !session.outside && !noOutdoor { out.append("No outdoor areas captured (balcony, deck, yard)") }
         if !session.backAtStart { out.append("You haven't come back to where you started. Finishing at the front door makes the plan more accurate.") }
@@ -1625,5 +1629,22 @@ struct FloorPreview: View {
                 }
             }
         }
+    }
+}
+
+
+/// A small "Room 4 saved" over the map, for a moment after each room's capture is saved.
+struct SavedTick: View {
+    var text: String
+
+    var body: some View {
+        Label(text, systemImage: "checkmark.circle.fill")
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(.white)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background(.black.opacity(0.6), in: Capsule())
+            .transition(.opacity)
+            .accessibilityLabel(text)
     }
 }

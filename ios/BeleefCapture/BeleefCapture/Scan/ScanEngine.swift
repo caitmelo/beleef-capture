@@ -1,5 +1,6 @@
 import CoreMotion
 import ARKit
+import AVFoundation
 import RealityKit
 import RoomPlan
 import SwiftUI
@@ -26,6 +27,12 @@ final class ScanSession: ObservableObject {
     @Published var looseEndCount = 0
     /// Gaps in the walls, as the user would count them.
     var gapCount: Int { (looseEndCount + 1) / 2 }
+    /// "Room 4 saved", for a moment after each room's capture is saved.
+    @Published var savedTick: String?
+    /// Where most of the walls not yet scanned are ("the kitchen"), for the line before Finish.
+    @Published var gapPlace: String?
+    /// Walls not scanned yet across every room so far: open wall ends paired up.
+    var missingWalls: Int { (map.loose.count + 1) / 2 }
     @Published var startedAt = Date()
     /// The walls read so far, seen from above, for the small map on the scan screen.
     @Published var map = ScanMap()
@@ -352,6 +359,23 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
     private var lostSince: CFTimeInterval?
     private var lastTrackingProblem: CFTimeInterval = 0
     private var stretchBegan: CFTimeInterval = 0
+    /// Room by room: each room is its own short capture on the one camera session.
+    private var stretchWatch = StretchWatch()
+    /// The next start is a new room after an automatic cut: nothing on screen changes but a small tick.
+    private var quietRestart = false
+    /// Captures restarted in a row after the room scanner stopped with an error.
+    private var errorRestarts = 0
+    /// Doors and openings of the room being captured, seen from above.
+    private var doorCentres: [Point2] = []
+    /// The box around the walls of the room being captured.
+    private var roomBox: (min: Point2, max: Point2)?
+    /// Glass (a window or glass door) within two metres in front of the phone.
+    private var glassAhead = false
+    /// What the room scanner last saw: object names and where they are, for "near the kitchen".
+    private var objectSpots: [(at: Point2, name: String)] = []
+    private var cueBudget = CueBudget()
+    /// Named objects of earlier rooms, kept when the next room starts.
+    private var earlierSpots: [(at: Point2, name: String)] = []
     private var fusion = HeightFusion()
     private var axesJustReset = false
     private let altimeter = CMAltimeter()
@@ -496,12 +520,37 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         observers.append(center.addObserver(forName: ProcessInfo.thermalStateDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
             self?.noteHeat()
         })
+        // A call or Siri, even as a banner: pause and save on the path that keeps the camera's place.
+        observers.append(center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] note in
+            let raw = (note.userInfo?[AVAudioSessionInterruptionTypeKey] as? NSNumber)?.uintValue
+            guard raw == AVAudioSession.InterruptionType.began.rawValue else { return }
+            self?.pauseByUser("A call or Siri interrupted the scan, so it paused and saved. Carry on when you're ready.")
+        })
+        observers.append(center.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.saveNow()
+        })
         noteHeat()
     }
 
     // MARK: ARSessionDelegate
 
     func sessionShouldAttemptRelocalization(_ session: ARSession) -> Bool { true }
+
+    /// Another app took the camera (a FaceTime call, split screen): the same as going to the background.
+    func sessionWasInterrupted(_ session: ARSession) {
+        pauseForBackground()
+    }
+
+    func sessionInterruptionEnded(_ session: ARSession) {
+        returnFromBackground()
+    }
+
+    /// Low on memory: every room so far goes to disk now.
+    private func saveNow() {
+        guard running, !cancelled else { return }
+        Self.saveCheckpoint(rooms, parts: roomParts, levels: partLevels, axes: partAxes)
+        keepWorldMap()
+    }
 
     // MARK: Heat
 
@@ -526,6 +575,10 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
             action = "paused and saved; cooling down"
             session.coolUntil = Date().addingTimeInterval(TimeInterval(ThermalPolicy.criticalCoolSeconds))
             pauseByUser(rules.line ?? "The iPhone got too hot, so the scan paused itself. Everything so far is saved.")
+        }
+        if changed, level == .fair, running, !completing, CACurrentMediaTime() - stretchBegan >= StretchWatch.minSeconds {
+            action += "; room saved early"
+            cutForRoom(.long)
         }
         if changed { logHeat(level.name, action) }
     }
@@ -819,6 +872,41 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         stopDisplayLink()
         session.video.pause()
         stopRoom(pauseAR: false)
+    }
+
+    /// Room by room: the capture is saved and the next one starts at once, on the same camera
+    /// session and axes. Nothing changes on screen but a small "Room 4 saved".
+    private func cutForRoom(_ why: StretchWatch.Cut) {
+        guard running, !roomResting, !completing, CACurrentMediaTime() - stretchBegan > 2 else { return }
+        roomCuts.append(["t": Int(scanStartedAt.map { Date().timeIntervalSince($0) } ?? 0), "why": "\(why)"])
+        quietRestart = true
+        keepSafetyCopy = true
+        restartAfterEnd = true
+        running = false
+        stopDisplayLink()
+        session.video.pause()
+        stopRoom(pauseAR: false)
+    }
+    private var roomCuts: [[String: Any]] = []
+
+    /// Whether this room's capture should end now (out through a door, long, big, or the phone warm).
+    private func watchStretch(_ frame: ARFrame, now: CFTimeInterval) {
+        guard !completing, !session.betweenFloors, !session.climbing, session.outdoorMode == nil, session.labelling == nil else { return }
+        let c = frame.camera.transform.columns.3
+        let seconds = now - stretchBegan
+        var cut = stretchWatch.check(camera: Point2(Double(c.x), Double(c.z)), doors: doorCentres, room: roomBox, seconds: seconds)
+        // A warm phone keeps each capture shorter, so less is held in memory and less heat builds.
+        if cut == .keepGoing, session.heatLevel >= .fair, seconds >= 90 { cut = .long }
+        if cut != .keepGoing { cutForRoom(cut) }
+    }
+
+    /// "Room 4 saved", briefly.
+    private func showSavedTick(_ line: String) {
+        session.savedTick = line
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 2_200_000_000)
+            if self?.session.savedTick == line { self?.session.savedTick = nil }
+        }
     }
 
     // MARK: Levels
@@ -1195,6 +1283,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
             "frameBreaks": frameBreaks,
             "thermalPauses": thermalPauses,
             "thermalLog": thermalLog,
+            "roomCuts": roomCuts,
             "relocalised": relocalised,
             "levelEvents": levelLog,
         ]
@@ -1246,10 +1335,19 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
     private func start() {
         cancelled = false
         if scanStartedAt == nil { scanStartedAt = Date() }
-        scanningSince = nil
-        longNudged = false
-        session.longScan = false
-        session.coolUntil = nil
+        let quiet = quietRestart
+        quietRestart = false
+        if !quiet {
+            scanningSince = nil
+            longNudged = false
+            session.longScan = false
+            session.coolUntil = nil
+        }
+        stretchWatch.reset()
+        cueBudget.newRoom()
+        doorCentres = []
+        roomBox = nil
+        glassAhead = false
         running = true
         interrupted = false
         completing = false
@@ -1376,8 +1474,9 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
     }
 
     private func resume() {
+        let quiet = quietRestart
         Task { @MainActor in
-            self.session.coach = CoachCopy.relocalize
+            if !quiet { self.session.coach = CoachCopy.relocalize }
             self.session.phase = .scanning
         }
         start()
@@ -1449,6 +1548,55 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         loosePoints(in: segments(of: walls)).count
     }
 
+    struct StretchFacts {
+        var doors: [Point2]
+        var box: (min: Point2, max: Point2)?
+        var glassAhead: Bool
+        var objects: [(at: Point2, name: String)]
+    }
+
+    /// Doors, the box around the walls, glass in front of the phone and named objects, from what the
+    /// room scanner has of this room so far.
+    nonisolated static func stretchFacts(_ room: CapturedRoom, frame: ARFrame?) -> StretchFacts {
+        func top(_ t: simd_float4x4) -> Point2 { Point2(Double(t.columns.3.x), Double(t.columns.3.z)) }
+        let doors = (room.doors + room.openings).map { top($0.transform) }
+        var box: (min: Point2, max: Point2)?
+        for w in segments(of: room.walls) {
+            for p in [w.a, w.b] {
+                let q = Point2(Double(p.x), Double(p.y))
+                if let b = box {
+                    box = (Point2(min(b.min.x, q.x), min(b.min.y, q.y)), Point2(max(b.max.x, q.x), max(b.max.y, q.y)))
+                } else {
+                    box = (q, q)
+                }
+            }
+        }
+        var glass = false
+        if let t = frame?.camera.transform {
+            let eye = top(t)
+            // The camera looks down its own -z.
+            let ahead = Point2(Double(-t.columns.2.x), Double(-t.columns.2.z))
+            for w in room.windows {
+                let d = top(w.transform) - eye
+                if d.length < 2, d.length > 0.01, d.dot(ahead) / d.length > 0.5 { glass = true; break }
+            }
+        }
+        let objects = room.objects.map { (at: top($0.transform), name: name(of: $0.category)) }
+        return StretchFacts(doors: doors, box: box, glassAhead: glass, objects: objects)
+    }
+
+    /// The place word for where most open wall ends are: the room of the nearest named object.
+    nonisolated static func gapPlace(loose: [CGPoint], spots: [(at: Point2, name: String)]) -> String? {
+        guard !loose.isEmpty else { return nil }
+        var votes: [String: Int] = [:]
+        for p in loose {
+            let q = Point2(Double(p.x), Double(p.y))
+            let named = spots.compactMap { s in CoverageGaps.place(forObject: s.name).map { (s.at.distance(to: q), $0) } }
+            if let best = named.min(by: { $0.0 < $1.0 }), best.0 < 5 { votes[best.1, default: 0] += 1 }
+        }
+        return votes.max { $0.value < $1.value }?.key
+    }
+
     private func showDamageCue() {
         session.damageCue = true
         Task { @MainActor [weak self] in
@@ -1514,6 +1662,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         // they are still standing in the house.
         var loose: Int?
         var near: Set<String>?
+        var stretch: StretchFacts?
         let now = CACurrentMediaTime()
         if now - lastGapCheck >= 1 {
             lastGapCheck = now
@@ -1527,6 +1676,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
                 }
                 near = names
             }
+            stretch = Self.stretchFacts(room, frame: frame)
         }
         // The small map is redrawn at most twice a second.
         var live: [ScanMap.Wall]?
@@ -1541,6 +1691,13 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
             self.session.wallCount = walls
             if let loose { self.session.looseEndCount = loose }
             if let near, near != self.session.nearby { self.session.nearby = near }
+            if let stretch {
+                self.doorCentres = stretch.doors
+                self.roomBox = stretch.box
+                self.glassAhead = stretch.glassAhead
+                self.objectSpots = self.earlierSpots + stretch.objects
+                self.session.gapPlace = Self.gapPlace(loose: self.session.map.loose, spots: self.objectSpots)
+            }
             if let live {
                 let all = self.earlierSegments + live
                 self.session.map.walls = all
@@ -1579,6 +1736,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
                     self.roomParts.append(self.endingParts.isEmpty ? self.part : self.endingParts.removeFirst())
                     // Kept on the map when scanning carries on.
                     self.earlierSegments.append(contentsOf: segs)
+                    self.earlierSpots.append(contentsOf: Self.stretchFacts(room, frame: nil).objects)
                     // Every stretch so far, not only the last one, is safe on disk (also when the app goes to the background).
                     if !self.cancelled { Self.saveCheckpoint(self.rooms, parts: self.roomParts, levels: self.partLevels, axes: self.partAxes) }
                 }
@@ -1589,15 +1747,15 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
                 return again
             }
             if again {
-                await MainActor.run { self.resume() }
+                await MainActor.run {
+                    if self.quietRestart { self.showSavedTick("Room \(max(1, self.rooms.count)) saved") }
+                    self.errorRestarts = 0
+                    self.resume()
+                }
             } else if self.completing {
                 await self.exportStructure()
             } else if let error {
-                await MainActor.run {
-                    self.running = false
-                    self.stopDisplayLink()
-                    self.session.phase = .paused(Self.friendly(error))
-                }
+                await MainActor.run { self.carryOnAfter(error) }
             }
         }
     }
@@ -1734,7 +1892,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
             trackingNormal = false
             switch reason {
             case .excessiveMotion: session.coach = CoachCopy.slower
-            case .insufficientFeatures: session.coach = CoachCopy.plain
+            case .insufficientFeatures: session.coach = cueBudget.next(wanted: .stepBack, now: CACurrentMediaTime())?.rawValue ?? ""
             case .relocalizing: session.coach = CoachCopy.relocalize
             case .initializing: session.coach = CoachCopy.move
             @unknown default: session.coach = CoachCopy.slower
@@ -1745,14 +1903,37 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         }
     }
 
+    private var darkSeen = false
+    private var lowBatteryPaused = false
+
+    /// The room cue the scan would show now, if any.
+    private func wantedCue() -> ScanCue? {
+        switch instruction {
+        case .moveAwayFromWall, .lowTexture: return .stepBack
+        case .turnOnLight: return .dark
+        default: break
+        }
+        if darkSeen { return .dark }
+        if glassAhead { return .glass }
+        if let box = roomBox, max(box.max.x - box.min.x, box.max.y - box.min.y) >= 6 { return .bigRoom }
+        return nil
+    }
+
     private var storageCheckedAt = Date.distantPast
     private var storageVerdict = CaptureGuard.Verdict.ok
 
     private func noteConditions(_ frame: ARFrame) {
         var notes: [String] = []
-        if let lux = frame.lightEstimate?.ambientIntensity, lux < 80 { notes.append(CoachCopy.dark) }
+        // Darkness is one of the room cues (see wantedCue), not a standing warning.
+        darkSeen = (frame.lightEstimate?.ambientIntensity).map { $0 < 80 } ?? false
         let battery = UIDevice.current.batteryLevel
         if battery >= 0, battery < 0.2 { notes.append(CoachCopy.battery) }
+        // Under 10% and not charging: pause and save while there is power to do it properly.
+        let charging = UIDevice.current.batteryState == .charging || UIDevice.current.batteryState == .full
+        if battery >= 0, battery < 0.1, !charging, running, !completing, !lowBatteryPaused {
+            lowBatteryPaused = true
+            pauseByUser("Battery is under 10%, so the scan paused and saved. Plug in, then carry on.")
+        }
         let thermal = ProcessInfo.processInfo.thermalState
         if thermal == .serious || thermal == .critical { notes.append(CoachCopy.hot) }
         // Free space is looked at every ten seconds: a warning first, then a pause that saves the scan.
@@ -1769,15 +1950,14 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
 
     /// "Move iPhone to start" until the phone moves, one short tip, then quiet unless needed.
     private func publishCoach() {
-        switch instruction {
-        case .slowDown:
+        if case .slowDown = instruction {
             session.coach = CoachCopy.slow
             return
-        case .turnOnLight, .lowTexture:
-            session.coach = CoachCopy.dark
+        }
+        // The four room cues: one at a time, each at most twice a room.
+        if let cue = cueBudget.next(wanted: wantedCue(), now: CACurrentMediaTime()) {
+            session.coach = cue.rawValue
             return
-        default:
-            break
         }
         if speed > 0.7 {
             session.coach = CoachCopy.slower
@@ -1801,6 +1981,51 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         }
         if let tipUntil, Date() < tipUntil { return }
         session.coach = ""
+    }
+
+    /// The room scanner stopped by itself. What it had is already saved (above); say why in one line
+    /// and carry on with the next room. Only a phone that can't scan, or the same failure over and
+    /// over, pauses instead.
+    private func carryOnAfter(_ error: Error) {
+        // A stop the app asked for (pause, background, cancel) has already said what happened.
+        guard running, !cancelled, !completing, !interrupted else { return }
+        let verdict = Self.stretchError(error)
+        logHeat(session.heatLevel.name, "room scanner stopped: \(verdict.kind); " + (verdict.carryOn ? "carried on" : "paused"))
+        running = false
+        stopDisplayLink()
+        session.video.pause()
+        if verdict.carryOn, errorRestarts < 3 {
+            errorRestarts += 1
+            showSavedTick(verdict.line)
+            quietRestart = true
+            keepSafetyCopy = true
+            resume()
+        } else {
+            UIApplication.shared.isIdleTimerDisabled = false
+            session.phase = .paused(verdict.carryOn ? verdict.line + " Your scan is saved." : verdict.line)
+            session.coach = CoachCopy.relocalize
+        }
+    }
+
+    /// What a room scanner error means, read from its name so every iOS version compiles.
+    nonisolated static func stretchError(_ error: Error) -> (kind: String, line: String, carryOn: Bool) {
+        let text = (String(describing: error) + " " + error.localizedDescription).lowercased()
+        if text.contains("devicenotsupported") || text.contains("not supported") {
+            return ("deviceNotSupported", "This iPhone can't scan rooms. Rooms scanned so far are saved.", false)
+        }
+        if text.contains("exceedscenesizelimit") || text.contains("size limit") {
+            return ("exceedSceneSizeLimit", "That space was too big for one go. Saved — carrying on with the next part.", true)
+        }
+        if text.contains("worldtrackingfailure") || text.contains("tracking") {
+            return ("worldTrackingFailure", "The camera lost its place. Saved — point at somewhere you scanned to carry on.", true)
+        }
+        if text.contains("insufficientfeatures") || text.contains("feature") || text.contains("light") {
+            return ("insufficientFeatures", "Too little to see here. Saved — step back so the floor and furniture are in view.", true)
+        }
+        if text.contains("hot") || text.contains("thermal") {
+            return ("thermal", CoachCopy.hot, false)
+        }
+        return ("other", "The scanner stopped. Saved — carrying on.", true)
     }
 
     private static func friendly(_ error: Error) -> String {
@@ -1853,6 +2078,8 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         }
         if scanningSince == nil { scanningSince = now }
         checkLongScan(now)
+        watchStretch(frame, now: now)
+        guard running else { return }
         // Outside needs the camera to have been steady for a while, and is never guessed on the stairs.
         yard.blocked = saidInside || session.climbing || now - lastTrackingProblem < 8
         yard.brightness = frame.lightEstimate.map { Double($0.ambientIntensity) }
