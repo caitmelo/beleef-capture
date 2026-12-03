@@ -693,7 +693,7 @@ extension Floor {
                 labels.removeAll { $0.position.distance(to: icon.position) < 0.01 }
                 icons.removeAll { $0.id == iconID }
             }
-        case "unscanned", "level":
+        case "unscanned", "level", "room":
             // "Nothing there" / combining a level (done on the whole list of levels): only the question goes away here.
             break
         case "phantom":

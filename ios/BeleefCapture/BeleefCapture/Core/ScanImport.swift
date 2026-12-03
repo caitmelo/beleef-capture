@@ -17,6 +17,9 @@ public struct ScanSurface: Sendable {
     public var story: Int
     /// A wall of glass: marked by the user during the scan, or put back under a glass door or big window.
     public var glass = false
+    /// Which part of the scan this came from: 0 for the main part, or a piece fitted in afterwards.
+    /// A big room is never made from walls of different parts.
+    public var piece = 0
 
     public var a: Point2 { center - axis * (width / 2) }
     public var b: Point2 { center + axis * (width / 2) }
@@ -310,7 +313,7 @@ public enum PlanBuilder {
             scan.stairPaths += piece.stairPaths
         }
         let confirmed = scan.levelsConfirmed
-        for original in pieces {
+        for (number, original) in pieces.enumerated() {
             var piece = original
             piece.levelsConfirmed = confirmed
             if piece.trackedLevel != nil {
@@ -328,14 +331,26 @@ public enum PlanBuilder {
             if let mine = piece.axes, let main = scan.axes, mine == main {
                 // Floors the user confirmed are kept; otherwise walls go to the floor they stand on.
                 if !confirmed, let note = LevelHeights.relevel(&piece, against: scan) { notes.append(note) }
-                merge(piece)
-                continue
+                // Same axes on paper, but turned against the walls already there: the camera drifted.
+                // It is fitted like any other piece, never laid over the plan at an angle.
+                let turned = turnedAgainst(piece, scan)
+                if turned <= 5 {
+                    merge(piece)
+                    continue
+                }
+                notes.append(String(format: "Part in the same axes turned %.0f° against the plan: fitted, not merged", turned))
             }
             if let mine = piece.axes, let known = fits[mine] {
                 StretchAligner.apply(known, to: &piece)
                 merge(piece)
                 continue
             }
+            // Each piece is squared to its own walls before it is fitted, so it fits as a whole.
+            let ownWalls = piece.surfaces.filter { $0.kind == .wall }
+            if ownWalls.count >= 2 {
+                piece.surfaces = snapToAxes(piece.surfaces, dominant: dominantAngle(ownWalls)).surfaces
+            }
+            for i in piece.surfaces.indices { piece.surfaces[i].piece = number + 1 }
             let levels = Set(piece.stories)
             var base = scan.surfaces.filter { levels.contains($0.story) }
             let sameFloorSeen = base.filter({ $0.kind == .wall }).count >= 2
@@ -509,6 +524,19 @@ public enum PlanBuilder {
         }
     }
 
+    /// Degrees (0–45) by which a piece's walls are turned against the plan's walls on the same levels,
+    /// or 0 when either has too little wall to tell.
+    static func turnedAgainst(_ piece: ScanData, _ scan: ScanData) -> Double {
+        let levels = Set(piece.surfaces.map(\.story))
+        let mine = piece.surfaces.filter { $0.kind == .wall && $0.width >= 0.5 }
+        let theirs = scan.surfaces.filter { $0.kind == .wall && $0.width >= 0.5 && levels.contains($0.story) }
+        guard mine.count >= 3, theirs.count >= 3 else { return 0 }
+        let quarter = Double.pi / 2
+        var d = (dominantAngle(mine) - dominantAngle(theirs)).truncatingRemainder(dividingBy: quarter)
+        if d < 0 { d += quarter }
+        return min(d, quarter - d) * 180 / Double.pi
+    }
+
     static func assemble(_ scan: ScanData, options: Options) -> Result {
         let stories = scan.stories.isEmpty ? [0] : scan.stories
 
@@ -602,6 +630,7 @@ public enum PlanBuilder {
                                   height: usualHeight, centerY: (s.centerY - s.height / 2) + usualHeight / 2, story: story)
             // A window this big with no wall round it is a wall of glass.
             put.glass = s.kind == .window && s.width >= 1.5 && s.height >= 1.8
+            put.piece = s.piece
             walls.append(put)
         }
 
@@ -749,6 +778,17 @@ public enum PlanBuilder {
             }
             if kind == .other, let e = Geometry.orientedExtents(poly), e.width < 1.6, e.length > 2.5 * e.width {
                 kind = .hallway
+            }
+            // A big room is never made from walls of different parts of the scan: that is how two
+            // parts laid over each other turn into one huge room.
+            if abs(Geometry.area(poly)) > 60 {
+                let parts = Set(walls.filter { Geometry.distance(from: $0.center, toPolygon: poly) < 0.35 }.map(\.piece))
+                if parts.count > 1 {
+                    var list = floor.checks ?? []
+                    list.append(PlanCheck(kind: "room", text: "A large space here is bounded by walls from two parts of the scan, so it isn't made a room. Check the walls, then draw it in."))
+                    floor.checks = list
+                    continue
+                }
             }
             var room = Room(name: "", kind: kind, vertexIDs: ring)
             room.showSize = Floor.showsSize(kind: kind, area: Geometry.area(poly))
