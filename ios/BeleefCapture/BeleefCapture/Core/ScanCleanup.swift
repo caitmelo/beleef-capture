@@ -455,7 +455,8 @@ extension Floor {
         let outdoor0: RoomKind = kind.isExternal && kind != .garage ? kind : .balcony
         // A void drawn where the user has now walked a balcony was the balcony all along.
         let before = rooms.count
-        rooms.removeAll { $0.isVoid && $0.isSection && Geometry.contains(outline, Geometry.centroid(polygon(of: $0))) }
+        let strayVoids = Set(rooms.filter { $0.isVoid && $0.isSection && Geometry.contains(outline, Geometry.centroid(polygon(of: $0))) }.map(\.id))
+        rooms.removeAll { strayVoids.contains($0.id) }
         if rooms.count != before { pruneVertices() }
         // An unnamed room already drawn there becomes the outdoor area rather than gaining a copy.
         if let i = rooms.firstIndex(where: { r in
