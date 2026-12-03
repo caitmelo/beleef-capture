@@ -411,6 +411,8 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         session.onMergeLevel = { [weak self] level, other in
             guard let self else { return }
             self.tracker.merge(level, into: other)
+            // What was already scanned on that floor goes with it.
+            for i in self.partLevels.indices where self.partLevels[i] == level { self.partLevels[i] = other }
             self.levelFloors[level] = nil
             if self.session.level == level { self.session.level = other }
             if self.session.mapLevel == level { self.showLevel(other) }

@@ -29,7 +29,7 @@ final class FloorFusionTests: XCTestCase {
         let verdict = fusion.feed(ar: 0.1, tracking: true, baro: 3.0, time: 8.5)
         if case .disagree(let off) = verdict { XCTAssertGreaterThan(off, 2.5) } else { XCTFail("expected the heights to disagree") }
         XCTAssertEqual(fusion.height ?? 0, 3.0, accuracy: 0.01)
-        let events = hold(&fusion, &tracker, ar: 0.1, baro: 3.0, from: 9, seconds: 3)
+        let events = hold(&fusion, &tracker, ar: 0.1, baro: 3.0, from: 9, seconds: 7)
         XCTAssertTrue(events.contains(.newLevel(1)))
         XCTAssertEqual(tracker.current, 1)
     }

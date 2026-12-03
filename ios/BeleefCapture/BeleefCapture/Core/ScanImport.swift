@@ -357,6 +357,8 @@ public enum PlanBuilder {
         }
         // The safety net, whatever the scan said about itself: two sets of walls on one level, turned
         // against each other and lying over each other, are two floors.
+        let thin = ThinLevels.absorb(&scan)
+        if thin > 0 { notes.append("\(thin) level\(thin == 1 ? "" : "s") with almost no wall joined to the nearest floor") }
         let split = LevelSeparation.splitTurnedLevels(&scan)
         if split > 0 {
             notes.append("\(split) level\(split == 1 ? "" : "s") separated: walls at two angles lay over each other")

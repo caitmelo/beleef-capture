@@ -15,7 +15,7 @@ final class ScanMarkTests: XCTestCase {
                 time += 0.5
                 events += tracker.feed(floorHeight: start + (leg.height - start) * Double(k) / Double(steps), time: time)
             }
-            for _ in 0..<6 {
+            for _ in 0..<14 {
                 time += 0.5
                 events += tracker.feed(floorHeight: leg.height, time: time)
             }

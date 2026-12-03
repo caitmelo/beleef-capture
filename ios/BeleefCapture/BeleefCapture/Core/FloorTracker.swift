@@ -52,10 +52,28 @@ public struct FloorTracker: Sendable {
         }
     }
 
+    /// A new floor needs a real climb or descent of at least this much, from the floor it started on.
+    public static let climb = 2.0
+    /// ...and then this many seconds of standing or walking level at the new height.
+    public static let hold = 5.0
+    /// After the camera loses its place, a height this close to a known floor is that floor.
+    public static let snap = 1.4
+
+    /// Height of the floor the current stairs started from.
+    private var episodeBase: Double?
+    /// When the readings last became steady.
+    private var steadySince: Double?
+
     /// Takes one reading and says what changed, if anything.
+    ///
+    /// A new floor is only ever started after a stairs episode: the height changes steadily (or jumps
+    /// when the barometer carries it across a lost camera) by at least `climb` from the floor the
+    /// episode began on, then holds level for `hold` seconds. Drift, the phone being raised and
+    /// lowered, or a pause on a landing never make a floor.
     public mutating func feed(floorHeight h: Double, time t: Double) -> [Event] {
+        let previous = samples.last
         samples.append((t, h))
-        samples.removeAll { t - $0.time > 3 }
+        samples.removeAll { t - $0.time > 6 }
         guard let base = heights[current] else {
             heights[current] = h
             return []
@@ -66,12 +84,20 @@ public struct FloorTracker: Sendable {
         let lo = recent.map(\.height).min() ?? h, hi = recent.map(\.height).max() ?? h
         let settled = spanned >= 1.0 && hi - lo < 0.15
         let moving = hi - lo > 0.25
+        // A sudden jump between two readings: the height was carried across a lost camera.
+        let jumped = previous.map { abs(h - $0.height) > 1.0 } ?? false
 
-        if !onStairs, moving, abs(h - base) > FloorTracker.same {
+        if !onStairs, (moving && abs(h - base) > FloorTracker.same) || jumped {
             onStairs = true
+            episodeBase = base
             events.append(.stairs)
         }
-        guard settled else { return events }
+        guard settled else {
+            steadySince = nil
+            return events
+        }
+        if steadySince == nil { steadySince = t }
+        let steadyFor = t - (steadySince ?? t)
 
         // The known floor nearest this height.
         var nearest = current
@@ -84,32 +110,41 @@ public struct FloorTracker: Sendable {
             nearest = item.level
             gap = abs(h - item.height)
         }
+
         if gap <= FloorTracker.same {
             if nearest != current || onStairs {
                 current = nearest
                 onStairs = false
+                episodeBase = nil
+                events.append(.backOn(nearest))
+            } else if let known = heights[current] {
+                // Standing on this floor: follow slow drift so it never builds up into a "floor".
+                heights[current] = known + (h - known) * 0.1
+            }
+        } else if onStairs {
+            guard steadyFor >= FloorTracker.hold else { return events }
+            let net = abs(h - (episodeBase ?? base))
+            if net >= FloorTracker.climb && gap > FloorTracker.storey {
+                let all = heights.values
+                let level: Int
+                if h < (all.min() ?? h) {
+                    level = (heights.keys.min() ?? 0) - 1
+                } else {
+                    level = (heights.keys.max() ?? 0) + 1
+                }
+                heights[level] = h
+                current = level
+                events.append(.newLevel(level))
+            } else {
+                // A landing, a split of a few steps, or the phone held up high: the nearest floor.
+                current = nearest
                 events.append(.backOn(nearest))
             }
-        } else if gap > FloorTracker.storey {
-            let all = heights.values
-            let level: Int
-            if h > (all.max() ?? h) {
-                level = (heights.keys.max() ?? 0) + 1
-            } else if h < (all.min() ?? h) {
-                level = (heights.keys.min() ?? 0) - 1
-            } else {
-                level = (heights.keys.max() ?? 0) + 1
-            }
-            heights[level] = h
-            current = level
             onStairs = false
-            events.append(.newLevel(level))
-        } else if onStairs {
-            // Between the two: a split of a few steps. Same floor as the nearest one.
-            current = nearest
-            onStairs = false
-            events.append(.backOn(nearest))
+            episodeBase = nil
         }
+        // Otherwise: off the stairs and more than a little away from the floor, with no climb to
+        // explain it. Nothing changes.
         return events
     }
 
@@ -136,7 +171,9 @@ public struct FloorTracker: Sendable {
         let was = current
         let wasOnStairs = onStairs
         onStairs = false
-        if gap > FloorTracker.storey {
+        episodeBase = nil
+        steadySince = nil
+        if gap > FloorTracker.snap && gap >= FloorTracker.climb {
             let all = heights.values
             let level: Int
             if h < (all.min() ?? h) {
@@ -164,6 +201,8 @@ public struct FloorTracker: Sendable {
         let base = above ? (heights[top] ?? 0) + 3.0 : (heights[bottom] ?? 0) - 3.0
         heights[level] = base
         current = level
+        episodeBase = nil
+        steadySince = nil
         return level
     }
 
