@@ -38,7 +38,17 @@ extension Floor {
     @discardableResult
     public mutating func merge(_ piece: Floor, angle: Double, offset: Point2, join: Double = 0.2) -> Int {
         var added = 0
-        for wall in piece.walls {
+        // A room that is already on the plan (scanned a second time) is not drawn again: only walls
+        // that also edge a room that is new are added.
+        let repeated = repeatedRooms(in: piece, angle: angle, offset: offset)
+        var skip = Set<UUID>()
+        if !repeated.isEmpty {
+            for wall in piece.walls {
+                let users = piece.rooms.filter { $0.vertexIDs.contains(wall.start) && $0.vertexIDs.contains(wall.end) }
+                if !users.isEmpty, users.allSatisfy({ repeated.contains($0.id) }) { skip.insert(wall.id) }
+            }
+        }
+        for wall in piece.walls where !skip.contains(wall.id) {
             guard case let (a, b)? = piece.ends(of: wall) else { continue }
             let p = piece.placed(a, angle: angle, offset: offset), q = piece.placed(b, angle: angle, offset: offset)
             if addWall(from: p, to: q, snap: join, thickness: wall.thickness) != nil { added += 1 }
@@ -58,6 +68,8 @@ extension Floor {
             openings.append(copy)
         }
         for icon in piece.icons {
+            // Furniture in a room that is already here would be drawn twice.
+            if let home = piece.room(containing: icon.position), repeated.contains(home.id) { continue }
             var copy = icon
             copy.id = UUID()
             copy.position = piece.placed(icon.position, angle: angle, offset: offset)

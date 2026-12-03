@@ -122,6 +122,24 @@ enum FixtureDrawing {
             ctx.stroke(r)
             ctx.restoreGState()
             text("SKYLIGHT", in: CGRect(x: r.minX, y: r.midY - min(w, h) * 0.25, width: w, height: min(w, h) * 0.5), ctx: ctx, color: color)
+        case "stairs.spiral":
+            // A spiral stair: a circle of wedge-shaped treads round a centre post.
+            let radius = min(w, h) / 2
+            let centre = CGPoint(x: r.midX, y: r.midY)
+            ctx.strokeEllipse(in: CGRect(x: centre.x - radius, y: centre.y - radius, width: radius * 2, height: radius * 2))
+            let post = radius * 0.18
+            ctx.strokeEllipse(in: CGRect(x: centre.x - post, y: centre.y - post, width: post * 2, height: post * 2))
+            for i in 0..<12 {
+                let a = CGFloat(i) * CGFloat.pi / 6
+                seg(CGPoint(x: centre.x + cos(a) * post, y: centre.y + sin(a) * post),
+                    CGPoint(x: centre.x + cos(a) * radius, y: centre.y + sin(a) * radius))
+            }
+        case "lift":
+            // A lift car: a box with a cross through it, and its name.
+            ctx.stroke(r)
+            seg(CGPoint(x: r.minX, y: r.minY), CGPoint(x: r.maxX, y: r.maxY))
+            seg(CGPoint(x: r.maxX, y: r.minY), CGPoint(x: r.minX, y: r.maxY))
+            text("LIFT", in: CGRect(x: r.minX, y: r.midY - min(w, h) * 0.2, width: w, height: min(w, h) * 0.4), ctx: ctx, color: color)
         case "stairs.down":
             // The top of a flight, on the upper level: treads, an arrow down the flight and "DN".
             ctx.stroke(r)

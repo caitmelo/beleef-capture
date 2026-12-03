@@ -167,4 +167,69 @@ final class AccuracyTests: XCTestCase {
         XCTAssertNil(RoomAbbreviations.short(for: "WC"))
         XCTAssertNil(RoomAbbreviations.short(for: "Sauna"))
     }
+
+    // MARK: Shapes from the scan
+
+    private func walk(_ corners: [Point2], steps: Int = 20) -> [Point2] {
+        var out: [Point2] = []
+        for i in 1..<corners.count {
+            for k in 0...steps where !(i > 1 && k == 0) {
+                let t = Double(k) / Double(steps)
+                out.append(corners[i - 1] + (corners[i] - corners[i - 1]) * t)
+            }
+        }
+        return out
+    }
+
+    func testStairsAreReadFromTheWalkUpThem() {
+        XCTAssertEqual(StairShape.classify(walk([Point2(0, 0), Point2(3, 0.2)])).kind, .straight)
+        let l = StairShape.classify(walk([Point2(0, 0), Point2(2, 0), Point2(2, 2)]))
+        XCTAssertEqual(l.kind, .lShape)
+        XCTAssertEqual(l.legs.count, 2)
+        XCTAssertEqual(l.legs[0].direction.x, 1, accuracy: 0.05)
+        XCTAssertEqual(l.legs[1].direction.y, 1, accuracy: 0.05)
+        let u = StairShape.classify(walk([Point2(0, 0), Point2(2, 0), Point2(2, 1), Point2(0, 1)]))
+        XCTAssertEqual(u.kind, .uShape)
+        XCTAssertEqual(u.legs.count, 3)
+        var circle: [Point2] = []
+        for t in 0..<80 { circle.append(Point2(cos(Double(t) / 10), sin(Double(t) / 10))) }
+        XCTAssertEqual(StairShape.classify(circle).kind, .spiral)
+    }
+
+    func testAFreeStandingPostIsAColumnNotARoom() {
+        var f = Floor(name: "Ground")
+        let room = [Point2(0, 0), Point2(5, 0), Point2(5, 4), Point2(0, 4)]
+        for i in room.indices { _ = f.addWall(from: room[i], to: room[(i + 1) % 4], snap: 0.01) }
+        let post = [Point2(2, 2), Point2(2.4, 2), Point2(2.4, 2.4), Point2(2, 2.4)]
+        for i in post.indices { _ = f.addWall(from: post[i], to: post[(i + 1) % 4], snap: 0.01) }
+        XCTAssertEqual(f.replaceTinyLoopsWithColumns(), 1)
+        XCTAssertEqual(f.walls.count, 4)
+        XCTAssertEqual(f.icons.filter { $0.symbol == "column.square" }.count, 1)
+        // A small room joined to the house (a WC) is left alone.
+        var g = Floor(name: "Ground")
+        for i in room.indices { _ = g.addWall(from: room[i], to: room[(i + 1) % 4], snap: 0.01) }
+        _ = g.addWall(from: Point2(0.5, 0), to: Point2(0.5, 0.5), snap: 0.01)
+        _ = g.addWall(from: Point2(0.5, 0.5), to: Point2(0, 0.5), snap: 0.01)
+        XCTAssertEqual(g.replaceTinyLoopsWithColumns(), 0)
+    }
+
+    func testTheSameRoomScannedTwiceIsNotDrawnTwice() {
+        XCTAssertEqual(PolygonOverlap.share([Point2(0, 0), Point2(4, 0), Point2(4, 3), Point2(0, 3)],
+                                            [Point2(0.1, 0.1), Point2(4.1, 0.1), Point2(4.1, 3.1), Point2(0.1, 3.1)]), 1, accuracy: 0.1)
+        XCTAssertEqual(PolygonOverlap.share([Point2(0, 0), Point2(4, 0), Point2(4, 3), Point2(0, 3)],
+                                            [Point2(4, 0), Point2(8, 0), Point2(8, 3), Point2(4, 3)]), 0, accuracy: 0.05)
+        var plan = Floor(name: "Ground")
+        let a = [Point2(0, 0), Point2(4, 0), Point2(4, 3), Point2(0, 3)]
+        for i in a.indices { _ = plan.addWall(from: a[i], to: a[(i + 1) % 4], snap: 0.01) }
+        _ = plan.addRoom(at: Point2(2, 1.5), kind: .bedroom)
+        var piece = Floor(name: "Piece")
+        let b = [Point2(0.08, 0.06), Point2(4.08, 0.06), Point2(4.08, 3.06), Point2(0.08, 3.06)]
+        for i in b.indices { _ = piece.addWall(from: b[i], to: b[(i + 1) % 4], snap: 0.01) }
+        _ = piece.addRoom(at: Point2(2, 1.5), kind: .bedroom)
+        XCTAssertEqual(plan.repeatedRooms(in: piece, angle: 0, offset: .zero).count, 1)
+        let walls = plan.walls.count
+        plan.merge(piece, angle: 0, offset: .zero)
+        XCTAssertEqual(plan.walls.count, walls)
+        XCTAssertEqual(plan.rooms.count, 1)
+    }
 }

@@ -344,6 +344,30 @@ public enum PlanBuilder {
             let lower = stories.contains(path.lowerStory) ? path.lowerStory : (stories.first ?? 0)
             let seen = scan.objects.contains { $0.category == "stairs" && $0.story == lower && $0.center.distance(to: mid) < 2.0 }
             if seen { continue }
+            // The walk up the stairs says what shape they are: straight, an L, a U or a spiral.
+            let shape = StairShape.classify(path.points)
+            if shape.kind == .spiral, let box = StairShape.footprint(path.points) {
+                var spiral = ScanObject(category: "stairs", center: box.center, rotation: 0,
+                                        width: min(3, max(1.4, box.side + 0.6)), depth: min(3, max(1.4, box.side + 0.6)), story: lower)
+                spiral.tag = "spiral"
+                scan.objects.append(spiral)
+                if stories.contains(lower + 1) {
+                    var top = spiral
+                    top.story = lower + 1
+                    scan.objects.append(top)
+                }
+                continue
+            }
+            if shape.legs.count >= 2 {
+                for (n, leg) in shape.legs.enumerated() {
+                    // Each run of treads is its own flight; only the first is repeated on the level above.
+                    var flight = ScanObject(category: "stairs", center: leg.center, rotation: atan2(leg.direction.x, -leg.direction.y),
+                                            width: 1.0, depth: max(1.0, leg.length), story: lower)
+                    if n > 0 { flight.tag = "run" }
+                    scan.objects.append(flight)
+                }
+                continue
+            }
             let d = run.normalized
             // The flight's long side runs along the walk; its width is across it.
             scan.objects.append(ScanObject(category: "stairs", center: mid, rotation: atan2(d.x, -d.y),
@@ -571,6 +595,9 @@ public enum PlanBuilder {
             floor.openings.append(Opening(wallID: w.id, kind: kind, offset: t, width: width, height: s.height, sill: sill))
         }
 
+        // A post or column scanned from all sides is a tiny closed loop: a column, not a room.
+        floor.replaceTinyLoopsWithColumns()
+
         // 6. Rooms from the enclosed areas, named from RoomPlan's room types and what's inside.
         let objects = scan.objects.filter { $0.story == story }
         let sections = scan.sections.filter { $0.story == story }
@@ -626,6 +653,7 @@ public enum PlanBuilder {
             if dropped.contains(index) { continue }
             guard var symbol = FixtureSymbols.symbol(forScanCategory: o.category) else { continue }
             if symbol == "stairs", o.tag == "down" { symbol = "stairs.down" }
+            if symbol == "stairs", o.tag == "spiral" { symbol = "stairs.spiral" }
             // Storage the scanner saw is built-in joinery: a robe in a bedroom, a cupboard elsewhere.
             // A sliver under 30 cm either way is scan noise, not a cupboard.
             if symbol == "cabinet.fill" {
@@ -986,6 +1014,8 @@ public enum FixtureSymbols {
         Item(symbol: "shape.line", title: "Line", width: 2.0, depth: 0.3),
         Item(symbol: "stairs", title: "Stairs", width: 1.0, depth: 3.0),
         Item(symbol: "stairs.down", title: "Stairs down", width: 1.0, depth: 3.0),
+        Item(symbol: "stairs.spiral", title: "Spiral stairs", width: 1.6, depth: 1.6),
+        Item(symbol: "lift", title: "Lift", width: 1.4, depth: 1.6),
         Item(symbol: "bed.double.fill", title: "Bed", width: 1.53, depth: 2.03),
         Item(symbol: "sofa.fill", title: "Sofa", width: 2.1, depth: 0.9),
         Item(symbol: "table.furniture.fill", title: "Table", width: 1.8, depth: 0.9),
