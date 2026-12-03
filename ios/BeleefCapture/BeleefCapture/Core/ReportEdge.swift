@@ -383,11 +383,14 @@ extension ConditionReport {
         if target.undamaged == .unset { target.undamaged = moved.undamaged }
         if target.working == .unset { target.working = moved.working }
         if !moved.comment.isEmpty { target.comment = target.comment.isEmpty ? moved.comment : target.comment + " " + moved.comment }
-        rooms[tr].items[ti].setState(target, phase)
         let photos = source.photos.filter { $0.phase == phase }
-        rooms[tr].items[ti].photos.append(contentsOf: photos)
-        rooms[sr].items[si].photos.removeAll { $0.phase == phase }
-        rooms[sr].items[si].setState(ItemState(), phase)
+        // Copy first so source and target rows can be updated without overlapping access to rooms.
+        var updated = rooms
+        updated[tr].items[ti].setState(target, phase)
+        updated[tr].items[ti].photos.append(contentsOf: photos)
+        updated[sr].items[si].photos.removeAll { $0.phase == phase }
+        updated[sr].items[si].setState(ItemState(), phase)
+        rooms = updated
         if isAIFilled(source) {
             setAIFilled(false, item: itemID)
             setAIFilled(true, item: targetID)
