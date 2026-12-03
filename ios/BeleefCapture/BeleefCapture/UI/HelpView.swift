@@ -12,8 +12,8 @@ struct ScanGuideCards: View {
     }
 
     private let cards = [
-        Card(id: 1, symbol: "door.left.hand.open", title: "Start and finish at the front door",
-             detail: "1. Start inside at the front door. 2. Walk every room on every floor. Step out onto balconies and into the yard as you come to them. 3. Finish back at the front door. Outside, just keep walking and filming; the yard is recorded by itself."),
+        Card(id: 1, symbol: "door.left.hand.open", title: "Each floor ends where it started",
+             detail: "1. Start inside at the front door. 2. Walk every room on the floor and finish back where you started on that floor. 3. On the next floor, do the same from where you come in. Finishing upstairs is fine: no need to walk back down. Step out onto balconies and into the yard as you come to them. Outside, just keep walking and filming; the yard is recorded by itself."),
         Card(id: 2, symbol: "figure.walk", title: "Walk slowly along each wall",
              detail: "Point the iPhone at the wall from floor to ceiling and keep moving at a slow, steady pace. Outside, walk along fences and around pools and garden beds."),
         Card(id: 3, symbol: "lightbulb", title: "Open doors and turn on lights",

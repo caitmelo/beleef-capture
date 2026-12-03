@@ -294,3 +294,51 @@ public enum LineFit {
         var r: Int
     }
 }
+
+/// Each floor's own start point. The first floor's is where the scan began; every other floor's is
+/// where the phone was when that floor was confirmed. "Back where you started" and any closing of the
+/// loop on a floor only ever compare against that floor's own start, never another floor's, so
+/// finishing upstairs is fine and nobody is sent back down.
+public struct FloorStarts: Sendable {
+    public private(set) var starts: [Int: Vec3] = [:]
+    private var farthest: [Int: Double] = [:]
+    /// Further than this from the floor's start counts as "away" when Finish is tapped.
+    public static let awayMetres = 3.0
+
+    public init() {}
+
+    /// Records `here` as the floor's start if it has none yet. Returns true when a start was recorded.
+    @discardableResult
+    public mutating func note(level: Int, here: Vec3) -> Bool {
+        guard let start = starts[level] else {
+            starts[level] = here
+            farthest[level] = 0
+            return true
+        }
+        farthest[level] = max(farthest[level] ?? 0, Self.flat(start, here))
+        return false
+    }
+
+    /// The floor was confirmed again (a new part started on it): its start is taken afresh.
+    public mutating func reset(level: Int) {
+        starts[level] = nil
+        farthest[level] = nil
+    }
+
+    /// Back within 1.5 m of this floor's start, after going at least 6 m from it.
+    public func isBack(level: Int, here: Vec3) -> Bool {
+        guard let start = starts[level] else { return false }
+        return OutdoorRules.backAtStart(start: start, here: here, farthest: farthest[level] ?? 0)
+    }
+
+    /// More than `awayMetres` from this floor's start, measured across the floor.
+    public func isAway(level: Int, here: Vec3) -> Bool {
+        guard let start = starts[level] else { return false }
+        return Self.flat(start, here) > Self.awayMetres
+    }
+
+    private static func flat(_ a: Vec3, _ b: Vec3) -> Double {
+        let dx = b.x - a.x, dz = b.z - a.z
+        return (dx * dx + dz * dz).squareRoot()
+    }
+}

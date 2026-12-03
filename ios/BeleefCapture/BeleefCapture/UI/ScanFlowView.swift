@@ -50,6 +50,9 @@ struct ScanFlowView: View {
     /// 0 not answered, 1 scanned, 2 none here.
     @State private var garage = 0
     @State private var finishCheck = false
+    /// "Walk back to where you started on this floor", asked once when Finish is tapped far from it.
+    @State private var walkBack: WalkBack?
+    private enum WalkBack { case floor, scan }
     @State private var pickingOutdoor = false
     // Press and hold to label.
     @State private var markText = ""
@@ -328,14 +331,21 @@ struct ScanFlowView: View {
                 coachPill("Hold on anything to label it.")
             }
             if let warning = session.warning, warning != session.coach, session.heat == .fine, !resting { coachPill(warning) }
+            if session.floorTip, !resting, session.outdoorMode == nil {
+                // A tip, never a stop: it fades on its own.
+                coachPill("Finish where you started on this floor.").allowsHitTesting(false)
+            }
             if session.outdoorMode != nil {
                 outdoorControls
+            } else if let walkBack {
+                walkBackCard(walkBack)
             } else if finishCheck {
                 finishCard
             } else if session.labelling == nil {
                 // Never blocked: the app finishes the plan and lists what it had to estimate.
                 Button("Finish scan") {
-                    if missing.isEmpty { session.complete() } else { finishCheck = true }
+                    if session.awayFromFloorStart { walkBack = .scan }
+                    else if missing.isEmpty { session.complete() } else { finishCheck = true }
                 }
                 .buttonStyle(SecondaryButton())
                 .padding(.horizontal, 20)
@@ -633,7 +643,7 @@ struct ScanFlowView: View {
             listRow("Stairs", session.stairsMarked ? .done : (noStairs ? .none : .todo)) { noStairs.toggle() }
             listRow("Upstairs", (session.levelCount > 1 && upperDone) ? .done : (noStairs ? .none : .todo), toggle: nil)
             listRow("Outdoor areas", (session.outdoorCount > 0 || session.outside) ? .done : (noOutdoor ? .none : .todo)) { noOutdoor.toggle() }
-            listRow("Back at the front door", session.backAtStart ? .done : .todo, toggle: nil)
+            listRow("Back where this floor started", session.backAtFloorStart ? .done : .todo, toggle: nil)
             Text("When you reach another floor the app asks; tap Yes. Tap a row to mark it as not here.")
                 .font(.system(size: 10)).opacity(0.7).fixedSize(horizontal: false, vertical: true)
             if session.knownLevels.count > 1 {
@@ -684,7 +694,7 @@ struct ScanFlowView: View {
             // The dependable way up a staircase the camera can't follow.
             Button("Finish this floor") {
                 listOpen = false
-                session.finishFloor()
+                if session.awayFromFloorStart { walkBack = .floor } else { session.finishFloor() }
             }
             .font(.system(size: 13, weight: .semibold)).buttonStyle(.plain)
             .disabled(resting)
@@ -735,8 +745,32 @@ struct ScanFlowView: View {
         if let line = CoverageGaps.finishLine(count: session.missingWalls, near: session.gapPlace) { out.append(line + " (red dashes on the map)") }
         if !session.stairsMarked && !noStairs { out.append("No stairs or upper floor captured. If there are none, carry on.") }
         if session.outdoorCount == 0 && !session.outside && !noOutdoor { out.append("No outdoor areas captured (balcony, deck, yard)") }
-        if !session.backAtStart { out.append("You haven't come back to where you started. Finishing at the front door makes the plan more accurate.") }
         return out
+    }
+
+    /// Asked once: this floor closes on its own start, never on another floor's. Finishing upstairs is fine.
+    private func walkBackCard(_ kind: WalkBack) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Walk back to where you started on this floor").font(.headline)
+                .fixedSize(horizontal: false, vertical: true)
+            Text("Ending near this floor's start keeps its walls lined up. Then tap Finish again.")
+                .font(.footnote).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 10) {
+                Button("Keep scanning") { walkBack = nil }.buttonStyle(SecondaryButton())
+                Button("Finish anyway") {
+                    walkBack = nil
+                    switch kind {
+                    case .floor: session.finishFloor()
+                    case .scan: if missing.isEmpty { session.complete() } else { finishCheck = true }
+                    }
+                }
+                .buttonStyle(PrimaryButton())
+            }
+        }
+        .padding(16)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .padding(.horizontal, 20)
     }
 
     private var finishCard: some View {

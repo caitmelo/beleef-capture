@@ -98,6 +98,13 @@ final class ScanSession: ObservableObject {
     @Published var outside = false
     /// True once the phone has come back to where the scan began.
     @Published var backAtStart = false
+    /// Each floor has its own start point (the scan start on the first floor, the moment a new floor
+    /// is confirmed on the others). True once the phone is back at this floor's start.
+    @Published var backAtFloorStart = false
+    /// More than a few metres from where this floor started.
+    @Published var awayFromFloorStart = false
+    /// "Finish where you started on this floor." for a few seconds as each floor starts.
+    @Published var floorTip = false
     var onYardMark: (String) -> Void = { _ in }
 
     // Floor tracking: the floor is worked out from the phone's height, with nothing to tap.
@@ -422,6 +429,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
     private var completing = false
     private var interrupted = false
     private var origin: SIMD3<Float>?
+    private var floorStarts = FloorStarts()
     private var lastCamera: SIMD3<Float>?
     private var lastStamp: TimeInterval?
     private var speed: Float = 0
@@ -845,6 +853,10 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
             session.levelName = tracker.name(level)
         }
         if session.level != before { session.stairsMarked = true }
+        // The floor is confirmed here: its own start is taken from the first steady point from now.
+        floorStarts.reset(level: session.level)
+        session.backAtFloorStart = false
+        session.awayFromFloorStart = false
         roomResting = false
         // The camera was carried with nothing to scan by: its axes are not relied on.
         breakOnNextStart = true
@@ -1864,12 +1876,35 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         axesHeadings[axes] = heading
     }
 
+    // MARK: Each floor's own start
+
+    /// The first steady point on a floor is its start. Only that floor's start is compared against;
+    /// another floor's start never is, so finishing upstairs never asks for a walk back down.
+    private func noteFloorStart(_ p: SIMD3<Float>) {
+        guard trackingNormal, running, !session.betweenFloors, !session.climbing else { return }
+        let level = session.level
+        let here = Vec3(Double(p.x), Double(p.y), Double(p.z))
+        if floorStarts.note(level: level, here: here) {
+            session.floorTip = true
+            let shown = level
+            DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in
+                guard let self, self.session.level == shown else { return }
+                self.session.floorTip = false
+            }
+        }
+        let back = floorStarts.isBack(level: level, here: here)
+        let away = floorStarts.isAway(level: level, here: here)
+        if session.backAtFloorStart != back { session.backAtFloorStart = back }
+        if session.awayFromFloorStart != away { session.awayFromFloorStart = away }
+    }
+
     // MARK: Coaching
 
     private func trackSpeed(_ frame: ARFrame) {
         let c = frame.camera.transform.columns.3
         let p = SIMD3<Float>(c.x, c.y, c.z)
         if origin == nil { origin = p }
+        noteFloorStart(p)
         if let last = lastCamera, let stamp = lastStamp {
             let dt = frame.timestamp - stamp
             if dt > 0.08 {
