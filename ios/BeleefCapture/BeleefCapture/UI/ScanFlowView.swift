@@ -168,7 +168,16 @@ struct ScanFlowView: View {
             if case .scanning = session.phase {
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 8) {
-                        levelPill
+                        HStack(spacing: 8) {
+                            levelPill
+                            if session.floorQuestion != nil, session.floorQuestionFolded {
+                                // The question, folded away after a while unanswered: one tap to say yes.
+                                Button { session.answerFloor(true) } label: {
+                                    darkTag(session.floorQuestionIsNew ? "New floor? Yes" : "Back on that floor? Yes", light: true)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
                         if listOpen { checklist }
                         if session.outside, session.outdoorMode == nil {
                             darkTag("Outside · recording the yard", light: true)
@@ -247,6 +256,8 @@ struct ScanFlowView: View {
                 betweenFloorsCard
             } else if session.trackingLost {
                 lostCard
+            } else if let question = session.floorQuestion, !session.floorQuestionFolded {
+                floorQuestionCard(question)
             } else if let id = session.labelling {
                 labelBar(id)
             } else if noting {
@@ -321,6 +332,23 @@ struct ScanFlowView: View {
                 Text("Everything so far is kept. What you scan next is lined up with it automatically, and each floor stays separate.")
                     .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(16)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .padding(.horizontal, 20)
+    }
+
+    /// "Looks like you're upstairs. Start First floor?" Nothing changes until Yes.
+    private func floorQuestionCard(_ question: String) -> some View {
+        VStack(spacing: 10) {
+            Text(question).font(.headline).multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 10) {
+                Button(session.floorQuestionIsNew ? "No, same floor" : "No") { session.answerFloor(false) }
+                    .buttonStyle(SecondaryButton())
+                Button("Yes") { session.answerFloor(true) }
+                    .buttonStyle(PrimaryButton())
             }
         }
         .padding(16)
@@ -575,7 +603,7 @@ struct ScanFlowView: View {
             listRow("Upstairs", (session.levelCount > 1 && upperDone) ? .done : (noStairs ? .none : .todo), toggle: nil)
             listRow("Outdoor areas", (session.outdoorCount > 0 || session.outside) ? .done : (noOutdoor ? .none : .todo)) { noOutdoor.toggle() }
             listRow("Back at the front door", session.backAtStart ? .done : .todo, toggle: nil)
-            Text("Floors and outside are tracked automatically. Tap a row to mark it as not here.")
+            Text("When you reach another floor the app asks; tap Yes. Tap a row to mark it as not here.")
                 .font(.system(size: 10)).opacity(0.7).fixedSize(horizontal: false, vertical: true)
             if session.knownLevels.count > 1 {
                 Divider().overlay(Color.white.opacity(0.25))
@@ -614,6 +642,13 @@ struct ScanFlowView: View {
                     }
                 }
             }
+            Divider().overlay(Color.white.opacity(0.25))
+            HStack(spacing: 14) {
+                Button("Next floor") { listOpen = false; session.stepFloor(up: true) }
+                Button("Previous floor") { listOpen = false; session.stepFloor(up: false) }
+            }
+            .font(.system(size: 13, weight: .semibold)).buttonStyle(.plain)
+            .disabled(resting)
             Divider().overlay(Color.white.opacity(0.25))
             // The dependable way up a staircase the camera can't follow.
             Button("Finish this floor") {
@@ -1084,6 +1119,9 @@ private struct ScanReview: View {
                     }, remove: { row in
                         guard session.preview.indices.contains(row.floor) else { return }
                         session.preview[row.floor].removeCheck(row.id)
+                        if let target = row.target, let t = session.preview.firstIndex(where: { $0.id == target }) {
+                            Floor.combine(&session.preview, at: row.floor, into: t)
+                        }
                     })
                 }
                 if outsideDoors > 0, session.outdoorCount == 0, !saidNoOutdoor {

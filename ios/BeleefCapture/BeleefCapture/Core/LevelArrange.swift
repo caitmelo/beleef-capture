@@ -16,17 +16,9 @@ extension Project {
     /// in the same plan position. Returns the target's new index.
     public mutating func mergeLevel(at index: Int, into target: Int) -> Int {
         guard index != target, floors.indices.contains(index), floors.indices.contains(target) else { return target }
-        let from = floors[index]
-        floors[target].vertices += from.vertices
-        floors[target].walls += from.walls
-        floors[target].openings += from.openings
-        floors[target].rooms += from.rooms
-        floors[target].icons += from.icons
-        floors[target].labels += from.labels
-        floors[target].dimensions += from.dimensions
-        floors.remove(at: index)
+        let next = Floor.combine(&floors, at: index, into: target)
         renumberLevels()
-        return target > index ? target - 1 : target
+        return next
     }
 
     /// Level numbers count up the list from the lowest; automatic names follow them.
@@ -39,5 +31,24 @@ extension Project {
             floors[i].level = lowest + n
             if wasAuto { floors[i].name = Floor.defaultName(level: floors[i].level) }
         }
+    }
+}
+
+extension Floor {
+    /// Moves everything on one level onto another in a list of levels and removes the emptied one.
+    /// Returns the target's new index.
+    @discardableResult
+    public static func combine(_ floors: inout [Floor], at index: Int, into target: Int) -> Int {
+        guard index != target, floors.indices.contains(index), floors.indices.contains(target) else { return target }
+        let from = floors[index]
+        floors[target].vertices += from.vertices
+        floors[target].walls += from.walls
+        floors[target].openings += from.openings
+        floors[target].rooms += from.rooms
+        floors[target].icons += from.icons
+        floors[target].labels += from.labels
+        floors[target].dimensions += from.dimensions
+        floors.remove(at: index)
+        return target > index ? target - 1 : target
     }
 }

@@ -9,6 +9,8 @@ struct PlanChecksBox: View {
         var text: String
         /// True for "a room couldn't be scanned": the buttons read differently.
         var asksToAdd = false
+        /// "Combine it with First floor?": Remove combines this level into `target`.
+        var target: UUID? = nil
     }
 
     var rows: [Row]
@@ -20,7 +22,8 @@ struct PlanChecksBox: View {
         for (i, floor) in floors.enumerated() {
             for check in floor.checks ?? [] {
                 let level = floors.count > 1 ? " · \(floor.name)" : ""
-                out.append(Row(id: check.id, floor: i, text: check.text + level, asksToAdd: check.kind == "unscanned"))
+                out.append(Row(id: check.id, floor: i, text: check.text + level, asksToAdd: check.kind == "unscanned",
+                               target: check.kind == "level" ? check.roomID : nil))
             }
         }
         return out
@@ -35,11 +38,11 @@ struct PlanChecksBox: View {
                     Text(row.text).font(.footnote).foregroundStyle(Theme.ink)
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
-                    Button(row.asksToAdd ? "Nothing there" : "Remove") { remove(row) }
+                    Button(row.target != nil ? "Combine" : (row.asksToAdd ? "Nothing there" : "Remove")) { remove(row) }
                         .font(.footnote.weight(.semibold)).foregroundStyle(Theme.muted)
                         .padding(.horizontal, 10).frame(height: 32)
                         .background(Theme.paper, in: Capsule())
-                    Button(row.asksToAdd ? "Add by hand" : "Keep") { keep(row) }
+                    Button(row.target != nil ? "Keep separate" : (row.asksToAdd ? "Add by hand" : "Keep")) { keep(row) }
                         .font(.footnote.weight(.semibold)).foregroundStyle(Color.white)
                         .padding(.horizontal, 12).frame(height: 32)
                         .background(Theme.ink, in: Capsule())

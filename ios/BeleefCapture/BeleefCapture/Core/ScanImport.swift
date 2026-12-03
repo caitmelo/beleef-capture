@@ -55,6 +55,9 @@ public struct ScanData: Sendable {
     /// The floor the phone was on while this part was scanned, when the scan tracked floors. A part
     /// with a tracked floor is one level, and two parts on different floors are never one level.
     public var trackedLevel: Int?
+    /// True when every floor change in the scan was confirmed by the user ("Start First floor? Yes").
+    /// Then each part stays on its floor: the builder only asks about anything that looks wrong.
+    public var levelsConfirmed = false
     /// Which set of axes this part was scanned in. Parts with the same number line up as they are;
     /// a different number means the camera lost its place in between.
     public var axes: Int?
@@ -87,6 +90,7 @@ public enum ScanParser {
             scan.capture.relocalised = (meta["relocalised"] as? NSNumber)?.intValue
             scan.capture.levelEvents = meta["levelEvents"] as? [String]
             scan.trackedLevel = (meta["trackedLevel"] as? NSNumber)?.intValue
+            scan.levelsConfirmed = (meta["levelsConfirmed"] as? NSNumber)?.boolValue ?? false
             scan.axes = (meta["axes"] as? NSNumber)?.intValue
             readExtras(meta, into: &scan)
             for item in meta["stairPaths"] as? [[String: Any]] ?? [] {
@@ -305,8 +309,10 @@ public enum PlanBuilder {
             scan.outdoor += piece.outdoor
             scan.stairPaths += piece.stairPaths
         }
+        let confirmed = scan.levelsConfirmed
         for original in pieces {
             var piece = original
+            piece.levelsConfirmed = confirmed
             if piece.trackedLevel != nil {
                 settleLevels(&piece)
             } else {
@@ -320,7 +326,8 @@ public enum PlanBuilder {
             // Same axes as the main part: it is already in place. Heights in one set of axes can be
             // compared, so a part the tracker put on the wrong floor goes to the floor its walls stand on.
             if let mine = piece.axes, let main = scan.axes, mine == main {
-                if let note = LevelHeights.relevel(&piece, against: scan) { notes.append(note) }
+                // Floors the user confirmed are kept; otherwise walls go to the floor they stand on.
+                if !confirmed, let note = LevelHeights.relevel(&piece, against: scan) { notes.append(note) }
                 merge(piece)
                 continue
             }
@@ -360,9 +367,11 @@ public enum PlanBuilder {
         }
         // The safety net, whatever the scan said about itself: two sets of walls on one level, turned
         // against each other and lying over each other, are two floors.
-        let thin = ThinLevels.absorb(&scan)
+        // With confirmed floors nothing is moved: a floor with hardly any wall is only asked about.
+        let thinAsk = confirmed ? ThinLevels.thinStories(scan) : [:]
+        let thin = confirmed ? 0 : ThinLevels.absorb(&scan)
         if thin > 0 { notes.append("\(thin) level\(thin == 1 ? "" : "s") with almost no wall joined to the nearest floor") }
-        let split = LevelSeparation.splitTurnedLevels(&scan)
+        let split = confirmed ? 0 : LevelSeparation.splitTurnedLevels(&scan)
         if split > 0 {
             notes.append("\(split) level\(split == 1 ? "" : "s") separated: walls at two angles lay over each other")
             diag.levelsSplit = split
@@ -382,6 +391,13 @@ public enum PlanBuilder {
         addStairs(to: &scan)
 
         var result = assemble(scan, options: options)
+        for (thinStory, target) in thinAsk {
+            guard let i = result.floors.firstIndex(where: { $0.level == thinStory }),
+                  let other = result.floors.first(where: { $0.level == target }) else { continue }
+            var list = result.floors[i].checks ?? []
+            list.append(PlanCheck(kind: "level", text: "Very little was scanned on this floor. Combine it with \(other.name)?", roomID: other.id))
+            result.floors[i].checks = list
+        }
         for piece in loose {
             var alone = piece
             alone.pieces = []
@@ -411,6 +427,15 @@ public enum PlanBuilder {
     static func settleLevels(_ scan: inout ScanData) -> Int {
         guard let floor = scan.trackedLevel else { return regroupStories(&scan) }
         let before = scan.surfaces.map(\.story)
+        if scan.levelsConfirmed {
+            // The user said which floor this part is: it is that floor, a sunken room and all.
+            let outdoor = scan.outdoor
+            LevelSeparation.force(&scan, onto: floor)
+            scan.outdoor = outdoor
+            var changed = 0
+            for i in scan.surfaces.indices where scan.surfaces[i].kind == .wall && scan.surfaces[i].story != before[i] { changed += 1 }
+            return changed
+        }
         regroupStories(&scan)
         if scan.floorHeights.count >= 2 {
             // Heights in one set of axes can be trusted: keep them, counted up from the tracked floor.

@@ -6,6 +6,23 @@ public enum ThinLevels {
     /// Less wall than this (metres, all walls added up) and the level is folded into its neighbour.
     public static let minimumWall = 4.0
 
+    /// Each thin level and the real level it would join, without moving anything.
+    public static func thinStories(_ scan: ScanData) -> [Int: Int] {
+        var wallByStory: [Int: Double] = [:]
+        for s in scan.surfaces where s.kind == .wall { wallByStory[s.story, default: 0] += s.width }
+        let stories = Array(Set(scan.surfaces.map(\.story) + scan.objects.map(\.story))).sorted()
+        let held = Set(scan.sections.map(\.story) + scan.objects.filter { $0.category == "stairs" }.map(\.story))
+        let real = stories.filter { (wallByStory[$0] ?? 0) >= minimumWall || held.contains($0) }
+        guard !real.isEmpty, real.count < stories.count else { return [:] }
+        var out: [Int: Int] = [:]
+        for thin in stories where !real.contains(thin) {
+            var target = real[0]
+            for r in real where abs(r - thin) < abs(target - thin) { target = r }
+            out[thin] = target
+        }
+        return out
+    }
+
     /// Folds thin levels into the nearest level that has real walls. Returns how many were folded.
     @discardableResult
     public static func absorb(_ scan: inout ScanData) -> Int {

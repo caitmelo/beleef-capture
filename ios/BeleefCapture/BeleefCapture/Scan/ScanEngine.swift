@@ -113,6 +113,18 @@ final class ScanSession: ObservableObject {
     /// Treats `level` as part of `other` (the app guessed a floor that isn't one).
     func mergeLevel(_ level: Int, into other: Int) { onMergeLevel(level, other) }
 
+    /// "Looks like you're upstairs. Start First floor?": the floor tracker only suggests; nothing
+    /// changes until Yes.
+    @Published var floorQuestion: String?
+    /// Left unanswered for a while: the card folds down into a small chip on the floor pill.
+    @Published var floorQuestionFolded = false
+    @Published var floorQuestionIsNew = true
+    var onFloorAnswer: (Bool) -> Void = { _ in }
+    var onStepFloor: (Bool) -> Void = { _ in }
+    func answerFloor(_ yes: Bool) { onFloorAnswer(yes) }
+    /// "Next floor" / "Previous floor" from the floor pill.
+    func stepFloor(up: Bool) { onStepFloor(up) }
+
     // Press and hold on the camera view to label something.
     /// The mark just dropped, waiting for its name.
     @Published var labelling: UUID?
@@ -286,7 +298,15 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
     private var marks: [ScanMark] = []
     private var markParts: [UUID: Int] = [:]
     private var markPins: [UUID: UILabel] = [:]
-    private var tracker = FloorTracker()
+    private var tracker: FloorTracker = {
+        var t = FloorTracker()
+        // Floors are suggested and the user confirms: the app never starts or merges one by itself.
+        t.askFirst = true
+        return t
+    }()
+    /// When the current floor question first appeared, and where the phone was then.
+    private var questionAt: CFTimeInterval = 0
+    private var lastHere = SIMD3<Float>(0, 0, 0)
     private var scanBegan = CACurrentMediaTime()
     /// Where damage was prompted and then dismissed or marked, so it isn't prompted twice.
     private var damageSpots: [SIMD3<Float>] = []
@@ -402,6 +422,8 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         session.onFinishFloor = { [weak self] in self?.finishFloor() }
         session.onStartNextFloor = { [weak self] in self?.startNextFloor() }
         session.onSayInside = { [weak self] in self?.sayInside() }
+        session.onFloorAnswer = { [weak self] yes in self?.answerFloor(yes) }
+        session.onStepFloor = { [weak self] up in self?.stepFloor(up: up) }
         session.onLevel = { [weak self] by in self?.beginLevelChange(by) }
         session.onArrived = { [weak self] in self?.arrivedOnLevel() }
         session.onOutdoorStart = { [weak self] mode in self?.startOutdoor(mode) }
@@ -747,6 +769,68 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
 
     // MARK: Floor tracking
 
+    /// Mirrors the tracker's waiting suggestion onto the scan screen.
+    private func showFloorQuestion(now: CFTimeInterval) {
+        guard let pending = tracker.pending else {
+            if session.floorQuestion != nil {
+                session.floorQuestion = nil
+                session.floorQuestionFolded = false
+            }
+            questionAt = 0
+            return
+        }
+        let text: String
+        var isNew = true
+        switch pending {
+        case .newLevel(let level, let height):
+            let up = height > (tracker.heights[session.level] ?? 0)
+            text = up ? "Looks like you're upstairs. Start \(tracker.name(level))?"
+                      : "Looks like you've gone downstairs. Start \(tracker.name(level))?"
+        case .backOn(let level):
+            text = "Back on the \(tracker.name(level))?"
+            isNew = false
+        }
+        if session.floorQuestion != text {
+            session.floorQuestion = text
+            session.floorQuestionIsNew = isNew
+            session.floorQuestionFolded = false
+            questionAt = now
+            session.climbing = false
+            session.levelName = tracker.name(session.level)
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            levelLog.append(String(format: "%.0fs asked: %@", now - stretchBegan, text))
+        } else if !session.floorQuestionFolded, now - questionAt > 20 {
+            session.floorQuestionFolded = true
+        }
+    }
+
+    /// Yes or No to the floor question.
+    private func answerFloor(_ yes: Bool) {
+        let now = CACurrentMediaTime()
+        if yes, let event = tracker.accept(time: now) {
+            levelLog.append(String(format: "%.0fs yes", now - stretchBegan))
+            // Where the phone is now is the top (or foot) of the stairs: the link between the floors.
+            if stairPath.isEmpty { stairPath = [lastHere] }
+            followFloor(event, at: lastHere)
+        } else {
+            levelLog.append(String(format: "%.0fs no", now - stretchBegan))
+            tracker.decline()
+        }
+        session.floorQuestion = nil
+        session.floorQuestionFolded = false
+        questionAt = 0
+    }
+
+    /// "Next floor" / "Previous floor": the user says where they are, no climb needed.
+    private func stepFloor(up: Bool) {
+        let event = tracker.step(up: up)
+        levelLog.append(String(format: "%.0fs %@ floor by hand", CACurrentMediaTime() - stretchBegan, up ? "next" : "previous"))
+        session.floorQuestion = nil
+        session.floorQuestionFolded = false
+        if stairPath.isEmpty { stairPath = [lastHere] }
+        followFloor(event, at: lastHere)
+    }
+
     private func publishLevels() {
         session.knownLevels = tracker.levels.map { ScanSession.KnownLevel(id: $0, name: tracker.name($0)) }
         session.levelCount = max(1, tracker.levels.count)
@@ -781,7 +865,8 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
                 saidInside = false
                 // Each part of the scan is one floor: what is scanned from here is tagged with this one.
                 if level != (part < partLevels.count ? partLevels[part] : 0) {
-                    if CACurrentMediaTime() - stretchBegan <= 2, part < partLevels.count, !roomParts.contains(part) {
+                    if part < partLevels.count,
+                       (CACurrentMediaTime() - stretchBegan <= 2 && !roomParts.contains(part)) || (questionAt > 0 && stretchBegan >= questionAt) {
                         // Only just begun: this part is the new floor.
                         partLevels[part] = level
                     } else {
@@ -1027,6 +1112,8 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         }
         notes["axes"] = mainAxes
         notes["trackedLevel"] = mainPart < partLevels.count ? partLevels[mainPart] : 0
+        // Every floor change in this scan was confirmed by the user: the builder keeps parts on them.
+        notes["levelsConfirmed"] = true
         if !labelled.isEmpty { notes["marks"] = labelled.map(\.json) }
         let named = tracker.customNames.compactMap { level, name -> [String: Any]? in
             guard let height = tracker.heights[level], !name.isEmpty else { return nil }
@@ -1695,6 +1782,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
             lastPhoneAt = now
             let t = frame.camera.transform
             let here = SIMD3<Float>(t.columns.3.x, t.columns.3.y, t.columns.3.z)
+            lastHere = here
             session.map.phoneY = CGFloat(here.y)
             if levelFloors[session.level] == nil, !session.climbing, trackingNormal { levelFloors[session.level] = here.y - 1.4 }
             // The floor is followed from the phone's height, carried across lost places by the barometer.
@@ -1704,6 +1792,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
             if trackingNormal, !roomResting, session.outdoorMode == nil, let fused = fusion.height {
                 for event in tracker.feed(floorHeight: fused, time: now) { followFloor(event, at: here) }
             }
+            showFloorQuestion(now: now)
             if session.climbing, let last = stairPath.last, simd_distance(last, here) > 0.3 { stairPath.append(here) }
             if session.outdoorMode == .walk, let last = outdoorPath.last {
                 let flat = SIMD2<Float>(here.x - last.x, here.z - last.z)
@@ -1900,6 +1989,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         if let axes = side?.axes, main < axes.count {
             notes["axes"] = axes[main]
             notes["trackedLevel"] = main < levels.count ? levels[main] : 0
+            notes["levelsConfirmed"] = true
         }
         return (structure, pieces, notes)
     }

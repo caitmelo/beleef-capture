@@ -693,8 +693,8 @@ extension Floor {
                 labels.removeAll { $0.position.distance(to: icon.position) < 0.01 }
                 icons.removeAll { $0.id == iconID }
             }
-        case "unscanned":
-            // "Nothing there": only the question goes away.
+        case "unscanned", "level":
+            // "Nothing there" / combining a level (done on the whole list of levels): only the question goes away here.
             break
         case "phantom":
             if let rid = check.roomID { removePhantomRoom(rid) }

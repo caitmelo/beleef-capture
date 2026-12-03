@@ -947,6 +947,17 @@ final class EditorModel: ObservableObject {
 
     func resolveCheck(_ row: PlanChecksBox.Row, keep: Bool) {
         guard project.floors.indices.contains(row.floor) else { return }
+        if !keep, let target = row.target, let t = project.floors.firstIndex(where: { $0.id == target }) {
+            var landed = t
+            editProject { project in
+                project.floors[row.floor].removeCheck(row.id)
+                landed = project.mergeLevel(at: row.floor, into: t)
+            }
+            floorIndex = landed
+            selection = nil
+            show("Levels combined. Undo to separate them again.")
+            return
+        }
         editProject { project in
             if keep {
                 project.floors[row.floor].keepCheck(row.id)

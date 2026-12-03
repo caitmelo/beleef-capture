@@ -34,6 +34,89 @@ public struct FloorTracker: Sendable {
 
     public init() {}
 
+    // MARK: Ask first
+
+    /// What the tracker thinks has happened, waiting for the user's yes. Nothing changes until then.
+    public enum Suggestion: Equatable, Sendable {
+        /// A floor not scanned yet, at this height.
+        case newLevel(Int, Double)
+        /// A floor already scanned.
+        case backOn(Int)
+    }
+
+    /// When true (the scan screen), a new floor or a change of floor is only suggested: `pending` is
+    /// set and nothing moves until `accept` is called. When false, the tracker decides by itself.
+    public var askFirst = false
+    /// The change waiting for a yes or no.
+    public private(set) var pending: Suggestion?
+    /// The height at which the user said "No": nothing is suggested again until the phone has been
+    /// carried another storey from there.
+    private var declinedAt: Double?
+
+    private mutating func suggest(_ s: Suggestion, at height: Double) {
+        if let d = declinedAt {
+            if abs(height - d) < FloorTracker.climb { return }
+            declinedAt = nil
+        }
+        if pending == nil { pending = s }
+    }
+
+    /// The user said yes: the suggested floor becomes the current one. Returns the event to act on.
+    public mutating func accept(time t: Double) -> Event? {
+        guard let s = pending else { return nil }
+        pending = nil
+        declinedAt = nil
+        onStairs = false
+        episodeBase = nil
+        awaySince = nil
+        otherSince = nil
+        otherLevel = nil
+        steadySince = nil
+        nearSince = t
+        switch s {
+        case .newLevel(let level, let h):
+            heights[level] = h
+            current = level
+            return .newLevel(level)
+        case .backOn(let level):
+            guard heights[level] != nil else { return nil }
+            current = level
+            return .backOn(level)
+        }
+    }
+
+    /// The user said no: stay on this floor, and don't ask again until the phone moves another storey.
+    public mutating func decline() {
+        guard let s = pending else { return }
+        switch s {
+        case .newLevel(_, let h): declinedAt = h
+        case .backOn(let level): declinedAt = heights[level]
+        }
+        pending = nil
+        onStairs = false
+        episodeBase = nil
+        awaySince = nil
+        otherSince = nil
+        otherLevel = nil
+    }
+
+    /// "Next floor" / "Previous floor" from the pill: the floor above or below, a known one if there is one.
+    public mutating func step(up: Bool) -> Event {
+        pending = nil
+        let ordered = levels
+        if let i = ordered.firstIndex(of: current) {
+            let j = up ? i + 1 : i - 1
+            if ordered.indices.contains(j) {
+                current = ordered[j]
+                onStairs = false
+                episodeBase = nil
+                samples.removeAll()
+                return .backOn(current)
+            }
+        }
+        return .newLevel(startFloor(above: up))
+    }
+
     public var levels: [Int] { heights.keys.sorted() }
 
     public func name(_ level: Int) -> String {
@@ -112,6 +195,8 @@ public struct FloorTracker: Sendable {
         // minutes, not seconds, to wander a whole storey.
         let window = samples.filter { t - $0.time <= 3 }.map(\.height).sorted()
         let typical = window.isEmpty ? h : window[window.count / 2]
+        // Back where the floor is: whatever was being asked no longer applies.
+        if pending != nil, let own = heights[current], abs(typical - own) <= FloorTracker.same { pending = nil }
         let farFromAll = heights.values.allSatisfy { abs(typical - $0) >= FloorTracker.climb }
             && merged.allSatisfy { abs(typical - $0.height) >= FloorTracker.climb }
         if farFromAll, let near = nearSince, t - near <= FloorTracker.recent + FloorTracker.awayHold {
@@ -119,6 +204,13 @@ public struct FloorTracker: Sendable {
             if let since = awaySince, t - since >= FloorTracker.awayHold {
                 let level = typical < (heights.values.min() ?? typical)
                     ? (heights.keys.min() ?? 0) - 1 : (heights.keys.max() ?? 0) + 1
+                if askFirst {
+                    suggest(.newLevel(level, typical), at: typical)
+                    onStairs = false
+                    episodeBase = nil
+                    awaySince = nil
+                    return events
+                }
                 heights[level] = typical
                 current = level
                 onStairs = false
@@ -137,6 +229,14 @@ public struct FloorTracker: Sendable {
         if let other {
             if otherLevel != other { otherLevel = other; otherSince = t }
             if let since = otherSince, t - since >= FloorTracker.returnHold {
+                if askFirst {
+                    suggest(.backOn(other), at: heights[other] ?? typical)
+                    otherSince = nil
+                    otherLevel = nil
+                    onStairs = false
+                    episodeBase = nil
+                    return events
+                }
                 current = other
                 onStairs = false
                 episodeBase = nil
@@ -170,7 +270,11 @@ public struct FloorTracker: Sendable {
         }
 
         if gap <= FloorTracker.same {
-            if nearest != current || onStairs {
+            if askFirst, nearest != current {
+                suggest(.backOn(nearest), at: heights[nearest] ?? h)
+                onStairs = false
+                episodeBase = nil
+            } else if nearest != current || onStairs {
                 current = nearest
                 nearSince = t
                 onStairs = false
@@ -191,10 +295,16 @@ public struct FloorTracker: Sendable {
                 } else {
                     level = (heights.keys.max() ?? 0) + 1
                 }
-                heights[level] = h
-                current = level
-                nearSince = t
-                events.append(.newLevel(level))
+                if askFirst {
+                    suggest(.newLevel(level, h), at: h)
+                } else {
+                    heights[level] = h
+                    current = level
+                    nearSince = t
+                    events.append(.newLevel(level))
+                }
+            } else if askFirst, nearest != current {
+                suggest(.backOn(nearest), at: heights[nearest] ?? h)
             } else {
                 // A landing, a split of a few steps, or the phone held up high: the nearest floor.
                 current = nearest
@@ -233,6 +343,16 @@ public struct FloorTracker: Sendable {
         onStairs = false
         episodeBase = nil
         steadySince = nil
+        if askFirst {
+            // Only suggested: the scan carries on tagged with the floor it was on until a yes.
+            if gap > FloorTracker.snap && gap >= FloorTracker.climb {
+                let level = h < (heights.values.min() ?? h) ? (heights.keys.min() ?? 0) - 1 : (heights.keys.max() ?? 0) + 1
+                suggest(.newLevel(level, h), at: h)
+            } else if nearest != was {
+                suggest(.backOn(nearest), at: heights[nearest] ?? h)
+            }
+            return wasOnStairs ? .backOn(was) : nil
+        }
         if gap > FloorTracker.snap && gap >= FloorTracker.climb {
             let all = heights.values
             let level: Int
