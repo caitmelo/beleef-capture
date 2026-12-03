@@ -1055,8 +1055,14 @@ private struct ScanReview: View {
             Group {
                 switch view {
                 case .scan: ScanSceneView(content: .mesh(session.meshData))
-                case .model: ScanSceneView(content: .model(session.usdz))
-                case .plan: ReviewPlanView(floors: session.preview)
+                case .model:
+                    // Built from the plan's levels, so every floor is there, stacked with a gap.
+                    if session.preview.contains(where: { !$0.walls.isEmpty }) {
+                        ReviewLevelsModel(floors: session.preview.filter { !$0.walls.isEmpty })
+                    } else {
+                        ScanSceneView(content: .model(session.usdz))
+                    }
+                case .plan: ReviewLevelsPlan(floors: $session.preview)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
