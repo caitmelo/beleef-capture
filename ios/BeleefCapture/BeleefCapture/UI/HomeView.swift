@@ -64,6 +64,22 @@ struct HomeView: View {
                         .frame(maxWidth: .infinity, minHeight: 44)
                     }
                     if canRecover { recoverCard }
+                    ForEach(store.unopened) { home in
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("A home couldn't be opened")
+                                .font(.system(size: 16, weight: .semibold)).foregroundStyle(Theme.ink)
+                            Text("It is still on this phone and has not been deleted. Send it to support to recover it.")
+                                .font(.footnote).foregroundStyle(Theme.muted)
+                                .fixedSize(horizontal: false, vertical: true)
+                            ShareLink(items: home.files) {
+                                Text("Send to support").font(.system(size: 15, weight: .semibold))
+                            }
+                            Text(home.reason).font(.caption2).foregroundStyle(Theme.muted).lineLimit(3)
+                        }
+                        .padding(16)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color.white, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    }
                     if store.projects.isEmpty {
                         emptyState
                     } else {

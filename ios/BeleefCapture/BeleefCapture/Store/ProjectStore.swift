@@ -342,24 +342,47 @@ final class ProjectStore: ObservableObject {
         let e = JSONEncoder()
         e.outputFormatting = [.prettyPrinted, .sortedKeys]
         e.dateEncodingStrategy = .iso8601
+        // A stray NaN or infinity in the geometry must never stop a home being saved.
+        e.nonConformingFloatEncodingStrategy = .convertToString(positiveInfinity: "inf", negativeInfinity: "-inf", nan: "nan")
         return e
     }()
 
     private static let decoder: JSONDecoder = {
         let d = JSONDecoder()
         d.dateDecodingStrategy = .iso8601
+        d.nonConformingFloatDecodingStrategy = .convertFromString(positiveInfinity: "inf", negativeInfinity: "-inf", nan: "nan")
         return d
     }()
 
     // MARK: Reading and writing
 
+    /// A home whose file is on the phone but could not be read. It is never deleted: it is listed so
+    /// it can be sent to support and recovered.
+    struct UnopenedHome: Identifiable, Hashable {
+        var id: URL { folder }
+        var folder: URL
+        var reason: String
+        var files: [URL] {
+            ["project.json", "scan.json"].map { folder.appendingPathComponent($0) }
+                .filter { FileManager.default.fileExists(atPath: $0.path) }
+        }
+    }
+    @Published var unopened: [UnopenedHome] = []
+
     func reload() {
         let dirs = (try? FileManager.default.contentsOfDirectory(at: Self.root, includingPropertiesForKeys: nil)) ?? []
+        var failed: [UnopenedHome] = []
         projects = dirs.compactMap { dir in
             guard let data = try? Data(contentsOf: dir.appendingPathComponent("project.json")) else { return nil }
-            return try? Self.decoder.decode(Project.self, from: data)
+            do {
+                return try Self.decoder.decode(Project.self, from: data)
+            } catch {
+                failed.append(UnopenedHome(folder: dir, reason: String(describing: error)))
+                return nil
+            }
         }
         .sorted { $0.updatedAt > $1.updatedAt }
+        unopened = failed
     }
 
     func project(_ id: UUID) -> Project? { projects.first { $0.id == id } }
@@ -389,7 +412,13 @@ final class ProjectStore: ObservableObject {
     func save(_ project: Project) {
         var p = project
         p.updatedAt = Date()
-        guard let data = try? Self.encoder.encode(p) else { return }
+        // Never leave a home unsaved: a model that won't encode is repaired, then saved.
+        var encoded = try? Self.encoder.encode(p)
+        if encoded == nil {
+            p.repairIntegrity()
+            encoded = try? Self.encoder.encode(p)
+        }
+        guard let data = encoded else { return }
         try? data.write(to: Self.projectURL(p.id), options: .atomic)
         if let i = projects.firstIndex(where: { $0.id == p.id }) {
             projects[i] = p
