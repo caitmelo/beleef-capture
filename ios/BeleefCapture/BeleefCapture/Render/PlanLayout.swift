@@ -158,9 +158,11 @@ extension PlanRenderer {
     private static func baseObstacles(_ floor: Floor, vp: PlanViewport, style: PlanStyle, options: PlanDrawOptions) -> Obstacles {
         var o = Obstacles()
         // Walls.
+        let exterior = exteriorWalls(floor)
         for wall in floor.walls where !wall.isDivider {
             guard case let (a, b)? = floor.ends(of: wall) else { continue }
-            o.segments.append(Obstacles.Segment(a: vp.screen(a), b: vp.screen(b), half: CGFloat(wall.thickness / 2) * vp.scale, owner: wall.id))
+            let drawn = CGFloat(drawnHalf(wall, exterior: exterior, style: style))
+            o.segments.append(Obstacles.Segment(a: vp.screen(a), b: vp.screen(b), half: drawn * vp.scale, owner: wall.id))
         }
         // Fixtures and furniture that are shown.
         for icon in floor.icons where icon.isShown(fixtures: options.showFixtures, furniture: options.showFurniture) {
@@ -245,7 +247,7 @@ extension PlanRenderer {
         }
 
         // Keep clear of the wall lines: the full drawn wall thickness plus a little air.
-        let wallThickness = floor.walls.filter { !$0.isDivider }.map(\.thickness).max() ?? 0.11
+        let wallThickness = exteriorWallMetres / 2 * Double(style.wallScale)
         let inset = CGFloat(wallThickness) * vp.scale + 2
         let xs = screenPoly.map(\.x), ys = screenPoly.map(\.y)
         let box = CGRect(x: xs.min()!, y: ys.min()!, width: xs.max()! - xs.min()!, height: ys.max()! - ys.min()!)

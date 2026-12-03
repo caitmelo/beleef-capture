@@ -187,6 +187,10 @@ enum PlanRenderer {
                 ctx.setFillColor(fill.cgColor)
                 ctx.fillPath()
             }
+            // Wet areas are tiled: a pale grid under the fixtures.
+            if !room.isHiddenOnPlan, !room.isVoid, !room.isSection, isTiled(room.kind) {
+                drawTileGrid(poly, ctx: ctx, vp: vp)
+            }
             if options.editing, options.selection == .room(room.id) {
                 ctx.addPath(path)
                 ctx.setFillColor(style.accent.withAlphaComponent(0.18).cgColor)
@@ -238,9 +242,11 @@ enum PlanRenderer {
 
     /// Each wall is filled as a band, broken where doors and windows sit.
     static func drawWalls(_ floor: Floor, ctx: CGContext, vp: PlanViewport, style: PlanStyle, options: PlanDrawOptions) {
-        // Every wall is drawn at one thickness, so an edited or re-joined wall never looks thinner.
-        let thickness = floor.walls.filter { !$0.isDivider }.map(\.thickness).max() ?? 0.11
+        // Outside walls are drawn heavy and walls between rooms lighter, each at one fixed weight, so
+        // an edited or re-joined wall never looks thinner than its neighbours.
+        let exterior = exteriorWalls(floor)
         for wall in floor.walls {
+            let thickness = drawnHalf(wall, exterior: exterior, style: style) * 2 / Double(max(style.wallScale, 0.01))
             guard case let (a, b)? = floor.ends(of: wall) else { continue }
             let len = a.distance(to: b)
             guard len > 1e-4 else { continue }
@@ -335,13 +341,14 @@ enum PlanRenderer {
     }
 
     static func drawOpenings(_ floor: Floor, ctx: CGContext, vp: PlanViewport, style: PlanStyle, options: PlanDrawOptions) {
-        let thin = max(0.6, vp.scale * 0.012)
+        let thin = max(0.5, vp.scale * 0.011)
+        let exterior = exteriorWalls(floor)
         for o in floor.openings {
             guard let wall = floor.wall(o.wallID), case let (a, b)? = floor.ends(of: wall) else { continue }
             let d = (b - a).normalized
             var n = d.perpendicular
             if o.flipSide { n = -n }
-            let half = wall.thickness / 2
+            let half = drawnHalf(wall, exterior: exterior, style: style)
             let c = a + d * o.offset
             let s = c - d * (o.width / 2), e = c + d * (o.width / 2)
             let selected = options.editing && options.selection == .opening(o.id)
@@ -389,6 +396,11 @@ enum PlanRenderer {
             }
             switch o.drawnKind {
             case .window:
+                // The wall is cut clean: white through the opening, then the frame and the glass line.
+                ctx.addPath(polygonPath([s - d.perpendicular * half, e - d.perpendicular * half,
+                                         e + d.perpendicular * half, s + d.perpendicular * half], vp))
+                ctx.setFillColor(UIColor.white.cgColor)
+                ctx.fillPath()
                 for k in [-half, 0, half] {
                     line(ctx, vp, s + d.perpendicular * k, e + d.perpendicular * k)
                 }
@@ -403,10 +415,22 @@ enum PlanRenderer {
                 doorLeaf(ctx, vp, hinge: e, closed: c, normal: n, wallHalf: half)
             case .slidingDoor:
                 let q = half * 0.5
+                ctx.addPath(polygonPath([s - d.perpendicular * half, e - d.perpendicular * half,
+                                         e + d.perpendicular * half, s + d.perpendicular * half], vp))
+                ctx.setFillColor(UIColor.white.cgColor)
+                ctx.fillPath()
                 line(ctx, vp, s + n * q, c + d * (o.width * 0.1) + n * q)
                 line(ctx, vp, c - d * (o.width * 0.1) - n * q, e - n * q)
                 line(ctx, vp, s - d.perpendicular * half, s + d.perpendicular * half)
                 line(ctx, vp, e - d.perpendicular * half, e + d.perpendicular * half)
+                // Two small red arrows on the room side show the way the panels slide.
+                if o.width > 0.9, !selected {
+                    let off = n * (half + 0.12)
+                    drawRedArrow(ctx, vp, from: c - d * 0.04 + off, to: c - d * min(0.32, o.width * 0.22) + off)
+                    drawRedArrow(ctx, vp, from: c + d * 0.04 + off, to: c + d * min(0.32, o.width * 0.22) + off)
+                    ctx.setStrokeColor(color.cgColor)
+                    ctx.setLineWidth(thin)
+                }
             case .opening:
                 if options.editing {
                     ctx.saveGState()

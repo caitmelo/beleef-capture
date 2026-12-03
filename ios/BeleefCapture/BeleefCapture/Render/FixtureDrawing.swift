@@ -148,9 +148,12 @@ enum FixtureDrawing {
                 let y = r.minY + h * CGFloat(i) / CGFloat(steps)
                 seg(CGPoint(x: r.minX, y: y), CGPoint(x: r.maxX, y: y))
             }
+            // The direction arrow is red, as on listing plans.
+            ctx.setStrokeColor(PlanStyle.arrowRed.cgColor)
             seg(CGPoint(x: r.midX, y: r.minY + h * 0.08), CGPoint(x: r.midX, y: r.maxY - h * 0.1))
             seg(CGPoint(x: r.midX, y: r.maxY - h * 0.1), CGPoint(x: r.midX - w * 0.12, y: r.maxY - h * 0.1 - w * 0.15))
             seg(CGPoint(x: r.midX, y: r.maxY - h * 0.1), CGPoint(x: r.midX + w * 0.12, y: r.maxY - h * 0.1 - w * 0.15))
+            ctx.setStrokeColor(color.cgColor)
             text("DN", in: CGRect(x: r.minX, y: r.minY, width: w, height: min(h * 0.2, w * 0.5)), ctx: ctx, color: color)
         case "stairs":
             text("UP", in: CGRect(x: r.minX, y: r.maxY - min(h * 0.2, w * 0.5), width: w, height: min(h * 0.2, w * 0.5)), ctx: ctx, color: color)
@@ -160,10 +163,12 @@ enum FixtureDrawing {
                 let y = r.minY + h * CGFloat(i) / CGFloat(treads)
                 seg(CGPoint(x: r.minX, y: y), CGPoint(x: r.maxX, y: y))
             }
-            // Arrow up the flight.
+            // Arrow up the flight, in red.
+            ctx.setStrokeColor(PlanStyle.arrowRed.cgColor)
             seg(CGPoint(x: r.midX, y: r.maxY - h * 0.08), CGPoint(x: r.midX, y: r.minY + h * 0.1))
             seg(CGPoint(x: r.midX, y: r.minY + h * 0.1), CGPoint(x: r.midX - w * 0.12, y: r.minY + h * 0.1 + w * 0.15))
             seg(CGPoint(x: r.midX, y: r.minY + h * 0.1), CGPoint(x: r.midX + w * 0.12, y: r.minY + h * 0.1 + w * 0.15))
+            ctx.setStrokeColor(color.cgColor)
         case "bed.double.fill":
             ctx.stroke(r)
             let pw = w * 0.4, ph = h * 0.13
@@ -195,8 +200,7 @@ enum FixtureDrawing {
             ctx.fill(r)
             ctx.stroke(r)
         case "car.fill":
-            rr(r, w * 0.3)
-            rr(CGRect(x: r.minX + w * 0.12, y: r.minY + h * 0.25, width: w * 0.76, height: h * 0.45), w * 0.15)
+            drawCar(in: r, ctx: ctx, color: color)
         case "tree.fill":
             ctx.setFillColor(UIColor(red: 0.36, green: 0.62, blue: 0.33, alpha: 0.55).cgColor)
             ctx.fillEllipse(in: r)
@@ -234,6 +238,7 @@ enum FixtureDrawing {
         }
         // The arrow runs down the steps, which is towards the top edge of the symbol.
         let x = r.minX + w * 0.2, head = min(w * 0.08, h * 0.2)
+        ctx.setStrokeColor(PlanStyle.arrowRed.cgColor)
         ctx.move(to: CGPoint(x: x, y: r.maxY - h * 0.1))
         ctx.addLine(to: CGPoint(x: x, y: r.minY + h * 0.1))
         ctx.move(to: CGPoint(x: x - head, y: r.minY + h * 0.1 + head))
@@ -242,7 +247,7 @@ enum FixtureDrawing {
         ctx.strokePath()
         let words = count == 1 ? "1 STEP" : "\(count) STEPS"
         let size = max(4, min(w * 0.11, h * 0.3))
-        let a = NSAttributedString(string: words, attributes: [.font: UIFont.systemFont(ofSize: size, weight: .medium), .foregroundColor: color])
+        let a = NSAttributedString(string: words, attributes: [.font: PlanStyle.planFont(size), .foregroundColor: color])
         let sz = a.size()
         // Only when the words fit clear of the arrow; a white pad keeps them off the tread lines.
         if sz.width < w * 0.6, sz.height < h * 0.8 {
@@ -253,9 +258,61 @@ enum FixtureDrawing {
         }
     }
 
+    /// A car seen from above, nose towards the top edge: body, bonnet line, windscreen, roof,
+    /// rear window, mirrors and a hint of each wheel.
+    static func drawCar(in r: CGRect, ctx: CGContext, color: UIColor) {
+        let w = r.width, h = r.height
+        func pt(_ fx: CGFloat, _ fy: CGFloat) -> CGPoint { CGPoint(x: r.minX + w * fx, y: r.minY + h * fy) }
+        // Wheels first, peeping out from under the body.
+        ctx.setFillColor(color.withAlphaComponent(0.55).cgColor)
+        for (fx, fy) in [(0.0, 0.17), (0.93, 0.17), (0.0, 0.70), (0.93, 0.70)] as [(CGFloat, CGFloat)] {
+            ctx.fill(CGRect(x: r.minX + w * fx, y: r.minY + h * fy, width: w * 0.07, height: h * 0.13))
+        }
+        let body = UIBezierPath()
+        body.move(to: pt(0.22, 0.0))
+        body.addCurve(to: pt(0.78, 0.0), controlPoint1: pt(0.36, -0.025), controlPoint2: pt(0.64, -0.025))
+        body.addCurve(to: pt(0.95, 0.14), controlPoint1: pt(0.90, 0.01), controlPoint2: pt(0.95, 0.06))
+        body.addLine(to: pt(0.96, 0.84))
+        body.addCurve(to: pt(0.80, 1.0), controlPoint1: pt(0.96, 0.94), controlPoint2: pt(0.90, 0.99))
+        body.addCurve(to: pt(0.20, 1.0), controlPoint1: pt(0.62, 1.02), controlPoint2: pt(0.38, 1.02))
+        body.addCurve(to: pt(0.04, 0.84), controlPoint1: pt(0.10, 0.99), controlPoint2: pt(0.04, 0.94))
+        body.addLine(to: pt(0.05, 0.14))
+        body.addCurve(to: pt(0.22, 0.0), controlPoint1: pt(0.05, 0.06), controlPoint2: pt(0.10, 0.01))
+        body.close()
+        ctx.addPath(body.cgPath)
+        ctx.setFillColor(UIColor(white: 0.93, alpha: 1).cgColor)
+        ctx.fillPath()
+        ctx.addPath(body.cgPath)
+        ctx.strokePath()
+        // Windscreen and rear window, shaded like glass.
+        func glass(_ pts: [CGPoint]) {
+            let p = UIBezierPath()
+            p.move(to: pts[0])
+            for q in pts.dropFirst() { p.addLine(to: q) }
+            p.close()
+            ctx.addPath(p.cgPath)
+            ctx.setFillColor(UIColor(white: 0.45, alpha: 1).cgColor)
+            ctx.fillPath()
+            ctx.addPath(p.cgPath)
+            ctx.strokePath()
+        }
+        glass([pt(0.16, 0.30), pt(0.84, 0.30), pt(0.76, 0.43), pt(0.24, 0.43)])
+        glass([pt(0.26, 0.74), pt(0.74, 0.74), pt(0.82, 0.84), pt(0.18, 0.84)])
+        // Roof and bonnet lines.
+        ctx.addPath(UIBezierPath(roundedRect: CGRect(x: r.minX + w * 0.24, y: r.minY + h * 0.43, width: w * 0.52, height: h * 0.31),
+                                 cornerRadius: w * 0.06).cgPath)
+        ctx.strokePath()
+        ctx.move(to: pt(0.30, 0.05)); ctx.addLine(to: pt(0.22, 0.28))
+        ctx.move(to: pt(0.70, 0.05)); ctx.addLine(to: pt(0.78, 0.28))
+        // Mirrors.
+        ctx.move(to: pt(0.05, 0.31)); ctx.addLine(to: pt(-0.03, 0.335))
+        ctx.move(to: pt(0.95, 0.31)); ctx.addLine(to: pt(1.03, 0.335))
+        ctx.strokePath()
+    }
+
     private static func text(_ s: String, in r: CGRect, ctx: CGContext, color: UIColor) {
         let size = max(4, min(r.width, r.height) * 0.35)
-        let a = NSAttributedString(string: s, attributes: [.font: UIFont.systemFont(ofSize: size, weight: .medium), .foregroundColor: color])
+        let a = NSAttributedString(string: s, attributes: [.font: PlanStyle.planFont(size), .foregroundColor: color])
         let sz = a.size()
         a.draw(at: CGPoint(x: r.midX - sz.width / 2, y: r.midY - sz.height / 2))
     }

@@ -293,3 +293,21 @@ final class EdgeCaseTests: XCTestCase {
         XCTAssertEqual(SheetPaging.pages(sizes: [(60, 40)], buildings: [nil], rectW: 1000, rectH: 500), [[0]])
     }
 }
+
+final class SheetColumnsTests: XCTestCase {
+    /// Three levels of a narrow terrace: two short ones stack in one column beside the tall one.
+    func testShortLevelsStackBesideATallOne() {
+        let sizes = [SheetColumns.Size(w: 6, h: 9), SheetColumns.Size(w: 6, h: 8), SheetColumns.Size(w: 7, h: 22)]
+        let fit = SheetColumns.fit(sizes: sizes, width: 700, height: 900, gap: 44, caption: 38)
+        XCTAssertEqual(fit.columns, [[0, 1], [2]])
+        // Nothing runs off the block.
+        XCTAssertLessThanOrEqual(22 * fit.scale + 38, 900.001)
+        XCTAssertLessThanOrEqual((6 + 7) * fit.scale + 44, 700.001)
+    }
+
+    func testOneLevelFillsTheBlock() {
+        let fit = SheetColumns.fit(sizes: [SheetColumns.Size(w: 10, h: 5)], width: 500, height: 400, gap: 44, caption: 38)
+        XCTAssertEqual(fit.columns, [[0]])
+        XCTAssertEqual(fit.scale, 50, accuracy: 0.01)
+    }
+}

@@ -378,3 +378,21 @@ A plan is residential unless "Property type: Commercial" is chosen on the step b
 - **Sheets**: levels that would be drawn too small flow onto more PDF pages; a long address shrinks to fit; file names are made safe.
 - **Files page** (`UI/HomeFiles.swift`): every file kept for a home, each with Share and, for videos and images, Save to Photos.
 - **Undo history** is kept while the app is open, so leaving a plan and coming back does not lose it.
+
+## Plan style spec
+
+The standard 2D and 3D looks are taken from the reference listing plans (53 Llewellyn Street, the Spagnolo Place plan and the Isabella Street 3D render). A brand's own template still overrides any of this.
+
+**2D drawing** (`Render/PlanRenderer.swift`, `ReferenceDrawing.swift`, `FixtureDrawing.swift`)
+- Walls: solid black. Outside walls 0.25 m, walls between rooms 0.11 m, squared ends, corners closed. Low walls and balustrades a fine line; glass a fine double line.
+- Thin lines (doors, windows, fixtures): about 1/10 of an inside wall (0.011–0.012 m at plan scale, never under 0.5 pt). Fixtures `#454545`, door and window lines `#1F1F1F`.
+- Windows: the wall is cut to white, with the two frame lines and a glass line. Sliding doors: two offset panels with two small red arrows. Doors: a thin leaf and a thin quarter arc; double doors two arcs.
+- Lettering: Helvetica Neue Regular capitals, room name over size, size written `5.2 x 4.8m`. Room names are at least 1.6% of the page's short side; small rooms use the short forms (ROBE, WC, ENS, L'DRY, PTY). Level titles and SITE PLAN are Helvetica Neue Bold 14 pt.
+- Direction arrows (stairs, sliding doors): red `#D6211C`.
+- Wet areas (bath, ensuite, WC, laundry): tile grid at 0.3 m, `#D6D6D6` hairlines.
+- Outdoor fills on every 2D plan, black and white included: deck and alfresco `#E9D5C5`, balcony `#E6E8D8`, patio `#EFEFEB`. Garage white with a top-view car.
+- Site plan: lawn `#94CC78`, planting `#70AD5C` with tree circles `#429438`, paving and driveway `#EFEFEB`, deck `#E9D5C5`, pool `#9ED6ED` with a `#4D94B8` edge, the house a white block in a black outline labelled RESIDENCE.
+
+**Sheet** (`Render/SheetRenderer.swift`, `Core/SheetColumns.swift`)
+- Levels are set out in columns at one scale: tall levels side by side, short levels stacked in a column, the site plan as the last block.
+- Footer on the black and white sheet: north symbol in a circle bottom left, the address in large light type (Helvetica Neue Light 26 pt), a hairline rule, then the disclaimer at 10.5 pt. Internal Size sits right-aligned on the address baseline.

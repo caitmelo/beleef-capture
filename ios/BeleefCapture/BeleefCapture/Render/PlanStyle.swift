@@ -79,15 +79,15 @@ struct PlanStyle {
             var plain = PlanStyle(
                 paper: .white,
                 wall: .black,
-                thinLine: UIColor(white: 0.15, alpha: 1),
-                fixture: UIColor(white: 0.2, alpha: 1),
+                thinLine: UIColor(white: 0.12, alpha: 1),
+                fixture: UIColor(white: 0.27, alpha: 1),
                 label: .black,
                 sizeText: .black,
                 accent: accent,
                 uppercaseLabels: true,
                 labelFont: PlanStyle.roomNameFont,
                 sizeFont: PlanStyle.roomSizeFont,
-                fill: { kind in (kind.isExternal && kind != .garage) ? UIColor(white: 0.88, alpha: 1) : nil }
+                fill: { kind in PlanStyle.referenceOutdoor(kind) }
             )
             // Mid grey in black and white, so lettering and outlines still read.
             plain.sectionFill = UIColor(white: 0.55, alpha: 1)
@@ -111,8 +111,33 @@ struct PlanStyle {
     }
 
     /// Room lettering shared by both 2D templates, so they match exactly.
-    static let roomNameFont: (CGFloat) -> UIFont = { UIFont.systemFont(ofSize: $0, weight: .medium) }
-    static let roomSizeFont: (CGFloat) -> UIFont = { UIFont.systemFont(ofSize: $0, weight: .regular) }
+    /// Helvetica Neue, regular weight, as listing plans are lettered. Falls back to the system font.
+    static let roomNameFont: (CGFloat) -> UIFont = { PlanStyle.planFont($0) }
+    static let roomSizeFont: (CGFloat) -> UIFont = { PlanStyle.planFont($0) }
+
+    static func planFont(_ size: CGFloat, bold: Bool = false) -> UIFont {
+        UIFont(name: bold ? "HelveticaNeue-Bold" : "HelveticaNeue", size: size)
+            ?? UIFont.systemFont(ofSize: size, weight: bold ? .bold : .regular)
+    }
+
+    // The standard plan's fixed colours (see "Plan style spec" in the README).
+    /// Direction arrows on stairs and sliding doors.
+    static let arrowRed = UIColor(red: 0.84, green: 0.13, blue: 0.11, alpha: 1)      // #D6211C
+    /// The tile grid under wet areas.
+    static let tileLine = UIColor(white: 0.84, alpha: 1)                              // #D6D6D6
+    static let deckBeige = UIColor(red: 0.914, green: 0.835, blue: 0.773, alpha: 1)   // #E9D5C5
+    static let balconySage = UIColor(red: 0.902, green: 0.910, blue: 0.847, alpha: 1) // #E6E8D8
+    static let patioGrey = UIColor(red: 0.937, green: 0.937, blue: 0.922, alpha: 1)   // #EFEFEB
+
+    /// Outdoor areas are tinted on every 2D plan, black and white included, as on the reference plans.
+    static func referenceOutdoor(_ kind: RoomKind) -> UIColor? {
+        switch kind {
+        case .deck, .alfresco: return deckBeige
+        case .balcony: return balconySage
+        case .patio: return patioGrey
+        default: return nil
+        }
+    }
 
     /// The 2D colour plan: every kind of room has its own soft colour, pale enough for black
     /// lettering and fixtures to read on top.
@@ -122,8 +147,9 @@ struct PlanStyle {
         case .kitchen: return UIColor(red: 0.95, green: 0.90, blue: 0.78, alpha: 1)                    // light sand
         case .bedroom, .study, .wir: return UIColor(red: 0.88, green: 0.91, blue: 0.95, alpha: 1)      // pale blue-grey
         case .bathroom, .ensuite, .wc, .laundry: return UIColor(red: 0.82, green: 0.92, blue: 0.96, alpha: 1) // pale blue
-        case .deck: return UIColor(red: 0.91, green: 0.83, blue: 0.76, alpha: 1)                       // warm timber
-        case .alfresco, .patio, .balcony: return UIColor(red: 0.86, green: 0.93, blue: 0.84, alpha: 1) // pale green
+        case .deck, .alfresco: return deckBeige
+        case .balcony: return balconySage
+        case .patio: return patioGrey
         case .garage, .storage: return UIColor(white: 0.90, alpha: 1)                                  // light grey
         case .hallway, .entry, .stairs: return UIColor(red: 0.98, green: 0.97, blue: 0.94, alpha: 1)   // off-white
         case .other: return UIColor(red: 0.97, green: 0.95, blue: 0.90, alpha: 1)
@@ -132,12 +158,7 @@ struct PlanStyle {
 
     /// The 3D sheet's flat drawing: interiors stay white, outdoor areas are tinted.
     static func outdoorTint(_ kind: RoomKind) -> UIColor? {
-        switch kind {
-        case .deck: return UIColor(red: 0.91, green: 0.83, blue: 0.76, alpha: 1)       // warm timber
-        case .alfresco, .patio: return UIColor(white: 0.85, alpha: 1)
-        case .balcony: return UIColor(red: 0.90, green: 0.92, blue: 0.86, alpha: 1)    // soft green-grey
-        default: return nil
-        }
+        referenceOutdoor(kind)
     }
 
     /// Floor colours for the 3D model in colour.

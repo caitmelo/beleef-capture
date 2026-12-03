@@ -22,13 +22,17 @@ enum SiteRenderer {
 
         static func make(_ template: PlanTemplate) -> Palette {
             if template == .mono {
-                return Palette(lot: .white, lotLine: UIColor(white: 0.1, alpha: 1), garden: UIColor(white: 0.72, alpha: 1),
-                               tree: UIColor(white: 0.62, alpha: 1), treeLine: UIColor(white: 0.2, alpha: 1),
-                               paving: UIColor(white: 0.9, alpha: 1), driveway: UIColor(white: 0.9, alpha: 1),
-                               pool: UIColor(white: 0.55, alpha: 1), poolLine: UIColor(white: 0.2, alpha: 1),
-                               deck: UIColor(white: 0.82, alpha: 1), shed: UIColor(white: 0.97, alpha: 1),
-                               other: UIColor(white: 0.86, alpha: 1), featureLine: UIColor(white: 0.35, alpha: 1),
-                               // No hatching on the black and white plan: the house stays plain white.
+                // The reference black and white plan still colours its site plan: green lawn, darker green
+                // planting, pale grey paving, beige deck, and the house a plain white block in a black outline.
+                return Palette(lot: UIColor(red: 0.58, green: 0.80, blue: 0.47, alpha: 1), lotLine: UIColor(white: 0.55, alpha: 1),
+                               garden: UIColor(red: 0.44, green: 0.68, blue: 0.36, alpha: 1),
+                               tree: UIColor(red: 0.26, green: 0.58, blue: 0.24, alpha: 1), treeLine: nil,
+                               paving: PlanStyle.patioGrey, driveway: PlanStyle.patioGrey,
+                               pool: UIColor(red: 0.62, green: 0.84, blue: 0.93, alpha: 1),
+                               poolLine: UIColor(red: 0.30, green: 0.58, blue: 0.72, alpha: 1),
+                               deck: PlanStyle.deckBeige, shed: UIColor(white: 0.97, alpha: 1),
+                               other: UIColor(white: 0.9, alpha: 1), featureLine: UIColor(white: 0.55, alpha: 1),
+                               // No hatching: the house stays plain white.
                                hatch: .white, ink: .black)
             }
             return Palette(lot: UIColor(red: 0.61, green: 0.80, blue: 0.49, alpha: 1), lotLine: UIColor(white: 0.25, alpha: 1),
@@ -57,8 +61,8 @@ enum SiteRenderer {
             }
         }
 
-        /// The black and white palette is the one with a white block.
-        var isMono: Bool { lot == UIColor.white }
+        /// Every palette is coloured now, so the extra kinds always use their colours.
+        var isMono: Bool { false }
     }
 
     /// The level the house is drawn from: the one nearest the ground.
@@ -213,14 +217,13 @@ enum SiteRenderer {
         }
 
         guard showCaption else { return }
-        let mono = template == .mono
-        var caption = mono ? "SITE PLAN (NOT TO SCALE)" : "SITE PLAN"
+        var caption = "SITE PLAN"
         if site.hasTracedBoundary {
             caption += String(format: "  ·  LOT %.0f sqm", Geometry.area(site.boundary).rounded())
         }
         let a = NSAttributedString(string: caption, attributes: [
-            .font: UIFont.systemFont(ofSize: mono ? 12 : 11.5, weight: mono ? .bold : .medium),
-            .foregroundColor: pal.ink, .kern: mono ? 0.4 : 1.2,
+            .font: PlanStyle.planFont(14, bold: true),
+            .foregroundColor: pal.ink, .kern: 0.4,
         ])
         let size = a.size()
         let ys = lot.map { vp.screen($0).y }
