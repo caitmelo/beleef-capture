@@ -333,7 +333,9 @@ final class EditorModel: ObservableObject {
     /// are numbered across the whole home (one Bed 1, not one per floor).
     private func settleAfterEdit() {
         var checked = project
-        checked.repairIntegrity()
+        let mended = checked.repairIntegrity()
+        // Said once, quietly: Undo takes the whole edit back if the repair is not what was wanted.
+        if mended > 0 { show("Tidied the plan after that change. Undo to go back.") }
         checked.renumberRoomsAcrossLevels()
         if checked != project { project = checked }
         PlanNumbers.units = project.planUnits

@@ -576,7 +576,14 @@ final class ProjectStore: ObservableObject {
         project.loosePieces = built.loosePieces.isEmpty ? nil : built.loosePieces
         project.planUpBearing = built.planUpBearing ?? project.planUpBearing
         project.calibrationScale = 1
+        // The same finishing steps as a new scan: voids, separate buildings, office naming,
+        // rooms nothing leads into offered as keep or remove, a sound model and one run of room numbers.
+        project.markVoidsOverStairs()
+        project.separateBuildings()
         project.applyCommercialIfNeeded()
+        for i in project.floors.indices { project.floors[i].flagDoorlessRooms() }
+        project.repairIntegrity()
+        project.renumberRoomsAcrossLevels()
         save(project)
         return project
     }

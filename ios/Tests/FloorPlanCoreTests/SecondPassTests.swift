@@ -98,3 +98,13 @@ final class SeparateAreaTests: XCTestCase {
         XCTAssertEqual(p.floors[first].rooms.first?.showSize, true)
     }
 }
+
+final class ScanBudgetTests: XCTestCase {
+    func testALongScanKeepsFewerAndFewer() {
+        XCTAssertEqual(ScanBudget.kept(offered: 500, budget: 900), 500)
+        XCTAssertEqual(ScanBudget.kept(offered: 1800, budget: 900), 900 + 450)
+        // Four times the budget offered: well under double the budget kept.
+        XCTAssertLessThan(ScanBudget.kept(offered: 3600, budget: 900), 1900)
+        XCTAssertTrue(ScanBudget.keeps(offered: 0, budget: 0))
+    }
+}

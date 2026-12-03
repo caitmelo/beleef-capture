@@ -193,7 +193,13 @@ final class OutdoorRecorder {
 
     // MARK: On the queue
 
+    /// Every still offered for keeping this scan, kept or not. Only touched on the queue.
+    private var stillsOffered = 0
+
     private func keep(image: CVPixelBuffer, depth: CVPixelBuffer?, camera: GroundCamera, fullWidth: CGFloat, name: String) {
+        // A very long walk: past the budget only some stills are kept, so storage and memory hold.
+        stillsOffered += 1
+        guard ScanBudget.keeps(offered: stillsOffered - 1, budget: ScanBudget.outdoorStills) else { return }
         let scale = CGFloat(camera.width) / max(fullWidth, 1)
         let small = CIImage(cvPixelBuffer: image).transformed(by: CGAffineTransform(scaleX: scale, y: scale))
         guard let space = CGColorSpace(name: CGColorSpace.sRGB),
