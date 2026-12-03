@@ -63,9 +63,10 @@ extension PlanQuality {
                 if firstFloor == nil { firstFloor = floor.id; at = centre(of: floor.polygon(of: room)) }
             }
         }
+        // Never stops export: an unnamed room prints under its kind ("Room") and can be named any time.
         if !unnamed.isEmpty {
             let n = unnamed.count
-            issues.append(PlanIssue(kind: .unnamedRoom, severity: .blocker, floorID: firstFloor ?? anchor, location: at,
+            issues.append(PlanIssue(kind: .unnamedRoom, severity: .warning, floorID: firstFloor ?? anchor, location: at,
                                     roomIDs: unnamed, text: n == 1 ? "Name 1 room" : "Name \(n) rooms",
                                     fixes: [.nameRooms], forSheet: true))
         }

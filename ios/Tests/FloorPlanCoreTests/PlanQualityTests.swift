@@ -298,14 +298,16 @@ final class PlanQualityTests: XCTestCase {
 
     // MARK: Sheet
 
-    func testPlaceholderNamesAndAddressBlockExportButNotReview() {
+    func testAddressBlocksExportButUnnamedRoomsDoNot() {
         var f = Floor(name: "Ground Floor")
         box(&f, x: 0, y: 0, w: 4, h: 4)
         _ = f.addRoom(at: Point2(2, 2), kind: .other)
         var p = Project(addressLine1: "", floors: [f])
         p.planUpBearing = 0
         let blockers = p.exportBlockers
-        XCTAssertTrue(blockers.contains { $0.kind == .unnamedRoom && $0.text == "Name 1 room" })
+        // An unnamed room is worth a look but never stops export.
+        XCTAssertFalse(blockers.contains { $0.kind == .unnamedRoom })
+        XCTAssertTrue(p.qualityIssues.contains { $0.kind == .unnamedRoom && $0.text == "Name 1 room" })
         XCTAssertTrue(blockers.contains { $0.kind == .noAddress && $0.text == "Add the address" })
         XCTAssertTrue(p.reviewBlockers.isEmpty)
 
