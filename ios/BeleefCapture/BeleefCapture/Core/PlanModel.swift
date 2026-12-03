@@ -818,6 +818,11 @@ public struct Project: Codable, Hashable, Identifiable, Sendable {
     public var areaBasis: String?
     /// "imperial" prints sizes in feet and inches and areas in ft². Nil is metres.
     public var units: String?
+    /// Set only while one page of a many-page sheet is drawn, so every page prints the whole home's
+    /// totals. Never saved.
+    public var sheetSizeText: String? = nil
+    public var sheetAreaRows: [AreaRow]? = nil
+    public var sheetPageNote: String? = nil
 
     public var showLandSize: Bool {
         get { landSizeShown ?? false }
@@ -935,6 +940,7 @@ public struct Project: Codable, Hashable, Identifiable, Sendable {
 
     /// Living area per level, then garage, outdoor and the total. Empty lines are left out.
     public var areaRows: [AreaRow] {
+        if let fixed = sheetAreaRows { return fixed }
         if isCommercial { return commercialAreaRows }
         var rows: [AreaRow] = []
         for floor in floors where floor.internalArea >= 0.5 {
@@ -950,6 +956,7 @@ public struct Project: Codable, Hashable, Identifiable, Sendable {
 
     /// The line printed in the bottom right, e.g. "Internal Size : 112 m² (approx.)".
     public var internalSizeText: String {
+        if let fixed = sheetSizeText { return fixed }
         if isCommercial { return commercialSizeText }
         return "Internal Size : \(PlanNumbers.area(internalArea, units: planUnits)) (approx.)"
     }

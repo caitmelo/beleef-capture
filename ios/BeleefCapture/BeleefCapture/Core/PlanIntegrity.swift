@@ -269,3 +269,40 @@ extension Project {
         set { units = newValue == .imperial ? "imperial" : nil }
     }
 }
+
+// MARK: - Many levels: more pages, not smaller plans
+
+public enum SheetPaging {
+    /// Points per metre when these floors are drawn side by side in a block `rectW` × `rectH` points.
+    /// Mirrors the sheet's own layout: a gap between floors and a caption under each.
+    public static func scale(sizes: [(w: Double, h: Double)], rectW: Double, rectH: Double) -> Double {
+        guard !sizes.isEmpty else { return 0 }
+        let gap = 50.0, caption = 34.0
+        let totalW = sizes.reduce(0.0) { $0 + $1.w } + Double(sizes.count)
+        let maxH = sizes.map(\.h).max() ?? 1
+        return min((rectW - gap * Double(sizes.count - 1)) / max(0.1, totalW), (rectH - caption) / (maxH + 0.6))
+    }
+
+    /// Which floors go on which page. Everything stays on one page while the drawing is readable;
+    /// below `minScale` points per metre the floors flow onto more pages, a building at a time and
+    /// lowest level first, rather than shrinking. A single floor is never split.
+    public static func pages(sizes: [(w: Double, h: Double)], buildings: [String?], rectW: Double, rectH: Double,
+                             minScale: Double = 14) -> [[Int]] {
+        let all = Array(sizes.indices)
+        guard sizes.count > 1, sizes.count == buildings.count else { return [all] }
+        if scale(sizes: sizes, rectW: rectW, rectH: rectH) >= minScale { return [all] }
+        var pages: [[Int]] = []
+        var current: [Int] = []
+        for i in all {
+            let sameBuilding = current.last.map { buildings[$0] == buildings[i] } ?? true
+            let fits = scale(sizes: (current + [i]).map { sizes[$0] }, rectW: rectW, rectH: rectH) >= minScale
+            if !current.isEmpty, !(sameBuilding && fits) {
+                pages.append(current)
+                current = []
+            }
+            current.append(i)
+        }
+        if !current.isEmpty { pages.append(current) }
+        return pages
+    }
+}

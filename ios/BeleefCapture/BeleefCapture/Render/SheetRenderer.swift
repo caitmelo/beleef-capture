@@ -287,11 +287,51 @@ enum SheetRenderer {
 
     static func pdf(_ raw: Input) -> Data {
         let input = settle(raw)
+        let pages = pageInputs(input)
         let renderer = UIGraphicsPDFRenderer(bounds: CGRect(origin: .zero, size: page(input.project)))
         return renderer.pdfData { ctx in
-            ctx.beginPage()
-            draw(input, in: ctx.cgContext)
+            for one in pages {
+                let settledPage = settle(one)
+                ctx.beginPage(withBounds: CGRect(origin: .zero, size: page(settledPage.project)), pageInfo: [:])
+                draw(settledPage, in: ctx.cgContext)
+            }
         }
+    }
+
+    /// One input per page. A home whose levels would be drawn too small to read side by side is
+    /// spread over more pages; every page still prints the whole home's sizes. The site plan and
+    /// the areas table go on the first page only.
+    static func pageInputs(_ input: Input) -> [Input] {
+        let p = input.project
+        guard input.template != .iso3D else { return [input] }
+        let shown = p.floors.indices.filter { !p.floors[$0].walls.isEmpty || !p.floors[$0].rooms.isEmpty }
+        guard shown.count > 1 else { return [input] }
+        let showSite = input.includeSite && p.site.source != .none
+        let rect = blocks(p, template: input.template, showSite: showSite).plan
+        var sizes: [(w: Double, h: Double)] = []
+        for i in shown {
+            guard let b = p.floors[i].bounds else { return [input] }
+            sizes.append((b.max.x - b.min.x, b.max.y - b.min.y))
+        }
+        let groups = SheetPaging.pages(sizes: sizes, buildings: shown.map { p.floors[$0].building },
+                                       rectW: Double(rect.width), rectH: Double(rect.height))
+        guard groups.count > 1 else { return [input] }
+        let wholeSize = p.internalSizeText
+        let wholeRows = p.areaRows
+        var out: [Input] = []
+        for (n, group) in groups.enumerated() {
+            var one = input
+            one.project.floors = group.map { p.floors[shown[$0]] }
+            one.project.sheetSizeText = wholeSize
+            one.project.sheetAreaRows = wholeRows
+            one.project.sheetPageNote = "Page \(n + 1) of \(groups.count)"
+            if n > 0 {
+                one.includeSite = false
+                one.project.showAreaTable = false
+            }
+            out.append(one)
+        }
+        return out
     }
 
     static func image(_ raw: Input, scale: CGFloat = 3) -> UIImage {
@@ -406,6 +446,13 @@ enum SheetRenderer {
                 addressY = size.minY + sizeFont.ascender - addressFont.ascender
             }
             text(address, at: CGPoint(x: addressX, y: addressY), font: addressFont, color: addressInk)
+        }
+        if let note = p.sheetPageNote {
+            // A home spread over several pages says which page this is, top centre, small.
+            let a = NSAttributedString(string: note.uppercased(), attributes: [
+                .font: FontLibrary.font(family: family, weight: .medium, size: 9), .foregroundColor: ink.withAlphaComponent(0.6), .kern: 1,
+            ])
+            a.draw(at: CGPoint(x: (W - a.size().width) / 2, y: 18))
         }
         let stack = sizeStack(p)
         if let r = stack.internalSize {

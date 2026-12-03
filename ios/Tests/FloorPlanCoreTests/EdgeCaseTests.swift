@@ -266,4 +266,30 @@ final class EdgeCaseTests: XCTestCase {
         XCTAssertFalse(CaptureGuard.enoughToPlan(walls: 1))
         XCTAssertTrue(CaptureGuard.enoughToPlan(walls: 4))
     }
+
+    // MARK: Many levels flow onto more pages
+
+    func testASmallHomeStaysOnOnePage() {
+        let sizes: [(w: Double, h: Double)] = [(12, 9), (12, 9)]
+        XCTAssertEqual(SheetPaging.pages(sizes: sizes, buildings: [nil, nil], rectW: 1000, rectH: 500), [[0, 1]])
+    }
+
+    func testManyLargeLevelsGoOnMorePagesAndNoLevelIsLost() {
+        let sizes: [(w: Double, h: Double)] = [(30, 22), (30, 22), (28, 20), (10, 8)]
+        let pages = SheetPaging.pages(sizes: sizes, buildings: [nil, nil, nil, "Granny Flat"], rectW: 1000, rectH: 500)
+        XCTAssertGreaterThan(pages.count, 1)
+        XCTAssertEqual(pages.flatMap { $0 }, [0, 1, 2, 3])                 // every level, once, in order
+        XCTAssertTrue(pages.allSatisfy { !$0.isEmpty })
+        // The granny flat never shares a page with the main house once the home is split.
+        XCTAssertEqual(pages.last, [3])
+        // Each page is drawn larger than the whole home would have been on one.
+        let whole = SheetPaging.scale(sizes: sizes, rectW: 1000, rectH: 500)
+        for page in pages {
+            XCTAssertGreaterThan(SheetPaging.scale(sizes: page.map { sizes[$0] }, rectW: 1000, rectH: 500), whole)
+        }
+    }
+
+    func testAVeryLargeSingleLevelIsStillOnePage() {
+        XCTAssertEqual(SheetPaging.pages(sizes: [(60, 40)], buildings: [nil], rectW: 1000, rectH: 500), [[0]])
+    }
 }
