@@ -192,6 +192,10 @@ final class ScanSession: ObservableObject {
                 }
             }
         }
+        // An office scan is checked with office names, as the plan will have them.
+        if PropertyType.remembered == .commercial {
+            for i in floors.indices { floors[i].nameCommercialRooms() }
+        }
         preview = floors
         phase = preview.isEmpty ? .failed("No walls were read. Resume and walk the edge of each room.") : .review
     }
