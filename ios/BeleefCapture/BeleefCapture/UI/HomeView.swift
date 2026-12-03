@@ -1,8 +1,11 @@
+import AVFoundation
 import SwiftUI
 
 struct HomeView: View {
     @EnvironmentObject private var store: ProjectStore
     @State private var scanning = false
+    /// The camera was turned off for this app in Settings: scanning can't start until it is back on.
+    @State private var cameraOff = false
     @State private var path: [UUID] = []
     @State private var showSettings = false
     @State private var showNoLidar = false
@@ -164,6 +167,18 @@ struct HomeView: View {
         }) {
             PlanStyleDoor().environmentObject(store)
         }
+        .alert("The camera is turned off for this app", isPresented: $cameraOff) {
+            Button("Open Settings") {
+                if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+            }
+            Button("Draw a plan by hand") {
+                let p = store.createBlank(addressLine1: "", addressLine2: "")
+                path.append(p.id)
+            }
+            Button("Not now", role: .cancel) {}
+        } message: {
+            Text("Scanning uses the camera. Turn on Camera for this app in Settings, then come back and tap Start scanning.")
+        }
         .alert("This device can't scan", isPresented: $showNoLidar) {
             Button("Start a blank plan") {
                 let p = store.createBlank(addressLine1: "", addressLine2: "")
@@ -219,7 +234,10 @@ struct HomeView: View {
                 .fixedSize(horizontal: false, vertical: true)
             Button("Start scanning") {
                 tenantAsked = true
-                if Device.canScan {
+                let camera = AVCaptureDevice.authorizationStatus(for: .video)
+                if Device.canScan, camera == .denied || camera == .restricted {
+                    cameraOff = true
+                } else if Device.canScan {
                     consent = nil
                     if !styleAsked && !store.hasAnyTemplate {
                         askStyle = true

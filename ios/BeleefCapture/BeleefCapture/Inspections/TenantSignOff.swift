@@ -101,7 +101,8 @@ struct TenantSignOffView: View {
         guard let signature, let data = signature.pngData(), parties.indices.contains(turn) else { return }
         var list = parties
         let name = "signature-tenant-\(list[turn].id.uuidString).png"
-        try? data.write(to: InspectionStore.signatureURL(model.id, name), options: .atomic)
+        // Not marked as signed when the picture wasn't kept; the line stays open to sign again.
+        guard (try? data.write(to: InspectionStore.signatureURL(model.id, name), options: .atomic)) != nil else { return }
         list[turn].signature = ReportSignature(fileName: name, date: ReportModel.today)
         list[turn].notSigned = ""
         list[turn].notSignedOn = ""
@@ -125,7 +126,7 @@ struct TenantSignOffView: View {
         guard let signature, let data = signature.pngData() else { return }
         let slot = phase == .start ? "start-tenant" : "end-tenant"
         let name = "signature-\(slot).png"
-        try? data.write(to: InspectionStore.signatureURL(model.id, name), options: .atomic)
+        guard (try? data.write(to: InspectionStore.signatureURL(model.id, name), options: .atomic)) != nil else { return }
         let sig = ReportSignature(fileName: name, date: ReportModel.today)
         if phase == .start { model.report.startTenant = sig } else { model.report.endTenant = sig }
     }

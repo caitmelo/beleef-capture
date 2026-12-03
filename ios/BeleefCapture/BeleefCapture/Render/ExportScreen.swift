@@ -39,6 +39,7 @@ struct ExportScreen: View {
 
     enum ExportFormat { case png, jpeg, svg, all }
     @State private var working = false
+    @State private var pdfFailed = false
     @State private var placement = LogoPlacement.corner(.topRight)
     @State private var showFiles = false
     /// The footage filmed while scanning this home, every part.
@@ -235,7 +236,12 @@ struct ExportScreen: View {
             if let pdfURL {
                 ShareLink(item: pdfURL) { Text("PDF") }.buttonStyle(PrimaryButton())
             } else {
-                Button("PDF") {}.buttonStyle(PrimaryButton()).disabled(true).opacity(0.4)
+                if pdfFailed {
+                    Button("Try again") { render() }.buttonStyle(PrimaryButton())
+                } else {
+                    // Still being drawn: the spinner above shows it is on its way.
+                    Button("PDF") { render() }.buttonStyle(PrimaryButton()).disabled(true).opacity(0.4)
+                }
             }
             Button("PNG") { share(.png) }.buttonStyle(SecondaryButton())
             // Video: share or save the footage straight from here, or go to the player.
@@ -274,6 +280,13 @@ struct ExportScreen: View {
             pinnedPreview
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
+                    if model.project.floors.allSatisfy({ $0.rooms.isEmpty && $0.walls.isEmpty }) {
+                        // Nothing drawn yet: the sheet would be blank. Say what to do instead of showing an empty page.
+                        Text("This plan has no rooms yet. Go back and draw walls, add a room, or scan one, then export.")
+                            .font(.footnote.weight(.medium)).foregroundStyle(Theme.ink)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Button("Back to the plan") { dismiss() }.buttonStyle(SecondaryButton())
+                    }
                     if waitingForReport {
                         HStack(spacing: 10) {
                             ProgressView().tint(Theme.ink)
@@ -1223,8 +1236,16 @@ struct ExportScreen: View {
         let base = fileName(model.project, template)
         let dir = FileManager.default.temporaryDirectory
         let pdf = dir.appendingPathComponent("\(base).pdf")
-        try? SheetRenderer.pdf(i).write(to: pdf, options: .atomic)
-        pdfURL = pdf
+        do {
+            try SheetRenderer.pdf(i).write(to: pdf, options: .atomic)
+            pdfURL = pdf
+            pdfFailed = false
+        } catch {
+            // Usually a full iPhone. Say so, and leave a way to try again.
+            pdfURL = nil
+            pdfFailed = true
+            model.show("The PDF couldn't be saved. Free up some space on this iPhone, then tap Try again.")
+        }
     }
 
     private func fileName(_ p: Project, _ t: PlanTemplate) -> String {

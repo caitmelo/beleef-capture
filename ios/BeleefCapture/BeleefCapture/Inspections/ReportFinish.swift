@@ -124,7 +124,11 @@ struct ReportFinishCard: View {
                             .font(.footnote.weight(.medium)).foregroundStyle(Color.red).fixedSize(horizontal: false, vertical: true)
                     }
                     let left = model.report.leftCount
-                    if left > 0 {
+                    if model.report.applicableRooms.isEmpty {
+                        // Nothing to sign off yet.
+                        Text("Add a room before finalising. Use Add a room above the questions.")
+                            .font(.footnote.weight(.medium)).foregroundStyle(Theme.ink).fixedSize(horizontal: false, vertical: true)
+                    } else if left > 0 {
                         // No blanks on a finalised report. Any answer will do, including N/A or Not inspected.
                         Text("Every row needs an answer before the report is finalised. N/A, Not inspected and Not tested all count.")
                             .font(.footnote).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)

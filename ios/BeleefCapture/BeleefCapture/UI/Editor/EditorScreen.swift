@@ -1,3 +1,4 @@
+import AVFoundation
 import SwiftUI
 
 struct EditorScreen: View {
@@ -392,12 +393,20 @@ private struct EditorContent: View {
                     // A missed room is added to this plan; nothing is scanned again.
                     Button("Scan another room", systemImage: "viewfinder") {
                         model.saveNow()
-                        addingRoom = true
+                        if CameraAccess.isOff {
+                            model.show("The camera is turned off for this app. Turn on Camera in Settings, then try again.")
+                        } else {
+                            addingRoom = true
+                        }
                     }
                     // A granny flat or studio scanned later: placed beside the house, with its own plan.
                     Button("Add building", systemImage: "house.lodge") {
                         model.saveNow()
-                        addingBuilding = true
+                        if CameraAccess.isOff {
+                            model.show("The camera is turned off for this app. Turn on Camera in Settings, then try again.")
+                        } else {
+                            addingBuilding = true
+                        }
                     }
                 }
                 if model.store.hasScan(model.project.id) {
@@ -559,5 +568,13 @@ private struct DetailsSheet: View {
 
     private func binding(_ key: WritableKeyPath<Project, String>) -> Binding<String> {
         Binding(get: { draft?[keyPath: key] ?? "" }, set: { draft?[keyPath: key] = $0 })
+    }
+}
+
+/// Whether the camera was turned off for this app in Settings. Scanning can't start until it is back on.
+enum CameraAccess {
+    static var isOff: Bool {
+        let status = AVCaptureDevice.authorizationStatus(for: .video)
+        return status == .denied || status == .restricted
     }
 }

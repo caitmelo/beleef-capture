@@ -882,7 +882,8 @@ struct ScanFlowView: View {
                     .textContentType(.addressCityAndState)
                     .fieldStyle()
                 if saveFailed {
-                    Text("The plan couldn't be built from this scan.").foregroundStyle(.red).font(.footnote)
+                    Text("The plan couldn't be made yet. The scan is kept on this iPhone. If it's nearly full, free up some space, then tap Continue again.").foregroundStyle(.red).font(.footnote)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
         } actions: {

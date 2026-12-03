@@ -47,6 +47,7 @@ struct InspectionsHome: View {
     @AppStorage("guidedFilming") private var guided = false
     @State private var showServer = false
     @State private var pickScan = false
+    @State private var scanProblem: String?
     @State private var making = false
     /// The filming-permission tick, asked once for each new inspection before the camera opens.
     @State private var askConsent = false
@@ -162,7 +163,12 @@ struct InspectionsHome: View {
                 Task { @MainActor in
                     let report = await ScanInspection.make(from: home, kind: chosen, inspections: store)
                     making = false
-                    if let report { path = [report.id] }
+                    if let report {
+                        scanProblem = nil
+                        path = [report.id]
+                    } else {
+                        scanProblem = "The report couldn't be made from that scan. Try another scan, or start a video walk-through."
+                    }
                 }
             }
             .environmentObject(projects)
@@ -205,6 +211,10 @@ struct InspectionsHome: View {
                 Button("Use a previous scan") { pickScan = true }
                     .font(.system(size: 15, weight: .medium))
                     .frame(maxWidth: .infinity, minHeight: 44)
+                if let scanProblem {
+                    Text(scanProblem).font(.footnote).foregroundStyle(Color(uiColor: PlanRenderer.gapRed))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
         }
         .padding(20)

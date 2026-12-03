@@ -804,6 +804,10 @@ struct InspectionRecordView: View {
         VStack(spacing: 14) {
             Text("The camera is switched off for this app").font(.headline)
             Text("Turn it on in Settings, then start the inspection again.").foregroundStyle(Theme.muted).multilineTextAlignment(.center)
+            Button("Open Settings") {
+                if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+            }
+            .buttonStyle(SecondaryButton())
             Button("Close") {
                 if continuing {
                     done(report)

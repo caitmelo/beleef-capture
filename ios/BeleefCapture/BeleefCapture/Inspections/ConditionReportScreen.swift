@@ -200,6 +200,8 @@ private struct ConditionReportContent: View {
     /// Room-by-room review, the easy way through.
     @State private var reviewing = false
     @State private var detailsOpen = false
+    /// Why the last export didn't produce a file, shown where the user is looking.
+    @State private var exportProblem: String?
     @State private var changesOnly = false
     /// A periodic report: only rows that differ from the last visit.
     @State private var sinceLastOnly = false
@@ -635,6 +637,10 @@ private struct ConditionReportContent: View {
                     Button(tenantHasSigned ? "Share the signed report" : "Sign and share") { signAndShare() }
                         .buttonStyle(PrimaryButton()).padding(.top, 6)
                 } else {
+                    if let exportProblem {
+                        Text(exportProblem).font(.footnote.weight(.medium)).foregroundStyle(Color(uiColor: PlanRenderer.gapRed))
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                     Button("Export report (PDF)") { export() }.buttonStyle(PrimaryButton()).padding(.top, 6)
                     Button("Landlord summary (PDF)") { exportSummary() }.buttonStyle(SecondaryButton())
                 }
@@ -698,6 +704,10 @@ private struct ConditionReportContent: View {
     private var summaryCard: some View {
         let r = model.report
         return VStack(alignment: .leading, spacing: 4) {
+            if let exportProblem {
+                Text(exportProblem).font(.footnote.weight(.medium)).foregroundStyle(Color(uiColor: PlanRenderer.gapRed))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             Text(r.summary).font(.system(size: 20, weight: .bold))
             Text(summaryDetail).font(.footnote).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
             // Why the video wasn't read, in the card itself rather than over the form, with a way to read it now.
@@ -855,7 +865,12 @@ private struct ConditionReportContent: View {
             return
         }
         let name = "signature-\(slot.id).png"
-        try? data.write(to: InspectionStore.signatureURL(model.id, name), options: .atomic)
+        guard (try? data.write(to: InspectionStore.signatureURL(model.id, name), options: .atomic)) != nil else {
+            // Not marked as signed when the picture wasn't kept.
+            exportProblem = "The signature couldn't be saved. Free up some space on this iPhone, then sign again."
+            return
+        }
+        exportProblem = nil
         model.report[keyPath: slot.path] = ReportSignature(fileName: name, date: ReportModel.today)
     }
 
@@ -894,6 +909,7 @@ private struct ConditionReportContent: View {
     private func exportSummary() {
         model.saveNow()
         shareFile = LandlordSummaryPDF.write(model.report, previous: model.store.previous(for: model.report)).map { ShareFile(url: $0) }
+        exportProblem = shareFile == nil ? "The PDF couldn't be made. Free up some space on this iPhone, then tap Export again." : nil
     }
 
     /// The damage and cleaning points as a plain text file, to paste into an email.
@@ -907,6 +923,7 @@ private struct ConditionReportContent: View {
     private func export() {
         model.saveNow()
         shareFile = ConditionReportPDF.write(model.report).map { ShareFile(url: $0) }
+        exportProblem = shareFile == nil ? "The PDF couldn't be made. Free up some space on this iPhone, then tap Export again." : nil
     }
 }
 
