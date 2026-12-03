@@ -187,6 +187,9 @@ public struct Opening: Codable, Hashable, Identifiable, Sendable {
     public var flipSide: Bool
     /// Hinge at the end nearer the wall's end vertex.
     public var hingeAtEnd: Bool
+    /// A door that is neither hinged nor a plain slider: "bifold" (folding panels) or "pocket"
+    /// (slides into the wall). Nil for every other door. Optional so older homes still load.
+    public var leaf: String?
 
     public init(id: UUID = UUID(), wallID: UUID, kind: OpeningKind, offset: Double, width: Double? = nil,
                 height: Double? = nil, sill: Double? = nil, flipSide: Bool = false, hingeAtEnd: Bool = false) {

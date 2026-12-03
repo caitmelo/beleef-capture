@@ -42,6 +42,7 @@
 		ED84652C39C6249EF568F41D /* CaptureGuard.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC84652C39C6249EF568F41D /* CaptureGuard.swift */; };
 		ED44FD818484272A78826FED /* ScanEdgeCases.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC44FD818484272A78826FED /* ScanEdgeCases.swift */; };
 		EDF180B8338945D70EB76002 /* PlanIntegrity.swift in Sources */ = {isa = PBXBuildFile; fileRef = ECF180B8338945D70EB76002 /* PlanIntegrity.swift */; };
+		EDDB02D62D3C71C8072DCB96 /* DoorSwings.swift in Sources */ = {isa = PBXBuildFile; fileRef = ECDB02D62D3C71C8072DCB96 /* DoorSwings.swift */; };
 		ED6B9B885A04ECE65E77F383 /* ScanShapes.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC6B9B885A04ECE65E77F383 /* ScanShapes.swift */; };
 		ED606028AD6E2FC1268CF19A /* RoomAbbreviations.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC606028AD6E2FC1268CF19A /* RoomAbbreviations.swift */; };
 		EDF1DC5C45EEFE221E07BA6A /* InsideFace.swift in Sources */ = {isa = PBXBuildFile; fileRef = ECF1DC5C45EEFE221E07BA6A /* InsideFace.swift */; };
@@ -184,6 +185,7 @@
 		EC84652C39C6249EF568F41D /* CaptureGuard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "CaptureGuard.swift"; path = "Core/CaptureGuard.swift"; sourceTree = "<group>"; };
 		EC44FD818484272A78826FED /* ScanEdgeCases.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ScanEdgeCases.swift"; path = "Core/ScanEdgeCases.swift"; sourceTree = "<group>"; };
 		ECF180B8338945D70EB76002 /* PlanIntegrity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "PlanIntegrity.swift"; path = "Core/PlanIntegrity.swift"; sourceTree = "<group>"; };
+		ECDB02D62D3C71C8072DCB96 /* DoorSwings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "DoorSwings.swift"; path = "Core/DoorSwings.swift"; sourceTree = "<group>"; };
 		EC6B9B885A04ECE65E77F383 /* ScanShapes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ScanShapes.swift"; path = "Core/ScanShapes.swift"; sourceTree = "<group>"; };
 		EC606028AD6E2FC1268CF19A /* RoomAbbreviations.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "RoomAbbreviations.swift"; path = "Core/RoomAbbreviations.swift"; sourceTree = "<group>"; };
 		ECF1DC5C45EEFE221E07BA6A /* InsideFace.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "InsideFace.swift"; path = "Core/InsideFace.swift"; sourceTree = "<group>"; };
@@ -347,6 +349,7 @@
 				EC84652C39C6249EF568F41D /* CaptureGuard.swift */,
 				EC44FD818484272A78826FED /* ScanEdgeCases.swift */,
 				ECF180B8338945D70EB76002 /* PlanIntegrity.swift */,
+				ECDB02D62D3C71C8072DCB96 /* DoorSwings.swift */,
 				EC6B9B885A04ECE65E77F383 /* ScanShapes.swift */,
 				EC606028AD6E2FC1268CF19A /* RoomAbbreviations.swift */,
 				ECF1DC5C45EEFE221E07BA6A /* InsideFace.swift */,
@@ -583,6 +586,7 @@
 				ED84652C39C6249EF568F41D /* CaptureGuard.swift in Sources */,
 				ED44FD818484272A78826FED /* ScanEdgeCases.swift in Sources */,
 				EDF180B8338945D70EB76002 /* PlanIntegrity.swift in Sources */,
+				EDDB02D62D3C71C8072DCB96 /* DoorSwings.swift in Sources */,
 				ED6B9B885A04ECE65E77F383 /* ScanShapes.swift in Sources */,
 				ED606028AD6E2FC1268CF19A /* RoomAbbreviations.swift in Sources */,
 				EDF1DC5C45EEFE221E07BA6A /* InsideFace.swift in Sources */,

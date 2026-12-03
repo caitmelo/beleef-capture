@@ -359,6 +359,34 @@ enum PlanRenderer {
                 line(ctx, vp, e - d.perpendicular * half, e + d.perpendicular * half)
                 continue
             }
+            if o.kind != .window, o.leaf == "bifold" {
+                // Folding panels: a zig-zag across the opening, standing out on the side it opens to.
+                let panels = max(2, Int((o.width / 0.45).rounded()))
+                let step = o.width / Double(panels)
+                var from = s
+                for i in 1...panels {
+                    let to = s + d * (step * Double(i)) + n * (i % 2 == 1 ? step * 0.7 : 0)
+                    line(ctx, vp, from, to)
+                    from = to
+                }
+                line(ctx, vp, s - d.perpendicular * half, s + d.perpendicular * half)
+                line(ctx, vp, e - d.perpendicular * half, e + d.perpendicular * half)
+                continue
+            }
+            if o.kind != .window, o.leaf == "pocket" {
+                // A cavity slider: the door half out across the opening, and its pocket dashed inside the wall.
+                let into = o.hingeAtEnd ? d * -1 : d
+                let mouth = o.hingeAtEnd ? s : e
+                let far = o.hingeAtEnd ? e : s
+                line(ctx, vp, far + into * (o.width * 0.45), mouth)
+                ctx.saveGState()
+                ctx.setLineDash(phase: 0, lengths: [3, 2])
+                line(ctx, vp, mouth, mouth + into * (o.width * 0.9))
+                ctx.restoreGState()
+                line(ctx, vp, s - d.perpendicular * half, s + d.perpendicular * half)
+                line(ctx, vp, e - d.perpendicular * half, e + d.perpendicular * half)
+                continue
+            }
             switch o.drawnKind {
             case .window:
                 for k in [-half, 0, half] {

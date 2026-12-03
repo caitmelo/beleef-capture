@@ -639,6 +639,9 @@ public enum PlanBuilder {
         }
         floor.renumberRooms()
 
+        // Doors open into rooms, not into the passage, and rest against the nearer side wall.
+        floor.guessDoorSwings()
+
         // 7. Fixtures and furniture. The scanner sometimes reports one cupboard twice: where two storage
         // objects overlap by more than half of the smaller one, only the bigger is kept.
         var dropped = Set<Int>()

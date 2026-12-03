@@ -232,4 +232,37 @@ final class AccuracyTests: XCTestCase {
         XCTAssertEqual(plan.walls.count, walls)
         XCTAssertEqual(plan.rooms.count, 1)
     }
+
+    // MARK: Doors
+
+    func testADoorOpensIntoTheRoomNotTheHall() {
+        // A hall along the bottom (6 x 1.2) with a bedroom above it (6 x 3), a door in the shared wall near the left corner.
+        var f = Floor(name: "Ground")
+        let hall = [Point2(0, 0), Point2(6, 0), Point2(6, 1.2), Point2(0, 1.2)]
+        for i in hall.indices { _ = f.addWall(from: hall[i], to: hall[(i + 1) % 4], snap: 0.01) }
+        _ = f.addWall(from: Point2(6, 1.2), to: Point2(6, 4.2), snap: 0.01)
+        _ = f.addWall(from: Point2(6, 4.2), to: Point2(0, 4.2), snap: 0.01)
+        _ = f.addWall(from: Point2(0, 4.2), to: Point2(0, 1.2), snap: 0.01)
+        let hallID = f.addRoom(at: Point2(3, 0.6), kind: .hallway)
+        let bedID = f.addRoom(at: Point2(3, 2.7), kind: .bedroom)
+        XCTAssertNotNil(hallID)
+        XCTAssertNotNil(bedID)
+        let shared = f.walls.first { w in
+            guard case let (p, q)? = f.ends(of: w) else { return false }
+            return abs(p.y - 1.2) < 1e-9 && abs(q.y - 1.2) < 1e-9
+        }!
+        let (a, b) = f.ends(of: shared)!
+        // 0.6 m from whichever end is at x = 0.
+        let offset = a.x < b.x ? 0.6 : 6 - 0.6
+        let door = Opening(wallID: shared.id, kind: .door, offset: offset, width: 0.82)
+        let guess = f.likelySwing(of: door)!
+        // Whichever way the wall runs, the door must end up opening towards the bedroom (y > 1.2).
+        let d = (b - a).normalized
+        var n = d.perpendicular
+        if guess.flipSide { n = -n }
+        XCTAssertGreaterThan(n.y, 0.9)
+        // Hinged at the end nearer the corner at x = 0.
+        let hingeX = guess.hingeAtEnd ? (a + d * (offset + 0.41)).x : (a + d * (offset - 0.41)).x
+        XCTAssertLessThan(hingeX, 0.6)
+    }
 }

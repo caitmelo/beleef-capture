@@ -126,13 +126,28 @@ struct EditPanel: View {
     @ViewBuilder private func openingChips(_ id: UUID) -> some View {
         if let o = model.floor.openings.first(where: { $0.id == id }) {
             FlowLayout(spacing: 8) {
-                if o.drawnKind == .door || o.drawnKind == .doubleDoor {
+                if o.leaf == nil, o.drawnKind == .door || o.drawnKind == .doubleDoor {
                     PanelChip(title: "Flip swing") { updateOpening(id) { $0.flipSide.toggle() } }
                     PanelChip(title: "Swap hinge") { updateOpening(id) { $0.hingeAtEnd.toggle() } }
+                }
+                if o.leaf == "bifold" {
+                    PanelChip(title: "Flip side") { updateOpening(id) { $0.flipSide.toggle() } }
+                }
+                if o.leaf == "pocket" {
+                    PanelChip(title: "Other end") { updateOpening(id) { $0.hingeAtEnd.toggle() } }
+                }
+                if o.kind != .window, o.kind != .opening {
+                    PanelChip(title: "Bifold", selected: o.leaf == "bifold") {
+                        updateOpening(id) { $0.leaf = $0.leaf == "bifold" ? nil : "bifold" }
+                    }
+                    PanelChip(title: "Pocket", selected: o.leaf == "pocket") {
+                        updateOpening(id) { $0.leaf = $0.leaf == "pocket" ? nil : "pocket" }
+                    }
                 }
                 if o.kind != .window {
                     PanelChip(title: o.drawnKind == .slidingDoor ? "Hinged" : "Sliding") {
                         updateOpening(id) { door in
+                            door.leaf = nil
                             if door.drawnKind == .slidingDoor {
                                 // A hinged door is at most a pair of leaves wide.
                                 door.kind = door.width > 1.1 ? .doubleDoor : .door
@@ -320,17 +335,19 @@ struct EditPanel: View {
 struct PanelChip: View {
     var title: String
     var destructive = false
+    /// Filled in when this chip is the choice in force.
+    var selected = false
     var action: () -> Void
 
     var body: some View {
         Button(action: action) {
             Text(title)
                 .font(.system(size: 14))
-                .foregroundStyle(destructive ? Color(red: 0.70, green: 0.15, blue: 0.12) : Theme.ink)
+                .foregroundStyle(selected ? Color.white : (destructive ? Color(red: 0.70, green: 0.15, blue: 0.12) : Theme.ink))
                 .lineLimit(1)
                 .padding(.horizontal, 14)
                 .frame(height: 36)
-                .background(Color.white, in: Capsule())
+                .background(selected ? Theme.ink : Color.white, in: Capsule())
                 .overlay(Capsule().stroke(Color(white: 0.87)))
         }
         .buttonStyle(.plain)
