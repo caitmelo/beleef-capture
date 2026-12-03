@@ -407,6 +407,15 @@ struct ExportScreen: View {
                             render()
                         }))
                         .font(.subheadline)
+                        Picker("Units", selection: Binding(get: { model.project.planUnits }, set: { v in
+                            model.editProject { $0.planUnits = v }
+                            UserDefaults.standard.set(v == .imperial ? "imperial" : "metric", forKey: "beleef.units")
+                            render()
+                        })) {
+                            Text("Metres").tag(PlanNumbers.Units.metric)
+                            Text("Feet").tag(PlanNumbers.Units.imperial)
+                        }
+                        .pickerStyle(.segmented)
                     }
 
                     landCard
@@ -1063,7 +1072,6 @@ struct ExportScreen: View {
         case .mono: suffix = "Floor plan BW"
         case .iso3D: suffix = "3D plan"
         }
-        let raw = "\(name) - \(suffix)"
-        return raw.components(separatedBy: CharacterSet(charactersIn: "/\\:?%*|\"<>")).joined(separator: "-")
+        return PlanNumbers.fileName(from: "\(name) - \(suffix)")
     }
 }

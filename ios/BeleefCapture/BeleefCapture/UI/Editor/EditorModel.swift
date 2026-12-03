@@ -142,6 +142,7 @@ final class EditorModel: ObservableObject {
         self.project = project
         self.store = store
         self.siteImage = store.siteImage(project)
+        PlanNumbers.units = project.planUnits
         // A home edited before rooms followed their walls: put every room's outline, size and area right.
         var synced = false
         for i in self.project.floors.indices where self.project.floors[i].syncRoomsToWalls() { synced = true }
@@ -327,7 +328,18 @@ final class EditorModel: ObservableObject {
         canRedo = !redoStack.isEmpty
     }
 
+    /// After every change: the model is checked and put right if an edit left it broken, and rooms
+    /// are numbered across the whole home (one Bed 1, not one per floor).
+    private func settleAfterEdit() {
+        var checked = project
+        checked.repairIntegrity()
+        checked.renumberRoomsAcrossLevels()
+        if checked != project { project = checked }
+        PlanNumbers.units = project.planUnits
+    }
+
     private func scheduleSave() {
+        settleAfterEdit()
         saveTask?.cancel()
         saveTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 400_000_000)

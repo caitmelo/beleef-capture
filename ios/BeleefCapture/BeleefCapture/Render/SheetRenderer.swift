@@ -249,7 +249,7 @@ enum SheetRenderer {
                 ctx.addLine(to: CGPoint(x: rect.maxX, y: y))
                 ctx.strokePath()
             }
-            let value = NSAttributedString(string: "\(Int(row.area.rounded())) m²", attributes: [.font: font, .foregroundColor: ink])
+            let value = NSAttributedString(string: PlanNumbers.area(row.area), attributes: [.font: font, .foregroundColor: ink])
             let valueSize = value.size()
             value.draw(at: CGPoint(x: rect.maxX - valueSize.width, y: y + 1))
             let name = NSAttributedString(string: row.name, attributes: [.font: font, .foregroundColor: ink])
@@ -308,6 +308,8 @@ enum SheetRenderer {
         // Settle landscape or portrait once, for everything below.
         let p = settled(input.project, template: input.template,
                         showSite: input.includeSite && input.project.site.source != .none)
+        // Metres or feet for everything printed on this sheet.
+        PlanNumbers.units = p.planUnits
         let pageSize = page(p)
         let W = pageSize.width, H = pageSize.height
         let m: CGFloat = 48
@@ -533,7 +535,7 @@ enum SheetRenderer {
     }
 
     static func scaleBar(pointsPerMetre s: CGFloat, at p: CGPoint, ink: UIColor, ctx: CGContext) {
-        let metres = [1.0, 2.0, 5.0, 10.0].last { CGFloat($0) * s <= 160 } ?? 1
+        let metres = PlanNumbers.scaleBarMetres(pointsPerMetre: Double(s))
         let w = CGFloat(metres) * s
         ctx.setFillColor(ink.cgColor)
         ctx.fill(CGRect(x: p.x, y: p.y, width: w / 2, height: 5))
@@ -541,7 +543,7 @@ enum SheetRenderer {
         ctx.setLineWidth(1)
         ctx.stroke(CGRect(x: p.x, y: p.y, width: w, height: 5))
         text("0", at: CGPoint(x: p.x - 3, y: p.y + 8), font: .systemFont(ofSize: 10), color: ink)
-        text(String(format: "%.0f m", metres), at: CGPoint(x: p.x + w - 8, y: p.y + 8), font: .systemFont(ofSize: 10), color: ink)
+        text(metres < 1 ? "0.5 m" : String(format: "%.0f m", metres), at: CGPoint(x: p.x + w - 8, y: p.y + 8), font: .systemFont(ofSize: 10), color: ink)
     }
 
     /// North arrow. `bearingOfPageUp` is the compass bearing that points up the page.

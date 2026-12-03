@@ -523,6 +523,10 @@ final class ProjectStore: ObservableObject {
             project.setProperty(.commercial)
             project.applyCommercialIfNeeded()
         }
+        // One Bed 1 for the whole home, a sound model, and the units used last time.
+        project.repairIntegrity()
+        project.renumberRoomsAcrossLevels()
+        if UserDefaults.standard.string(forKey: "beleef.units") == "imperial" { project.units = "imperial" }
         project.createdAt = Date()
         try? scanJSON.write(to: Self.scanURL(project.id), options: .atomic)
         if let usdz { try? usdz.write(to: Self.modelURL(project.id), options: .atomic) }

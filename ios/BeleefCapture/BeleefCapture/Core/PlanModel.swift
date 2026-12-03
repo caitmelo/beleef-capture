@@ -816,6 +816,8 @@ public struct Project: Codable, Hashable, Identifiable, Sendable {
     public var propertyType: String?
     /// Which area a commercial sheet prints: nil is NLA, else "gla" or "internal".
     public var areaBasis: String?
+    /// "imperial" prints sizes in feet and inches and areas in ft². Nil is metres.
+    public var units: String?
 
     public var showLandSize: Bool {
         get { landSizeShown ?? false }
@@ -863,7 +865,7 @@ public struct Project: Codable, Hashable, Identifiable, Sendable {
         case landSizeShown, landSize, areaTableShown, brandID, styleOverrides, templateOff
         case orientationFixed, sheetPlanOffset, sheetSiteOffset, sheetSiteScale, pendingSite, openPlanNote
         case loosePieces, scanDiagnostic, outdoorAsked
-        case propertyType, areaBasis
+        case propertyType, areaBasis, units
     }
 
     /// Reads homes saved by earlier versions, which lack the newer settings.
@@ -909,6 +911,7 @@ public struct Project: Codable, Hashable, Identifiable, Sendable {
         outdoorAsked = try? c.decodeIfPresent(Bool.self, forKey: .outdoorAsked)
         propertyType = try? c.decodeIfPresent(String.self, forKey: .propertyType)
         areaBasis = try? c.decodeIfPresent(String.self, forKey: .areaBasis)
+        units = try? c.decodeIfPresent(String.self, forKey: .units)
     }
 
     /// The land's area: what the user typed, otherwise the area inside the lot boundary.
@@ -920,7 +923,7 @@ public struct Project: Codable, Hashable, Identifiable, Sendable {
     /// The line printed above the internal size, e.g. "Land Size : 650 m² (approx.)". Nil when the size isn't known.
     public var landSizeText: String? {
         guard let area = landArea, area >= 1 else { return nil }
-        return "Land Size : \(Int(area.rounded())) m² (approx.)"
+        return "Land Size : \(PlanNumbers.area(area, units: planUnits)) (approx.)"
     }
 
     /// One line of the areas table.
@@ -948,7 +951,7 @@ public struct Project: Codable, Hashable, Identifiable, Sendable {
     /// The line printed in the bottom right, e.g. "Internal Size : 112 m² (approx.)".
     public var internalSizeText: String {
         if isCommercial { return commercialSizeText }
-        return "Internal Size : \(Int(internalArea.rounded())) m² (approx.)"
+        return "Internal Size : \(PlanNumbers.area(internalArea, units: planUnits)) (approx.)"
     }
 
     /// The two switches for the whole plan. Switching a kind off hides every one of that kind,

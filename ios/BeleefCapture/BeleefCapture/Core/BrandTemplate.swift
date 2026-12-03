@@ -13,12 +13,10 @@ public enum SizeFormat: String, Codable, CaseIterable, Identifiable, Sendable {
 }
 
 public enum TemplateText {
-    public static func trim(_ v: Double) -> String {
-        let s = String(format: "%.1f", v)
-        return s.hasSuffix(".0") ? String(s.dropLast(2)) : s
-    }
+    public static func trim(_ v: Double) -> String { PlanNumbers.metres(v) }
 
     public static func size(_ a: Double, _ b: Double, format: SizeFormat) -> String {
+        if PlanNumbers.units == .imperial { return PlanNumbers.imperialSize(a, b) }
         switch format {
         case .plain: return "\(trim(a)) x \(trim(b))m"
         case .eachUnit: return "\(trim(a))m x \(trim(b))m"

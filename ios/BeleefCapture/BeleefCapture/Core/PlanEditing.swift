@@ -37,11 +37,11 @@ extension Floor {
     /// A hand-drawn section counts only when it is a real indoor room kind: a void or an unnamed
     /// section never adds to the internal size.
     public var internalArea: Double {
-        rooms.filter { !$0.kind.isExternal && !($0.isSection && $0.kind == .other) && !$0.isVoid }.reduce(0) { $0 + area(of: $1) }
+        rooms.filter { !$0.kind.isExternal && !($0.isSection && $0.kind == .other) && !$0.isVoid && !$0.isHiddenOnPlan }.reduce(0) { $0 + area(of: $1) }
     }
     /// Outdoor living: alfresco, patio, deck, balcony. The garage is counted on its own.
-    public var externalArea: Double { rooms.filter { $0.kind.isExternal && $0.kind != .garage }.reduce(0) { $0 + area(of: $1) } }
-    public var garageArea: Double { rooms.filter { $0.kind == .garage }.reduce(0) { $0 + area(of: $1) } }
+    public var externalArea: Double { rooms.filter { $0.kind.isExternal && $0.kind != .garage && !$0.isHiddenOnPlan && !$0.isVoid }.reduce(0) { $0 + area(of: $1) } }
+    public var garageArea: Double { rooms.filter { $0.kind == .garage && !$0.isHiddenOnPlan }.reduce(0) { $0 + area(of: $1) } }
 
 
     public func walls(touching vertexID: UUID) -> [Wall] {
@@ -477,7 +477,10 @@ extension Floor {
 }
 
 extension Project {
-    public var internalArea: Double { floors.reduce(0) { $0 + $1.internalArea } }
+    /// Every level's indoor rooms added up, before the listing rules below.
+    public var summedInternalArea: Double { floors.reduce(0) { $0 + $1.internalArea } }
+    /// Internal size as listings count it: see `listingInternalArea`.
+    public var internalArea: Double { listingInternalArea }
     public var externalArea: Double { floors.reduce(0) { $0 + $1.externalArea } }
     public var garageArea: Double { floors.reduce(0) { $0 + $1.garageArea } }
     public var totalArea: Double { internalArea + externalArea + garageArea }

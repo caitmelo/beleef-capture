@@ -328,9 +328,9 @@ extension Project {
     /// The line in the bottom right of a commercial sheet, e.g. "NLA : 412 m² (approx.)".
     public var commercialSizeText: String {
         switch basis {
-        case .nla: return "NLA : \(Int(netLettableArea.rounded())) m² (approx.)"
-        case .gla: return "GLA : \(Int(grossLettableArea.rounded())) m² (approx.)"
-        case .internalSize: return "Internal Size : \(Int(internalArea.rounded())) m² (approx.)"
+        case .nla: return "NLA : \(PlanNumbers.area(netLettableArea, units: planUnits)) (approx.)"
+        case .gla: return "GLA : \(PlanNumbers.area(grossLettableArea, units: planUnits)) (approx.)"
+        case .internalSize: return "Internal Size : \(PlanNumbers.area(internalArea, units: planUnits)) (approx.)"
         }
     }
 

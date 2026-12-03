@@ -38,6 +38,7 @@
 		CC0E000200000000000000B1 /* CommercialReport.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0E000200000000000000A1 /* CommercialReport.swift */; };
 		CC0E000100000000000000B1 /* Commercial.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0E000100000000000000A1 /* Commercial.swift */; };
 		CC0F0001000000000000B0D1 /* LevelSteps.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0F0001000000000000A0D1 /* LevelSteps.swift */; };
+		EDF180B8338945D70EB76002 /* PlanIntegrity.swift in Sources */ = {isa = PBXBuildFile; fileRef = ECF180B8338945D70EB76002 /* PlanIntegrity.swift */; };
 		CC0F0001000000000000B0D2 /* HomeRooms.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0F0001000000000000A0D2 /* HomeRooms.swift */; };
 		C1A0F2000000000000000602 /* WallMoves.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A0F2000000000000000601 /* WallMoves.swift */; };
 		C1A0F2000000000000000604 /* ReportHandoff.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A0F2000000000000000603 /* ReportHandoff.swift */; };
@@ -170,6 +171,7 @@
 		CC0E000200000000000000A1 /* CommercialReport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "CommercialReport.swift"; path = "Core/CommercialReport.swift"; sourceTree = "<group>"; };
 		CC0E000100000000000000A1 /* Commercial.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "Commercial.swift"; path = "Core/Commercial.swift"; sourceTree = "<group>"; };
 		CC0F0001000000000000A0D1 /* LevelSteps.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "LevelSteps.swift"; path = "Core/LevelSteps.swift"; sourceTree = "<group>"; };
+		ECF180B8338945D70EB76002 /* PlanIntegrity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "PlanIntegrity.swift"; path = "Core/PlanIntegrity.swift"; sourceTree = "<group>"; };
 		CC0F0001000000000000A0D2 /* HomeRooms.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "HomeRooms.swift"; path = "Core/HomeRooms.swift"; sourceTree = "<group>"; };
 		C1A0F2000000000000000601 /* WallMoves.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "WallMoves.swift"; path = "Core/WallMoves.swift"; sourceTree = "<group>"; };
 		C1A0F2000000000000000603 /* ReportHandoff.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ReportHandoff.swift"; path = "Store/ReportHandoff.swift"; sourceTree = "<group>"; };
@@ -323,6 +325,7 @@
 				CC0E000200000000000000A1 /* CommercialReport.swift */,
 				CC0E000100000000000000A1 /* Commercial.swift */,
 				CC0F0001000000000000A0D1 /* LevelSteps.swift */,
+				ECF180B8338945D70EB76002 /* PlanIntegrity.swift */,
 				CC0F0001000000000000A0D2 /* HomeRooms.swift */,
 				C1A0F2000000000000000601 /* WallMoves.swift */,
 				C1A0F2000000000000000603 /* ReportHandoff.swift */,
@@ -549,6 +552,7 @@
 				CC0E000200000000000000B1 /* CommercialReport.swift in Sources */,
 				CC0E000100000000000000B1 /* Commercial.swift in Sources */,
 				CC0F0001000000000000B0D1 /* LevelSteps.swift in Sources */,
+				EDF180B8338945D70EB76002 /* PlanIntegrity.swift in Sources */,
 				CC0F0001000000000000B0D2 /* HomeRooms.swift in Sources */,
 				C1A0F2000000000000000602 /* WallMoves.swift in Sources */,
 				C1A0F2000000000000000604 /* ReportHandoff.swift in Sources */,
