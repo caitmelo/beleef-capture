@@ -299,10 +299,11 @@ public enum LevelSeparation {
             if let below = stairsBelow.first, let here = stairsHere.first {
                 let shift = below.center - StretchAligner.turn(here.center, angle)
                 let score = overlapShare(basePrint, outline.map { $0 + shift })
-                return (shift, score + 1, "stairs")
+                return (shift: shift, score: score + 1, by: "stairs")
             }
             let home = centre(basePrint), mine = centre(outline)
-            var best = (shift: home - mine, score: overlapShare(basePrint, outline.map { $0 + (home - mine) }), by: "centre")
+            let centred = home - mine
+            var best: (shift: Point2, score: Double, by: String) = (shift: centred, score: overlapShare(basePrint, outline.map { $0 + centred }), by: "centre")
             // Try the floor flush with each side of the home as well.
             let u = Point2(cos(baseDir * Double.pi / 180), sin(baseDir * Double.pi / 180)), v = Point2(-u.y, u.x)
             func span(_ poly: [Point2], _ axis: Point2) -> (lo: Double, hi: Double) {
@@ -316,7 +317,7 @@ public enum LevelSeparation {
                 for dv in alongV {
                     let shift = u * du + v * dv
                     let score = overlapShare(basePrint, outline.map { $0 + shift })
-                    if score > best.score + 0.02 { best = (shift, score, "outline") }
+                    if score > best.score + 0.02 { best = (shift: shift, score: score, by: "outline") }
                 }
             }
             return best
@@ -334,9 +335,13 @@ public enum LevelSeparation {
                 // No compass: prefer the smallest turn.
                 score += 0.05
             }
-            if chosen == nil || score > (chosen?.score ?? 0) { chosen = (angle, s.shift, score, s.by) }
+            if chosen == nil || score > (chosen?.score ?? 0) {
+                chosen = (angle: angle, shift: s.shift, score: score, by: s.by)
+            }
         }
-        let pick = chosen ?? (0, .zero, 0, "centre")
+        guard let pick = chosen else {
+            return Placement(fit: StretchAligner.Fit(angle: 0, shift: Point2.zero, matched: 0), by: "centre")
+        }
         return Placement(fit: StretchAligner.Fit(angle: pick.angle, shift: pick.shift, matched: 0), by: pick.by)
     }
 
