@@ -31,7 +31,7 @@ struct ReportTypeBar: View {
             } else if model.thinking {
                 line("Working out where that goes…", undo: false)
             } else if let toast = model.toast {
-                line(toast, undo: model.canUndo)
+                line(toast, undo: model.undo != nil)
             }
             HStack(spacing: 8) {
                 TextField("Type a note or a change", text: $text)
@@ -129,8 +129,6 @@ struct ReportTypeBar: View {
 }
 
 extension ReportModel {
-    var canUndo: Bool { undo != nil }
-
     /// Reads what was typed. The rules on the phone go first; if they can't place it and the app has
     /// its AI key, Claude is asked which line it belongs to; otherwise the agent is asked.
     func run(_ raw: String) {
