@@ -367,3 +367,14 @@ A plan is residential unless "Property type: Commercial" is chosen on the step b
 - **Output:** PDF written straight to file with "page x of y", date on every page, signatures last, numbered photo appendix with timestamps, optional face blur (Vision, on device); file name from address, type and date; damage summary as text.
 - **List:** search, grouped by address, duplicate; addresses typed differently still pair (a different unit number never does).
 - **Undo** for any change on the report (top bar).
+
+### Edge cases the app now guards against
+
+- **Model check after every edit** (`Core/PlanIntegrity.swift`): walls with a lost corner or no length, doors wider than their wall, rooms with fewer than three corners and anything with no position are repaired before the plan is saved.
+- **Listing areas**: Internal Size leaves out garage, carport, outdoor areas, voids and hidden sections, and counts a stairwell once. Sizes round to 0.1 m and areas to a whole m² in one place (`PlanNumbers`); Export has a Metres / Feet choice.
+- **Room numbers** run across every level of a building (one Bed 1).
+- **Scanner oddities** (`Core/ScanEdgeCases.swift`): curved walls become short straight walls; a room nothing leads into is offered as Keep / Remove (mirrors and glass can invent rooms); a wide door on a garage is drawn as a dashed line.
+- **Capture guards** (`Core/CaptureGuard.swift`): no scan is started with under 1.5 GB free, storage is watched while scanning with a safe pause, and a scan with hardly any walls stays on the scan screen.
+- **Sheets**: levels that would be drawn too small flow onto more PDF pages; a long address shrinks to fit; file names are made safe.
+- **Files page** (`UI/HomeFiles.swift`): every file kept for a home, each with Share and, for videos and images, Save to Photos.
+- **Undo history** is kept while the app is open, so leaving a plan and coming back does not lose it.

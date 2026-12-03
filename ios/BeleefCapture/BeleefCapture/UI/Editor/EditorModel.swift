@@ -143,6 +143,7 @@ final class EditorModel: ObservableObject {
         self.store = store
         self.siteImage = store.siteImage(project)
         PlanNumbers.units = project.planUnits
+        restoreUndoHistory()
         // A home edited before rooms followed their walls: put every room's outline, size and area right.
         var synced = false
         for i in self.project.floors.indices where self.project.floors[i].syncRoomsToWalls() { synced = true }
@@ -336,6 +337,24 @@ final class EditorModel: ObservableObject {
         checked.renumberRoomsAcrossLevels()
         if checked != project { project = checked }
         PlanNumbers.units = project.planUnits
+        keepUndoHistory()
+    }
+
+    /// Undo steps kept while the app is open, by home, so leaving the plan and coming back does not
+    /// throw them away. The last 25 steps are kept.
+    private static var keptUndo: [UUID: [Project]] = [:]
+    private static var keptRedo: [UUID: [Project]] = [:]
+
+    private func keepUndoHistory() {
+        EditorModel.keptUndo[project.id] = Array(undoStack.suffix(25))
+        EditorModel.keptRedo[project.id] = Array(redoStack.suffix(25))
+    }
+
+    private func restoreUndoHistory() {
+        guard undoStack.isEmpty, redoStack.isEmpty else { return }
+        undoStack = EditorModel.keptUndo[project.id] ?? []
+        redoStack = EditorModel.keptRedo[project.id] ?? []
+        updateUndoFlags()
     }
 
     private func scheduleSave() {
