@@ -63,6 +63,18 @@ public struct FloorTracker: Sendable {
     private var episodeBase: Double?
     /// When the readings last became steady.
     private var steadySince: Double?
+    /// When the height was last close to the floor it is on.
+    private var nearSince: Double?
+    /// When the height first stayed a storey away from every known floor, this time round.
+    private var awaySince: Double?
+    /// A storey away for this long, having been on the floor within `recent` seconds, is a new floor
+    /// even if the phone never held still: someone scanning upstairs keeps moving it.
+    public static let awayHold = 8.0
+    /// Back at a floor already known for this long counts as being on it, still or not.
+    public static let returnHold = 4.0
+    private var otherSince: Double?
+    private var otherLevel: Int?
+    public static let recent = 90.0
 
     /// Takes one reading and says what changed, if anything.
     ///
@@ -76,6 +88,7 @@ public struct FloorTracker: Sendable {
         samples.removeAll { t - $0.time > 6 }
         guard let base = heights[current] else {
             heights[current] = h
+            nearSince = t
             return []
         }
         var events: [Event] = []
@@ -91,6 +104,51 @@ public struct FloorTracker: Sendable {
             onStairs = true
             episodeBase = base
             events.append(.stairs)
+        }
+        if abs(h - base) <= FloorTracker.same { nearSince = t }
+
+        // A storey away from every known floor, and staying there, after being on this floor not long
+        // ago: a new floor, whether or not the phone ever held still. Slow drift can't do this: it takes
+        // minutes, not seconds, to wander a whole storey.
+        let window = samples.filter { t - $0.time <= 3 }.map(\.height).sorted()
+        let typical = window.isEmpty ? h : window[window.count / 2]
+        let farFromAll = heights.values.allSatisfy { abs(typical - $0) >= FloorTracker.climb }
+            && merged.allSatisfy { abs(typical - $0.height) >= FloorTracker.climb }
+        if farFromAll, let near = nearSince, t - near <= FloorTracker.recent + FloorTracker.awayHold {
+            if awaySince == nil { awaySince = t }
+            if let since = awaySince, t - since >= FloorTracker.awayHold {
+                let level = typical < (heights.values.min() ?? typical)
+                    ? (heights.keys.min() ?? 0) - 1 : (heights.keys.max() ?? 0) + 1
+                heights[level] = typical
+                current = level
+                onStairs = false
+                episodeBase = nil
+                awaySince = nil
+                nearSince = t
+                events.append(.newLevel(level))
+                return events
+            }
+        } else {
+            awaySince = nil
+        }
+        // Walking around a floor already known (back downstairs): that floor, without holding still.
+        let other = heights.filter { $0.key != current && abs(typical - $0.value) <= FloorTracker.same }
+            .min { abs(typical - $0.value) < abs(typical - $1.value) }?.key
+        if let other {
+            if otherLevel != other { otherLevel = other; otherSince = t }
+            if let since = otherSince, t - since >= FloorTracker.returnHold {
+                current = other
+                onStairs = false
+                episodeBase = nil
+                nearSince = t
+                otherSince = nil
+                otherLevel = nil
+                events.append(.backOn(other))
+                return events
+            }
+        } else {
+            otherSince = nil
+            otherLevel = nil
         }
         guard settled else {
             steadySince = nil
@@ -114,6 +172,7 @@ public struct FloorTracker: Sendable {
         if gap <= FloorTracker.same {
             if nearest != current || onStairs {
                 current = nearest
+                nearSince = t
                 onStairs = false
                 episodeBase = nil
                 events.append(.backOn(nearest))
@@ -134,6 +193,7 @@ public struct FloorTracker: Sendable {
                 }
                 heights[level] = h
                 current = level
+                nearSince = t
                 events.append(.newLevel(level))
             } else {
                 // A landing, a split of a few steps, or the phone held up high: the nearest floor.

@@ -326,6 +326,8 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
     private var saidInside = false
     private var restartAfterEnd = false
     private var stretches = 0
+    /// What the floor tracker decided, in order, for the scan record ("Report a problem").
+    private var levelLog: [String] = []
     private var frameBreaks = 0
     private var thermalPauses = 0
     private var relocalised = 0
@@ -753,6 +755,13 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
 
     /// What the floor tracker noticed: a staircase, a new floor, or being back on one already scanned.
     private func followFloor(_ event: FloorTracker.Event, at here: SIMD3<Float>) {
+        let stamp = String(format: "%.0fs", CACurrentMediaTime() - stretchBegan)
+        switch event {
+        case .stairs: levelLog.append("\(stamp) stairs from \(tracker.name(session.level))")
+        case .newLevel(let level): levelLog.append(String(format: "%@ new level %@ at %.1f m", stamp, tracker.name(level), tracker.heights[level] ?? 0))
+        case .backOn(let level): levelLog.append("\(stamp) on \(tracker.name(level))")
+        }
+        if levelLog.count > 200 { levelLog.removeFirst(levelLog.count - 200) }
         switch event {
         case .stairs:
             stairPath = [here]
@@ -1007,6 +1016,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
             "frameBreaks": frameBreaks,
             "thermalPauses": thermalPauses,
             "relocalised": relocalised,
+            "levelEvents": levelLog,
         ]
         if let grid = meshGrid.snapshot() { notes["meshGrid"] = grid }
         // What the user labelled, in the scan's first axes.

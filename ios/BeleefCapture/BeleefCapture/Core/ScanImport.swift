@@ -85,6 +85,7 @@ public enum ScanParser {
             scan.capture.frameBreaks = (meta["frameBreaks"] as? NSNumber)?.intValue
             scan.capture.thermalPauses = (meta["thermalPauses"] as? NSNumber)?.intValue
             scan.capture.relocalised = (meta["relocalised"] as? NSNumber)?.intValue
+            scan.capture.levelEvents = meta["levelEvents"] as? [String]
             scan.trackedLevel = (meta["trackedLevel"] as? NSNumber)?.intValue
             scan.axes = (meta["axes"] as? NSNumber)?.intValue
             readExtras(meta, into: &scan)
@@ -316,8 +317,10 @@ public enum PlanBuilder {
                 for i in piece.sections.indices { piece.sections[i].story += lift }
             }
             for i in piece.outdoor.indices { piece.outdoor[i].story = piece.stories.first ?? 0 }
-            // Same axes as the main part: it is already in place.
+            // Same axes as the main part: it is already in place. Heights in one set of axes can be
+            // compared, so a part the tracker put on the wrong floor goes to the floor its walls stand on.
             if let mine = piece.axes, let main = scan.axes, mine == main {
+                if let note = LevelHeights.relevel(&piece, against: scan) { notes.append(note) }
                 merge(piece)
                 continue
             }
@@ -391,6 +394,11 @@ public enum PlanBuilder {
         diag.levels = result.floors.count
         diag.rooms = result.floors.reduce(0) { $0 + $1.rooms.count }
         diag.outdoorAreas = scan.outdoor.count
+        if let events = scan.capture.levelEvents, !events.isEmpty {
+            notes.append("Floor tracker: " + events.suffix(40).joined(separator: "; "))
+        } else if scan.capture.stretches != nil {
+            notes.append("Floor tracker: no record (scan made before this build)")
+        }
         diag.notes = notes.isEmpty ? nil : notes
         result.diagnostic = diag
         return result

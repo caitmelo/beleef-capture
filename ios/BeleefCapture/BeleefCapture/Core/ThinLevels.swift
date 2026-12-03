@@ -12,7 +12,9 @@ public enum ThinLevels {
         var wallByStory: [Int: Double] = [:]
         for s in scan.surfaces where s.kind == .wall { wallByStory[s.story, default: 0] += s.width }
         let stories = Array(Set(scan.surfaces.map(\.story) + scan.objects.map(\.story))).sorted()
-        let real = stories.filter { (wallByStory[$0] ?? 0) >= minimumWall }
+        // A level with rooms or stairs on it is a real floor however little wall was captured.
+        let held = Set(scan.sections.map(\.story) + scan.objects.filter { $0.category == "stairs" }.map(\.story))
+        let real = stories.filter { (wallByStory[$0] ?? 0) >= minimumWall || held.contains($0) }
         guard !real.isEmpty, real.count < stories.count else { return 0 }
         var folded = 0
         for thin in stories where !real.contains(thin) {

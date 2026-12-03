@@ -35,6 +35,8 @@ public struct ScanCaptureNotes: Sendable {
     public var frameBreaks: Int?
     public var thermalPauses: Int?
     public var relocalised: Int?
+    /// The floor tracker's decisions during the scan, in order.
+    public var levelEvents: [String]?
     public init() {}
 }
 
@@ -167,7 +169,8 @@ extension PlanBuilder {
         var kept: [[(base: Double, width: Double)]] = []
         for g in groups {
             let total = g.reduce(0) { $0 + $1.width }
-            if !kept.isEmpty, total < 6, total < biggest * 0.15 {
+            // Only a few metres of wall part-way up: never a whole floor that was partly captured.
+            if !kept.isEmpty, total < 2.5, total < biggest * 0.15 {
                 kept[kept.count - 1].append(contentsOf: g)
             } else {
                 kept.append(g)
