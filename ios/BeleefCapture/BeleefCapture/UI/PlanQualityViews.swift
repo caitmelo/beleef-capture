@@ -1,0 +1,253 @@
+import SwiftUI
+
+extension PlanIssue.Fix {
+    /// The words on the button.
+    var title: String {
+        switch self {
+        case .lineUp: return "Line up this part"
+        case .straighten: return "Straighten"
+        case .closeGap: return "Close this gap"
+        case .remove: return "Remove this"
+        case .keepScanning: return "Keep scanning here"
+        case .showMe: return "Show me"
+        case .setScale: return "Set a measured wall"
+        case .nameRooms: return "Name rooms"
+        case .addAddress: return "Add address"
+        case .setNorth: return "Set north"
+        }
+    }
+}
+
+/// The things to fix, blockers first, each with its one-tap fixes. Sits in the stack under the
+/// plan, never over it.
+struct PlanFixList: View {
+    var issues: [PlanIssue]
+    /// Level names, for a home with more than one level.
+    var levelName: (UUID) -> String? = { _ in nil }
+    /// Fixes this screen can't do are left off.
+    var offered: Set<PlanIssue.Fix> = Set([.lineUp, .straighten, .closeGap, .remove, .keepScanning, .showMe,
+                                           .setScale, .nameRooms, .addAddress, .setNorth])
+    var limit = 4
+    var apply: (PlanIssue, PlanIssue.Fix) -> Void
+    @State private var showAll = false
+
+    var body: some View {
+        let blockers = issues.filter(\.isBlocker).count
+        let shown = showAll ? issues : Array(issues.prefix(limit))
+        VStack(alignment: .leading, spacing: 10) {
+            Text(blockers == 0 ? "Worth a look" : (blockers == 1 ? "Fix 1 thing before export" : "Fix \(blockers) things before export"))
+                .font(.subheadline.weight(.semibold))
+            ForEach(shown) { issue in
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Circle().fill(issue.isBlocker ? Color.red : Color.orange).frame(width: 8, height: 8)
+                        Text(issue.text + (levelName(issue.floorID).map { " · \($0)" } ?? ""))
+                            .font(.footnote).foregroundStyle(Theme.ink)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 0)
+                    }
+                    let fixes = issue.fixes.filter { offered.contains($0) }
+                    if !fixes.isEmpty {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 8) {
+                                ForEach(Array(fixes.enumerated()), id: \.offset) { pair in
+                                    Button(pair.element.title) { apply(issue, pair.element) }
+                                        .font(.footnote.weight(.semibold))
+                                        .foregroundStyle(pair.offset == 0 ? Color.white : Theme.ink)
+                                        .padding(.horizontal, 12).frame(height: 32)
+                                        .background(pair.offset == 0 ? Theme.ink : Theme.paper, in: Capsule())
+                                }
+                            }
+                            .padding(.leading, 16)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            if issues.count > shown.count {
+                Button("Show all \(issues.count)") { showAll = true }
+                    .font(.footnote.weight(.semibold)).foregroundStyle(Theme.muted)
+                    .buttonStyle(.plain)
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.white, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Theme.line))
+    }
+}
+
+/// "2 to fix": opens the list. Red while anything blocks export.
+struct PlanFixChip: View {
+    var issues: [PlanIssue]
+    var open: Bool
+    var action: () -> Void
+
+    var body: some View {
+        let blockers = issues.filter(\.isBlocker).count
+        Button(action: action) {
+            HStack(spacing: 6) {
+                Image(systemName: blockers > 0 ? "exclamationmark.triangle.fill" : "info.circle")
+                Text(blockers > 0 ? "\(blockers) to fix" : "\(issues.count) to check")
+                Image(systemName: open ? "chevron.down" : "chevron.up").font(.caption.weight(.semibold))
+            }
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(blockers > 0 ? Color.white : Theme.ink)
+            .padding(.horizontal, 14).padding(.vertical, 8)
+            .background(blockers > 0 ? Color.red : Color.white, in: Capsule())
+            .overlay(Capsule().stroke(blockers > 0 ? Color.clear : Theme.line))
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// "Tidied 7 things · Undo", once after the automatic tidy.
+struct TidiedRow: View {
+    var count: Int
+    var undo: () -> Void
+    var dismiss: () -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "wand.and.stars").foregroundStyle(Theme.muted)
+            Text(count == 1 ? "Tidied 1 thing" : "Tidied \(count) things").font(.footnote).foregroundStyle(Theme.ink)
+            Spacer(minLength: 0)
+            Button("Undo", action: undo)
+                .font(.footnote.weight(.semibold)).foregroundStyle(Theme.ink)
+                .padding(.horizontal, 12).frame(height: 30)
+                .background(Theme.paper, in: Capsule())
+            Button(action: dismiss) {
+                Image(systemName: "xmark").font(.caption.weight(.semibold)).foregroundStyle(Theme.muted)
+                    .frame(width: 28, height: 28)
+            }
+            .accessibilityLabel("Dismiss")
+        }
+        .buttonStyle(.plain)
+        .padding(.leading, 14).padding(.trailing, 6).padding(.vertical, 6)
+        .background(Color.white, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Theme.line))
+    }
+}
+
+/// Shown on the export screen while something blocks it: what to fix, and the way back to it.
+struct ExportBlockedBox: View {
+    var issues: [PlanIssue]
+    var apply: (PlanIssue, PlanIssue.Fix) -> Void
+
+    var body: some View {
+        let blockers = issues.filter(\.isBlocker)
+        VStack(alignment: .leading, spacing: 8) {
+            Text(blockers.count == 1 ? "Fix 1 thing to export" : "Fix \(blockers.count) things to export")
+                .font(.subheadline.weight(.semibold))
+            Text("PDF, PNG and Share open once these are done. Nothing jumbled leaves the app.")
+                .font(.footnote).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
+            PlanFixList(issues: blockers, limit: 6, apply: apply)
+        }
+    }
+}
+
+// MARK: Editor
+
+extension EditorModel {
+    /// Carries out a one-tap fix from the list. Fixes that need the screen (a sheet, a scan) are
+    /// handed back through the closures.
+    func apply(_ fix: PlanIssue.Fix, to issue: PlanIssue, addAddress: () -> Void, keepScanning: () -> Void) {
+        if let i = project.floors.firstIndex(where: { $0.id == issue.floorID }), i != floorIndex { floorIndex = i }
+        switch fix {
+        case .lineUp, .straighten:
+            var changed = false
+            edit { changed = $0.lineUpForIssue(issue) }
+            if !changed { undoDiscard(); point(at: issue); show("Couldn't line that up by itself. Drag it into place.") }
+        case .remove:
+            if issue.kind == .emptyLevel, let i = project.floors.firstIndex(where: { $0.id == issue.floorID }) {
+                editProject { $0.floors.remove(at: i) }
+                floorIndex = min(floorIndex, max(0, project.floors.count - 1))
+            } else {
+                var changed = false
+                edit { changed = $0.removeForIssue(issue) }
+                if !changed { undoDiscard() }
+            }
+        case .closeGap:
+            var changed = false
+            edit { f in
+                for id in issue.wallIDs {
+                    guard let w = f.wall(id) else { continue }
+                    for v in [w.start, w.end] where f.walls(touching: v).count == 1 {
+                        if f.extendEnd(v, maxGap: 1.0) { changed = true }
+                    }
+                }
+            }
+            if !changed { undoDiscard(); point(at: issue); show("Draw a wall to close this gap.") }
+        case .keepScanning:
+            keepScanning()
+        case .showMe:
+            point(at: issue)
+            showingFixes = false
+        case .setScale:
+            // The longest scanned wall is the easiest to measure with a tape or laser.
+            let longest = floor.walls.filter { !$0.isAssumed && !$0.isDivider }.max { floor.length(of: $0) < floor.length(of: $1) }
+            if let w = longest {
+                selection = .wall(w.id)
+                showPopover = true
+                showingFixes = false
+                show("Measure this wall, type the length, then tap This is exact.")
+            }
+        case .nameRooms:
+            if let id = issue.roomIDs.first {
+                if let i = project.floors.firstIndex(where: { $0.rooms.contains { $0.id == id } }) { floorIndex = i }
+                selection = .room(id)
+                showPopover = true
+                showingFixes = false
+            }
+        case .addAddress:
+            addAddress()
+        case .setNorth:
+            show("Set north on the Export screen: slide Direction until the arrow points north.")
+        }
+    }
+
+    /// Selects what an issue is about so it is highlighted on the plan.
+    func point(at issue: PlanIssue) {
+        if let id = issue.wallIDs.first { selection = .wall(id) }
+        else if let id = issue.roomIDs.first { selection = .room(id) }
+        else if let id = issue.iconIDs.first { selection = .icon(id) }
+        showPopover = false
+    }
+}
+
+/// The two address lines, for "Add the address" on the export screen.
+struct AddressSheet: View {
+    @ObservedObject var model: EditorModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var line1 = ""
+    @State private var line2 = ""
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Address") {
+                    TextField("Street address", text: $line1).textContentType(.fullStreetAddress)
+                    TextField("Suburb, state, postcode", text: $line2).textContentType(.addressCityAndState)
+                }
+            }
+            .navigationTitle("Address")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") {
+                        let a = line1.trimmingCharacters(in: .whitespaces), b = line2.trimmingCharacters(in: .whitespaces)
+                        model.editProject { $0.addressLine1 = a; $0.addressLine2 = b }
+                        dismiss()
+                    }
+                    .disabled(PlanQuality.isPlaceholderAddress(line1))
+                }
+            }
+        }
+        .presentationDetents([.medium])
+        .onAppear {
+            line1 = model.project.addressLine1
+            line2 = model.project.addressLine2
+        }
+    }
+}

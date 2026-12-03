@@ -49,6 +49,7 @@ struct ExportScreen: View {
     @State private var dragStart: LogoPlacement?
     @State private var siteSetup: SiteChoice?
     @State private var editSite = false
+    @State private var editingAddress = false
 
     /// The site plan row: which image sits beside the floor plan, or none.
     enum SiteChoice: String, CaseIterable, Identifiable {
@@ -233,7 +234,10 @@ struct ExportScreen: View {
     /// PDF, PNG and the video, always within reach at the bottom.
     private func shareBar(_ proxy: ScrollViewProxy) -> some View {
         HStack(spacing: 10) {
-            if let pdfURL {
+            if !exportBlockers.isEmpty {
+                // Something still to fix: nothing jumbled leaves the app.
+                Button("PDF") {}.buttonStyle(PrimaryButton()).disabled(true).opacity(0.4)
+            } else if let pdfURL {
                 ShareLink(item: pdfURL) { Text("PDF") }.buttonStyle(PrimaryButton())
             } else {
                 if pdfFailed {
@@ -244,6 +248,7 @@ struct ExportScreen: View {
                 }
             }
             Button("PNG") { share(.png) }.buttonStyle(SecondaryButton())
+                .disabled(!exportBlockers.isEmpty).opacity(exportBlockers.isEmpty ? 1 : 0.4)
             // Video: share or save the footage straight from here, or go to the player.
             Menu {
                 if let footage = scanFootage.first {
@@ -292,6 +297,10 @@ struct ExportScreen: View {
                             ProgressView().tint(Theme.ink)
                             Text("Preparing the inspection report…").font(.footnote.weight(.semibold))
                         }
+                    }
+                    if !exportBlockers.isEmpty {
+                        ExportBlockedBox(issues: exportBlockers) { issue, fix in applyFix(fix, to: issue, proxy: proxy) }
+                            .id("toFix")
                     }
                     Group {
                         if model.store.hasScan(model.project.id) {
@@ -433,6 +442,7 @@ struct ExportScreen: View {
                     }
 
                     }
+                    Color.clear.frame(height: 0).id("north")
                     exportSection("Site plan") {
                     card("North symbol") {
                         Picker("North symbol", selection: Binding(get: { model.project.northStyle }, set: { n in
@@ -618,6 +628,9 @@ struct ExportScreen: View {
             }) { choice in
                 SitePlanScreen(model: model, initial: choice.source == SiteSource.none ? .satellite : choice.source)
             }
+            .sheet(isPresented: $editingAddress, onDismiss: { render() }) {
+                AddressSheet(model: model)
+            }
             .sheet(isPresented: $editSite, onDismiss: { render() }) {
                 SitePlanScreen(model: model, startInPreview: true)
             }
@@ -637,6 +650,7 @@ struct ExportScreen: View {
                 Button("JPEG") { share(.jpeg) }.buttonStyle(SecondaryButton())
                 Button("Share all") { share(.all) }.buttonStyle(SecondaryButton())
             }
+            .disabled(!exportBlockers.isEmpty).opacity(exportBlockers.isEmpty ? 1 : 0.4)
         }
         .disabled(working)
     }
@@ -1245,6 +1259,30 @@ struct ExportScreen: View {
             pdfURL = nil
             pdfFailed = true
             model.show("The PDF couldn't be saved. Free up some space on this iPhone, then tap Try again.")
+        }
+    }
+
+    /// What stops PDF, PNG and Share: the quality check's blockers, worked out after every change.
+    private var exportBlockers: [PlanIssue] { model.issues.filter(\.isBlocker) }
+
+    /// A fix tapped on the export screen. Fixes to the drawing go back to the plan, showing the spot;
+    /// the address and north are set here.
+    private func applyFix(_ fix: PlanIssue.Fix, to issue: PlanIssue, proxy: ScrollViewProxy) {
+        switch fix {
+        case .addAddress:
+            editingAddress = true
+        case .setNorth:
+            openSections.insert("Site plan")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { withAnimation { proxy.scrollTo("north", anchor: .top) } }
+        case .remove, .lineUp, .straighten, .closeGap:
+            model.apply(fix, to: issue, addAddress: { editingAddress = true }, keepScanning: {})
+            render()
+        case .keepScanning:
+            dismiss()
+            model.show("Tap + then Scan a room to add this part.")
+        case .showMe, .nameRooms, .setScale:
+            model.apply(fix, to: issue, addAddress: { editingAddress = true }, keepScanning: {})
+            dismiss()
         }
     }
 

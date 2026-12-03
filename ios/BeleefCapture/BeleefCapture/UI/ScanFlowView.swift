@@ -1148,6 +1148,54 @@ private struct ScanReview: View {
     private var outsideDoors: Int { session.preview.reduce(0) { $0 + $1.doorsToNowhere().count } }
     private var meshChecks: [PlanChecksBox.Row] { PlanChecksBox.rows(in: session.preview) }
     @State private var saidNoOutdoor = false
+    /// What the automatic tidy did to this scan's plan, and the plan before it, for Undo.
+    @State private var tidiedNotes: [String] = []
+    @State private var beforeTidy: [Floor]?
+    /// The plan as last tidied, so a plan that grew (Keep scanning) is tidied again.
+    @State private var lastTidied: [Floor]?
+
+    /// Drawing problems that stop "Looks right": walls crossing, a part turned, rooms on top of each
+    /// other, furniture far outside the walls.
+    private var blockers: [PlanIssue] {
+        session.preview.flatMap { PlanQuality.check($0) }.filter(\.isBlocker)
+    }
+
+    /// The fixes this screen can do: once approved the camera has gone, so no more scanning.
+    private var reviewFixes: Set<PlanIssue.Fix> {
+        var fixes: Set<PlanIssue.Fix> = [.lineUp, .straighten, .remove, .showMe]
+        if !approved { fixes.insert(.keepScanning) }
+        return fixes
+    }
+
+    private func tidyPreview() {
+        guard session.preview != lastTidied else { return }
+        var floors = session.preview
+        var notes: [String] = []
+        for i in floors.indices { notes += floors[i].tidyForQuality(atBuild: true) }
+        if !notes.isEmpty, floors != session.preview {
+            beforeTidy = session.preview
+            session.preview = floors
+            tidiedNotes = notes
+        }
+        lastTidied = session.preview
+    }
+
+    private func applyFix(_ fix: PlanIssue.Fix, to issue: PlanIssue) {
+        guard let i = session.preview.firstIndex(where: { $0.id == issue.floorID }) else { return }
+        view = .plan
+        switch fix {
+        case .lineUp, .straighten:
+            _ = session.preview[i].lineUpForIssue(issue)
+        case .remove:
+            _ = session.preview[i].removeForIssue(issue)
+        case .keepScanning:
+            session.coach = "Walk this part again slowly, pointing at each wall"
+            keepScanning()
+        default:
+            break
+        }
+        lastTidied = session.preview
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -1229,9 +1277,30 @@ private struct ScanReview: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                Button("Looks right") { approve() }.buttonStyle(PrimaryButton())
-                    .disabled(tooLittle)
-                    .opacity(tooLittle ? 0.4 : 1)
+                if !tidiedNotes.isEmpty, let before = beforeTidy {
+                    TidiedRow(count: tidiedNotes.count, undo: {
+                        session.preview = before
+                        lastTidied = before
+                        beforeTidy = nil
+                        tidiedNotes = []
+                    }, dismiss: { tidiedNotes = [] })
+                }
+                let stops = blockers
+                if !stops.isEmpty, !tooLittle {
+                    // Nothing jumbled is approved: each problem with its one-tap fix.
+                    PlanFixList(issues: stops, levelName: { id in
+                        session.preview.count > 1 ? session.preview.first(where: { $0.id == id })?.name : nil
+                    }, offered: reviewFixes, limit: 3, apply: applyFix)
+                }
+                if stops.isEmpty || tooLittle {
+                    Button("Looks right") { approve() }.buttonStyle(PrimaryButton())
+                        .disabled(tooLittle)
+                        .opacity(tooLittle ? 0.4 : 1)
+                } else {
+                    // Tapping goes to the plan with the first problem at the top of the list.
+                    Button(stops.count == 1 ? "Fix 1 thing first" : "Fix \(stops.count) things first") { view = .plan }
+                        .buttonStyle(PrimaryButton())
+                }
                 if !approved {
                     Button("Keep scanning") { keepScanning() }.buttonStyle(SecondaryButton())
                 }
@@ -1239,7 +1308,12 @@ private struct ScanReview: View {
             .padding(20)
         }
         .background(Theme.paper.ignoresSafeArea())
-        .onAppear { if !approximate.isEmpty { view = .plan } }
+        .onAppear {
+            // Tidied before it is looked at: a part turned a few degrees, doubled walls, overshoots.
+            tidyPreview()
+            if !approximate.isEmpty || !blockers.isEmpty { view = .plan }
+        }
+        .onChange(of: session.preview) { _, _ in tidyPreview() }
         .sheet(item: $fixing) { fix in
             FixRoomSheet(session: session, fix: fix, scanRoom: {
                 fixing = nil

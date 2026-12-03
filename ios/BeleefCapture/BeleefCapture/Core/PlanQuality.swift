@@ -1,0 +1,445 @@
+import Foundation
+
+/// One thing wrong with a finished plan: where it is, how bad it is, and what one tap can do about it.
+public struct PlanIssue: Identifiable, Hashable, Sendable {
+    public enum Kind: String, Sendable {
+        case crossingWalls, overlappingRooms, badRoomShape, crookedWall, turnedPart, oversizedRoom
+        case openEnd, tinyWall, duplicateWall, strayItem, itemOnWall, overlappingItems
+        case scaleOff, areaMismatch, noWindow, unnamedRoom, noAddress, emptyLevel, northNotSet
+    }
+
+    /// A blocker stops the plan being approved or exported. A warning never does.
+    public enum Severity: String, Sendable { case blocker, warning }
+
+    /// The one-tap fixes offered for an issue, in the order they are shown.
+    public enum Fix: String, Sendable {
+        case lineUp, straighten, closeGap, remove, keepScanning, showMe
+        case setScale, nameRooms, addAddress, setNorth
+    }
+
+    public var id: String
+    public var kind: Kind
+    public var severity: Severity
+    public var floorID: UUID
+    public var location: Point2
+    public var wallIDs: [UUID]
+    public var roomIDs: [UUID]
+    public var iconIDs: [UUID]
+    public var text: String
+    public var fixes: [Fix]
+    /// About the printed sheet (names, address, north) rather than the drawing. Only stops export,
+    /// never the scan review.
+    public var forSheet: Bool
+
+    public var isBlocker: Bool { severity == .blocker }
+
+    init(kind: Kind, severity: Severity, floorID: UUID, location: Point2,
+         wallIDs: [UUID] = [], roomIDs: [UUID] = [], iconIDs: [UUID] = [], text: String, fixes: [Fix], forSheet: Bool = false) {
+        let ids = (wallIDs + roomIDs + iconIDs).map(\.uuidString).sorted().joined(separator: ",")
+        // Where it is, too: one wall can have two open ends.
+        self.id = kind.rawValue + ":" + ids + "@" + String(Int((location.x * 10).rounded())) + "," + String(Int((location.y * 10).rounded()))
+        self.kind = kind
+        self.severity = severity
+        self.floorID = floorID
+        self.location = location
+        self.wallIDs = wallIDs
+        self.roomIDs = roomIDs
+        self.iconIDs = iconIDs
+        self.text = text
+        self.fixes = fixes
+        self.forSheet = forSheet
+    }
+}
+
+/// Checks a plan for the things that make it look jumbled: walls crossing, rooms on top of each
+/// other, part of a level turned against the rest, furniture floating outside the walls.
+/// Pure: reads a plan, changes nothing.
+public enum PlanQuality {
+    /// A wall within this many degrees of the level's two directions counts as square.
+    public static let squareDegrees = 2.0
+    /// Turned further than this, a wall or part is a deliberate angle, not a mistake.
+    public static let deliberateDegrees = 15.0
+    /// A room larger than this closed by a guessed wall is not believed.
+    public static let largestGuessedRoom = 60.0
+
+    // MARK: Small geometry
+
+    /// A direction folded into a quarter turn, in degrees from 0 up to 90.
+    static func folded(_ d: Point2) -> Double {
+        var a = atan2(d.y, d.x) * 180 / .pi
+        a = a.truncatingRemainder(dividingBy: 90)
+        if a < 0 { a += 90 }
+        return a
+    }
+
+    /// Signed difference between two folded directions, −45 up to 45 degrees.
+    static func turn(_ a: Double, from b: Double) -> Double {
+        var d = (a - b).truncatingRemainder(dividingBy: 90)
+        if d > 45 { d -= 90 }
+        if d <= -45 { d += 90 }
+        return d
+    }
+
+    /// Where two segments cross in the middle of both (not at or near an end). Nil otherwise.
+    static func crossing(_ a: Point2, _ b: Point2, _ c: Point2, _ d: Point2, endSlack: Double = 0.05) -> Point2? {
+        let r = b - a, s = d - c
+        let den = r.cross(s)
+        let lr = r.length, ls = s.length
+        guard abs(den) > 1e-9, lr > 1e-6, ls > 1e-6 else { return nil }
+        let t = (c - a).cross(s) / den
+        let u = (c - a).cross(r) / den
+        let et = endSlack / lr, eu = endSlack / ls
+        guard t > et, t < 1 - et, u > eu, u < 1 - eu else { return nil }
+        return a + r * t
+    }
+
+    /// True when a ring of points crosses itself.
+    static func selfIntersects(_ poly: [Point2]) -> Bool {
+        let n = poly.count
+        guard n >= 4 else { return false }
+        for i in 0..<n {
+            let a = poly[i], b = poly[(i + 1) % n]
+            for j in (i + 2)..<n {
+                if i == 0 && j == n - 1 { continue }
+                let c = poly[j], d = poly[(j + 1) % n]
+                if crossing(a, b, c, d, endSlack: 0.01) != nil { return true }
+            }
+        }
+        return false
+    }
+
+    struct Box {
+        var minX: Double, minY: Double, maxX: Double, maxY: Double
+        init(_ pts: [Point2]) {
+            minX = pts.map(\.x).min() ?? 0
+            maxX = pts.map(\.x).max() ?? 0
+            minY = pts.map(\.y).min() ?? 0
+            maxY = pts.map(\.y).max() ?? 0
+        }
+        func overlaps(_ o: Box) -> Bool { minX < o.maxX && o.minX < maxX && minY < o.maxY && o.minY < maxY }
+    }
+
+    /// Roughly how much of `a` lies inside `b`, in square metres, by sampling a grid over `a`.
+    static func overlapArea(_ a: [Point2], _ b: [Point2]) -> Double {
+        let box = Box(a)
+        let w = box.maxX - box.minX, h = box.maxY - box.minY
+        guard w > 0, h > 0 else { return 0 }
+        let step = max(0.2, (w * h / 900).squareRoot())
+        var inside = 0, both = 0
+        var y = box.minY + step / 2
+        while y < box.maxY {
+            var x = box.minX + step / 2
+            while x < box.maxX {
+                let p = Point2(x, y)
+                if Geometry.contains(a, p) {
+                    inside += 1
+                    if Geometry.contains(b, p) { both += 1 }
+                }
+                x += step
+            }
+            y += step
+        }
+        guard inside > 0 else { return 0 }
+        return Geometry.area(a) * Double(both) / Double(inside)
+    }
+
+    /// Fixtures that belong outside rooms or on the line between them, and so are never "stray".
+    static func mayStandAnywhere(_ icon: PlacedIcon) -> Bool {
+        if icon.isShape || icon.pinned == true { return true }
+        let s = icon.symbol.lowercased()
+        return ["stair", "step", "column", "post", "lift", "car", "tree", "pool", "skylight", "garden", "water", "air.conditioner", "fan.ceiling"].contains { s.contains($0) }
+    }
+
+    // MARK: Turned parts
+
+    /// Walls (by id) that sit turned between `squareDegrees` and `deliberateDegrees` off the level,
+    /// grouped into parts that touch. Each group carries its signed turn in degrees.
+    static func turnedGroups(_ floor: Floor) -> [(walls: [UUID], degrees: Double, length: Double)] {
+        let main = floor.dominantAngle * 180 / .pi
+        var candidates: [(id: UUID, a: Point2, b: Point2, turn: Double, len: Double)] = []
+        for w in floor.walls where !w.isDivider {
+            guard case let (a, b)? = floor.ends(of: w) else { continue }
+            let len = a.distance(to: b)
+            guard len >= 0.3 else { continue }
+            let t = turn(folded(b - a), from: main)
+            if abs(t) > squareDegrees, abs(t) <= deliberateDegrees {
+                candidates.append((w.id, a, b, t, len))
+            }
+        }
+        guard !candidates.isEmpty else { return [] }
+        var parent = Array(candidates.indices)
+        func find(_ i: Int) -> Int {
+            var r = i
+            while parent[r] != r { r = parent[r] }
+            parent[i] = r
+            return r
+        }
+        func near(_ i: Int, _ j: Int) -> Bool {
+            let p = candidates[i], q = candidates[j]
+            guard abs(turn(p.turn, from: q.turn)) <= 2 else { return false }
+            let ends = [(p.a, q.a, q.b), (p.b, q.a, q.b), (q.a, p.a, p.b), (q.b, p.a, p.b)]
+            return ends.contains { Geometry.distance(from: $0.0, toSegment: $0.1, $0.2) < 0.3 }
+        }
+        for i in candidates.indices {
+            for j in candidates.indices where j > i && near(i, j) {
+                let ri = find(i), rj = find(j)
+                if ri != rj { parent[ri] = rj }
+            }
+        }
+        var groups: [Int: [Int]] = [:]
+        for i in candidates.indices { groups[find(i), default: []].append(i) }
+        return groups.values.map { members -> (walls: [UUID], degrees: Double, length: Double) in
+            let total = members.reduce(0.0) { $0 + candidates[$1].len }
+            let mean = members.reduce(0.0) { $0 + candidates[$1].turn * candidates[$1].len } / max(total, 1e-9)
+            return (members.map { candidates[$0].id }, mean, total)
+        }
+    }
+
+    // MARK: The check
+
+    /// Everything wrong with one level.
+    public static func check(_ floor: Floor) -> [PlanIssue] {
+        var issues: [PlanIssue] = []
+        let fid = floor.id
+        var segs: [(w: Wall, a: Point2, b: Point2)] = []
+        for w in floor.walls {
+            guard case let (a, b)? = floor.ends(of: w) else { continue }
+            segs.append((w, a, b))
+        }
+
+        // Walls crossing walls.
+        for i in segs.indices {
+            for j in segs.indices where j > i {
+                let p = segs[i], q = segs[j]
+                if p.w.start == q.w.start || p.w.start == q.w.end || p.w.end == q.w.start || p.w.end == q.w.end { continue }
+                // Dividers are never drawn: only real walls make a plan look jumbled.
+                if p.w.isDivider || q.w.isDivider { continue }
+                guard let x = crossing(p.a, p.b, q.a, q.b) else { continue }
+                issues.append(PlanIssue(kind: .crossingWalls, severity: .blocker, floorID: fid, location: x,
+                                        wallIDs: [p.w.id, q.w.id], text: "Two walls cross each other",
+                                        fixes: [.lineUp, .remove, .showMe]))
+            }
+        }
+
+        // Parts turned a few degrees against the rest, and single crooked walls.
+        for group in turnedGroups(floor) {
+            let mids = group.walls.compactMap { id -> Point2? in
+                guard let w = floor.wall(id), case let (a, b)? = floor.ends(of: w) else { return nil }
+                return (a + b) / 2
+            }
+            let centre = mids.isEmpty ? Point2.zero : mids.reduce(Point2.zero, +) / Double(mids.count)
+            let deg = Int(abs(group.degrees).rounded())
+            if group.walls.count >= 2, group.length >= 3 {
+                issues.append(PlanIssue(kind: .turnedPart, severity: .blocker, floorID: fid, location: centre,
+                                        wallIDs: group.walls,
+                                        text: "Part of this level is turned \(max(deg, 1))° from the rest",
+                                        fixes: [.lineUp, .showMe]))
+            } else {
+                issues.append(PlanIssue(kind: .crookedWall, severity: .warning, floorID: fid, location: centre,
+                                        wallIDs: group.walls, text: "A wall is slightly crooked",
+                                        fixes: [.straighten, .showMe]))
+            }
+        }
+
+        // Rooms: shape, overlap, and big rooms closed by a guess.
+        let solidRooms = floor.rooms.filter { !$0.isSection && !$0.isVoid }
+        var polys: [UUID: [Point2]] = [:]
+        for r in solidRooms { polys[r.id] = floor.polygon(of: r) }
+        for r in solidRooms {
+            let poly = polys[r.id] ?? []
+            let centre = poly.isEmpty ? Point2.zero : poly.reduce(Point2.zero, +) / Double(poly.count)
+            if poly.count < 3 || selfIntersects(poly) {
+                issues.append(PlanIssue(kind: .badRoomShape, severity: .blocker, floorID: fid, location: centre,
+                                        roomIDs: [r.id], text: "\(r.name.isEmpty ? "A room" : r.name) has a tangled outline",
+                                        fixes: [.remove, .showMe]))
+                continue
+            }
+            let area = Geometry.area(poly)
+            if area > largestGuessedRoom {
+                let guessed = floor.walls(of: r).filter { $0.isAssumed }
+                if !guessed.isEmpty {
+                    issues.append(PlanIssue(kind: .oversizedRoom, severity: .blocker, floorID: fid, location: centre,
+                                            wallIDs: guessed.map(\.id), roomIDs: [r.id],
+                                            text: "\(r.name.isEmpty ? "A room" : r.name) is \(Int(area.rounded())) m² and closed by a guessed wall",
+                                            fixes: [.keepScanning, .remove, .showMe]))
+                }
+            }
+        }
+        for i in solidRooms.indices {
+            for j in solidRooms.indices where j > i {
+                guard let a = polys[solidRooms[i].id], let b = polys[solidRooms[j].id], a.count >= 3, b.count >= 3,
+                      Box(a).overlaps(Box(b)) else { continue }
+                let small = Geometry.area(a) <= Geometry.area(b) ? a : b
+                let big = Geometry.area(a) <= Geometry.area(b) ? b : a
+                let shared = overlapArea(small, big)
+                guard shared > 0.5, shared > Geometry.area(small) * 0.1 else { continue }
+                let centre = small.reduce(Point2.zero, +) / Double(small.count)
+                issues.append(PlanIssue(kind: .overlappingRooms, severity: .blocker, floorID: fid, location: centre,
+                                        roomIDs: [solidRooms[i].id, solidRooms[j].id],
+                                        text: "\(solidRooms[i].name) and \(solidRooms[j].name) overlap",
+                                        fixes: [.lineUp, .remove, .showMe]))
+            }
+        }
+
+        // Small things: open ends, tiny walls, doubled walls.
+        for end in floor.openEnds {
+            issues.append(PlanIssue(kind: .openEnd, severity: .warning, floorID: fid, location: end.position,
+                                    wallIDs: floor.walls(touching: end.vertexID).map(\.id),
+                                    text: "A wall ends without meeting another", fixes: [.closeGap, .keepScanning, .showMe]))
+        }
+        for s in segs where !s.w.isDivider && s.a.distance(to: s.b) < 0.15 {
+            issues.append(PlanIssue(kind: .tinyWall, severity: .warning, floorID: fid, location: (s.a + s.b) / 2,
+                                    wallIDs: [s.w.id], text: "A wall shorter than 15 cm", fixes: [.remove]))
+        }
+        for pair in duplicateWalls(floor) {
+            issues.append(PlanIssue(kind: .duplicateWall, severity: .warning, floorID: fid, location: pair.at,
+                                    wallIDs: [pair.drop, pair.keep], text: "Two walls drawn on top of each other",
+                                    fixes: [.remove]))
+        }
+
+        // Fixtures and furniture.
+        let roomPolys = floor.rooms.filter { !$0.isHiddenOnPlan }.map { floor.polygon(of: $0) }.filter { $0.count >= 3 }
+        for icon in floor.icons where !mayStandAnywhere(icon) {
+            let inRoom = roomPolys.contains { Geometry.contains($0, icon.position) }
+            if !inRoom {
+                let gap = roomPolys.map { Geometry.distance(from: icon.position, toPolygon: $0) }.min() ?? .infinity
+                issues.append(PlanIssue(kind: .strayItem, severity: gap > 0.5 ? .blocker : .warning, floorID: fid,
+                                        location: icon.position, iconIDs: [icon.id],
+                                        text: "\(FixtureName.of(icon.symbol)) is outside the rooms",
+                                        fixes: [.remove, .showMe]))
+                continue
+            }
+            let core = 0.25 * min(icon.width, icon.depth)
+            if core > 0.05, segs.contains(where: { !$0.w.isDivider && Geometry.distance(from: icon.position, toSegment: $0.a, $0.b) < core }) {
+                issues.append(PlanIssue(kind: .itemOnWall, severity: .warning, floorID: fid, location: icon.position,
+                                        iconIDs: [icon.id], text: "\(FixtureName.of(icon.symbol)) sits across a wall",
+                                        fixes: [.remove, .showMe]))
+            }
+        }
+        let items = floor.icons.filter { !$0.isShape }
+        for i in items.indices {
+            for j in items.indices where j > i {
+                let a = items[i], b = items[j]
+                let reach = 0.3 * min(min(a.width, a.depth), min(b.width, b.depth))
+                guard a.symbol == b.symbol, a.position.distance(to: b.position) < max(reach, 0.1) else { continue }
+                issues.append(PlanIssue(kind: .overlappingItems, severity: .warning, floorID: fid, location: a.position,
+                                        iconIDs: [b.id, a.id], text: "\(FixtureName.of(a.symbol)) is drawn twice",
+                                        fixes: [.remove]))
+            }
+        }
+        return issues
+    }
+
+    /// Two walls drawn on top of each other: nearly parallel, under 20 cm apart and overlapping for
+    /// most of the shorter one. `drop` is the one to take away (the shorter, or the guessed one).
+    static func duplicateWalls(_ floor: Floor) -> [(drop: UUID, keep: UUID, at: Point2)] {
+        var out: [(drop: UUID, keep: UUID, at: Point2)] = []
+        var segs: [(w: Wall, a: Point2, b: Point2, len: Double)] = []
+        for w in floor.walls where !w.isDivider {
+            guard case let (a, b)? = floor.ends(of: w) else { continue }
+            let len = a.distance(to: b)
+            if len >= 0.15 { segs.append((w, a, b, len)) }
+        }
+        for i in segs.indices {
+            for j in segs.indices where j > i {
+                let p = segs[i], q = segs[j]
+                let sharedBoth = (p.w.start == q.w.start && p.w.end == q.w.end) || (p.w.start == q.w.end && p.w.end == q.w.start)
+                if sharedBoth { continue }
+                guard abs(turn(folded(p.b - p.a), from: folded(q.b - q.a))) < 2 else { continue }
+                // Same direction or opposite: must run along the same line, not across.
+                let dp = (p.b - p.a).normalized, dq = (q.b - q.a).normalized
+                guard abs(dp.dot(dq)) > 0.99 else { continue }
+                let short = p.len <= q.len ? p : q
+                let long = p.len <= q.len ? q : p
+                let d1 = Geometry.distance(from: short.a, toSegment: long.a, long.b)
+                let d2 = Geometry.distance(from: short.b, toSegment: long.a, long.b)
+                guard max(d1, d2) < 0.2 else { continue }
+                // How much of the short one lies alongside the long one.
+                let u = (long.b - long.a).normalized
+                let s0 = (short.a - long.a).dot(u), s1 = (short.b - long.a).dot(u)
+                let lo = max(min(s0, s1), 0), hi = min(max(s0, s1), long.len)
+                guard hi - lo > short.len * 0.5 else { continue }
+                let drop = short.w.isAssumed || !long.w.isAssumed ? short.w.id : long.w.id
+                let keep = drop == short.w.id ? long.w.id : short.w.id
+                out.append((drop, keep, (short.a + short.b) / 2))
+            }
+        }
+        return out
+    }
+}
+
+/// A plain name for a fixture symbol, for messages.
+enum FixtureName {
+    static func of(_ symbol: String) -> String {
+        if let title = FixtureSymbols.item(symbol)?.title, !title.isEmpty { return title }
+        let first = symbol.split(separator: ".").first.map(String.init) ?? symbol
+        let spaced = first.replacingOccurrences(of: "_", with: " ").replacingOccurrences(of: "-", with: " ")
+        guard let c = spaced.first else { return "An item" }
+        return String(c).uppercased() + spaced.dropFirst()
+    }
+}
+
+extension Project {
+    /// Every issue on every level and on the sheet, blockers first.
+    public var qualityIssues: [PlanIssue] {
+        let all = floors.flatMap { PlanQuality.check($0) } + PlanQuality.checkProject(self)
+        return all.enumerated().sorted { l, r in
+            let a = l.element.isBlocker ? 0 : 1, b = r.element.isBlocker ? 0 : 1
+            return a != b ? a < b : l.offset < r.offset
+        }.map(\.element)
+    }
+
+    /// What stops export: every blocker, drawing or sheet.
+    public var exportBlockers: [PlanIssue] { qualityIssues.filter(\.isBlocker) }
+
+    /// What stops "Looks right" after a scan: drawing blockers only. The address and room names
+    /// are asked for later, on the way to export.
+    public var reviewBlockers: [PlanIssue] { qualityIssues.filter { $0.isBlocker && !$0.forSheet } }
+}
+
+// MARK: One-tap fixes
+
+extension Floor {
+    /// "Remove this" for an issue: takes away the wall, room or item it is about. Returns true if
+    /// anything changed.
+    @discardableResult
+    public mutating func removeForIssue(_ issue: PlanIssue) -> Bool {
+        let before = self
+        switch issue.kind {
+        case .crossingWalls:
+            // The shorter of the two goes.
+            let lengths = issue.wallIDs.compactMap { id -> (UUID, Double)? in wall(id).map { (id, length(of: $0)) } }
+            if let shortest = lengths.min(by: { $0.1 < $1.1 }) { deleteWall(shortest.0) }
+        case .duplicateWall, .tinyWall:
+            if let id = issue.wallIDs.first { deleteWall(id) }
+        case .badRoomShape:
+            rooms.removeAll { issue.roomIDs.contains($0.id) }
+            adoptNewRooms()
+        case .overlappingRooms:
+            let pair = rooms.filter { issue.roomIDs.contains($0.id) }
+            if let smaller = pair.min(by: { area(of: $0) < area(of: $1) }) { rooms.removeAll { $0.id == smaller.id } }
+        case .oversizedRoom:
+            // The guessed walls go; the room is left open where the scan didn't close it.
+            walls.removeAll { issue.wallIDs.contains($0.id) }
+            openings.removeAll { issue.wallIDs.contains($0.wallID) }
+            for i in rooms.indices where issue.roomIDs.contains(rooms[i].id) { rooms[i].approximate = true }
+        case .strayItem, .itemOnWall, .overlappingItems:
+            if let id = issue.iconIDs.first { icons.removeAll { $0.id == id } }
+        default:
+            break
+        }
+        return self != before
+    }
+
+    /// "Line up this part" / "Straighten": the tidy for this level, then the one wall squared if it
+    /// is still crooked. Returns true if anything changed.
+    @discardableResult
+    public mutating func lineUpForIssue(_ issue: PlanIssue) -> Bool {
+        let before = self
+        tidyForQuality(atBuild: false)
+        if issue.kind == .crookedWall {
+            for id in issue.wallIDs where wall(id) != nil { _ = straighten(only: id) }
+        }
+        return self != before
+    }
+}

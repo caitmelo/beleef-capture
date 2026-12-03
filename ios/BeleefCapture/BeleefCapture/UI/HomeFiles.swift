@@ -95,9 +95,15 @@ enum HomeFiles {
         let address = project.addressLine1.isEmpty ? "Floor plan" : project.addressLine1
         var pdfs: [URL] = []
         var images: [URL] = []
-        let styles: [(PlanTemplate, String)] = [(.colour, "Floor plan"), (.mono, "Floor plan BW")]
+        // A plan with something still to fix (walls crossing, a part turned, rooms unnamed) is never
+        // written out: the same rule as the export screen.
+        let blocked = !project.exportBlockers.isEmpty
+        let styles: [(PlanTemplate, String)] = blocked ? [] : [(.colour, "Floor plan"), (.mono, "Floor plan BW")]
         for (style, suffix) in styles {
-            var input = SheetRenderer.Input(project: project, template: style, includeSite: project.site.source != .none)
+            // The same site drawing as the export screen: only when it is switched on, with its picture.
+            var input = SheetRenderer.Input(project: project, template: style,
+                                            includeSite: project.site.source != .none && project.site.showOnPlan,
+                                            siteImage: store.siteImage(project))
             input.logo = store.logo(for: project)
             input.logoPlacement = project.logo ?? store.logoPlacement
             let base = PlanNumbers.fileName(from: "\(address) - \(suffix)")

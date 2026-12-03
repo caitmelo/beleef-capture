@@ -111,6 +111,12 @@ final class EditorModel: ObservableObject {
     /// The type bar's "did you mean" card.
     @Published var help: CommandHelp?
     @Published var toast: String?
+    /// What the automatic tidy just did, shown once as "Tidied N things · Undo".
+    @Published var tidied: [String] = []
+    /// The list of things to fix, opened from the "N to fix" chip.
+    @Published var showingFixes = false
+    /// What the quality check found, worked out after every change rather than on every redraw.
+    @Published private(set) var issues: [PlanIssue] = []
     /// When the plan was last written to this phone.
     @Published var savedAt: Date?
     @Published private(set) var canUndo = false
@@ -164,6 +170,32 @@ final class EditorModel: ObservableObject {
             Task { @MainActor in self?.adoptSpotted() }
         }
         adoptSpotted()
+        issues = self.project.qualityIssues
+        tidyOnOpen()
+    }
+
+    // MARK: Quality
+
+    /// The first time a home is opened it is tidied, as one step Undo takes back. After that the
+    /// user's own changes are left as they made them; the "to fix" list still shows what is wrong.
+    private func tidyOnOpen() {
+        let key = "tidied.\(project.id.uuidString)"
+        guard !UserDefaults.standard.bool(forKey: key) else { return }
+        UserDefaults.standard.set(true, forKey: key)
+        tidyForQuality(atBuild: true)
+    }
+
+    /// Fixes whatever can safely be fixed. One undo step; says how many things were done.
+    @discardableResult
+    func tidyForQuality(atBuild: Bool) -> Int {
+        var tidiedProject = project
+        let done = tidiedProject.tidyForQuality(atBuild: atBuild)
+        guard !done.isEmpty, tidiedProject != project else { return 0 }
+        record()
+        project = tidiedProject
+        scheduleSave()
+        tidied = done
+        return done.count
     }
 
 
@@ -340,6 +372,7 @@ final class EditorModel: ObservableObject {
         if checked != project { project = checked }
         PlanNumbers.units = project.planUnits
         keepUndoHistory()
+        issues = project.qualityIssues
     }
 
     /// Undo steps kept while the app is open, by home, so leaving the plan and coming back does not
@@ -405,6 +438,9 @@ final class EditorModel: ObservableObject {
             selection = nil
             fitRequest += 1
             show("Plan rebuilt from the original scan.")
+            scheduleSave()
+            // A rebuilt plan is tidied like a new one, as its own undo step.
+            tidyForQuality(atBuild: true)
         } else {
             _ = undoStack.popLast()
             updateUndoFlags()
@@ -676,7 +712,7 @@ final class EditorModel: ObservableObject {
     }
 
     /// Drops the undo step recorded for an edit that turned out to change nothing.
-    private func undoDiscard() {
+    func undoDiscard() {
         if undoStack.last == project {
             undoStack.removeLast()
             updateUndoFlags()

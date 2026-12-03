@@ -85,6 +85,27 @@ private struct EditorContent: View {
                     .buttonStyle(.plain)
                     .disabled(net.state == .offline)
                 }
+                if !model.tidied.isEmpty, model.tool == .select, model.panel == nil {
+                    // Said once after the automatic tidy: one tap takes it all back.
+                    TidiedRow(count: model.tidied.count, undo: {
+                        model.tidied = []
+                        model.undo()
+                    }, dismiss: { model.tidied = [] })
+                }
+                if !model.issues.isEmpty, model.tool == .select, model.panel == nil {
+                    // What the quality check found. Blockers keep Export closed until they are fixed.
+                    HStack {
+                        PlanFixChip(issues: model.issues, open: model.showingFixes) { model.showingFixes.toggle() }
+                        Spacer(minLength: 0)
+                    }
+                    if model.showingFixes {
+                        PlanFixList(issues: model.issues, levelName: { id in
+                            model.project.floors.count > 1 ? model.project.floors.first(where: { $0.id == id })?.name : nil
+                        }, apply: { issue, fix in
+                            model.apply(fix, to: issue, addAddress: { sheet = .details }, keepScanning: { addingRoom = true })
+                        })
+                    }
+                }
                 if model.tool == .select, model.panel == nil, !model.lassoing, model.area == nil {
                     // What the walk outside found, or that it is still waiting to be read.
                     YardRow(model: model) { sheet = .yard }
@@ -287,7 +308,8 @@ private struct EditorContent: View {
         .onDisappear { model.saveNow() }
     }
 
-    /// Export is never blocked. Rooms the app had to estimate are listed on the export screen.
+    /// Export always opens. PDF, PNG and Share stay closed there while the quality check finds a
+    /// blocker; rooms the app had to estimate are listed there too (a warning, never a block).
     private func openExport() {
         commandFocused = false
         model.saveNow()
