@@ -452,6 +452,22 @@ extension Floor {
     @discardableResult
     public mutating func addOutdoorArea(_ outline: [Point2], kind: RoomKind = .balcony) -> UUID? {
         guard outline.count >= 3, Geometry.area(outline) >= 0.5 else { return nil }
+        let outdoor0: RoomKind = kind.isExternal && kind != .garage ? kind : .balcony
+        // A void drawn where the user has now walked a balcony was the balcony all along.
+        let before = rooms.count
+        rooms.removeAll { $0.isVoid && $0.isSection && Geometry.contains(outline, Geometry.centroid(polygon(of: $0))) }
+        if rooms.count != before { pruneVertices() }
+        // An unnamed room already drawn there becomes the outdoor area rather than gaining a copy.
+        if let i = rooms.firstIndex(where: { r in
+            r.kind == .other && !r.isSection && (r.name.isEmpty || PlanNames.isAutomatic(r.name))
+                && Geometry.contains(outline, Geometry.centroid(polygon(of: r)))
+        }) {
+            rooms[i].kind = outdoor0
+            rooms[i].name = ""
+            rooms[i].showSize = true
+            renumberRooms()
+            return rooms[i].id
+        }
         let corners = outline.map { Vertex(position: $0) }
         vertices.append(contentsOf: corners)
         let outdoor: RoomKind = kind.isExternal && kind != .garage ? kind : .balcony

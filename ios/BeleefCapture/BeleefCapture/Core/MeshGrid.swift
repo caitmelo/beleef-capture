@@ -600,7 +600,8 @@ public enum MeshGridPass {
         var made = 0
         let stairs = floor.icons.filter { $0.symbol.hasPrefix("stairs") }.map(\.position)
         let existing = floor.rooms.filter { $0.isVoid }.map { floor.polygon(of: $0) }
-        for room in floor.rooms where !room.isSection && room.voidSpace != true && !room.kind.isExternal && room.kind != .stairs {
+        let skyTrusted = ceilingsSeen(view.level)
+        roomLoop: for room in floor.rooms where !room.isSection && room.voidSpace != true && !room.kind.isExternal && room.kind != .stairs {
             let poly = floor.polygon(of: room)
             let xs = poly.map(\.x), ys = poly.map(\.y)
             guard poly.count >= 3, let x0 = xs.min(), let x1 = xs.max(), let y0 = ys.min(), let y1 = ys.max() else { continue }
@@ -627,10 +628,12 @@ public enum MeshGridPass {
             for start in 0..<(cols * rows) where empty[start] && !seen[start] {
                 var stack = [start]
                 seen[start] = true
-                var count = 0, c0 = Int.max, c1 = Int.min, r0 = Int.max, r1 = Int.min
+                var count = 0, openSky = 0, c0 = Int.max, c1 = Int.min, r0 = Int.max, r1 = Int.min
                 while let i = stack.popLast() {
                     count += 1
                     let r = i / cols, c = i % cols
+                    let cellPoint = Point2(x0 + (Double(c) + 0.5) * 0.1, y0 + (Double(r) + 0.5) * 0.1)
+                    if view.flags(cellPoint, reach: 1) & MeshGrid.ceiling == 0 { openSky += 1 }
                     c0 = min(c0, c); c1 = max(c1, c); r0 = min(r0, r); r1 = max(r1, r)
                     for (dr, dc) in [(0, 1), (0, -1), (1, 0), (-1, 0)] {
                         let rr = r + dr, cc = c + dc
@@ -648,6 +651,19 @@ public enum MeshGridPass {
                 let byStairs = stairs.contains { $0.distance(to: centre) <= 3.0 }
                 guard area >= 1.0, Double(count) >= 0.6 * box, byStairs || area >= 2.5 else { continue }
                 if existing.contains(where: { Geometry.contains($0, centre) }) { continue }
+                // No floor and no ceiling over it is outside, not a hole in the floor: a balcony the
+                // mesh could not read the paving of. So is a narrow outer room behind a door.
+                let underSky = skyTrusted && Double(openSky) >= 0.7 * Double(count)
+                if underSky || floor.looksLikeBalcony(room) {
+                    if let i = floor.rooms.firstIndex(where: { $0.id == room.id }), floor.rooms[i].kind == .other,
+                       floor.rooms[i].name.isEmpty || PlanNames.isAutomatic(floor.rooms[i].name) {
+                        floor.rooms[i].kind = .balcony
+                        floor.rooms[i].name = ""
+                        floor.rooms[i].showSize = true
+                        checks.append(PlanCheck(kind: "balcony", text: "Balcony", roomID: room.id))
+                    }
+                    continue roomLoop
+                }
                 guard let id = floor.addSection(from: lo, to: hi, name: "Void"),
                       let i = floor.rooms.firstIndex(where: { $0.id == id }) else { continue }
                 floor.rooms[i].voidSpace = true
@@ -661,6 +677,19 @@ public enum MeshGridPass {
 }
 
 extension Floor {
+    /// A small unnamed room on the outside of the home, reached through a door from another room:
+    /// what a balcony looks like when the scanner could not see its floor.
+    public func looksLikeBalcony(_ room: Room) -> Bool {
+        guard room.kind == .other, !room.isSection, room.name.isEmpty || PlanNames.isAutomatic(room.name) else { return false }
+        let poly = polygon(of: room)
+        guard let e = Geometry.orientedExtents(poly), e.width <= 2.2, Geometry.area(poly) <= 10 else { return false }
+        let mine = walls(of: room).filter { !$0.isDivider }
+        let outside = mine.contains { rooms(besideWall: $0.id).count == 1 }
+        let shared = Set(mine.filter { rooms(besideWall: $0.id).count >= 2 }.map(\.id))
+        let doorIn = openings.contains { $0.kind != .window && shared.contains($0.wallID) }
+        return outside && doorIn
+    }
+
     /// The rooms on either side of a wall.
     public func rooms(besideWall id: UUID) -> [Room] {
         guard let w = wall(id) else { return [] }
