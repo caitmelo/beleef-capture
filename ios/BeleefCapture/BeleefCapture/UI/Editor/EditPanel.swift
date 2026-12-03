@@ -263,7 +263,7 @@ struct EditPanel: View {
     private var toolChips: some View {
         FlowLayout(spacing: 8) {
             PanelChip(title: "Wall") { start(.wall) }
-            PanelChip(title: "Divider") { start(.divider) }
+            PanelChip(title: "Add divider") { start(.divider) }
             PanelChip(title: "Join walls") {
                 let loose = model.floor.openEnds.count
                 model.closePanel()
@@ -560,11 +560,11 @@ private struct RoomPanel: View {
                     .disabled(room.isHiddenOnPlan || room.isVoid)
                 }
                 HStack(alignment: .top, spacing: 8) {
+                if !room.isSection {
+                    // Open plan: an unprinted line gives each part its own name and size. Always in view.
+                    PanelChip(title: "Add divider") { model.outsideSplit = false; model.closePanel(); model.tool = .divider }
+                }
                 PanelMore {
-                    if !room.isSection {
-                        // Open plan: an unprinted line gives each part its own name and size.
-                        PanelChip(title: "Split room") { model.outsideSplit = false; model.closePanel(); model.tool = .divider }
-                    }
                     PanelChip(title: room.showSize ? "Hide size" : "Show size") {
                         model.edit { f in if let i = f.rooms.firstIndex(where: { $0.id == id }) { f.rooms[i].showSize.toggle() } }
                     }
@@ -650,7 +650,9 @@ private struct WallPanel: View {
                     .font(.footnote).foregroundStyle(Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)
                 FlowLayout(spacing: 8) {
-                    PanelChip(title: "Join the rooms", destructive: true) { model.deleteSelection() }
+                    // Plain words: Delete takes the line away and the two parts become one room again.
+                    PanelChip(title: "Delete divider", destructive: true) { model.deleteSelection() }
+                    PanelChip(title: "Add another divider") { model.outsideSplit = false; model.closePanel(); model.tool = .divider }
                     PanelChip(title: "Done") { model.closePanel() }
                 }
             }
@@ -697,6 +699,7 @@ private struct WallPanel: View {
                             model.closePanel()
                         }
                     }
+                    PanelChip(title: "Delete wall", destructive: true) { model.deleteSelection() }
                     PanelChip(title: "Move") { moving.toggle() }
                     PanelChip(title: "\(moveLabels.0) 5 cm") { model.moveWall(id, by: -0.05) }
                     PanelChip(title: "\(moveLabels.1) 5 cm") { model.moveWall(id, by: 0.05) }
@@ -724,7 +727,6 @@ private struct WallPanel: View {
                         model.edit { _ = $0.splitWall(id, at: (a + b) / 2) }
                         model.closePanel()
                     }
-                    PanelChip(title: "Delete", destructive: true) { model.deleteSelection() }
                 }
                 Text("Measured this wall with a laser or tape? Tap This is exact and the whole plan is scaled to match it.")
                     .font(.caption).foregroundStyle(Theme.muted)
