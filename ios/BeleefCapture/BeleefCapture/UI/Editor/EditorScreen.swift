@@ -508,28 +508,9 @@ private struct IconPicker: View {
             ScrollView {
                 LazyVGrid(columns: columns, spacing: 12) {
                     ForEach(FixtureSymbols.library) { item in
-                        Button {
+                        IconTile(item: item) {
                             pick(item.symbol)
                             dismiss()
-                        } label: {
-                            VStack(spacing: 6) {
-                                Canvas { ctx, size in
-                                    ctx.withCGContext { cg in
-                                        let aspect = item.width / item.depth
-                                        var w = size.width * 0.7, h = w / aspect
-                                        if h > size.height * 0.7 { h = size.height * 0.7; w = h * aspect }
-                                        let r = CGRect(x: (size.width - w) / 2, y: (size.height - h) / 2, width: w, height: h)
-                                        UIGraphicsPushContext(cg)
-                                        FixtureDrawing.draw(item.symbol, in: r, ctx: cg, color: .black, lineWidth: 1.2)
-                                        UIGraphicsPopContext()
-                                    }
-                                }
-                                .frame(height: 56)
-                                Text(item.title).font(.footnote).foregroundStyle(Theme.ink)
-                            }
-                            .padding(10)
-                            .frame(maxWidth: .infinity)
-                            .background(Theme.paper, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                         }
                     }
                 }
@@ -540,6 +521,42 @@ private struct IconPicker: View {
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
         }
         .presentationDetents([.medium, .large])
+    }
+}
+
+/// One fixture in the picker: its drawn symbol and its name.
+private struct IconTile: View {
+    let item: FixtureSymbols.Item
+    let tap: () -> Void
+
+    var body: some View {
+        Button(action: tap) {
+            VStack(spacing: 6) {
+                Canvas { ctx, size in draw(ctx, size) }
+                    .frame(height: 56)
+                Text(item.title).font(.footnote).foregroundStyle(Theme.ink)
+            }
+            .padding(10)
+            .frame(maxWidth: .infinity)
+            .background(Theme.paper, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        }
+    }
+
+    private func draw(_ ctx: GraphicsContext, _ size: CGSize) {
+        let aspect: CGFloat = CGFloat(item.width / item.depth)
+        var w: CGFloat = size.width * 0.7
+        var h: CGFloat = w / aspect
+        if h > size.height * 0.7 {
+            h = size.height * 0.7
+            w = h * aspect
+        }
+        let r = CGRect(x: (size.width - w) / 2, y: (size.height - h) / 2, width: w, height: h)
+        let symbol = item.symbol
+        ctx.withCGContext { cg in
+            UIGraphicsPushContext(cg)
+            FixtureDrawing.draw(symbol, in: r, ctx: cg, color: .black, lineWidth: 1.2)
+            UIGraphicsPopContext()
+        }
     }
 }
 

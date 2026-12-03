@@ -1199,113 +1199,9 @@ private struct ScanReview: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Check your scan").font(Theme.title(24))
-                Text(summary).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 20)
-            .padding(.top, 20)
-
-            Picker("View", selection: $view) {
-                ForEach(Mode.allCases) { Text($0.rawValue).tag($0) }
-            }
-            .pickerStyle(.segmented)
-            .padding(.horizontal, 20)
-            .padding(.vertical, 12)
-
-            Group {
-                switch view {
-                case .scan: ScanSceneView(content: .mesh(session.meshData))
-                case .model:
-                    // Built from the plan's levels, so every floor is there, stacked with a gap.
-                    if session.preview.contains(where: { !$0.walls.isEmpty }) {
-                        ReviewLevelsModel(floors: session.preview.filter { !$0.walls.isEmpty })
-                    } else {
-                        ScanSceneView(content: .model(session.usdz))
-                    }
-                case .plan: ReviewLevelsPlan(floors: $session.preview)
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color.white)
-
-            VStack(alignment: .leading, spacing: 10) {
-                if !approximate.isEmpty {
-                    ApproximateBox(rooms: approximate, roomCount: roomCount) { id, floor in
-                        if let room = approximate.first(where: { $0.id == id }) {
-                            fixing = Fix(id: id, floor: floor, name: room.name)
-                        }
-                    }
-                }
-                if !meshChecks.isEmpty {
-                    // What the mesh showed: already on the plan, one tap to keep or take off.
-                    PlanChecksBox(rows: meshChecks, keep: { row in
-                        guard session.preview.indices.contains(row.floor) else { return }
-                        session.preview[row.floor].keepCheck(row.id)
-                    }, remove: { row in
-                        guard session.preview.indices.contains(row.floor) else { return }
-                        session.preview[row.floor].removeCheck(row.id)
-                        if let target = row.target, let t = session.preview.firstIndex(where: { $0.id == target }) {
-                            Floor.combine(&session.preview, at: row.floor, into: t)
-                        }
-                    })
-                }
-                if outsideDoors > 0, session.outdoorCount == 0, !saidNoOutdoor {
-                    // An outside door with nothing drawn beyond it usually opens onto a balcony or deck.
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(outsideDoors == 1 ? "Is there a balcony or deck outside this door?"
-                                               : "Is there a balcony or deck outside these \(outsideDoors) doors?")
-                            .font(.subheadline.weight(.semibold))
-                        Text("The scanner can't see outdoor areas. Walk the edge and it is added to the plan.")
-                            .font(.footnote).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
-                        HStack(spacing: 10) {
-                            Button("No") { saidNoOutdoor = true }.buttonStyle(SecondaryButton())
-                            Button("Add outdoor area") {
-                                session.coach = "Go outside, tap Outdoor area, then walk its edge"
-                                keepScanning()
-                            }
-                            .buttonStyle(PrimaryButton())
-                        }
-                    }
-                    .padding(14)
-                    .background(Color.white, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Theme.line))
-                }
-                if tooLittle {
-                    Text(CaptureGuard.tooLittle).font(.footnote).foregroundStyle(Theme.muted)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                if !tidiedNotes.isEmpty, let before = beforeTidy {
-                    TidiedRow(count: tidiedNotes.count, undo: {
-                        session.preview = before
-                        lastTidied = before
-                        beforeTidy = nil
-                        tidiedNotes = []
-                    }, dismiss: { tidiedNotes = [] })
-                }
-                let stops = blockers
-                if !stops.isEmpty, !tooLittle {
-                    // Nothing jumbled is approved: each problem with its one-tap fix.
-                    PlanFixList(issues: stops, levelName: { id in
-                        session.preview.count > 1 ? session.preview.first(where: { $0.id == id })?.name : nil
-                    }, offered: reviewFixes, limit: 3, apply: applyFix)
-                }
-                if stops.isEmpty || tooLittle {
-                    Button("Looks right") { approve() }.buttonStyle(PrimaryButton())
-                        .disabled(tooLittle)
-                        .opacity(tooLittle ? 0.4 : 1)
-                } else {
-                    // Tapping goes to the plan with the first problem at the top of the list.
-                    Button(stops.count == 1 ? "Fix 1 thing first" : "Fix \(stops.count) things first") { view = .plan }
-                        .buttonStyle(PrimaryButton())
-                }
-                if !approved {
-                    Button("Keep scanning") { keepScanning() }.buttonStyle(SecondaryButton())
-                }
-            }
-            .padding(20)
+            reviewHeader
+            reviewViewer
+            reviewActions
         }
         .background(Theme.paper.ignoresSafeArea())
         .onAppear {
@@ -1322,6 +1218,120 @@ private struct ScanReview: View {
             })
             .presentationDetents([.medium])
         }
+    }
+
+    @ViewBuilder private var reviewHeader: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Check your scan").font(Theme.title(24))
+            Text(summary).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
+    }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 20)
+        .padding(.top, 20)
+
+        Picker("View", selection: $view) {
+            ForEach(Mode.allCases) { Text($0.rawValue).tag($0) }
+    }
+        .pickerStyle(.segmented)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 12)
+    }
+
+    private var reviewViewer: some View {
+        Group {
+            switch view {
+            case .scan: ScanSceneView(content: .mesh(session.meshData))
+            case .model:
+                // Built from the plan's levels, so every floor is there, stacked with a gap.
+                if session.preview.contains(where: { !$0.walls.isEmpty }) {
+                    ReviewLevelsModel(floors: session.preview.filter { !$0.walls.isEmpty })
+                } else {
+                    ScanSceneView(content: .model(session.usdz))
+                }
+            case .plan: ReviewLevelsPlan(floors: $session.preview)
+            }
+    }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.white)
+    }
+
+    private var reviewActions: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if !approximate.isEmpty {
+                ApproximateBox(rooms: approximate, roomCount: roomCount) { id, floor in
+                    if let room = approximate.first(where: { $0.id == id }) {
+                        fixing = Fix(id: id, floor: floor, name: room.name)
+                    }
+                }
+            }
+            if !meshChecks.isEmpty {
+                // What the mesh showed: already on the plan, one tap to keep or take off.
+                PlanChecksBox(rows: meshChecks, keep: { row in
+                    guard session.preview.indices.contains(row.floor) else { return }
+                    session.preview[row.floor].keepCheck(row.id)
+                }, remove: { row in
+                    guard session.preview.indices.contains(row.floor) else { return }
+                    session.preview[row.floor].removeCheck(row.id)
+                    if let target = row.target, let t = session.preview.firstIndex(where: { $0.id == target }) {
+                        Floor.combine(&session.preview, at: row.floor, into: t)
+                    }
+                })
+            }
+            if outsideDoors > 0, session.outdoorCount == 0, !saidNoOutdoor {
+                // An outside door with nothing drawn beyond it usually opens onto a balcony or deck.
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(outsideDoors == 1 ? "Is there a balcony or deck outside this door?"
+                                           : "Is there a balcony or deck outside these \(outsideDoors) doors?")
+                        .font(.subheadline.weight(.semibold))
+                    Text("The scanner can't see outdoor areas. Walk the edge and it is added to the plan.")
+                        .font(.footnote).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
+                    HStack(spacing: 10) {
+                        Button("No") { saidNoOutdoor = true }.buttonStyle(SecondaryButton())
+                        Button("Add outdoor area") {
+                            session.coach = "Go outside, tap Outdoor area, then walk its edge"
+                            keepScanning()
+                        }
+                        .buttonStyle(PrimaryButton())
+                    }
+                }
+                .padding(14)
+                .background(Color.white, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Theme.line))
+            }
+            if tooLittle {
+                Text(CaptureGuard.tooLittle).font(.footnote).foregroundStyle(Theme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if !tidiedNotes.isEmpty, let before = beforeTidy {
+                TidiedRow(count: tidiedNotes.count, undo: {
+                    session.preview = before
+                    lastTidied = before
+                    beforeTidy = nil
+                    tidiedNotes = []
+                }, dismiss: { tidiedNotes = [] })
+            }
+            let stops = blockers
+            if !stops.isEmpty, !tooLittle {
+                // Nothing jumbled is approved: each problem with its one-tap fix.
+                PlanFixList(issues: stops, levelName: { id in
+                    session.preview.count > 1 ? session.preview.first(where: { $0.id == id })?.name : nil
+                }, offered: reviewFixes, limit: 3, apply: applyFix)
+            }
+            if stops.isEmpty || tooLittle {
+                Button("Looks right") { approve() }.buttonStyle(PrimaryButton())
+                    .disabled(tooLittle)
+                    .opacity(tooLittle ? 0.4 : 1)
+            } else {
+                // Tapping goes to the plan with the first problem at the top of the list.
+                Button(stops.count == 1 ? "Fix 1 thing first" : "Fix \(stops.count) things first") { view = .plan }
+                    .buttonStyle(PrimaryButton())
+            }
+            if !approved {
+                Button("Keep scanning") { keepScanning() }.buttonStyle(SecondaryButton())
+            }
+    }
+        .padding(20)
     }
 
     private var summary: String {
