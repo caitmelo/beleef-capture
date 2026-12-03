@@ -79,7 +79,7 @@ public enum MarkCatalog {
         "aircon": "air con", "air conditioner": "air con", "split system": "air con",
         "fan": "ceiling fan", "pillar": "column", "post": "column",
         "cupboards": "cupboard", "wardrobe": "robe", "basin": "basin", "vanity": "basin",
-        "stair": "stairs", "steps": "stairs", "bench": "built-in bench", "seat": "built-in bench",
+        "stair": "stairs", "bench": "built-in bench", "seat": "built-in bench",
     ]
 
     static func tidy(_ text: String) -> String {
