@@ -35,6 +35,11 @@ struct ExportScreen: View {
     enum ExportFormat { case png, jpeg, svg, all }
     @State private var working = false
     @State private var placement = LogoPlacement.corner(.topRight)
+    @State private var showFiles = false
+    /// The footage filmed while scanning this home, every part.
+    private var scanFootage: [URL] {
+        HomeFiles.stored(for: model.project).first { $0.id == "scanVideo" }?.urls ?? []
+    }
     @State private var dragStart: LogoPlacement?
     @State private var siteSetup: SiteChoice?
     @State private var editSite = false
@@ -226,8 +231,25 @@ struct ExportScreen: View {
                 Button("PDF") {}.buttonStyle(PrimaryButton()).disabled(true).opacity(0.4)
             }
             Button("PNG") { share(.png) }.buttonStyle(SecondaryButton())
-            Button("Video") {
-                withAnimation { proxy.scrollTo("walkVideo", anchor: .top) }
+            // Video: share or save the footage straight from here, or go to the player.
+            Menu {
+                if let footage = scanFootage.first {
+                    ShareLink(items: scanFootage) { Label("Share scan video", systemImage: "square.and.arrow.up") }
+                    Button("Save to Photos", systemImage: "photo.on.rectangle") {
+                        HomeFiles.saveToPhotos(scanFootage) { model.show($0) }
+                    }
+                    Button("Play", systemImage: "play") {
+                        _ = footage
+                        withAnimation { proxy.scrollTo("walkVideo", anchor: .top) }
+                    }
+                } else {
+                    Button("Make a 3D preview video", systemImage: "film") {
+                        withAnimation { proxy.scrollTo("walkVideo", anchor: .top) }
+                    }
+                }
+                Button("All files", systemImage: "folder") { showFiles = true }
+            } label: {
+                Text("Video").frame(maxWidth: .infinity)
             }
             .buttonStyle(SecondaryButton())
         }
@@ -441,12 +463,33 @@ struct ExportScreen: View {
                     }
 
                     WalkthroughVideoSection(model: model).id("walkVideo")
+
+                    Button {
+                        model.saveNow()
+                        showFiles = true
+                    } label: {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("All files").font(.system(size: 16, weight: .semibold)).foregroundStyle(Theme.ink)
+                                Text("The scan video, 3D scan, scan file, photos and plans, each one shareable.")
+                                    .font(.footnote).foregroundStyle(Theme.muted)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .multilineTextAlignment(.leading)
+                            }
+                            Spacer(minLength: 8)
+                            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Theme.muted)
+                        }
+                        .padding(16)
+                        .cardStyle()
+                    }
+                    .buttonStyle(.plain)
                     }
                 }
                 .padding(16)
                 .tint(Theme.ink)
             }
             shareBar(proxy)
+                .sheet(isPresented: $showFiles) { HomeFilesScreen(project: model.project).environmentObject(model.store) }
             }
             .background(Theme.paper)
             .connectionTag()

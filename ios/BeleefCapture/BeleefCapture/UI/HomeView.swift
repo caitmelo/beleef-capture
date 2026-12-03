@@ -23,6 +23,7 @@ struct HomeView: View {
     @State private var beforeFilming = false
     @State private var consent: FilmingConsent?
     @State private var reporting: Project?
+    @State private var filesFor: Project?
     @AppStorage("scanGuideSeen") private var guideSeen = false
     /// The "Your plan style" screen, shown once before the first scan while no style has been matched.
     @AppStorage("planStyleAsked") private var styleAsked = false
@@ -79,6 +80,7 @@ struct HomeView: View {
                                         Button("Duplicate", systemImage: "plus.square.on.square") {
                                             if let copy = store.duplicate(project.id) { path.append(copy.id) }
                                         }
+                                        Button("Export files", systemImage: "square.and.arrow.up") { filesFor = project }
                                         if store.hasScan(project.id) {
                                             Button("Report a problem with this scan", systemImage: "exclamationmark.bubble") { reporting = project }
                                         }
@@ -138,6 +140,7 @@ struct HomeView: View {
             }
         }
         .sheet(item: $reporting) { project in ProblemReportSheet(project: project) }
+        .sheet(item: $filesFor) { project in HomeFilesScreen(project: project).environmentObject(store) }
         // Asked once. Whatever is chosen, the scan carries on afterwards.
         .sheet(isPresented: $askStyle, onDismiss: {
             styleAsked = true

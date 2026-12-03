@@ -385,10 +385,29 @@ enum SheetRenderer {
                 line2 = line2.uppercased()
             }
             // About 20% smaller than before, so it sits well clear of the plan.
-            let font1 = FontLibrary.font(family: family, weight: .regular, size: 24 * addressScale)
-            let font2 = FontLibrary.font(family: family, weight: .bold, size: 24 * addressScale)
-            let w1 = NSAttributedString(string: line1, attributes: [.font: font1]).size().width
-            let w2 = line2.isEmpty ? 0 : NSAttributedString(string: line2, attributes: [.font: font2]).size().width
+            var font1 = FontLibrary.font(family: family, weight: .regular, size: 24 * addressScale)
+            var font2 = FontLibrary.font(family: family, weight: .bold, size: 24 * addressScale)
+            var w1 = NSAttributedString(string: line1, attributes: [.font: font1]).size().width
+            var w2 = line2.isEmpty ? 0 : NSAttributedString(string: line2, attributes: [.font: font2]).size().width
+            // A long address is made smaller, never run into the logo or off the page.
+            let roomForAddress = W - 2 * m - ((logoBox != nil || !p.agencyName.isEmpty) ? 360 : 0)
+            let widest = max(w1, w2)
+            if widest > roomForAddress, widest > 0 {
+                let shrink = max(0.5, roomForAddress / widest)
+                font1 = FontLibrary.font(family: family, weight: .regular, size: 24 * addressScale * shrink)
+                font2 = FontLibrary.font(family: family, weight: .bold, size: 24 * addressScale * shrink)
+                w1 = NSAttributedString(string: line1, attributes: [.font: font1]).size().width
+                w2 = line2.isEmpty ? 0 : NSAttributedString(string: line2, attributes: [.font: font2]).size().width
+                // Still too long at half size: cut with an ellipsis.
+                while w1 > roomForAddress, line1.count > 8 {
+                    line1 = String(line1.dropLast(4)).trimmingCharacters(in: .whitespaces) + "…"
+                    w1 = NSAttributedString(string: line1, attributes: [.font: font1]).size().width
+                }
+                while w2 > roomForAddress, line2.count > 8 {
+                    line2 = String(line2.dropLast(4)).trimmingCharacters(in: .whitespaces) + "…"
+                    w2 = NSAttributedString(string: line2, attributes: [.font: font2]).size().width
+                }
+            }
             let blockW = max(w1, w2)
             // Left unless the template says otherwise and that spot is clear of the logo or agency name.
             var x1 = m, x2 = m

@@ -37,6 +37,7 @@ private struct EditorContent: View {
 
     enum Sheet: String, Identifiable {
         case details, site, siteSatellite, siteLot, sitePhoto, model3D, icons, branding, problem, yard
+        case files
         var id: String { rawValue }
     }
 
@@ -208,6 +209,7 @@ private struct EditorContent: View {
             case .model3D: ModelScreen(model: model)
             case .branding: SettingsView().environmentObject(model.store)
             case .problem: ProblemReportSheet(project: model.project)
+            case .files: HomeFilesScreen(project: model.project).environmentObject(model.store)
             case .yard: YardScreen(model: model)
             case .icons:
                 IconPicker { symbol in
@@ -374,6 +376,10 @@ private struct EditorContent: View {
                         model.saveNow()
                         addingBuilding = true
                     }
+                }
+                Button("Export files", systemImage: "square.and.arrow.up") {
+                    model.saveNow()
+                    sheet = .files
                 }
                 if model.store.hasScan(model.project.id) {
                     ShareLink(items: scanFiles) { Label("Share scan file", systemImage: "square.and.arrow.up.on.square") }

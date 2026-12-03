@@ -49,6 +49,8 @@
 	<string>Beleef uses a photo you choose for the site plan.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Beleef uses the camera and LiDAR to scan each room of the home, and the camera to film inspection walk-throughs.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Beleef saves the scan video and floor plan images to your Photos when you ask it to.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Beleef uses the microphone for spoken notes while you film an inspection, if you turn them on. It is also linked to the room scan capture.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
