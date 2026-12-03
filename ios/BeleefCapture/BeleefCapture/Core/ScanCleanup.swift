@@ -176,15 +176,26 @@ extension PlanBuilder {
     }
 
     /// Puts every wall on the level whose floor it stands on, and doors, windows and objects on the
-    /// level they are in, going by height. RoomPlan's own level numbers are kept when the heights
-    /// show only one level. Returns how many walls changed level.
+    /// level they are in, going by height. When the heights show only one level, everything goes on it. Returns how many walls changed level.
     @discardableResult
     static func regroupStories(_ scan: inout ScanData) -> Int {
         let walls = scan.surfaces.filter { $0.kind == .wall }
         let floors = floorHeights(walls)
         scan.floorHeights = floors
-        guard floors.count >= 2 else { return 0 }
         let first = scan.stories.first ?? 0
+        // Floors within about a metre of each other (a sunken lounge, a few steps, a split threshold)
+        // are one level, whatever level numbers the scanner gave them.
+        if floors.count == 1 {
+            var merged = 0
+            for i in scan.surfaces.indices where scan.surfaces[i].story != first {
+                if scan.surfaces[i].kind == .wall { merged += 1 }
+                scan.surfaces[i].story = first
+            }
+            for i in scan.objects.indices { scan.objects[i].story = first }
+            for i in scan.sections.indices { scan.sections[i].story = first }
+            return merged
+        }
+        guard floors.count >= 2 else { return 0 }
         func level(standingAt base: Double) -> Int {
             var best = 0
             for (k, f) in floors.enumerated() where abs(base - f) < abs(base - floors[best]) { best = k }
