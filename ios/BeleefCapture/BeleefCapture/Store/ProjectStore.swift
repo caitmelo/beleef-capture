@@ -420,6 +420,8 @@ final class ProjectStore: ObservableObject {
         }
         guard let data = encoded else { return }
         try? data.write(to: Self.projectURL(p.id), options: .atomic)
+        // A copy outside the app once editing stops for a moment (homes from a scan only).
+        if p.sample == nil { ScanBackup.schedule(p.id, name: p.addressLine1) }
         if let i = projects.firstIndex(where: { $0.id == p.id }) {
             projects[i] = p
         } else {
@@ -568,6 +570,8 @@ final class ProjectStore: ObservableObject {
         if let usdz { try? usdz.write(to: Self.modelURL(project.id), options: .atomic) }
         if let mesh { try? mesh.write(to: Self.meshURL(project.id), options: .atomic) }
         save(project)
+        // Straight after a scan, a copy outside the app (without the video).
+        ScanBackup.backUpNow(project.id, name: project.addressLine1)
         return project
     }
 

@@ -24,6 +24,8 @@ enum ClaudeAPI {
         case other(Int, String)
         case network
         case empty
+        /// The AI account needs attention; nothing is sent until it works again.
+        case paused
 
         var errorDescription: String? {
             switch self {
@@ -32,12 +34,15 @@ enum ClaudeAPI {
             case .other(let code, let m): return m.isEmpty ? "The AI service answered \(code)." : m
             case .network: return "The AI service couldn't be reached. Check the internet connection."
             case .empty: return "The AI service's answer couldn't be read."
+            case .paused: return AIStatus.bannerText + ". Fill this in by hand for now."
             }
         }
     }
 
     /// One request, one answer. Returns the text of the reply.
     static func send(key: String, model: String, system: String?, parts: [Part], maxTokens: Int, timeout: TimeInterval) async throws -> String {
+        // Out of credit or refused earlier: don't wait on a call that will fail (one quiet try a launch).
+        guard AIStatus.shared.mayTry() else { throw Failure.paused }
         var content: [[String: Any]] = []
         for part in parts {
             switch part {
@@ -76,12 +81,16 @@ enum ClaudeAPI {
         let code = (response as? HTTPURLResponse)?.statusCode ?? 0
         let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
         guard code == 200 else {
-            var message = ((json?["error"] as? [String: Any])?["message"] as? String) ?? ""
-            if message.lowercased().contains("credit balance") {
-                message = "AI analysis is paused because the Beleef AI account has run out of credit."
+            let message = ((json?["error"] as? [String: Any])?["message"] as? String) ?? ""
+            let lower = message.lowercased()
+            if lower.contains("credit balance") || lower.contains("billing") {
+                AIStatus.shared.noteAccountProblem()
+                throw Failure.paused
             }
             switch code {
-            case 401, 403: throw Failure.key
+            case 401, 403:
+                AIStatus.shared.noteAccountProblem()
+                throw Failure.key
             case 429, 529: throw Failure.busy(message)
             default: throw Failure.other(code, message)
             }
@@ -89,6 +98,7 @@ enum ClaudeAPI {
         // The reply is a list of blocks; only the text ones matter here.
         let blocks = json?["content"] as? [[String: Any]] ?? []
         let text = blocks.compactMap { ($0["type"] as? String) == "text" ? $0["text"] as? String : nil }.joined(separator: "\n")
+        AIStatus.shared.noteWorking()
         guard !text.isEmpty else { throw Failure.empty }
         return text
     }

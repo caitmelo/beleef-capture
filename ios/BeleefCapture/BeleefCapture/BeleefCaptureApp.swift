@@ -20,6 +20,10 @@ struct BeleefCaptureApp: App {
                 .preferredColorScheme(.light)
                 // Scans whose video couldn't be looked through for built-in features (no connection) are tried again.
                 .task { FeatureSpotter.shared.runWaiting(store: store) }
+                // Shown once if the AI account stops working; the app carries on by hand.
+                .overlay(alignment: .top) { AIPausedBanner() }
+                // Paused last time: one quiet try this launch.
+                .task { await AIStatus.shared.checkOnLaunch() }
         }
     }
 }

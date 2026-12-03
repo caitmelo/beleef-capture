@@ -32,6 +32,12 @@ struct SettingsView: View {
                     LabeledContent("Build", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "")
                     LabeledContent("Scanning", value: Device.canScan ? "LiDAR available" : "Not available on this device")
                 }
+
+                Section {
+                    LabeledContent("Scan backups", value: ScanBackup.lastPlace?.text ?? "After your first scan")
+                } footer: {
+                    Text("Every scan is copied here as a .beleefscan file (without video) after scanning and after editing. Open one in the app to get the home back.")
+                }
             }
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)

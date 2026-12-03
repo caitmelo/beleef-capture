@@ -290,7 +290,7 @@ struct ScanFlowView: View {
             }
             HStack(alignment: .bottom) {
                 VStack(alignment: .leading, spacing: 6) {
-                    if let tick = session.savedTick { SavedTick(text: tick) }
+                    if let tick = session.savedTick { RoomSavedTick(text: tick) }
                     ScanMiniMap(map: session.map)
                 }
                 .animation(.easeInOut(duration: 0.2), value: session.savedTick)
@@ -1634,7 +1634,7 @@ struct FloorPreview: View {
 
 
 /// A small "Room 4 saved" over the map, for a moment after each room's capture is saved.
-struct SavedTick: View {
+struct RoomSavedTick: View {
     var text: String
 
     var body: some View {
