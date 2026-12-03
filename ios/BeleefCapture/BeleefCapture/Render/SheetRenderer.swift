@@ -673,64 +673,6 @@ enum SheetRenderer {
         return placeFloors(floors, in: plan).placements.map { LevelBox(id: $0.floor.id, box: $0.box.union($0.box.offsetBy(dx: 0, dy: 30))) }
     }
 
-    /// Lays out every level side by side at one shared scale. Returns points per metre.
-    @discardableResult
-    static func drawFloors(_ floors: [Floor], in rect: CGRect, style: PlanStyle, ink: UIColor, ctx: CGContext,
-                           drawOptions: PlanDrawOptions = PlanDrawOptions()) -> CGFloat {
-        let boxes = floors.compactMap { f -> (Floor, Point2, Point2)? in
-            guard let b = f.bounds else { return nil }
-            return (f, b.min, b.max)
-        }
-        guard !boxes.isEmpty else { return 0 }
-        let gap: CGFloat = 44, caption: CGFloat = 38
-        // Levels are set out in columns, as listing plans do: a tall level has a column to itself and
-        // short levels are stacked in one. The scale is the largest at which the columns fit.
-        let sizes = boxes.map { (w: $0.2.x - $0.1.x + 1.0, h: $0.2.y - $0.1.y) }
-        let fit = SheetColumns.fit(sizes: sizes.map { SheetColumns.Size(w: $0.w, h: $0.h) },
-                                   width: Double(rect.width), height: Double(rect.height),
-                                   gap: Double(gap), caption: Double(caption))
-        let scale = CGFloat(fit.scale)
-        let colWidths = fit.columns.map { col in CGFloat(col.map { sizes[$0].w }.max() ?? 0) * scale }
-        let usedW = colWidths.reduce(0, +) + gap * CGFloat(max(0, fit.columns.count - 1))
-        var x = rect.minX + (rect.width - usedW) / 2
-        // Level titles are bold capitals under each level.
-        let captionFont: UIFont = style.fontFamily == nil
-            ? PlanStyle.planFont(14, bold: true)
-            : FontLibrary.font(family: style.fontFamily, weight: .bold, size: 14)
-        for (c, column) in fit.columns.enumerated() {
-            let colW = colWidths[c]
-            let usedH = column.reduce(CGFloat(0)) { $0 + CGFloat(sizes[$1].h) * scale + caption }
-            // A little above centre: spare room goes under the plan, next to the footer, not above it.
-            var top = rect.minY + max(0, rect.height - usedH) * 0.4
-            for index in column {
-                let floor = boxes[index].0, lo = boxes[index].1, hi = boxes[index].2
-                let w = CGFloat(hi.x - lo.x + 1) * scale
-                let h = CGFloat(hi.y - lo.y) * scale
-                let left = x + (colW - w) / 2
-                let vp = PlanViewport(scale: scale, offset: CGPoint(x: left + CGFloat(0.5) * scale - CGFloat(lo.x) * scale,
-                                                                    y: top - CGFloat(lo.y) * scale))
-                var options = drawOptions
-                // Room names are readable on the page whatever the plan's scale, and grow a little with a
-                // big drawing. A3 is 842 pt on its short side, so a name is never under about 13 pt.
-                let nameSize = SheetRenderer.roomNameSize(scale: scale)
-                options.typeScale = nameSize / (0.24 * scale)
-                options.minimumFontSize = 6
-                PlanRenderer.draw(floor, in: ctx, viewport: vp, style: style, options: options)
-                if boxes.count > 1 || floors.count == 1 {
-                    let name = floor.sheetCaption.uppercased()
-                    let a = NSAttributedString(string: name, attributes: [
-                        .font: captionFont, .foregroundColor: ink, .kern: 0.4,
-                    ])
-                    let s = a.size()
-                    a.draw(at: CGPoint(x: left + w / 2 - s.width / 2, y: top + h + 12))
-                }
-                top += h + caption
-            }
-            x += colW + gap
-        }
-        return scale
-    }
-
     static func drawIso(_ images: [UIImage], floors: [Floor], in rect: CGRect, ink: UIColor) {
         guard !images.isEmpty else { return }
         let gap: CGFloat = 30
