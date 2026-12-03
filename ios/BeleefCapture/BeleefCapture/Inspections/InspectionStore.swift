@@ -81,6 +81,22 @@ final class InspectionStore: ObservableObject {
             r.analysisPending = Self.interruptedReason
             save(r)
         }
+        // Clips left behind (the app closed before a second stretch was joined on) are joined now.
+        for report in reports where !report.isLocked && !ClipJoiner.clips(report.id).isEmpty {
+            let id = report.id
+            Task { @MainActor in
+                guard let seconds = await ClipJoiner.joinClips(id), var r = self.report(id) else { return }
+                r.hasVideo = true
+                if seconds > r.videoSeconds + 0.5 {
+                    r.addClip(endingAt: seconds)
+                    r.videoSeconds = seconds
+                    if r.analysisPending == nil, let pending = PendingAnalysis.load(id), !pending.frames.isEmpty {
+                        r.analysisPending = Self.interruptedReason
+                    }
+                }
+                self.save(r)
+            }
+        }
     }
 
     nonisolated static let interruptedReason = "Filming stopped before it was finished. The video up to then is here and can still be read."
@@ -116,6 +132,10 @@ final class InspectionStore: ObservableObject {
     nonisolated static func photoURL(_ id: UUID, _ fileName: String) -> URL { subfolder(id, "photos").appendingPathComponent(fileName) }
     nonisolated static func frameURL(_ id: UUID, _ index: Int) -> URL { subfolder(id, "frames").appendingPathComponent("frame-\(index).jpg") }
     nonisolated static func signatureURL(_ id: UUID, _ fileName: String) -> URL { folder(id).appendingPathComponent(fileName) }
+    /// Files brought in for reference, such as an ingoing report made elsewhere.
+    nonisolated static func referenceURL(_ id: UUID, _ fileName: String) -> URL { subfolder(id, "reference").appendingPathComponent(fileName) }
+    /// A stretch of filming after the first, before it is joined onto the video.
+    nonisolated static func clipURL(_ id: UUID, _ n: Int) -> URL { folder(id).appendingPathComponent("clip-\(n).mov") }
 
     private static let encoder: JSONEncoder = {
         let e = JSONEncoder()
@@ -231,14 +251,17 @@ final class InspectionStore: ObservableObject {
     }
 
     /// Saves a picture into the report's photos and returns its record.
-    nonisolated static func addPhoto(_ image: UIImage, to id: UUID, time: Double?, phase: ReportPhase, caption: String = "") -> ReportPhoto? {
-        // The date and time go into the file itself as well as onto the report.
+    nonisolated static func addPhoto(_ image: UIImage, to id: UUID, time: Double?, phase: ReportPhase, caption: String = "",
+                                     location: (latitude: Double, longitude: Double)? = nil) -> ReportPhoto? {
+        // The date and time go into the file itself as well as onto the report; so does the place, when asked for.
         let now = Date()
-        guard let data = ReportPhotoTools.jpeg(image, taken: now) else { return nil }
+        guard let data = ReportPhotoTools.jpeg(image, taken: now, location: location) else { return nil }
         let name = "\(UUID().uuidString).jpg"
         do { try data.write(to: photoURL(id, name), options: .atomic) } catch { return nil }
         var photo = ReportPhoto(fileName: name, time: time, phase: phase, caption: caption)
         photo.takenAt = now
+        photo.latitude = location?.latitude
+        photo.longitude = location?.longitude
         return photo
     }
 }

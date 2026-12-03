@@ -17,7 +17,10 @@ enum ScanInspection {
         guard ProjectStore.hasVideo(project.id) else { return nil }
         let address = [project.addressLine1, project.addressLine2].filter { !$0.isEmpty }.joined(separator: ", ")
         let ingoing = kind == .outgoing ? inspections.ingoing(for: address) : nil
+        // An address typed a little differently is not paired silently: the report asks, once it is open.
+        let near = kind == .outgoing && ingoing == nil ? inspections.ingoing(for: address, exactOnly: false) : nil
         var report = inspections.newReport(kind: kind, address: address, comparing: ingoing)
+        if let near { report.editEdge { $0.suggestedPair = near.id } }
         // A commercial plan gets the commercial form, whatever was last chosen before filming.
         if project.isCommercial, ingoing == nil, !report.isCommercial {
             report = ConditionReport.commercialReport(kind: kind, address: address, id: report.id)
@@ -29,6 +32,14 @@ enum ScanInspection {
 
         // The report's rooms follow the plan's rooms: Bedroom 4 or a Study get their own section.
         var names: [UUID: String] = [:]
+        // Report rooms a plan room has already been matched to by name.
+        var claimed = Set<String>()
+        for floor in project.floors {
+            for room in floor.rooms where !report.isCommercial {
+                let target = RoomLocator.reportRoom(for: room)
+                if let r = report.roomIndex(named: target.name) { claimed.insert(ConditionReport.normalise(report.rooms[r].name)) }
+            }
+        }
         for floor in project.floors {
             for room in floor.rooms {
                 if report.isCommercial {
@@ -39,8 +50,21 @@ enum ScanInspection {
                     continue
                 }
                 let target = RoomLocator.reportRoom(for: room)
+                let spot = ScanInspection.centre(of: room, on: floor)
+                // A room renamed on the plan since the ingoing report is still the same room: where the
+                // name is not on the report, the room recorded in the same place is used.
+                if ingoing != nil, report.roomIndex(named: target.name) == nil, let spot,
+                   let same = ScanInspection.room(at: spot, in: report, notNamed: claimed) {
+                    names[room.id] = same.name
+                    claimed.insert(ConditionReport.normalise(same.name))
+                    report.setRoomCentre(same.id, x: spot.x, y: spot.y)
+                    continue
+                }
                 report.ensureRoom(named: target.name, like: target.like)
-                names[room.id] = report.roomIndex(named: target.name).map { report.rooms[$0].name } ?? target.name
+                let name = report.roomIndex(named: target.name).map { report.rooms[$0].name } ?? target.name
+                names[room.id] = name
+                claimed.insert(ConditionReport.normalise(name))
+                if let spot, let r = report.roomIndex(named: name) { report.setRoomCentre(report.rooms[r].id, x: spot.x, y: spot.y) }
             }
         }
         if report.isCommercial, ingoing == nil { report.dropUnusedCommercialSections() }
@@ -89,6 +113,25 @@ enum ScanInspection {
         inspections.save(report2)
         if let note { UserDefaults.standard.set(note, forKey: "inspectionNote-\(filled.id.uuidString)") }
         return report2
+    }
+
+    /// The middle of a room on the plan, in plan metres.
+    static func centre(of room: Room, on floor: Floor) -> Point2? {
+        let poly = floor.polygon(of: room)
+        guard poly.count >= 3 else { return nil }
+        let sx = poly.reduce(0.0) { $0 + $1.x }, sy = poly.reduce(0.0) { $0 + $1.y }
+        return Point2(sx / Double(poly.count), sy / Double(poly.count))
+    }
+
+    /// The report room recorded within 1.5 m of a spot on the plan, when its name has not been matched already.
+    static func room(at spot: Point2, in report: ConditionReport, notNamed claimed: Set<String>) -> ReportRoom? {
+        var best: (room: ReportRoom, d: Double)?
+        for room in report.rooms where !claimed.contains(ConditionReport.normalise(room.name)) {
+            guard let c = report.roomCentre(room) else { continue }
+            let d = ((c.x - spot.x) * (c.x - spot.x) + (c.y - spot.y) * (c.y - spot.y)).squareRoot()
+            if d <= 1.5, d < (best?.d ?? .infinity) { best = (room, d) }
+        }
+        return best?.room
     }
 
     /// The camera's path through the scan, with the home's walls and floors in the same coordinates.

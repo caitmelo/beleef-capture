@@ -10,7 +10,7 @@ enum ReportPhotoTools {
     private static let context = CIContext()
 
     /// JPEG data with the date and time the picture was taken written into it.
-    static func jpeg(_ image: UIImage, taken: Date, quality: CGFloat = 0.8) -> Data? {
+    static func jpeg(_ image: UIImage, taken: Date, quality: CGFloat = 0.8, location: (latitude: Double, longitude: Double)? = nil) -> Data? {
         guard let plain = image.jpegData(compressionQuality: quality),
               let source = CGImageSourceCreateWithData(plain as CFData, nil) else { return image.jpegData(compressionQuality: quality) }
         let f = DateFormatter()
@@ -19,7 +19,14 @@ enum ReportPhotoTools {
         let stamp = f.string(from: taken)
         let exif: [CFString: Any] = [kCGImagePropertyExifDateTimeOriginal: stamp, kCGImagePropertyExifDateTimeDigitized: stamp]
         let tiff: [CFString: Any] = [kCGImagePropertyTIFFDateTime: stamp, kCGImagePropertyTIFFSoftware: "Beleef Capture"]
-        let properties: [CFString: Any] = [kCGImagePropertyExifDictionary: exif, kCGImagePropertyTIFFDictionary: tiff]
+        var properties: [CFString: Any] = [kCGImagePropertyExifDictionary: exif, kCGImagePropertyTIFFDictionary: tiff]
+        if let location {
+            let gps: [CFString: Any] = [kCGImagePropertyGPSLatitude: abs(location.latitude),
+                                        kCGImagePropertyGPSLatitudeRef: location.latitude < 0 ? "S" : "N",
+                                        kCGImagePropertyGPSLongitude: abs(location.longitude),
+                                        kCGImagePropertyGPSLongitudeRef: location.longitude < 0 ? "W" : "E"]
+            properties[kCGImagePropertyGPSDictionary] = gps
+        }
         let out = NSMutableData()
         guard let destination = CGImageDestinationCreateWithData(out, UTType.jpeg.identifier as CFString, 1, nil) else { return plain }
         CGImageDestinationAddImageFromSource(destination, source, 0, properties as CFDictionary)

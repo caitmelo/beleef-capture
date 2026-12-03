@@ -151,10 +151,31 @@ struct ClaudeAnalyzer: InspectionAnalyzer {
     }
 
     /// Everything that could be read, and a note if some rooms failed. A wrong key stops at once.
+    /// At most this many stills are sent for one report in one go. Rooms that don't fit are left for
+    /// "Analyse the rest" rather than being read from too few pictures.
+    static let stillBudget = 150
+
     func analysePartial(frames: [KeyFrame], report: ConditionReport) async -> ([InspectionFinding], String?) {
+        let result = await analyseRooms(frames: frames, report: report, only: nil)
+        return (result.findings, result.note)
+    }
+
+    /// Reads the video room by room. `only` narrows it to named rooms (the ones left last time).
+    /// `read` and `unread` name the rooms that had footage and were, or were not, sent.
+    func analyseRooms(frames: [KeyFrame], report: ConditionReport, only: [String]?) async
+        -> (findings: [InspectionFinding], note: String?, read: [String], unread: [String]) {
         var all: [InspectionFinding] = []
         var note: String?
+        var counts: [(room: String, stills: Int)] = []
         for room in report.rooms {
+            if let only, !only.contains(room.name) { continue }
+            counts.append((room.name, frames.filter { $0.room == room.name }.count))
+        }
+        let plan = ConditionReport.roomsWithinBudget(counts, perRoom: framesPerRoom, budget: Self.stillBudget)
+        var readRooms: [String] = []
+        var failed: [String] = []
+        for room in report.rooms {
+            guard plan.read.contains(room.name) else { continue }
             let mine = Self.pick(frames.filter { $0.room == room.name }, limit: framesPerRoom)
             guard !mine.isEmpty else { continue }
             var parts: [ClaudeAPI.Part] = []
@@ -171,15 +192,18 @@ struct ClaudeAnalyzer: InspectionAnalyzer {
             do {
                 let text = try await ClaudeAPI.send(key: key, model: model, system: Self.system, parts: parts, maxTokens: 2000, timeout: 120)
                 all += FindingParser.findings(from: text, room: room.name, items: items, photoIndexes: indexes)
+                readRooms.append(room.name)
             } catch is CancellationError {
+                failed.append(room.name)
                 break
             } catch {
+                failed.append(room.name)
                 note = (error as? LocalizedError)?.errorDescription ?? "The video couldn't be analysed."
                 if let failure = error as? ClaudeAPI.Failure, case .key = failure { break }
             }
         }
         if let n = note, !all.isEmpty { note = "Some rooms couldn't be read: " + n }
-        return (all, note)
+        return (all, note, readRooms, plan.unread)
     }
 
     /// Every marked still, then the rest spread evenly through the room.

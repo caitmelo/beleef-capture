@@ -55,7 +55,28 @@ final class InspectionRecorder: NSObject, ObservableObject, AVCaptureVideoDataOu
     private var rotationRate: Double = 0
     private var finish: (([KeyFrame], Double) -> Void)?
 
-    init(inspectionID: UUID, roomNames: [String], server: String) {
+    /// Filming picks up where an earlier stretch ended: this many seconds in, after this many stills.
+    private let resumeFrom: Double
+    private let frameOffset: Int
+    private let continuing: Bool
+    /// Stills from an earlier stretch that have not been read yet. Kept in the list saved beside them.
+    private let earlierFrames: [KeyFrame]
+    /// Filming was cut off (a call, the screen locking) and has not picked up again yet.
+    @Published var interrupted = false
+    // Touched only on sessionQueue.
+    private var cancelled = false
+    private var clipNumber = 0
+    // Touched only on frameQueue.
+    private var resumeAt: Double = 0
+    private var recordingLive = true
+
+    init(inspectionID: UUID, roomNames: [String], server: String, resumeFrom: Double = 0, frameOffset: Int = 0,
+         continuing: Bool = false, earlierFrames: [KeyFrame] = []) {
+        self.resumeFrom = resumeFrom
+        self.frameOffset = frameOffset
+        self.continuing = continuing
+        self.earlierFrames = earlierFrames
+        self.resumeAt = resumeFrom
         self.inspectionID = inspectionID
         self.roomNames = roomNames
         // The user's key if live cues are on, otherwise the analysis server if one is set.
@@ -103,11 +124,18 @@ final class InspectionRecorder: NSObject, ObservableObject, AVCaptureVideoDataOu
         session.commitConfiguration()
         session.startRunning()
 
-        let url = InspectionStore.videoURL(inspectionID)
-        try? FileManager.default.removeItem(at: url)
+        // The first stretch is the video itself. A later one is a clip, joined onto it when filming ends.
+        var url = InspectionStore.videoURL(inspectionID)
+        if continuing {
+            url = nextClipURL()
+        } else {
+            try? FileManager.default.removeItem(at: url)
+        }
         // The file is closed off every few seconds as it grows, so it still plays if the app is closed while filming.
         movieOutput.movieFragmentInterval = CMTime(seconds: 5, preferredTimescale: 600)
         movieOutput.startRecording(to: url, recordingDelegate: self)
+        NotificationCenter.default.addObserver(self, selector: #selector(pickUpAgain), name: UIApplication.didBecomeActiveNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(pickUpAgain), name: AVCaptureSession.interruptionEndedNotification, object: session)
 
         if motion.isDeviceMotionAvailable {
             motion.deviceMotionUpdateInterval = 0.1
@@ -135,9 +163,35 @@ final class InspectionRecorder: NSObject, ObservableObject, AVCaptureVideoDataOu
         }
     }
 
+    /// The next unused clip file for this report. Called on sessionQueue.
+    private func nextClipURL() -> URL {
+        var n = max(clipNumber, 1)
+        while FileManager.default.fileExists(atPath: InspectionStore.clipURL(inspectionID, n).path) { n += 1 }
+        clipNumber = n + 1
+        return InspectionStore.clipURL(inspectionID, n)
+    }
+
+    /// After a call or the screen locking: start a new clip so filming carries on in the same report.
+    @objc private func pickUpAgain() {
+        sessionQueue.async {
+            guard !self.cancelled, self.finish == nil, self.device != nil, !self.movieOutput.isRecording else { return }
+            if !self.session.isRunning { self.session.startRunning() }
+            guard self.session.isRunning else { return }
+            self.frameQueue.sync {
+                // The clock restarts from where the picture stopped, so the gap is not in the video's time.
+                self.resumeAt = max(self.lastReading, self.resumeFrom)
+                self.startStamp = nil
+                self.recordingLive = true
+            }
+            self.movieOutput.startRecording(to: self.nextClipURL(), recordingDelegate: self)
+            DispatchQueue.main.async { self.interrupted = false }
+        }
+    }
+
     func cancel() {
         frameQueue.async { self.liveTask?.cancel() }
         sessionQueue.async {
+            self.cancelled = true
             self.finish = nil
             if self.movieOutput.isRecording { self.movieOutput.stopRecording() }
             self.shutDown()
@@ -145,6 +199,7 @@ final class InspectionRecorder: NSObject, ObservableObject, AVCaptureVideoDataOu
     }
 
     private func shutDown() {
+        NotificationCenter.default.removeObserver(self)
         motion.stopDeviceMotionUpdates()
         if session.isRunning { session.stopRunning() }
         DispatchQueue.main.async { UIApplication.shared.isIdleTimerDisabled = false }
@@ -154,16 +209,29 @@ final class InspectionRecorder: NSObject, ObservableObject, AVCaptureVideoDataOu
         shutDown()
         let done = finish
         finish = nil
+        let id = inspectionID
         frameQueue.async {
             let frames = self.frames
             let length = frames.last?.time ?? 0
-            DispatchQueue.main.async { done?(frames, max(length, self.elapsed)) }
+            // Clips from a second go, or from after an interruption, are joined onto the video first.
+            Task {
+                await ClipJoiner.joinClips(id)
+                await MainActor.run { done?(frames, max(length, self.elapsed)) }
+            }
         }
     }
 
     func fileOutput(_ output: AVCaptureFileOutput, didFinishRecordingTo outputFileURL: URL,
                     from connections: [AVCaptureConnection], error: Error?) {
-        sessionQueue.async { if self.finish != nil { self.finished() } }
+        sessionQueue.async {
+            if self.finish != nil {
+                self.finished()
+            } else if !self.cancelled {
+                // Cut off by a call or the screen locking. What was filmed is kept; a new clip starts when the app is back.
+                self.frameQueue.async { self.recordingLive = false }
+                DispatchQueue.main.async { self.interrupted = true }
+            }
+        }
     }
 
     // MARK: Controls
@@ -187,7 +255,37 @@ final class InspectionRecorder: NSObject, ObservableObject, AVCaptureVideoDataOu
     /// Mark on the damage prompt: the still is kept, and what looked damaged goes with it.
     func markDamage() {
         damageMarks.append(DamageNote(time: elapsed, item: damageWhat))
+        notingMark = damageMarks.count - 1
+        markedWhat = damageWhat
         markThis()
+    }
+
+    /// The Mark button with no prompt showing: a still of what the agent saw, with room for a note.
+    func markManual() {
+        damageMarks.append(DamageNote(time: elapsed, item: ""))
+        notingMark = damageMarks.count - 1
+        markedWhat = ""
+        markThis()
+    }
+
+    /// The mark a note can still be added to, while its "Photo saved" card is up.
+    @Published var notingMark: Int?
+    @Published var markedWhat = ""
+
+    /// The optional note typed after Mark. It goes on the row with the photo.
+    func finishNote(_ text: String) {
+        let said = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let i = notingMark, damageMarks.indices.contains(i), !said.isEmpty { damageMarks[i].note = said }
+        notingMark = nil
+    }
+
+    /// How long each room was filmed, and how much of that was too dark to see. Touched on frameQueue.
+    private var roomSeconds: [String: Double] = [:]
+    private var darkSeconds: [String: Double] = [:]
+
+    /// Rooms that were too dark for most of their footage. Read after filming has stopped.
+    func darkRooms() -> [String] {
+        frameQueue.sync { ReportDarkness.darkRooms(filmed: roomSeconds, dark: darkSeconds) }
     }
 
     /// "Dismiss" on the damage prompt: the box and the prompt go until something else is seen.
@@ -215,7 +313,8 @@ final class InspectionRecorder: NSObject, ObservableObject, AVCaptureVideoDataOu
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
         guard let buffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
         let stamp = CMSampleBufferGetPresentationTimeStamp(sampleBuffer).seconds
-        if startStamp == nil { startStamp = stamp }
+        guard recordingLive else { return }
+        if startStamp == nil { startStamp = stamp - resumeAt }
         let t = stamp - (startStamp ?? stamp)
 
         let wantsMark = markRequested
@@ -244,6 +343,8 @@ final class InspectionRecorder: NSObject, ObservableObject, AVCaptureVideoDataOu
                                    room: currentRoom, secondsInRoom: t - roomSince)
         let next = picker.update(reading, time: t)
         let roomNow = currentRoom
+        roomSeconds[roomNow, default: 0] += 0.5
+        if next == .lights || stats.brightness < ReportDarkness.darkBelow { darkSeconds[roomNow, default: 0] += 0.5 }
         let showBox = t < damageUntil
         DispatchQueue.main.async {
             self.elapsed = t
@@ -254,7 +355,7 @@ final class InspectionRecorder: NSObject, ObservableObject, AVCaptureVideoDataOu
     }
 
     private func saveKeyFrame(_ buffer: CVPixelBuffer, time: Double, marked: Bool) {
-        let index = frames.count
+        let index = frameOffset + frames.count
         let image = CIImage(cvPixelBuffer: buffer)
         guard let space = CGColorSpace(name: CGColorSpace.sRGB),
               let data = ciContext.jpegRepresentation(of: image, colorSpace: space, options: [:]) else { return }
@@ -262,7 +363,7 @@ final class InspectionRecorder: NSObject, ObservableObject, AVCaptureVideoDataOu
         frames.append(KeyFrame(index: index, time: time, room: currentRoom, marked: marked))
         // The list of stills is kept beside them as it grows, so a report can still be made if the app closes.
         if marked || frames.count % 5 == 0 {
-            PendingAnalysis.save(PendingAnalysis(frames: frames, positions: [:], homeID: nil), for: inspectionID)
+            PendingAnalysis.save(PendingAnalysis(frames: earlierFrames + frames, positions: [:], homeID: nil), for: inspectionID)
         }
     }
 
@@ -442,11 +543,24 @@ struct InspectionRecordView: View {
     @State private var guideStep = 0
     @State private var skipped: Set<Int> = []
 
-    init(report: ConditionReport, server: String, guided: Bool = false, done: @escaping (ConditionReport?) -> Void) {
+    /// Adding to a report that already has a video: nothing already there is replaced or deleted.
+    private let continuing: Bool
+    /// Stills from before that are still waiting to be read.
+    private let earlier: [KeyFrame]
+
+    init(report: ConditionReport, server: String, guided: Bool = false, continuing: Bool = false, done: @escaping (ConditionReport?) -> Void) {
         self.report = report
         self.done = done
         self.guided = guided && !report.rooms.isEmpty
-        _recorder = StateObject(wrappedValue: InspectionRecorder(inspectionID: report.id, roomNames: report.rooms.map(\.name), server: server))
+        let adding = continuing && report.hasVideo
+        self.continuing = adding
+        let waiting = adding ? (PendingAnalysis.load(report.id)?.frames ?? []) : []
+        self.earlier = waiting
+        _recorder = StateObject(wrappedValue: InspectionRecorder(
+            inspectionID: report.id, roomNames: report.rooms.map(\.name), server: server,
+            resumeFrom: adding ? report.videoSeconds : 0,
+            frameOffset: adding ? ClipJoiner.stillCount(report.id) : 0,
+            continuing: adding, earlierFrames: waiting))
     }
 
     var body: some View {
@@ -479,12 +593,18 @@ struct InspectionRecordView: View {
             speech.now = { (filming.elapsed, filming.room) }
         }
         .onDisappear { speech.stop() }
-        .confirmationDialog("Stop this inspection?", isPresented: $confirmCancel, titleVisibility: .visible) {
-            Button("Discard video", role: .destructive) {
+        .confirmationDialog(continuing ? "Stop filming?" : "Stop this inspection?", isPresented: $confirmCancel, titleVisibility: .visible) {
+            Button(continuing ? "Discard what was just filmed" : "Discard video", role: .destructive) {
                 speech.stop()
                 recorder.cancel()
-                store.delete(report.id)
-                done(nil)
+                if continuing {
+                    // The report and its earlier video stay exactly as they were.
+                    ClipJoiner.discardClips(report.id)
+                    done(report)
+                } else {
+                    store.delete(report.id)
+                    done(nil)
+                }
             }
             Button("Keep filming", role: .cancel) {}
         }
@@ -585,7 +705,18 @@ struct InspectionRecordView: View {
                     .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                     .padding(.horizontal, 20)
             }
-            if recorder.cue == .damage {
+            if recorder.interrupted {
+                Text("Filming was interrupted. What you filmed is kept, and filming carries on here.")
+                    .font(.system(size: 14, weight: .semibold)).foregroundStyle(.white)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 16).padding(.vertical, 10)
+                    .background(Color.black.opacity(0.7), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .padding(.horizontal, 20)
+            }
+            if recorder.notingMark != nil {
+                MarkNoteCard(what: recorder.markedWhat, room: recorder.room) { text in recorder.finishNote(text) }
+                    .padding(.horizontal, 20)
+            } else if recorder.cue == .damage {
                 // The same prompt as on a scan: move closer, then Mark keeps a still for the report.
                 VStack(alignment: .leading, spacing: 10) {
                     Text(recorder.damageWhat.isEmpty ? "This looks damaged" : "This \(recorder.damageWhat.lowercased()) looks damaged")
@@ -624,7 +755,7 @@ struct InspectionRecordView: View {
                     .background(Color.black.opacity(0.6), in: Capsule())
             }
             HStack(spacing: 10) {
-                Button { recorder.markThis() } label: {
+                Button { recorder.markManual() } label: {
                     Label(recorder.marks == 0 ? "Mark" : "Mark (\(recorder.marks))", systemImage: "camera.fill")
                         .font(.system(size: 16, weight: .semibold))
                         .foregroundStyle(.white)
@@ -674,8 +805,12 @@ struct InspectionRecordView: View {
             Text("The camera is switched off for this app").font(.headline)
             Text("Turn it on in Settings, then start the inspection again.").foregroundStyle(Theme.muted).multilineTextAlignment(.center)
             Button("Close") {
-                store.delete(report.id)
-                done(nil)
+                if continuing {
+                    done(report)
+                } else {
+                    store.delete(report.id)
+                    done(nil)
+                }
             }
             .buttonStyle(PrimaryButton())
         }
@@ -693,14 +828,33 @@ struct InspectionRecordView: View {
         let done = self.done
         speech.stop()
         let said = speech.notes
+        recorder.finishNote("")
         let damaged = recorder.damageMarks
+        let dark = recorder.darkRooms()
+        let adding = continuing
+        let waiting = earlier
         recorder.stop { frames, seconds in
             Task { @MainActor in
                 var started = base
-                started.spokenNotes = said.isEmpty ? nil : said
+                if adding {
+                    // A second go: what was said and filmed before stays, and the new stretch is added.
+                    if !said.isEmpty { started.spokenNotes = (started.spokenNotes ?? []) + said }
+                } else {
+                    started.spokenNotes = said.isEmpty ? nil : said
+                }
                 started.hasVideo = true
-                started.videoSeconds = seconds
-                let (read, note) = await InspectionAnalysis.run(report: started, frames: frames, server: server)
+                started.addClip(endingAt: seconds)
+                started.videoSeconds = max(seconds, base.videoSeconds)
+                var read = started
+                var note: String?
+                if adding {
+                    // Rows already filled in are kept; the new footage fills in what is still blank.
+                    (read, note) = await InspectionAnalysis.run(report: started, frames: waiting + frames, server: server, keepFilled: true)
+                    let newSpans = ConditionReport.spans(from: frames.map { (time: $0.time, room: $0.room) })
+                    read.roomSpans = (base.roomSpans ?? []) + newSpans
+                } else {
+                    (read, note) = await InspectionAnalysis.run(report: started, frames: frames, server: server)
+                }
                 var filled = read
                 // Damage recorded with Mark goes on its row with the still taken at that moment.
                 for damage in damaged {
@@ -717,6 +871,8 @@ struct InspectionRecordView: View {
                     filled.applyDamage(timed, room: frame?.room ?? filled.rooms.first?.name ?? "", photo: fresh)
                     if let fresh, filled.photoCount == count { try? FileManager.default.removeItem(at: InspectionStore.photoURL(filled.id, fresh.fileName)) }
                 }
+                // A room that was too dark for most of its footage is marked, so blanks there aren't read as "fine".
+                filled.markNotVisible(roomsNamed: dark)
                 store.save(filled)
                 if let note { UserDefaults.standard.set(note, forKey: "inspectionNote-\(filled.id.uuidString)") }
                 done(filled)

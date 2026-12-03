@@ -169,7 +169,7 @@ enum InspectionAnalysis {
     /// `track` is the camera's path through that scan, so bubbles on the video can be placed in the home.
     static func run(report: ConditionReport, frames: [KeyFrame], server: String,
                     positions: [Int: Point2] = [:], homeID: UUID? = nil, track: WalkTrack? = nil,
-                    keepFilled: Bool = false) async -> (ConditionReport, String?) {
+                    keepFilled: Bool = false, onlyRooms: [String]? = nil) async -> (ConditionReport, String?) {
         let asGiven = report
         var report = report
         if report.roomSpans == nil || !keepFilled {
@@ -205,7 +205,10 @@ enum InspectionAnalysis {
         // The user's own key first, then an analysis server, then nothing.
         if let key = InspectionAI.key {
             let analyzer = ClaudeAnalyzer(key: key, model: InspectionAI.model, inspectionID: id)
-            let (findings, problem) = await analyzer.analysePartial(frames: frames, report: report)
+            let result = await analyzer.analyseRooms(frames: frames, report: report, only: onlyRooms)
+            let findings = result.findings, problem = result.note
+            // Rooms that didn't fit the limit are named on the report, with a way to read them.
+            if !result.read.isEmpty || !result.unread.isEmpty { report.noteAnalysed(read: result.read, unread: result.unread) }
             var cache: [Int: ReportPhoto] = [:]
             report.apply(findings, keepFilled: keepFilled) { index in
                 if let p = cache[index] { return p }
@@ -251,7 +254,7 @@ enum InspectionAnalysis {
 
         // Marked moments were placed the first time; a later reading only fills in rows.
         if !keepFilled { addMarked(to: &report, frames: frames, used: used, positions: positions, homeID: homeID, track: track) }
-        if report.analysisPending == nil { PendingAnalysis.clear(report.id) }
+        if report.analysisPending == nil, report.unreadRooms.isEmpty { PendingAnalysis.clear(report.id) }
         return (report, note)
     }
 
