@@ -1316,7 +1316,7 @@ private struct ScanReview: View {
                 // Nothing jumbled is approved: each problem with its one-tap fix.
                 PlanFixList(issues: stops, levelName: { id in
                     session.preview.count > 1 ? session.preview.first(where: { $0.id == id })?.name : nil
-                }, offered: reviewFixes, limit: 3, apply: applyFix)
+                }, offered: reviewFixes, limit: 3, apply: { issue, fix in applyFix(fix, to: issue) })
             }
             if stops.isEmpty || tooLittle {
                 Button("Looks right") { approve() }.buttonStyle(PrimaryButton())
