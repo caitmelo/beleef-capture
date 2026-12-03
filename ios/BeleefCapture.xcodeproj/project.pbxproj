@@ -38,6 +38,7 @@
 		CC0E000200000000000000B1 /* CommercialReport.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0E000200000000000000A1 /* CommercialReport.swift */; };
 		CC0E000100000000000000B1 /* Commercial.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0E000100000000000000A1 /* Commercial.swift */; };
 		CC0F0001000000000000B0D1 /* LevelSteps.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0F0001000000000000A0D1 /* LevelSteps.swift */; };
+		DE695B406DBDDD59EBBD0751 /* ThermalPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD695B406DBDDD59EBBD0751 /* ThermalPolicy.swift */; };
 		DE93BDD2E75CA5A9EAF74277 /* ScanShareSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD93BDD2E75CA5A9EAF74277 /* ScanShareSheet.swift */; };
 		DEC8EEEFF9004C13F05E20B0 /* ScanPackage.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDC8EEEFF9004C13F05E20B0 /* ScanPackage.swift */; };
 		DEE26C3B63E9AAE575E9F791 /* ReportReview.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDE26C3B63E9AAE575E9F791 /* ReportReview.swift */; };
@@ -202,6 +203,7 @@
 		CC0E000200000000000000A1 /* CommercialReport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "CommercialReport.swift"; path = "Core/CommercialReport.swift"; sourceTree = "<group>"; };
 		CC0E000100000000000000A1 /* Commercial.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "Commercial.swift"; path = "Core/Commercial.swift"; sourceTree = "<group>"; };
 		CC0F0001000000000000A0D1 /* LevelSteps.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "LevelSteps.swift"; path = "Core/LevelSteps.swift"; sourceTree = "<group>"; };
+		DD695B406DBDDD59EBBD0751 /* ThermalPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ThermalPolicy.swift"; path = "Core/ThermalPolicy.swift"; sourceTree = "<group>"; };
 		DD93BDD2E75CA5A9EAF74277 /* ScanShareSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ScanShareSheet.swift"; path = "UI/ScanShareSheet.swift"; sourceTree = "<group>"; };
 		DDC8EEEFF9004C13F05E20B0 /* ScanPackage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ScanPackage.swift"; path = "Store/ScanPackage.swift"; sourceTree = "<group>"; };
 		DDE26C3B63E9AAE575E9F791 /* ReportReview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ReportReview.swift"; path = "Inspections/ReportReview.swift"; sourceTree = "<group>"; };
@@ -387,6 +389,7 @@
 				CC0E000200000000000000A1 /* CommercialReport.swift */,
 				CC0E000100000000000000A1 /* Commercial.swift */,
 				CC0F0001000000000000A0D1 /* LevelSteps.swift */,
+				DD695B406DBDDD59EBBD0751 /* ThermalPolicy.swift */,
 				DD93BDD2E75CA5A9EAF74277 /* ScanShareSheet.swift */,
 				DDC8EEEFF9004C13F05E20B0 /* ScanPackage.swift */,
 				DDE26C3B63E9AAE575E9F791 /* ReportReview.swift */,
@@ -645,6 +648,7 @@
 				CC0E000200000000000000B1 /* CommercialReport.swift in Sources */,
 				CC0E000100000000000000B1 /* Commercial.swift in Sources */,
 				CC0F0001000000000000B0D1 /* LevelSteps.swift in Sources */,
+				DE695B406DBDDD59EBBD0751 /* ThermalPolicy.swift in Sources */,
 				DE93BDD2E75CA5A9EAF74277 /* ScanShareSheet.swift in Sources */,
 				DEC8EEEFF9004C13F05E20B0 /* ScanPackage.swift in Sources */,
 				DEE26C3B63E9AAE575E9F791 /* ReportReview.swift in Sources */,

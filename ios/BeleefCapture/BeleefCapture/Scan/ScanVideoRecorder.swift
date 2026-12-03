@@ -98,12 +98,25 @@ final class ScanVideoRecorder {
 
     /// True while video is not being recorded because the phone is warm.
     var isPausedForHeat: Bool { queue.sync { pausedForHeat } }
+    /// True when live damage checks are on, so this walk is also an inspection.
+    var isForInspection: Bool { queue.sync { forInspection } }
+
+    /// Frames a second to record at, from the heat ladder; 0 pauses the video until the phone cools.
+    func setFrameRate(_ fps: Int) {
+        queue.async {
+            self.maxFPS = fps
+            self.pausedForHeat = fps <= 0
+            self.lowPower = fps < 24
+            if fps < 15 { self.live = nil }  // serious or hotter: no live damage checks
+        }
+    }
 
     private var lowPower = false
     private var pausedForHeat = false
     /// Set when live damage checks are on: the scan is for an inspection, so video is kept even when warm.
     private var forInspection = false
-    /// Video is written at no more than 24 frames a second.
+    /// Video is written at no more than this many frames a second (24 when cool).
+    private var maxFPS = 24
     private var lastWritten: Double?
     private var skipNext = false
 
@@ -196,12 +209,8 @@ final class ScanVideoRecorder {
     private func tick() {
         guard !failed, !finished, let frame = session?.currentFrame else { return }
         if pausedForHeat { return }
-        if lowPower {
-            skipNext.toggle()
-            if skipNext { return }
-        }
         let stamp = frame.timestamp
-        if let last = lastWritten, stamp > last, stamp - last < 1.0 / 25 { return }
+        if let last = lastWritten, stamp > last, stamp - last < 1.0 / Double(max(1, maxFPS) + 1) { return }
         lastWritten = stamp
         guard stamp != lastStamp else { return }
         if let last = lastStamp, stamp - last > 1 {

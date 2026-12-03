@@ -64,6 +64,10 @@ struct ScanFlowView: View {
     @State private var renamingLevel: Int?
     @State private var levelText = ""
     @State private var namingOutdoor = false
+    /// Ticks once a second for the cool-down countdown.
+    @State private var clockNow = Date()
+    /// Offered on reaching another floor while the phone is warm.
+    @State private var floorCoolOffer = false
 
     enum Step { case capture, address, site, options }
 
@@ -198,15 +202,27 @@ struct ScanFlowView: View {
                 VStack(spacing: 12) {
                     Text(message).font(.headline).multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
-                    if session.heat != .fine {
-                        Text("To cool it down: take the case off, keep it out of the sun and wait a minute or two.")
+                    if session.heat != .fine || session.coolUntil != nil {
+                        Text("To cool it down: take the case off, keep it out of the sun and wait.")
                             .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
                             .fixedSize(horizontal: false, vertical: true)
+                    }
+                    if let until = session.coolUntil {
+                        let left = Int(until.timeIntervalSince(clockNow).rounded(.up))
+                        if left > 0 {
+                            Text("Cooling down · \(ThermalPolicy.clock(left))")
+                                .font(.title3.monospacedDigit().weight(.semibold))
+                        } else if !ThermalPolicy.canResume(session.heatLevel) {
+                            Text("Still too warm. Keep waiting; resume comes back as soon as it cools.")
+                                .font(.footnote.weight(.semibold)).multilineTextAlignment(.center)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                     }
                     Text("When you resume, point at somewhere you already scanned so the app finds its place.")
                         .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
-                    Button(session.heat == .hot ? "Resume anyway" : "Resume scanning") { session.resume() }.buttonStyle(PrimaryButton())
+                    Button("Resume scanning") { session.resume() }.buttonStyle(PrimaryButton())
+                        .disabled(!resumeAllowed)
                     Button("Finish with what I have") { session.complete() }.buttonStyle(SecondaryButton())
                 }
                 .padding(20)
@@ -230,7 +246,14 @@ struct ScanFlowView: View {
             // The blink of a photo being taken.
             if flash { Color.white.opacity(0.85).ignoresSafeArea().allowsHitTesting(false).transition(.opacity) }
         }
-        .onReceive(cueClock) { now in tickRoomCue(now) }
+        .onReceive(cueClock) { now in
+            tickRoomCue(now)
+            clockNow = now
+        }
+        .onChange(of: session.level) { _, _ in
+            // Reaching another floor while warm: offer a short cool-down first.
+            if ThermalPolicy.offerFloorCoolDown(session.heatLevel) { floorCoolOffer = true }
+        }
         .onChange(of: session.wallCount) { _, count in
             if count >= 4 {
                 if session.level == 0 { groundDone = true } else { upperDone = true }
@@ -285,6 +308,10 @@ struct ScanFlowView: View {
                 EmptyView()
             } else if session.findingPlace {
                 findingPlaceCard
+            } else if floorCoolOffer {
+                floorCoolCard
+            } else if session.longScan {
+                longScanCard
             } else if session.heat == .warm {
                 heatCard
             } else if !session.coach.isEmpty {
@@ -740,13 +767,57 @@ struct ScanFlowView: View {
         .buttonStyle(.plain)
     }
 
+    /// A paused scan can resume when nothing is cooling, or the cool-down is over and the phone is
+    /// fair or cooler.
+    private var resumeAllowed: Bool {
+        guard let until = session.coolUntil else { return true }
+        return until <= clockNow && ThermalPolicy.canResume(session.heatLevel)
+    }
+
     private var heatCard: some View {
         VStack(spacing: 10) {
-            Text("The iPhone is getting hot").font(.headline)
-            Text(alsoInspect ? "Pause for a minute or two. Nothing is lost, and you carry on from where you stopped."
-                 : "Video is paused to keep scanning. Pause for a minute or two if it gets hotter; nothing is lost.")
+            Text(session.heatLine ?? "Phone is warm — video paused so scanning can continue")
+                .font(.headline).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+            Text("Keep scanning, or pause for two minutes to let it cool. Nothing is lost.")
                 .font(.footnote).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
-            Button("Pause to cool down") { session.pause("Paused to cool down. Your scan is saved.") }.buttonStyle(PrimaryButton())
+            Button("Pause for 2 minutes") { session.pauseToCool(seconds: ThermalPolicy.warmPauseSeconds) }
+                .buttonStyle(PrimaryButton())
+        }
+        .padding(16)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .padding(.horizontal, 20)
+    }
+
+    private var floorCoolCard: some View {
+        VStack(spacing: 10) {
+            Text("Let the phone cool before this floor?").font(.headline)
+            Text("It's warm. A minute's rest now keeps the rest of the scan smooth. Nothing is lost.")
+                .font(.footnote).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 10) {
+                Button("Cool for 60 s") {
+                    floorCoolOffer = false
+                    session.pauseToCool(seconds: ThermalPolicy.floorCoolSeconds,
+                                        message: "Cooling for a minute before this floor. Your scan is saved.")
+                }
+                .buttonStyle(PrimaryButton())
+                Button("Carry on") { floorCoolOffer = false }.buttonStyle(SecondaryButton())
+            }
+        }
+        .padding(16)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .padding(.horizontal, 20)
+    }
+
+    private var longScanCard: some View {
+        VStack(spacing: 10) {
+            Text("20 minutes of scanning").font(.headline)
+            Text("Finish this floor, or pause for two minutes to let the phone rest. Nothing is lost.")
+                .font(.footnote).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 10) {
+                Button("Pause for 2 minutes") { session.pauseToCool(seconds: ThermalPolicy.warmPauseSeconds) }
+                    .buttonStyle(PrimaryButton())
+                Button("Keep going") { session.longScan = false }.buttonStyle(SecondaryButton())
+            }
         }
         .padding(16)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))

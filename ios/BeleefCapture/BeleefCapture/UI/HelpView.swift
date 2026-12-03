@@ -68,6 +68,17 @@ struct BeforeFilmingSheet: View {
     private var wantsGuide: Bool { purpose == "scan" ? !skipGuide : showGuide }
     /// Read once as the sheet opens, so ticking the box doesn't flip the page under the finger.
     @State private var skipGuide = UserDefaults.standard.bool(forKey: "hideScanGuide")
+    /// Heat, charger and battery, checked as the sheet opens and every few seconds after.
+    @State private var heat = BeforeFilmingSheet.heatAdvice()
+    private let heatClock = Timer.publish(every: 3, on: .main, in: .common).autoconnect()
+
+    static func heatAdvice() -> ThermalPolicy.BeforeScan {
+        UIDevice.current.isBatteryMonitoringEnabled = true
+        let state = UIDevice.current.batteryState
+        let charging = state == .charging || state == .full
+        let level = ScanViewController.heatLevel(ProcessInfo.processInfo.thermalState)
+        return ThermalPolicy.beforeScan(level, charging: charging, battery: UIDevice.current.batteryLevel)
+    }
 
     var body: some View {
         NavigationStack {
@@ -144,7 +155,16 @@ struct BeforeFilmingSheet: View {
                         Button("Next") { onGuide = false }.buttonStyle(PrimaryButton())
                     } else {
                         // A full or flat phone is said before the walk, not found out half way through.
-                        if let line = DeviceReadiness.storage.message ?? DeviceReadiness.battery.message {
+                        if heat.blocked {
+                            // Too hot to start: a live line that clears itself as the phone cools.
+                            HStack(spacing: 10) {
+                                ProgressView()
+                                Text((heat.advice ?? "Too hot to scan safely — wait until it cools") + ". Checking as it cools…")
+                                    .font(.footnote.weight(.semibold)).foregroundStyle(Theme.ink)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                Spacer(minLength: 0)
+                            }
+                        } else if let line = DeviceReadiness.storage.message ?? heat.advice ?? DeviceReadiness.battery.message {
                             Text(line).font(.footnote).foregroundStyle(Theme.muted)
                                 .fixedSize(horizontal: false, vertical: true)
                                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -154,8 +174,8 @@ struct BeforeFilmingSheet: View {
                             dismiss()
                         }
                         .buttonStyle(PrimaryButton())
-                        .disabled(!ticked || DeviceReadiness.storage.blocks)
-                        .opacity(ticked && !DeviceReadiness.storage.blocks ? 1 : 0.4)
+                        .disabled(!ticked || DeviceReadiness.storage.blocks || heat.blocked)
+                        .opacity(ticked && !DeviceReadiness.storage.blocks && !heat.blocked ? 1 : 0.4)
                     }
                 }
                 .padding(20)
@@ -163,6 +183,7 @@ struct BeforeFilmingSheet: View {
             }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+            .onReceive(heatClock) { _ in heat = BeforeFilmingSheet.heatAdvice() }
         }
     }
 }

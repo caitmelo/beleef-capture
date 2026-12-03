@@ -49,6 +49,19 @@ final class ScanSession: ObservableObject {
     /// How warm the phone is. At `hot` the scan pauses itself and saves.
     enum Heat: Equatable { case fine, warm, hot }
     @Published var heat = Heat.fine
+    /// The phone's own thermal step, for the heat ladder.
+    @Published var heatLevel = HeatLevel.nominal
+    /// The ladder's line for the scan screen ("Phone is warm — video paused…"), or nil.
+    @Published var heatLine: String?
+    /// A pause to let the phone cool runs until this time.
+    @Published var coolUntil: Date?
+    /// Scanning has run on for a long stretch: suggest finishing this floor or a break.
+    @Published var longScan = false
+    /// Pauses the scan for a set time to let the phone cool; Resume is offered when the time is up.
+    func pauseToCool(seconds: Int, message: String = "Paused to let the phone cool. Your scan is saved.") {
+        coolUntil = Date().addingTimeInterval(TimeInterval(seconds))
+        onPause(message)
+    }
     /// The camera is trying to find its place again after a pause.
     @Published var findingPlace = false
     /// It has been trying for a while: offer to carry on as a separate part.
@@ -361,6 +374,13 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
     private var outdoorPath: [SIMD3<Float>] = []
     private var outdoorAreas: [(points: [SIMD3<Float>], level: Int, kind: String, walked: Bool, part: Int)] = []
     private var lowPower = false
+    /// Seconds between mesh-grid updates from the heat ladder; nil is off.
+    private var meshEvery: Double? = 2
+    private var thermalLog: [[String: Any]] = []
+    private var scanStartedAt: Date?
+    /// When this continuous stretch of scanning began (reset by every pause).
+    private var scanningSince: CFTimeInterval?
+    private var longNudged = false
     private var running = false
     private var cancelled = false
     private var lastGapCheck: CFTimeInterval = 0
@@ -487,19 +507,52 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
 
     /// Warm: do less (no wireframe, slower video, no live damage checks). Hot: pause and save.
     private func noteHeat() {
-        let state = ProcessInfo.processInfo.thermalState
-        let heat: ScanSession.Heat = state == .critical ? .hot : (state == .serious ? .warm : .fine)
-        session.heat = heat
-        let low = heat != .fine
+        let level = Self.heatLevel(ProcessInfo.processInfo.thermalState)
+        let changed = level != session.heatLevel || thermalLog.isEmpty
+        session.heatLevel = level
+        session.heat = level == .critical ? .hot : (level == .serious ? .warm : .fine)
+        let rules = ThermalPolicy.settings(level, inspection: session.video.isForInspection)
+        session.heatLine = rules.line
+        meshEvery = rules.meshEvery
+        session.video.setFrameRate(rules.videoFPS)
+        let low = !rules.wireframe
         if low != lowPower {
             lowPower = low
-            session.video.setLowPower(low)
             if low { clearMesh() }
         }
-        if heat == .hot, running, !completing {
+        var action = "video \(rules.videoFPS) fps, mesh grid " + (rules.meshEvery.map { "every \(Int($0)) s" } ?? "off")
+        if rules.autoPause, running, !completing {
             thermalPauses += 1
-            pauseByUser("The iPhone got too hot, so the scan paused itself. Everything so far is saved.")
+            action = "paused and saved; cooling down"
+            session.coolUntil = Date().addingTimeInterval(TimeInterval(ThermalPolicy.criticalCoolSeconds))
+            pauseByUser(rules.line ?? "The iPhone got too hot, so the scan paused itself. Everything so far is saved.")
         }
+        if changed { logHeat(level.name, action) }
+    }
+
+    nonisolated static func heatLevel(_ state: ProcessInfo.ThermalState) -> HeatLevel {
+        switch state {
+        case .nominal: return .nominal
+        case .fair: return .fair
+        case .serious: return .serious
+        case .critical: return .critical
+        @unknown default: return .serious
+        }
+    }
+
+    /// Every heat change and what was done about it, for the scan file.
+    private func logHeat(_ state: String, _ action: String) {
+        let t = scanStartedAt.map { Date().timeIntervalSince($0) } ?? 0
+        thermalLog.append(["t": Int(t), "state": state, "action": action])
+    }
+
+    /// After a long continuous stretch, suggest finishing this floor or a break.
+    private func checkLongScan(_ now: CFTimeInterval) {
+        guard let since = scanningSince, !longNudged,
+              ThermalPolicy.suggestBreak(scanningSeconds: now - since) else { return }
+        longNudged = true
+        session.longScan = true
+        logHeat(session.heatLevel.name, "suggested a break after 20 minutes")
     }
 
     /// Stops the camera and RoomPlan and keeps everything scanned so far. Resuming carries on in the
@@ -507,6 +560,8 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
     private func pauseByUser(_ message: String) {
         guard running, !completing else { return }
         if ProcessInfo.processInfo.thermalState == .serious { thermalPauses += 1 }
+        scanningSince = nil
+        if session.heatLevel >= .serious { logHeat(session.heatLevel.name, "scan paused, everything saved") }
         interrupted = false
         running = false
         stopDisplayLink()
@@ -1139,6 +1194,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
             "stretches": stretches,
             "frameBreaks": frameBreaks,
             "thermalPauses": thermalPauses,
+            "thermalLog": thermalLog,
             "relocalised": relocalised,
             "levelEvents": levelLog,
         ]
@@ -1189,6 +1245,11 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
 
     private func start() {
         cancelled = false
+        if scanStartedAt == nil { scanStartedAt = Date() }
+        scanningSince = nil
+        longNudged = false
+        session.longScan = false
+        session.coolUntil = nil
         running = true
         interrupted = false
         completing = false
@@ -1417,6 +1478,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
 
     private func pauseForBackground() {
         guard running, !completing else { return }
+        scanningSince = nil
         interrupted = true
         running = false
         stopDisplayLink()
@@ -1785,8 +1847,12 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         }
         // Only while the scan is in its own first axes: a later part has axes of its own.
         if axes == 0 {
-            meshGrid.ingest(frame.anchors.compactMap { $0 as? ARMeshAnchor }, now: now, every: lowPower ? 5 : 2)
+            if let every = meshEvery {
+                meshGrid.ingest(frame.anchors.compactMap { $0 as? ARMeshAnchor }, now: now, every: every)
+            }
         }
+        if scanningSince == nil { scanningSince = now }
+        checkLongScan(now)
         // Outside needs the camera to have been steady for a while, and is never guessed on the stairs.
         yard.blocked = saidInside || session.climbing || now - lastTrackingProblem < 8
         yard.brightness = frame.lightEstimate.map { Double($0.ambientIntensity) }
