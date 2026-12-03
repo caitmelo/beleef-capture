@@ -421,6 +421,14 @@ final class EditorModel: ObservableObject {
         floorIndex = project.floors.count - 1
     }
 
+    /// A storage cage or car space on another level: its own labelled block with a size to type.
+    func addSeparateArea(_ title: String, width: Double, depth: Double) {
+        var added = project.floors.count
+        editProject { p in added = p.addSeparateArea(named: title, width: width, depth: depth) }
+        floorIndex = min(added, project.floors.count - 1)
+        show("\(title) added. Tap it to type its size.")
+    }
+
     func deleteFloor() {
         guard project.floors.count > 1 else { return }
         let i = floorIndex

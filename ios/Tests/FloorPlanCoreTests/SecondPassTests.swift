@@ -80,3 +80,21 @@ final class HandAddedRoomTests: XCTestCase {
         XCTAssertEqual(f.internalArea, 12, accuracy: 0.01)
     }
 }
+
+final class SeparateAreaTests: XCTestCase {
+    func testAStorageCageIsItsOwnBlockOutsideTheInternalSize() {
+        var p = Project(addressLine1: "5/1 Test St")
+        var unit = Floor(name: "Ground Floor")
+        let pts = [Point2(0, 0), Point2(8, 0), Point2(8, 6), Point2(0, 6)]
+        for i in pts.indices { _ = unit.addWall(from: pts[i], to: pts[(i + 1) % pts.count], snap: 0.01) }
+        _ = unit.addRoom(at: Point2(4, 3), kind: .living)
+        p.floors = [unit]
+        let before = p.internalArea
+        let first = p.addSeparateArea(named: "Storage", width: 2, depth: 1.5)
+        let second = p.addSeparateArea(named: "Storage", width: 2, depth: 1.5)
+        XCTAssertEqual(p.floors[first].building, "Storage")
+        XCTAssertEqual(p.floors[second].building, "Storage 2")
+        XCTAssertEqual(p.internalArea, before, accuracy: 1e-6)
+        XCTAssertEqual(p.floors[first].rooms.first?.showSize, true)
+    }
+}

@@ -346,6 +346,11 @@ private struct EditorContent: View {
                 }
                 Button("Rename this level", systemImage: "pencil") { floorName = model.floor.name; renamingFloor = true }
                 Button("Add a level", systemImage: "plus") { model.addFloor() }
+                // An apartment's storage cage or car space: its own block, never in the internal size.
+                Menu("Add area on another level") {
+                    Button("Storage cage") { model.addSeparateArea("Storage", width: 2.0, depth: 1.5) }
+                    Button("Car space") { model.addSeparateArea("Car Space", width: 2.5, depth: 5.4) }
+                }
                 if model.project.floors.count > 1 {
                     Button("Delete this level", systemImage: "trash", role: .destructive) { confirmDeleteFloor = true }
                 }
