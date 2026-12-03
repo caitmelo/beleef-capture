@@ -49,6 +49,10 @@ public struct ScanDiagnostic: Codable, Hashable, Sendable {
     public var wallsOut: Int?
     public var snapped: Int?
     public var levelMoves: Int?
+    /// Levels made by separating walls that lay over each other at two angles.
+    public var levelsSplit: Int?
+    /// Levels set over the plan without stairs or an outline to go by.
+    public var levelsUnsure: Int?
     public var levels: Int?
     public var rooms: Int?
     /// Length in metres of each gap the app closed by itself.
@@ -186,6 +190,9 @@ extension PlanBuilder {
         // Floors within about a metre of each other (a sunken lounge, a few steps, a split threshold)
         // are one level, whatever level numbers the scanner gave them.
         if floors.count == 1 {
+            // Unless the scanner's own levels lie over each other: those are stacked floors whose
+            // heights were lost (the camera lost its place on the stairs). They stay apart.
+            if LevelSeparation.storiesAreStacked(scan) { return 0 }
             var merged = 0
             for i in scan.surfaces.indices where scan.surfaces[i].story != first {
                 if scan.surfaces[i].kind == .wall { merged += 1 }

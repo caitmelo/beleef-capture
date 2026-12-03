@@ -38,6 +38,7 @@
 		CC0E000200000000000000B1 /* CommercialReport.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0E000200000000000000A1 /* CommercialReport.swift */; };
 		CC0E000100000000000000B1 /* Commercial.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0E000100000000000000A1 /* Commercial.swift */; };
 		CC0F0001000000000000B0D1 /* LevelSteps.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0F0001000000000000A0D1 /* LevelSteps.swift */; };
+		DE812D1A160B097B802A500B /* LevelSeparation.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD812D1A160B097B802A500B /* LevelSeparation.swift */; };
 		EDA5124D15BF4126C6B73F38 /* HomeFiles.swift in Sources */ = {isa = PBXBuildFile; fileRef = ECA5124D15BF4126C6B73F38 /* HomeFiles.swift */; };
 		ED84652C39C6249EF568F41D /* CaptureGuard.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC84652C39C6249EF568F41D /* CaptureGuard.swift */; };
 		ED44FD818484272A78826FED /* ScanEdgeCases.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC44FD818484272A78826FED /* ScanEdgeCases.swift */; };
@@ -181,6 +182,7 @@
 		CC0E000200000000000000A1 /* CommercialReport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "CommercialReport.swift"; path = "Core/CommercialReport.swift"; sourceTree = "<group>"; };
 		CC0E000100000000000000A1 /* Commercial.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "Commercial.swift"; path = "Core/Commercial.swift"; sourceTree = "<group>"; };
 		CC0F0001000000000000A0D1 /* LevelSteps.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "LevelSteps.swift"; path = "Core/LevelSteps.swift"; sourceTree = "<group>"; };
+		DD812D1A160B097B802A500B /* LevelSeparation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "LevelSeparation.swift"; path = "Core/LevelSeparation.swift"; sourceTree = "<group>"; };
 		ECA5124D15BF4126C6B73F38 /* HomeFiles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "HomeFiles.swift"; path = "UI/HomeFiles.swift"; sourceTree = "<group>"; };
 		EC84652C39C6249EF568F41D /* CaptureGuard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "CaptureGuard.swift"; path = "Core/CaptureGuard.swift"; sourceTree = "<group>"; };
 		EC44FD818484272A78826FED /* ScanEdgeCases.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ScanEdgeCases.swift"; path = "Core/ScanEdgeCases.swift"; sourceTree = "<group>"; };
@@ -345,6 +347,7 @@
 				CC0E000200000000000000A1 /* CommercialReport.swift */,
 				CC0E000100000000000000A1 /* Commercial.swift */,
 				CC0F0001000000000000A0D1 /* LevelSteps.swift */,
+				DD812D1A160B097B802A500B /* LevelSeparation.swift */,
 				ECA5124D15BF4126C6B73F38 /* HomeFiles.swift */,
 				EC84652C39C6249EF568F41D /* CaptureGuard.swift */,
 				EC44FD818484272A78826FED /* ScanEdgeCases.swift */,
@@ -582,6 +585,7 @@
 				CC0E000200000000000000B1 /* CommercialReport.swift in Sources */,
 				CC0E000100000000000000B1 /* Commercial.swift in Sources */,
 				CC0F0001000000000000B0D1 /* LevelSteps.swift in Sources */,
+				DE812D1A160B097B802A500B /* LevelSeparation.swift in Sources */,
 				EDA5124D15BF4126C6B73F38 /* HomeFiles.swift in Sources */,
 				ED84652C39C6249EF568F41D /* CaptureGuard.swift in Sources */,
 				ED44FD818484272A78826FED /* ScanEdgeCases.swift in Sources */,

@@ -52,6 +52,14 @@ public struct ScanData: Sendable {
     public var pieces: [ScanData] = []
     /// The level a loose piece was started on.
     public var pieceLevel = 0
+    /// The floor the phone was on while this part was scanned, when the scan tracked floors. A part
+    /// with a tracked floor is one level, and two parts on different floors are never one level.
+    public var trackedLevel: Int?
+    /// Which set of axes this part was scanned in. Parts with the same number line up as they are;
+    /// a different number means the camera lost its place in between.
+    public var axes: Int?
+    /// Compass heading of this part's −Z, when it has axes of its own.
+    public var heading: Double?
     /// Balconies, decks and courtyards walked or tapped out during the scan.
     public var outdoor: [ScanOutdoor] = []
     public var stairPaths: [ScanStairPath] = []
@@ -77,6 +85,8 @@ public enum ScanParser {
             scan.capture.frameBreaks = (meta["frameBreaks"] as? NSNumber)?.intValue
             scan.capture.thermalPauses = (meta["thermalPauses"] as? NSNumber)?.intValue
             scan.capture.relocalised = (meta["relocalised"] as? NSNumber)?.intValue
+            scan.trackedLevel = (meta["trackedLevel"] as? NSNumber)?.intValue
+            scan.axes = (meta["axes"] as? NSNumber)?.intValue
             readExtras(meta, into: &scan)
             for item in meta["stairPaths"] as? [[String: Any]] ?? [] {
                 let pts = points(item["points"])
@@ -91,6 +101,9 @@ public enum ScanParser {
             var piece = ScanData()
             read(structure, into: &piece)
             piece.pieceLevel = (item["level"] as? NSNumber)?.intValue ?? 0
+            piece.trackedLevel = (item["trackedLevel"] as? NSNumber)?.intValue
+            piece.axes = (item["axes"] as? NSNumber)?.intValue
+            piece.heading = number(item["heading"])
             // What was marked while this piece was walked comes along in the piece's own axes.
             readExtras(item, into: &piece)
             for i in piece.outdoor.indices {
@@ -269,39 +282,85 @@ public enum PlanBuilder {
             + scan.pieces.reduce(0) { $0 + $1.surfaces.filter { $0.kind == .wall }.count }
 
         // Walls go on the level whose floor they stand on, so a stair void can't mix the levels up.
-        diag.levelMoves = regroupStories(&scan)
+        // A part scanned on one tracked floor is that floor, whatever its heights say: after the
+        // camera loses its place the heights start again and can't be compared.
+        diag.levelMoves = settleLevels(&scan)
 
         // A stretch that lost its place is fitted back by the walls it shares with the rest. If it
         // shares too little to be sure, it is kept apart for the user to line up, never laid on top.
         var loose: [ScanData] = []
         var fitted = 0
         var notes: [String] = []
+        let tracked = scan.trackedLevel != nil
         let pieces = scan.pieces
         scan.pieces = []
+        // Parts scanned in the same axes move together: what places one places them all.
+        var fits: [Int: StretchAligner.Fit] = [:]
+        func merge(_ piece: ScanData) {
+            scan.surfaces += piece.surfaces
+            scan.objects += piece.objects
+            scan.sections += piece.sections
+            // Balconies and decks walked during this piece land with it.
+            scan.outdoor += piece.outdoor
+            scan.stairPaths += piece.stairPaths
+        }
         for original in pieces {
             var piece = original
-            regroupStories(&piece)
-            let lift = (scan.stories.first ?? 0) + piece.pieceLevel - (piece.stories.first ?? 0)
-            for i in piece.surfaces.indices { piece.surfaces[i].story += lift }
-            for i in piece.objects.indices { piece.objects[i].story += lift }
-            for i in piece.sections.indices { piece.sections[i].story += lift }
+            if piece.trackedLevel != nil {
+                settleLevels(&piece)
+            } else {
+                regroupStories(&piece)
+                let lift = (scan.stories.first ?? 0) + piece.pieceLevel - (piece.stories.first ?? 0)
+                for i in piece.surfaces.indices { piece.surfaces[i].story += lift }
+                for i in piece.objects.indices { piece.objects[i].story += lift }
+                for i in piece.sections.indices { piece.sections[i].story += lift }
+            }
             for i in piece.outdoor.indices { piece.outdoor[i].story = piece.stories.first ?? 0 }
+            // Same axes as the main part: it is already in place.
+            if let mine = piece.axes, let main = scan.axes, mine == main {
+                merge(piece)
+                continue
+            }
+            if let mine = piece.axes, let known = fits[mine] {
+                StretchAligner.apply(known, to: &piece)
+                merge(piece)
+                continue
+            }
             let levels = Set(piece.stories)
             var base = scan.surfaces.filter { levels.contains($0.story) }
-            if base.filter({ $0.kind == .wall }).count < 2 { base = scan.surfaces }
+            let sameFloorSeen = base.filter({ $0.kind == .wall }).count >= 2
+            if !sameFloorSeen {
+                if tracked {
+                    // A floor of its own, scanned after the camera lost its place: there are no shared
+                    // walls to fit by, so it is squared and set over the floor below.
+                    let placed = LevelSeparation.place(piece, over: scan, baseHeading: scan.startHeading, pieceHeading: piece.heading)
+                    StretchAligner.apply(placed.fit, to: &piece)
+                    if let mine = piece.axes { fits[mine] = placed.fit }
+                    merge(piece)
+                    let floorName = levels.sorted().map(String.init).joined(separator: ", ")
+                    notes.append("Level \(floorName) placed over the plan by \(placed.by)")
+                    if placed.by == "centre" { diag.levelsUnsure = (diag.levelsUnsure ?? 0) + 1 }
+                    continue
+                }
+                base = scan.surfaces
+            }
             if let fit = StretchAligner.fit(piece: piece.surfaces, onto: base) {
                 StretchAligner.apply(fit, to: &piece)
-                scan.surfaces += piece.surfaces
-                scan.objects += piece.objects
-                scan.sections += piece.sections
-                // Balconies and decks walked during this piece land with it.
-                scan.outdoor += piece.outdoor
+                if let mine = piece.axes { fits[mine] = fit }
+                merge(piece)
                 fitted += 1
                 notes.append(String(format: "Piece fitted: turned %.0f°, %.1f m of wall matched", fit.angle * 180 / Double.pi, fit.matched))
             } else {
                 loose.append(piece)
                 notes.append("Piece left loose: too little shared wall to place it")
             }
+        }
+        // The safety net, whatever the scan said about itself: two sets of walls on one level, turned
+        // against each other and lying over each other, are two floors.
+        let split = LevelSeparation.splitTurnedLevels(&scan)
+        if split > 0 {
+            notes.append("\(split) level\(split == 1 ? "" : "s") separated: walls at two angles lay over each other")
+            diag.levelsSplit = split
         }
         diag.piecesAligned = fitted
         diag.piecesLoose = loose.count
@@ -330,6 +389,31 @@ public enum PlanBuilder {
         diag.notes = notes.isEmpty ? nil : notes
         result.diagnostic = diag
         return result
+    }
+
+    /// Decides the levels inside one part of a scan. With a tracked floor the part is that floor,
+    /// unless its own heights plainly show more than one (a floor change the tracker missed). Without
+    /// one, heights decide as before. Returns how many walls changed level.
+    @discardableResult
+    static func settleLevels(_ scan: inout ScanData) -> Int {
+        guard let floor = scan.trackedLevel else { return regroupStories(&scan) }
+        let before = scan.surfaces.map(\.story)
+        regroupStories(&scan)
+        if scan.floorHeights.count >= 2 {
+            // Heights in one set of axes can be trusted: keep them, counted up from the tracked floor.
+            let first = scan.stories.first ?? 0
+            let lift = floor - first
+            for i in scan.surfaces.indices { scan.surfaces[i].story += lift }
+            for i in scan.objects.indices { scan.objects[i].story += lift }
+            for i in scan.sections.indices { scan.sections[i].story += lift }
+        } else {
+            let outdoor = scan.outdoor
+            LevelSeparation.force(&scan, onto: floor)
+            scan.outdoor = outdoor
+        }
+        var moved = 0
+        for i in scan.surfaces.indices where scan.surfaces[i].kind == .wall && scan.surfaces[i].story != before[i] { moved += 1 }
+        return moved
     }
 
     /// Stairs are drawn on both levels they join: going up on the lower one, coming down on the upper
