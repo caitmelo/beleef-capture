@@ -97,7 +97,8 @@ enum PlanScene {
             node.name = roomPrefix + room.id.uuidString
             // Path (x, y) → scene (x, 0, y).
             node.eulerAngles.x = .pi / 2
-            node.position = SCNVector3(0, Float(elevation), 0)
+            // A sunken or raised room sits at its own height within the level.
+            node.position = SCNVector3(0, Float(elevation + (room.floorOffset ?? 0)), 0)
             root.addChildNode(node)
         }
 
@@ -263,7 +264,11 @@ enum PlanScene {
         case "chair.fill": return 0.85
         case "tv.fill": return 0.6
         case "fireplace.fill": return 1.1
-        case "stairs", "stairs.down": return 0.2
+        case "stairs", "stairs.down", "steps.level": return 0.2
+        case "garden.zen", "garden.indoor", "water.feature": return 0.1
+        case "wine.wall": return 2.1
+        case "bench.builtin": return 0.45
+        case "bar.builtin": return 1.05
         case "car.fill": return 1.4
         case "tree.fill": return 1.2
         default: return 0

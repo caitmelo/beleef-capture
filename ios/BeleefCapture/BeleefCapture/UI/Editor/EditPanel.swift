@@ -475,7 +475,30 @@ private struct RoomPanel: View {
                             }
                             .buttonStyle(.plain)
                         }
+                        // Rooms a larger home has: a sauna, a sun room, a cellar. Same row, after the everyday ones.
+                        ForEach(room.isSection || model.project.isCommercial ? [] : HomeRooms.extras) { extra in
+                            let picked = room.name.lowercased().hasPrefix(extra.name.lowercased())
+                            Button {
+                                model.edit { $0.setHomeRoom(id, extra) }
+                                name = model.floor.rooms.first(where: { $0.id == id })?.name ?? name
+                            } label: {
+                                Text(extra.name)
+                                    .font(.system(size: 13, weight: picked ? .semibold : .regular))
+                                    .foregroundStyle(picked ? Color.white : Theme.ink)
+                                    .padding(.horizontal, 12)
+                                    .frame(height: 32)
+                                    .background(picked ? Theme.ink : Color.white, in: Capsule())
+                                    .overlay(Capsule().stroke(Color(white: 0.87)))
+                            }
+                            .buttonStyle(.plain)
+                        }
                     }
+                }
+                // A sunken lounge or raised platform: say so here. The steps are drawn on the plan.
+                if let offset = room.floorOffset, !room.isSection {
+                    Text(LevelSteps.note(forOffset: offset))
+                        .font(.footnote)
+                        .foregroundStyle(Theme.muted)
                 }
                 if !room.isSection {
                     ScrollView(.horizontal, showsIndicators: false) {

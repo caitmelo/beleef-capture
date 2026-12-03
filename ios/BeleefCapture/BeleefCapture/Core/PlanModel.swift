@@ -118,7 +118,11 @@ public struct Wall: Codable, Hashable, Identifiable, Sendable {
         self.isAssumed = isAssumed
     }
 
-    enum CodingKeys: String, CodingKey { case id, start, end, thickness, height, labelOffset, isAssumed, divider, material }
+    /// The height the wall stands on in the scan's own axes, metres. Lets a sunken or raised room be
+    /// told from the rest of its level. Optional so homes saved before this existed still load.
+    public var baseHeight: Double?
+
+    enum CodingKeys: String, CodingKey { case id, start, end, thickness, height, labelOffset, isAssumed, divider, material, baseHeight }
 
     // Homes saved before label dragging have no labelOffset.
     public init(from decoder: Decoder) throws {
@@ -132,6 +136,7 @@ public struct Wall: Codable, Hashable, Identifiable, Sendable {
         isAssumed = try c.decodeIfPresent(Bool.self, forKey: .isAssumed) ?? false
         divider = try c.decodeIfPresent(Bool.self, forKey: .divider)
         material = try c.decodeIfPresent(String.self, forKey: .material)
+        baseHeight = try c.decodeIfPresent(Double.self, forKey: .baseHeight)
     }
 }
 
@@ -239,6 +244,9 @@ public struct Room: Codable, Hashable, Identifiable, Sendable {
     /// How far the printed name is turned, radians clockwise. Nil prints it level.
     public var nameTurn: Double?
     public var voidSpace: Bool?
+    /// How far this room's floor sits above (+) or below (−) the level's main floor, in metres: a
+    /// sunken lounge is about −0.5. Nil when it is level. Optional so older homes still load.
+    public var floorOffset: Double?
     public var isVoid: Bool { voidSpace == true || (isSection && kind == .other && name.trimmingCharacters(in: .whitespaces).lowercased() == "void") }
 
     public var isSection: Bool {

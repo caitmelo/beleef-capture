@@ -110,6 +110,14 @@ public enum CommandParser {
         "column": CatalogueItem(symbol: "column.square", singular: "column", plural: "columns", width: 0.4, depth: 0.4),
         "printer": CatalogueItem(symbol: "printer.office", singular: "printer", plural: "printers", width: 0.6, depth: 0.6),
         "server rack": CatalogueItem(symbol: "rack.server", singular: "server rack", plural: "server racks", width: 0.6, depth: 1.0),
+        "fireplace": CatalogueItem(symbol: "fireplace.fill", singular: "fireplace", plural: "fireplaces", width: 1.2, depth: 0.5),
+        "steps": CatalogueItem(symbol: "steps.level", singular: "set of steps", plural: "steps", width: 1.2, depth: 0.84),
+        "zen garden": CatalogueItem(symbol: "garden.zen", singular: "zen garden", plural: "zen gardens", width: 2.0, depth: 1.2),
+        "indoor garden": CatalogueItem(symbol: "garden.indoor", singular: "indoor garden", plural: "indoor gardens", width: 2.0, depth: 1.2),
+        "wine wall": CatalogueItem(symbol: "wine.wall", singular: "wine wall", plural: "wine walls", width: 2.0, depth: 0.4),
+        "water feature": CatalogueItem(symbol: "water.feature", singular: "water feature", plural: "water features", width: 1.5, depth: 0.8),
+        "bench": CatalogueItem(symbol: "bench.builtin", singular: "built-in bench", plural: "built-in benches", width: 1.8, depth: 0.5),
+        "bar": CatalogueItem(symbol: "bar.builtin", singular: "bar", plural: "bars", width: 2.0, depth: 0.6),
     ]
 
     /// Words people type for each catalogue item, singular and plural.
@@ -142,6 +150,14 @@ public enum CommandParser {
         "column": "column", "columns": "column", "pillar": "column", "pillars": "column", "post": "column", "posts": "column",
         "printer": "printer", "printers": "printer", "copier": "printer", "copiers": "printer", "photocopier": "printer",
         "server rack": "server rack", "server racks": "server rack", "rack": "server rack", "racks": "server rack",
+        "fireplace": "fireplace", "fireplaces": "fireplace", "fire place": "fireplace", "hearth": "fireplace",
+        "steps": "steps", "step": "steps", "stairs": "steps",
+        "zen garden": "zen garden", "stone garden": "zen garden", "rock garden": "zen garden", "pebble garden": "zen garden",
+        "indoor garden": "indoor garden", "garden bed": "indoor garden", "planter": "indoor garden", "planters": "indoor garden",
+        "wine wall": "wine wall", "wine rack": "wine wall", "wine racks": "wine wall",
+        "water feature": "water feature", "fountain": "water feature", "pond": "water feature",
+        "bench": "bench", "benches": "bench", "built-in bench": "bench", "window seat": "bench",
+        "bar": "bar", "bars": "bar", "wet bar": "bar",
     ]
 
     static let numberWords: [String: Int] = ["a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6]
@@ -435,6 +451,14 @@ extension Floor {
         let minX = xs.min()!, maxX = xs.max()!, minY = ys.min()!
         let gap = 0.35
         var x = minX + gap, y = minY + gap
+        // "add 3 steps": one set of steps with three treads, not three sets.
+        if item.symbol == LevelSteps.symbol {
+            let treads = max(1, min(8, count))
+            let depth = Double(treads) * LevelSteps.treadDepth
+            icons.append(PlacedIcon(symbol: item.symbol, position: Point2(x + item.width / 2, y + depth / 2),
+                                    width: item.width, depth: depth))
+            return 1
+        }
         for _ in 0..<count {
             if x + item.width > maxX - 0.2, x > minX + gap {
                 x = minX + gap

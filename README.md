@@ -342,3 +342,9 @@ While scanning, `Scan/MeshGridRecorder.swift` reads the ARKit mesh (labelled whe
 ### Commercial premises
 
 A plan is residential unless "Property type: Commercial" is chosen on the step before filming (remembered for the next scan) or in the editor's More menu. A commercial plan gets office room kinds (`CommercialKind` in `Core/Commercial.swift`, each borrowing a residential kind for colour), names from what the scanner saw (boardroom, open plan, office, kitchenette, amenities), office fixtures and columns, and "NLA : N m² (approx.)" on the sheet with a switch to GLA or Internal Size and an optional area schedule. Rooms can be left out of the NLA one by one; lifts, fire stairs, plant, amenities, lobbies and corridors are left out to begin with. The figures are approximate and the default disclaimer says to have them confirmed by a surveyor. Inspections use `Core/CommercialReport.swift`: a commercial condition report, a make-good report (outgoing) or a periodic report, printed without the residential Schedule 2 wording.
+
+### Steps inside a level, larger-home rooms, built-in features
+
+- Floors within about a metre of each other are one level. Each wall keeps the height it stands on (`Wall.baseHeight`), each room gets a `floorOffset` when it sits lower or higher, and `Floor.addLevelSteps()` draws a `steps.level` symbol (1 to 6 treads, about 17 cm a riser) at the doorway between the two heights. The 3D view drops that room's floor. "+" → Fixture → Steps and "add 3 steps to the living room" add them by hand.
+- Room chips gain Sauna, Sun Room, Gym, Theatre, Cellar and the rest (`HomeRooms`), each borrowing an existing kind.
+- Fixtures gain Zen garden, Indoor garden, Wine wall, Water feature, Built-in bench and Bar; a fireplace prints "FP".

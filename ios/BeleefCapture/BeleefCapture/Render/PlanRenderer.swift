@@ -417,6 +417,10 @@ enum PlanRenderer {
             let selected = options.editing && options.selection == .icon(icon.id)
             if icon.isShape {
                 drawShape(icon, in: rect, ctx: ctx, color: selected ? style.accent : style.wall, scale: vp.scale)
+            } else if icon.symbol == LevelSteps.symbol {
+                // The number of treads follows how long the steps are drawn.
+                FixtureDrawing.drawSteps(in: rect, ctx: ctx, color: selected ? style.accent : style.fixture,
+                                         lineWidth: max(0.5, vp.scale * 0.012), treads: LevelSteps.treads(forDepth: icon.depth))
             } else {
                 FixtureDrawing.draw(icon.symbol, in: rect, ctx: ctx, color: selected ? style.accent : style.fixture,
                                     lineWidth: max(0.5, vp.scale * 0.012))

@@ -518,6 +518,7 @@ public enum PlanNames {
     public static func kind(forName name: String) -> RoomKind? {
         let n = name.trimmingCharacters(in: .whitespaces).lowercased()
         if let hit = common.first(where: { $0.name.lowercased() == n }) { return hit.kind }
+        if let extra = HomeRooms.extra(forName: n) { return extra.kind }
         if n.hasPrefix("bed") { return .bedroom }
         return nil
     }

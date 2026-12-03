@@ -64,8 +64,57 @@ enum FixtureDrawing {
             oval(r.insetBy(dx: w * 0.18, dy: h * 0.18))
             text(symbol == "washer.fill" ? "W" : "D", in: r, ctx: ctx, color: color)
         case "fireplace.fill":
-            ctx.fill(CGRect(x: r.minX, y: r.minY, width: w, height: h * 0.45))
+            // A solid back against the wall, the hearth in front, and "FP".
+            ctx.fill(CGRect(x: r.minX, y: r.minY, width: w, height: h * 0.4))
             ctx.stroke(r)
+            text("FP", in: CGRect(x: r.minX, y: r.minY + h * 0.4, width: w, height: h * 0.6), ctx: ctx, color: color)
+        case "steps.level":
+            drawSteps(in: r, ctx: ctx, color: color, lineWidth: lineWidth, treads: max(1, min(8, Int((h / max(w, 1)) * 4 + 0.5))))
+        case "garden.zen", "garden.indoor":
+            // A bed of pebbles (or planting): an outline, a scatter of small stones, and its name.
+            rr(r, min(w, h) * 0.08)
+            let stone = max(1.5, min(w, h) * 0.07)
+            let cols = max(3, Int(w / (stone * 3))), rows = max(2, Int(h / (stone * 3)))
+            for iy in 0..<rows {
+                for ix in 0..<cols {
+                    let jitter = CGFloat((ix * 7 + iy * 13) % 5) / 5 - 0.4
+                    let x = r.minX + w * (CGFloat(ix) + 0.5 + jitter * 0.5) / CGFloat(cols)
+                    let y = r.minY + h * (CGFloat(iy) + 0.5 - jitter * 0.4) / CGFloat(rows)
+                    if symbol == "garden.zen" {
+                        oval(CGRect(x: x - stone / 2, y: y - stone / 3, width: stone, height: stone * 0.66))
+                    } else {
+                        seg(CGPoint(x: x - stone / 2, y: y), CGPoint(x: x + stone / 2, y: y))
+                        seg(CGPoint(x: x, y: y - stone / 2), CGPoint(x: x, y: y + stone / 2))
+                    }
+                }
+            }
+        case "wine.wall":
+            ctx.stroke(r)
+            let n = max(3, Int(w / max(h, 1)))
+            for i in 1..<n {
+                let x = r.minX + w * CGFloat(i) / CGFloat(n)
+                seg(CGPoint(x: x, y: r.minY), CGPoint(x: x, y: r.maxY))
+            }
+        case "water.feature":
+            rr(r, min(w, h) * 0.2)
+            for f in [0.35, 0.55, 0.75] {
+                let y = r.minY + h * CGFloat(f)
+                ctx.move(to: CGPoint(x: r.minX + w * 0.15, y: y))
+                ctx.addCurve(to: CGPoint(x: r.maxX - w * 0.15, y: y),
+                             control1: CGPoint(x: r.minX + w * 0.38, y: y - h * 0.1),
+                             control2: CGPoint(x: r.minX + w * 0.62, y: y + h * 0.1))
+                ctx.strokePath()
+            }
+        case "bench.builtin":
+            ctx.setFillColor(color.withAlphaComponent(0.13).cgColor)
+            ctx.fill(r)
+            ctx.stroke(r)
+            seg(CGPoint(x: r.minX, y: r.minY + h * 0.3), CGPoint(x: r.maxX, y: r.minY + h * 0.3))
+        case "bar.builtin":
+            ctx.setFillColor(color.withAlphaComponent(0.13).cgColor)
+            ctx.fill(r)
+            ctx.stroke(r)
+            text("BAR", in: r, ctx: ctx, color: color)
         case "skylight":
             // A window in the roof: a dashed outline with its name.
             ctx.saveGState()
@@ -144,6 +193,45 @@ enum FixtureDrawing {
             } else {
                 ctx.stroke(r)
             }
+        }
+    }
+
+    /// A short run of steps inside a level: tread lines across, an arrow pointing down the steps
+    /// (towards the top edge), and how many when there is room for the words.
+    static func drawSteps(in r: CGRect, ctx: CGContext, color: UIColor, lineWidth: CGFloat, treads: Int) {
+        ctx.saveGState()
+        defer { ctx.restoreGState() }
+        ctx.setStrokeColor(color.cgColor)
+        ctx.setLineWidth(lineWidth)
+        let w = r.width, h = r.height
+        let count = max(1, treads)
+        ctx.stroke(r)
+        if count > 1 {
+            for i in 1..<count {
+                let y = r.minY + h * CGFloat(i) / CGFloat(count)
+                ctx.move(to: CGPoint(x: r.minX, y: y))
+                ctx.addLine(to: CGPoint(x: r.maxX, y: y))
+                ctx.strokePath()
+            }
+        }
+        // The arrow runs down the steps, which is towards the top edge of the symbol.
+        let x = r.minX + w * 0.2, head = min(w * 0.08, h * 0.2)
+        ctx.move(to: CGPoint(x: x, y: r.maxY - h * 0.1))
+        ctx.addLine(to: CGPoint(x: x, y: r.minY + h * 0.1))
+        ctx.move(to: CGPoint(x: x - head, y: r.minY + h * 0.1 + head))
+        ctx.addLine(to: CGPoint(x: x, y: r.minY + h * 0.1))
+        ctx.addLine(to: CGPoint(x: x + head, y: r.minY + h * 0.1 + head))
+        ctx.strokePath()
+        let words = count == 1 ? "1 STEP" : "\(count) STEPS"
+        let size = max(4, min(w * 0.11, h * 0.3))
+        let a = NSAttributedString(string: words, attributes: [.font: UIFont.systemFont(ofSize: size, weight: .medium), .foregroundColor: color])
+        let sz = a.size()
+        // Only when the words fit clear of the arrow; a white pad keeps them off the tread lines.
+        if sz.width < w * 0.6, sz.height < h * 0.8 {
+            let at = CGPoint(x: r.minX + w * 0.62 - sz.width / 2, y: r.midY - sz.height / 2)
+            ctx.setFillColor(UIColor.white.cgColor)
+            ctx.fill(CGRect(origin: at, size: sz).insetBy(dx: -1.5, dy: -0.5))
+            a.draw(at: at)
         }
     }
 

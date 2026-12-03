@@ -518,13 +518,18 @@ public enum PlanBuilder {
             guard case let (a, b)? = floor.ends(of: floor.walls[i]) else { continue }
             let mid = (a + b) / 2, dir = (b - a).normalized
             var best: (Double, Double, Bool)?
+            var bestBase: Double?
             for s in walls where abs(s.axis.cross(dir)) < 0.26 {
                 let d = Geometry.distance(from: mid, toSegment: s.a, s.b)
-                if d < 0.3, best == nil || d < best!.0 { best = (d, s.height, s.glass) }
+                if d < 0.3, best == nil || d < best!.0 {
+                    best = (d, s.height, s.glass)
+                    bestBase = s.centerY - s.height / 2
+                }
             }
             if let best {
                 floor.walls[i].height = best.1
                 if best.2 { floor.walls[i].isGlass = true }
+                floor.walls[i].baseHeight = bestBase
             }
         }
         // A bridged gap is an open doorway: a wall that is all opening.
@@ -619,6 +624,10 @@ public enum PlanBuilder {
                                               width: max(0.3, o.width), depth: max(0.3, o.depth)))
             }
         }
+        // A sunken lounge or raised platform is part of this level: note which rooms sit lower or
+        // higher, and draw the steps where the floor height changes.
+        floor.applyFloorOffsets()
+        if options.includeFixtures { floor.addLevelSteps() }
         return floor
     }
 
@@ -950,6 +959,13 @@ public enum FixtureSymbols {
         Item(symbol: "washer.fill", title: "Washer", width: 0.6, depth: 0.6),
         Item(symbol: "dryer.fill", title: "Dryer", width: 0.6, depth: 0.6),
         Item(symbol: "fireplace.fill", title: "Fireplace", width: 1.2, depth: 0.5),
+        Item(symbol: "steps.level", title: "Steps", width: 1.2, depth: 0.84),
+        Item(symbol: "garden.zen", title: "Zen garden", width: 2.0, depth: 1.2),
+        Item(symbol: "garden.indoor", title: "Indoor garden", width: 2.0, depth: 1.2),
+        Item(symbol: "wine.wall", title: "Wine wall", width: 2.0, depth: 0.4),
+        Item(symbol: "water.feature", title: "Water feature", width: 1.5, depth: 0.8),
+        Item(symbol: "bench.builtin", title: "Built-in bench", width: 1.8, depth: 0.5),
+        Item(symbol: "bar.builtin", title: "Bar", width: 2.0, depth: 0.6),
         Item(symbol: "skylight", title: "Skylight", width: 0.8, depth: 1.2),
         Item(symbol: "shape.rect", title: "Rectangle", width: 1.5, depth: 1.0),
         Item(symbol: "shape.ellipse", title: "Circle", width: 1.0, depth: 1.0),
@@ -978,7 +994,7 @@ public enum FixtureSymbols {
     /// Built-in fittings. Everything else in the library is furniture.
     public static let fixtures: Set<String> = [
         "toilet.fill", "bathtub.fill", "shower.fill", "sink.fill", "stove.fill", "oven.fill", "refrigerator.fill",
-        "dishwasher.fill", "washer.fill", "dryer.fill", "fireplace.fill", "stairs", "stairs.down", "skylight", "shape.rect", "shape.ellipse", "shape.line", "air.conditioner.horizontal.fill",
+        "dishwasher.fill", "washer.fill", "dryer.fill", "fireplace.fill", "stairs", "stairs.down", "steps.level", "garden.zen", "garden.indoor", "wine.wall", "water.feature", "bench.builtin", "bar.builtin", "skylight", "shape.rect", "shape.ellipse", "shape.line", "air.conditioner.horizontal.fill",
         "fan.ceiling.fill", "cabinet.fill", "robe.builtin", "pantry.builtin", "store.builtin", "joinery.builtin",
     ]
 
