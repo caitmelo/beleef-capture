@@ -471,6 +471,9 @@ public enum PlanBuilder {
 
     /// Stairs are drawn on both levels they join: going up on the lower one, coming down on the upper
     /// one. A flight the user walked with "Going upstairs" is added when the scanner did not report it.
+    /// Rooms a flight of stairs is never drawn inside.
+    static let noStairsKinds: Set<RoomKind> = [.bedroom, .wir, .ensuite, .bathroom, .wc, .laundry, .storage]
+
     static func addStairs(to scan: inout ScanData) {
         let stories = scan.stories
         for path in scan.stairPaths {
@@ -819,6 +822,9 @@ public enum PlanBuilder {
             guard var symbol = FixtureSymbols.symbol(forScanCategory: o.category) else { continue }
             if symbol == "stairs", o.tag == "down" { symbol = "stairs.down" }
             if symbol == "stairs", o.tag == "spiral" { symbol = "stairs.spiral" }
+            // Stairs never stand in a bedroom, robe or wet room: a guess that lands in one (often the
+            // top of a flight copied up from the level below) is dropped.
+            if symbol.hasPrefix("stairs"), let k = floor.room(containing: o.center)?.kind, PlanBuilder.noStairsKinds.contains(k) { continue }
             // Storage the scanner saw is built-in joinery: a robe in a bedroom, a cupboard elsewhere.
             // A sliver under 30 cm either way is scan noise, not a cupboard.
             if symbol == "cabinet.fill" {
