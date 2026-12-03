@@ -750,12 +750,23 @@ public enum PlanBuilder {
                 if o.width < 0.3 || o.depth < 0.3 { continue }
                 symbol = FixtureSymbols.builtIn(inRoomOf: floor.room(containing: o.center)?.kind)
             }
+            // A sink in a kitchen is the double-bowl kitchen sink; a wide one in a bathroom is a twin vanity.
+            if symbol == "sink.fill" {
+                let sinkRoom = floor.room(containing: o.center)?.kind
+                if sinkRoom == .kitchen {
+                    symbol = "sink.kitchen"
+                } else if (sinkRoom == .bathroom || sinkRoom == .ensuite), max(o.width, o.depth) >= 1.2 {
+                    symbol = "vanity.double"
+                }
+            }
             let furniture = FixtureSymbols.isFurniture(symbol)
             if furniture ? options.includeFurniture : options.includeFixtures {
                 floor.icons.append(PlacedIcon(symbol: symbol, position: o.center, rotation: o.rotation,
                                               width: max(0.3, o.width), depth: max(0.3, o.depth)))
             }
         }
+        // The cars are drawn in the garage, as on a listing plan.
+        if options.includeFixtures || options.includeFurniture { floor.parkCarsInGarages() }
         // A sunken lounge or raised platform is part of this level: note which rooms sit lower or
         // higher, and draw the steps where the floor height changes.
         floor.applyFloorOffsets()
@@ -1097,6 +1108,9 @@ public enum FixtureSymbols {
         Item(symbol: "wine.wall", title: "Wine wall", width: 2.0, depth: 0.4),
         Item(symbol: "water.feature", title: "Water feature", width: 1.5, depth: 0.8),
         Item(symbol: "bench.builtin", title: "Built-in bench", width: 1.8, depth: 0.5),
+        Item(symbol: "bench.island", title: "Island bench", width: 2.4, depth: 1.0),
+        Item(symbol: "sink.kitchen", title: "Kitchen sink", width: 0.9, depth: 0.5),
+        Item(symbol: "vanity.double", title: "Double vanity", width: 1.5, depth: 0.5),
         Item(symbol: "bar.builtin", title: "Bar", width: 2.0, depth: 0.6),
         Item(symbol: "skylight", title: "Skylight", width: 0.8, depth: 1.2),
         Item(symbol: "shape.rect", title: "Rectangle", width: 1.5, depth: 1.0),
@@ -1128,7 +1142,7 @@ public enum FixtureSymbols {
     /// Built-in fittings. Everything else in the library is furniture.
     public static let fixtures: Set<String> = [
         "toilet.fill", "bathtub.fill", "shower.fill", "sink.fill", "stove.fill", "oven.fill", "refrigerator.fill",
-        "dishwasher.fill", "washer.fill", "dryer.fill", "fireplace.fill", "stairs", "stairs.down", "steps.level", "garden.zen", "garden.indoor", "wine.wall", "water.feature", "bench.builtin", "bar.builtin", "skylight", "shape.rect", "shape.ellipse", "shape.line", "air.conditioner.horizontal.fill",
+        "dishwasher.fill", "washer.fill", "dryer.fill", "fireplace.fill", "stairs", "stairs.down", "steps.level", "garden.zen", "garden.indoor", "wine.wall", "water.feature", "bench.builtin", "bench.island", "sink.kitchen", "vanity.double", "bar.builtin", "skylight", "shape.rect", "shape.ellipse", "shape.line", "air.conditioner.horizontal.fill",
         "fan.ceiling.fill", "cabinet.fill", "robe.builtin", "pantry.builtin", "store.builtin", "joinery.builtin",
     ]
 

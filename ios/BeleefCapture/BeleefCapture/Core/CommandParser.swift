@@ -118,6 +118,9 @@ public enum CommandParser {
         "water feature": CatalogueItem(symbol: "water.feature", singular: "water feature", plural: "water features", width: 1.5, depth: 0.8),
         "bench": CatalogueItem(symbol: "bench.builtin", singular: "built-in bench", plural: "built-in benches", width: 1.8, depth: 0.5),
         "bar": CatalogueItem(symbol: "bar.builtin", singular: "bar", plural: "bars", width: 2.0, depth: 0.6),
+        "island": CatalogueItem(symbol: "bench.island", singular: "island bench", plural: "island benches", width: 2.4, depth: 1.0),
+        "kitchen sink": CatalogueItem(symbol: "sink.kitchen", singular: "kitchen sink", plural: "kitchen sinks", width: 0.9, depth: 0.5),
+        "double vanity": CatalogueItem(symbol: "vanity.double", singular: "double vanity", plural: "double vanities", width: 1.5, depth: 0.5),
     ]
 
     /// Words people type for each catalogue item, singular and plural.
@@ -133,6 +136,9 @@ public enum CommandParser {
         "bath": "bath", "baths": "bath", "bathtub": "bath", "bathtubs": "bath",
         "shower": "shower", "showers": "shower",
         "fridge": "fridge", "fridges": "fridge",
+        "island": "island", "islands": "island", "island bench": "island", "island benches": "island", "kitchen island": "island",
+        "kitchen sink": "kitchen sink", "kitchen sinks": "kitchen sink", "double sink": "kitchen sink",
+        "double vanity": "double vanity", "double vanities": "double vanity", "twin vanity": "double vanity", "twin basins": "double vanity", "his and hers vanity": "double vanity",
         "tv": "tv", "tvs": "tv", "television": "tv", "televisions": "tv",
         "plant": "plant", "plants": "plant",
         "oven": "oven", "ovens": "oven",

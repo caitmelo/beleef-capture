@@ -159,6 +159,9 @@ enum Furniture3D {
                     box(n, x: x, z: 0, y: 0.905, w: 0.04, h: 0.02, d: d * 0.75, color: shade, round: 0.004)
                 }
             }
+        case "bench.island", "sink.kitchen", "vanity.double":
+            box(n, x: 0, z: 0, y: 0, w: w, h: 0.86, d: d, color: white, round: 0.01)
+            box(n, x: 0, z: 0, y: 0.86, w: w * 1.01, h: 0.04, d: d * 1.02, color: white, round: 0.008)
         case "bench.builtin", "bar.builtin":
             let high = symbol == "bar.builtin" ? 1.05 : 0.45
             box(n, x: 0, z: 0, y: 0, w: w, h: high - 0.04, d: d, color: symbol == "bar.builtin" ? timber : white, round: 0.01)

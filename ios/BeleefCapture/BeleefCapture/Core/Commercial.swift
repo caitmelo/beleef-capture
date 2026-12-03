@@ -201,7 +201,7 @@ extension Floor {
             case "workstation.four": c.desks += 4
             case "workstation.six": c.desks += 6
             case "chair.fill", "chair.office": c.chairs += 1
-            case "sink.fill": c.sinks += 1
+            case "sink.fill", "sink.kitchen", "vanity.double": c.sinks += 1
             case "refrigerator.fill": c.fridges += 1
             case "stove.fill", "oven.fill": c.cooktops += 1
             case "toilet.fill": c.toilets += 1

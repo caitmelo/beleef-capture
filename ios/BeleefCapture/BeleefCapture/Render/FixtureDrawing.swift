@@ -105,6 +105,29 @@ enum FixtureDrawing {
                              control2: CGPoint(x: r.minX + w * 0.62, y: y + h * 0.1))
                 ctx.strokePath()
             }
+        case "vanity.double":
+            // A vanity top with two basins, each with its tap dot, as on listing plans.
+            ctx.stroke(r)
+            for fx in [0.27, 0.73] {
+                let bw = w * 0.34, bh = h * 0.56
+                let cx = r.minX + w * CGFloat(fx)
+                oval(CGRect(x: cx - bw / 2, y: r.minY + h * 0.3, width: bw, height: bh))
+                let dot = min(w, h) * 0.07
+                ctx.fillEllipse(in: CGRect(x: cx - dot / 2, y: r.minY + h * 0.12, width: dot, height: dot))
+            }
+        case "sink.kitchen":
+            // A double-bowl kitchen sink set in the bench.
+            ctx.stroke(r)
+            let bowlW = w * 0.4, bowlH = h * 0.62
+            rr(CGRect(x: r.minX + w * 0.07, y: r.minY + h * 0.26, width: bowlW, height: bowlH), min(w, h) * 0.08)
+            rr(CGRect(x: r.maxX - w * 0.07 - bowlW, y: r.minY + h * 0.26, width: bowlW, height: bowlH), min(w, h) * 0.08)
+            let tap = min(w, h) * 0.09
+            ctx.fillEllipse(in: CGRect(x: r.midX - tap / 2, y: r.minY + h * 0.08, width: tap, height: tap))
+        case "bench.island":
+            // An island bench: a plain outline, free of the walls.
+            ctx.setFillColor(UIColor.white.cgColor)
+            ctx.fill(r)
+            ctx.stroke(r)
         case "bench.builtin":
             ctx.setFillColor(color.withAlphaComponent(0.13).cgColor)
             ctx.fill(r)

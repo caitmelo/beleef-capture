@@ -327,6 +327,7 @@ enum PlanScene {
         case "garden.zen", "garden.indoor", "water.feature": return 0.1
         case "wine.wall": return 2.1
         case "bench.builtin": return 0.45
+        case "bench.island", "sink.kitchen", "vanity.double": return 0.9
         case "bar.builtin": return 1.05
         case "car.fill": return 1.4
         case "tree.fill": return 1.2
