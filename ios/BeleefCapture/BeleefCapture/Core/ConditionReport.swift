@@ -85,6 +85,11 @@ public struct ReportPhoto: Codable, Equatable, Identifiable, Sendable {
     public var homeID: UUID?
     /// When the picture was taken or added. Optional so reports saved before this existed still load.
     public var takenAt: Date?
+    /// Where the photo was taken, when the user asked for locations to be kept.
+    public var latitude: Double?
+    public var longitude: Double?
+    /// The photo this one is a marked-up copy of. The original is kept.
+    public var markupOf: UUID?
 
     public init(id: UUID = UUID(), fileName: String, time: Double? = nil, phase: ReportPhase, caption: String = "",
                 planX: Double? = nil, planY: Double? = nil, homeID: UUID? = nil) {
@@ -326,6 +331,7 @@ public struct ConditionReport: Codable, Equatable, Identifiable, Sendable {
         r.checks = nil
         r.endAgent = ReportSignature()
         r.endTenant = ReportSignature()
+        r.edge = ingoing.edgeCarriedToOutgoing
         for i in r.rooms.indices {
             r.rooms[i].loosePhotos = r.rooms[i].loosePhotos.filter { $0.phase == .start }
             for j in r.rooms[i].items.indices {

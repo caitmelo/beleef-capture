@@ -221,7 +221,10 @@ extension ConditionReport {
                                "blind", "curtain", "tap", "sink", "basin", "shower", "toilet", "cistern", "bath", "stove", "cooktop",
                                "oven", "griller", "range hood", "exhaust", "dishwasher", "fridge", "refrigerator", "washing", "dryer",
                                "alarm", "intercom", "remote", "tv", "antenna", "phone", "hot water", "pump", "pool", "garage",
-                               "gate", "screen", "tub", "appliance", "bell", "sensor", "sprinkler", "key", "socket", "internet"]
+                               "gate", "screen", "tub", "appliance", "bell", "sensor", "sprinkler", "key", "socket", "internet",
+                               // Commercial premises.
+                               "air-con", "ventilation", "security", "access control", "audio", "detector", "hose reel",
+                               "extinguisher", "exit sign", "shutter", "roller", "lift", "data outlet", "zip"]
 
     /// "Working" is only asked of things that work: lights, taps, doors, appliances. A wall, a floor
     /// or a skirting board is clean and undamaged or it isn't; it is never "working".
@@ -622,6 +625,13 @@ extension ConditionReport {
         if out.roomSpans == nil { out.roomSpans = filled.roomSpans }
         if filled.analysis != "none" { out.analysis = filled.analysis }
         out.analysisPending = filled.analysisPending
+        // How much of the video has been read so far.
+        let read = filled.edgeData
+        out.editEdge {
+            $0.unreadRooms = read.unreadRooms
+            $0.analysedRooms = read.analysedRooms
+            $0.totalRooms = read.totalRooms
+        }
         return out
     }
 }

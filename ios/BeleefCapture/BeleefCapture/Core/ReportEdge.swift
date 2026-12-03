@@ -67,6 +67,25 @@ public struct TenantRowNote: Codable, Equatable, Sendable {
     }
 }
 
+/// One stretch of filming. A report filmed in two goes has two.
+public struct ReportClip: Codable, Equatable, Identifiable, Sendable {
+    public var id: UUID
+    /// Seconds into the joined video where this stretch starts.
+    public var start: Double
+    public var seconds: Double
+    public var filmedAt: Date
+    public init(id: UUID = UUID(), start: Double, seconds: Double, filmedAt: Date = Date()) {
+        self.id = id
+        self.start = start
+        self.seconds = seconds
+        self.filmedAt = filmedAt
+    }
+    public var label: String {
+        let s = Int(seconds.rounded())
+        return String(format: "%d:%02d", s / 60, s % 60)
+    }
+}
+
 public struct ReportEdgeData: Codable, Equatable, Sendable {
     /// Ids of rooms the property doesn't have. Printed as N/A.
     public var notApplicableRooms: [String]?
@@ -103,6 +122,24 @@ public struct ReportEdgeData: Codable, Equatable, Sendable {
     public var totalRooms: Int?
     /// The earlier report the user confirmed this one is compared with, when the address was typed differently.
     public var pairingDeclined: [String]?
+    /// Rooms whose footage was not read because a limit applied. "Analyse the rest" reads them.
+    public var unreadRooms: [String]?
+    /// Why a meter could not be read, by meter ("water", "electricity", "gas").
+    public var meterNoAccessReasons: [String: String]?
+    /// Photos under a fixed heading: a key's id, an inventory item's id, or "Pets", "Garden and lawn", "Bins".
+    public var sitePhotos: [String: [ReportPhoto]]?
+    /// An ingoing report for what is probably the same address, waiting for the user to say yes or no.
+    public var suggestedPair: UUID?
+    /// Where each room sits on the plan (room id → x, y in plan metres), when the report came from a scan.
+    public var roomCentres: [String: [Double]]?
+    /// Why start and end are not compared, when an ingoing report made elsewhere was attached instead.
+    public var comparisonOff: String?
+    /// Every stretch of filming that makes up the video.
+    public var clips: [ReportClip]?
+    /// Put where each photo was taken in its caption and in the file.
+    public var addLocation: Bool?
+    /// A photo the tenant attached to their comment on a row is kept in `tenantRowNotes`.
+    /// Rows whose order was changed by hand keep that order; nothing to store.
 
     public init() {}
 

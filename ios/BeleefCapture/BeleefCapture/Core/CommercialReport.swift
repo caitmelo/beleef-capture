@@ -5,6 +5,11 @@ import Foundation
 extension ConditionReport {
     public var isCommercial: Bool { commercial == true }
 
+    /// Who occupies the premises, as this report calls them.
+    public var partyWord: String { isCommercial ? "Lessee" : "Tenant" }
+    /// Who owns or lets the premises.
+    public var ownerWord: String { isCommercial ? "Lessor" : "Landlord" }
+
     /// The report's name as shown and printed.
     public var displayTitle: String {
         guard isCommercial else { return kind.reportTitle }
