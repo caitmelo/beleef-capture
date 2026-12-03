@@ -12,6 +12,8 @@ final class InspectionRecorder: NSObject, ObservableObject, AVCaptureVideoDataOu
     @Published var room = ""
     @Published var elapsed: Double = 0
     @Published var damageBox: CGRect?
+    /// What the live check thinks is damaged, in a word or two.
+    @Published var damageWhat = ""
     @Published var marks = 0
     @Published var torchOn = false
     @Published var denied = false
@@ -180,6 +182,13 @@ final class InspectionRecorder: NSObject, ObservableObject, AVCaptureVideoDataOu
         marks += 1
     }
 
+    /// "Dismiss" on the damage prompt: the box and the prompt go until something else is seen.
+    func dismissDamage() {
+        frameQueue.async { self.damageUntil = -10 }
+        damageBox = nil
+        if cue == .damage { cue = .none }
+    }
+
     /// The agent says which room this is. `nil` goes back to working it out from the picture.
     func setRoom(_ name: String?) {
         roomIsManual = name != nil
@@ -262,10 +271,13 @@ final class InspectionRecorder: NSObject, ObservableObject, AVCaptureVideoDataOu
             self.frameQueue.async {
                 self.liveBusy = false
                 guard let reply, reply.damage else { return }
-                self.damageUntil = self.lastReading + 4
+                // Long enough to move closer and tap Mark.
+                self.damageUntil = self.lastReading + 10
                 self.markRequested = true
                 let box = reply.box
+                let what = reply.what ?? ""
                 DispatchQueue.main.async {
+                    self.damageWhat = what
                     if let b = box, b.count == 4 {
                         self.damageBox = CGRect(x: b[0], y: b[1], width: b[2], height: b[3])
                     } else {
@@ -441,6 +453,7 @@ struct InspectionRecordView: View {
                     if let box = recorder.damageBox {
                         RoundedRectangle(cornerRadius: 10)
                             .stroke(Color.white, lineWidth: 2)
+                            .shadow(color: .white.opacity(0.8), radius: 14)
                             .frame(width: box.width * geo.size.width, height: box.height * geo.size.height)
                             .position(x: box.midX * geo.size.width, y: box.midY * geo.size.height)
                     }
@@ -564,19 +577,47 @@ struct InspectionRecordView: View {
                     .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                     .padding(.horizontal, 20)
             }
-            if recorder.cue != .none {
-                let damage = recorder.cue == .damage
+            if recorder.cue == .damage {
+                // The same prompt as on a scan: move closer, then Mark keeps a still for the report.
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(recorder.damageWhat.isEmpty ? "This looks damaged" : "This \(recorder.damageWhat.lowercased()) looks damaged")
+                        .font(.system(size: 15, weight: .semibold))
+                    Text(recorder.damageBox == nil ? "Move closer, then tap Mark to record it."
+                                                   : "Move closer so it fills the glowing box, then tap Mark to record it.")
+                        .font(.system(size: 13)).foregroundStyle(Color(white: 0.42))
+                        .fixedSize(horizontal: false, vertical: true)
+                    HStack(spacing: 8) {
+                        Button("Dismiss") { recorder.dismissDamage() }
+                            .font(.system(size: 15, weight: .semibold)).foregroundStyle(.black)
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .overlay(Capsule().stroke(Color.black))
+                            .buttonStyle(.plain)
+                        Button("Mark") {
+                            recorder.markThis()
+                            recorder.dismissDamage()
+                        }
+                        .font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .background(.black, in: Capsule())
+                        .buttonStyle(.plain)
+                    }
+                }
+                .foregroundStyle(.black)
+                .padding(14)
+                .background(.white, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .padding(.horizontal, 20)
+            } else if recorder.cue != .none {
                 Text(recorder.cue.text)
                     .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(damage ? Color.black : Color.white)
+                    .foregroundStyle(Color.white)
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 18)
                     .padding(.vertical, 12)
-                    .background(damage ? Color.white : Color.black.opacity(0.6), in: Capsule())
+                    .background(Color.black.opacity(0.6), in: Capsule())
             }
             HStack(spacing: 10) {
                 Button { recorder.markThis() } label: {
-                    Label(recorder.marks == 0 ? "Mark this" : "Mark this (\(recorder.marks))", systemImage: "flag.fill")
+                    Label(recorder.marks == 0 ? "Mark" : "Mark (\(recorder.marks))", systemImage: "camera.fill")
                         .font(.system(size: 16, weight: .semibold))
                         .foregroundStyle(.white)
                         .frame(maxWidth: .infinity, minHeight: 54)

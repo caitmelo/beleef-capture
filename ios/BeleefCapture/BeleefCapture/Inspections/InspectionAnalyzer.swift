@@ -127,6 +127,8 @@ struct ServerAnalyzer: InspectionAnalyzer {
     struct LiveReply: Decodable {
         var damage: Bool
         var box: [Double]?
+        /// The thing that looks damaged, in a word or two.
+        var what: String?
     }
 
     /// One frame while filming: is there something worth a closer look?

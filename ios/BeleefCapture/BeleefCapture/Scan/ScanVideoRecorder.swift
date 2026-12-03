@@ -12,6 +12,8 @@ final class ScanVideoRecorder {
     struct Sidecar: Codable {
         var poses: [RoomLocator.Pose] = []
         var marks: [Double] = []
+        /// Damage recorded with Mark, with what it was and any note typed. Optional so older tracks load.
+        var damageNotes: [DamageNote]?
         var duration: Double = 0
         /// The camera's full position and direction, ten times a second, so bubbles on the video can
         /// follow what they were put on. Optional so videos recorded before this existed still load.
@@ -62,6 +64,10 @@ final class ScanVideoRecorder {
     private let ciContext = CIContext()
     /// Called on the main thread when a frame looks like it shows damage.
     var onDamage: (() -> Void)?
+    /// A frame looked damaged: what it is in a word or two, and where in the upright picture
+    /// (x, y, width, height as fractions from the top left), when the check said.
+    var onDamageSeen: ((String, [Double]?) -> Void)?
+    private var markItem: String?
 
     static var pendingVideoURL: URL {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("pending-scan-video.mov")
@@ -117,6 +123,23 @@ final class ScanVideoRecorder {
     /// Remembers this moment as one the agent wants in the report.
     func mark() {
         queue.async { self.markRequested = true }
+    }
+
+    /// Records damage at this moment: the still for the report comes from this point of the video.
+    func markDamage(item: String) {
+        queue.async {
+            self.markItem = item
+            self.markRequested = true
+        }
+    }
+
+    /// Adds what the user typed to the damage just marked.
+    func noteLastDamage(_ text: String) {
+        queue.async {
+            guard var notes = self.sidecar.damageNotes, !notes.isEmpty else { return }
+            notes[notes.count - 1].note = text
+            self.sidecar.damageNotes = notes
+        }
     }
 
     /// Closes the video file. `done` runs on the main thread with whether a video was saved.
@@ -227,6 +250,12 @@ final class ScanVideoRecorder {
         if markRequested {
             markRequested = false
             sidecar.marks.append(t)
+            if let item = markItem {
+                markItem = nil
+                var notes = sidecar.damageNotes ?? []
+                notes.append(DamageNote(time: t, item: item))
+                sidecar.damageNotes = notes
+            }
         }
         maybeCheck(buffer, time: t)
     }
@@ -272,7 +301,13 @@ final class ScanVideoRecorder {
                 guard let reply, reply.damage else { return }
                 self.sidecar.marks.append(self.videoTime)
                 let notify = self.onDamage
-                DispatchQueue.main.async { notify?() }
+                let seen = self.onDamageSeen
+                let what = reply.what ?? ""
+                let box = reply.box
+                DispatchQueue.main.async {
+                    notify?()
+                    seen?(what, box)
+                }
             }
         }
     }

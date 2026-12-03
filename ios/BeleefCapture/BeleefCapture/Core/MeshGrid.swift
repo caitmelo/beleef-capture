@@ -239,7 +239,7 @@ public struct MeshColumns: Sendable {
 /// Something the app worked out from the mesh and put on the plan, waiting for one tap: keep or remove.
 public struct PlanCheck: Codable, Hashable, Identifiable, Sendable {
     public var id: UUID
-    /// "balcony", "glass" or "void".
+    /// "balcony", "glass", "void", or "feature" (something seen in the video; `roomID` is its icon).
     public var kind: String
     public var text: String
     public var wallID: UUID?
@@ -681,6 +681,12 @@ extension Floor {
         guard let check = checks?.first(where: { $0.id == id }) else { return }
         checks?.removeAll { $0.id == id }
         switch check.kind {
+        case "feature":
+            // Something the AI saw in the video: `roomID` holds the icon that was added for it.
+            if let iconID = check.roomID, let icon = icons.first(where: { $0.id == iconID }) {
+                labels.removeAll { $0.position.distance(to: icon.position) < 0.01 }
+                icons.removeAll { $0.id == iconID }
+            }
         case "void":
             if let rid = check.roomID {
                 rooms.removeAll { $0.id == rid && $0.isSection }

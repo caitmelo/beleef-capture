@@ -18,6 +18,10 @@
 		0A66F3AEA822C9E45F2663DC /* Dividers.swift in Sources */ = {isa = PBXBuildFile; fileRef = E05650F50A66F3AEA822C9E4 /* Dividers.swift */; };
 		692AE23D47118E5A511B8EA7 /* ScanCleanup.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8ADBC6E7360FEC70EE80F344 /* ScanCleanup.swift */; };
 		C7A1000100000000000000B1 /* MeshGrid.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7A1000100000000000000A1 /* MeshGrid.swift */; };
+		C7B2000100000000000000B1 /* FloorTracker.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7B2000100000000000000A1 /* FloorTracker.swift */; };
+		C7B2000200000000000000B1 /* ScanMarks.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7B2000200000000000000A1 /* ScanMarks.swift */; };
+		C7B2000300000000000000B1 /* ScanMarkFiles.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7B2000300000000000000A1 /* ScanMarkFiles.swift */; };
+		C7B2000400000000000000B1 /* FeatureSpotter.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7B2000400000000000000A1 /* FeatureSpotter.swift */; };
 		0E26687FF6517A74CCE3D714 /* AreaSelect.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D26687FF6517A74CCE3D714 /* AreaSelect.swift */; };
 		0E22F433DD93DAC5F21FA67C /* YardStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D22F433DD93DAC5F21FA67C /* YardStore.swift */; };
 		0E077E4689C29B9DA092F9D7 /* YardScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D077E4689C29B9DA092F9D7 /* YardScreen.swift */; };
@@ -146,6 +150,10 @@
 		E05650F50A66F3AEA822C9E4 /* Dividers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "Dividers.swift"; path = "Core/Dividers.swift"; sourceTree = "<group>"; };
 		8ADBC6E7360FEC70EE80F344 /* ScanCleanup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ScanCleanup.swift"; path = "Core/ScanCleanup.swift"; sourceTree = "<group>"; };
 		C7A1000100000000000000A1 /* MeshGrid.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "MeshGrid.swift"; path = "Core/MeshGrid.swift"; sourceTree = "<group>"; };
+		C7B2000100000000000000A1 /* FloorTracker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "FloorTracker.swift"; path = "Core/FloorTracker.swift"; sourceTree = "<group>"; };
+		C7B2000200000000000000A1 /* ScanMarks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ScanMarks.swift"; path = "Core/ScanMarks.swift"; sourceTree = "<group>"; };
+		C7B2000300000000000000A1 /* ScanMarkFiles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ScanMarkFiles.swift"; path = "Scan/ScanMarkFiles.swift"; sourceTree = "<group>"; };
+		C7B2000400000000000000A1 /* FeatureSpotter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "FeatureSpotter.swift"; path = "Store/FeatureSpotter.swift"; sourceTree = "<group>"; };
 		0D26687FF6517A74CCE3D714 /* AreaSelect.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "AreaSelect.swift"; path = "UI/Editor/AreaSelect.swift"; sourceTree = "<group>"; };
 		0D22F433DD93DAC5F21FA67C /* YardStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "YardStore.swift"; path = "Store/YardStore.swift"; sourceTree = "<group>"; };
 		0D077E4689C29B9DA092F9D7 /* YardScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "YardScreen.swift"; path = "Site/YardScreen.swift"; sourceTree = "<group>"; };
@@ -295,6 +303,10 @@
 				E05650F50A66F3AEA822C9E4 /* Dividers.swift */,
 				8ADBC6E7360FEC70EE80F344 /* ScanCleanup.swift */,
 				C7A1000100000000000000A1 /* MeshGrid.swift */,
+				C7B2000100000000000000A1 /* FloorTracker.swift */,
+				C7B2000200000000000000A1 /* ScanMarks.swift */,
+				C7B2000300000000000000A1 /* ScanMarkFiles.swift */,
+				C7B2000400000000000000A1 /* FeatureSpotter.swift */,
 				0D26687FF6517A74CCE3D714 /* AreaSelect.swift */,
 				0D22F433DD93DAC5F21FA67C /* YardStore.swift */,
 				0D077E4689C29B9DA092F9D7 /* YardScreen.swift */,
@@ -517,6 +529,10 @@
 				0A66F3AEA822C9E45F2663DC /* Dividers.swift in Sources */,
 				692AE23D47118E5A511B8EA7 /* ScanCleanup.swift in Sources */,
 				C7A1000100000000000000B1 /* MeshGrid.swift in Sources */,
+				C7B2000100000000000000B1 /* FloorTracker.swift in Sources */,
+				C7B2000200000000000000B1 /* ScanMarks.swift in Sources */,
+				C7B2000300000000000000B1 /* ScanMarkFiles.swift in Sources */,
+				C7B2000400000000000000B1 /* FeatureSpotter.swift in Sources */,
 				0E26687FF6517A74CCE3D714 /* AreaSelect.swift in Sources */,
 				0E22F433DD93DAC5F21FA67C /* YardStore.swift in Sources */,
 				0E077E4689C29B9DA092F9D7 /* YardScreen.swift in Sources */,

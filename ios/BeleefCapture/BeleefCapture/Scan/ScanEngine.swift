@@ -76,6 +76,45 @@ final class ScanSession: ObservableObject {
     /// True once the phone has come back to where the scan began.
     @Published var backAtStart = false
     var onYardMark: (String) -> Void = { _ in }
+
+    // Floor tracking: the floor is worked out from the phone's height, with nothing to tap.
+    struct KnownLevel: Identifiable, Equatable {
+        var id: Int
+        var name: String
+    }
+    /// What the pill on the scan screen reads: "Ground floor", "Stairs", "First floor".
+    @Published var levelName = FloorTracker.defaultName(0)
+    @Published var knownLevels: [KnownLevel] = [KnownLevel(id: 0, name: FloorTracker.defaultName(0))]
+    /// "First floor: new level started", shown for a moment.
+    @Published var levelNote: String?
+    var onRenameLevel: (Int, String) -> Void = { _, _ in }
+    var onMergeLevel: (Int, Int) -> Void = { _, _ in }
+    func renameLevel(_ level: Int, to name: String) { onRenameLevel(level, name) }
+    /// Treats `level` as part of `other` (the app guessed a floor that isn't one).
+    func mergeLevel(_ level: Int, into other: Int) { onMergeLevel(level, other) }
+
+    // Press and hold on the camera view to label something.
+    /// The mark just dropped, waiting for its name.
+    @Published var labelling: UUID?
+    @Published var markCount = 0
+    var onMarkLabel: (UUID, String) -> Void = { _, _ in }
+    var onMarkRemove: (UUID) -> Void = { _ in }
+    func labelMark(_ id: UUID, _ label: String) { onMarkLabel(id, label) }
+    func removeMark(_ id: UUID) { onMarkRemove(id) }
+
+    // Damage the live check thinks it can see (inspections only).
+    struct DamagePrompt: Equatable {
+        var what: String
+        /// Where in the camera view, as fractions from the top left. Nil when the check gave no box.
+        var box: CGRect?
+    }
+    @Published var damagePrompt: DamagePrompt?
+    var onDamageResolved: () -> Void = {}
+    /// The prompt was dismissed or marked: the same spot is not prompted again.
+    func resolveDamage() {
+        damagePrompt = nil
+        onDamageResolved()
+    }
     /// Names what the phone is standing at outside ("Pool", "Shed").
     func markYard(_ kind: String) { onYardMark(kind) }
 
@@ -184,6 +223,8 @@ struct ScanMap: Equatable {
     /// Wall ends that don't meet anything yet.
     var loose: [CGPoint] = []
     var phone: CGPoint?
+    /// Things the user has labelled, as dots.
+    var marks: [CGPoint] = []
     /// The way the camera faces, as an angle on the map (radians, from +x towards +y).
     var facing: Double = 0
 }
@@ -217,6 +258,15 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
 
     /// Records the yard while the phone is outside.
     private let yard = OutdoorRecorder()
+    /// Things pressed and held on to label, and the part of the scan each belongs to.
+    private var marks: [ScanMark] = []
+    private var markParts: [UUID: Int] = [:]
+    private var markPins: [UUID: UILabel] = [:]
+    private var tracker = FloorTracker()
+    private var scanBegan = CACurrentMediaTime()
+    /// Where damage was prompted and then dismissed or marked, so it isn't prompted twice.
+    private var damageSpots: [SIMD3<Float>] = []
+    private var damageSpot: SIMD3<Float>?
     private var rooms: [CapturedRoom] = []
     /// Which part each stretch belongs to. Part 0 is the scan's own axes; a later part started
     /// after the camera lost its place has axes of its own and is fitted back when the plan is built.
@@ -303,6 +353,28 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         session.onOutdoorCorner = { [weak self] in self?.addOutdoorCorner() }
         session.onOutdoorFinish = { [weak self] kind in self?.finishOutdoor(kind) }
         session.onShowLevel = { [weak self] level in self?.showLevel(level) }
+        session.onMarkLabel = { [weak self] id, label in self?.labelMark(id, label) }
+        session.onMarkRemove = { [weak self] id in self?.removeMark(id) }
+        session.onRenameLevel = { [weak self] level, name in
+            self?.tracker.customNames[level] = name
+            self?.publishLevels()
+        }
+        session.onMergeLevel = { [weak self] level, other in
+            guard let self else { return }
+            self.tracker.merge(level, into: other)
+            self.levelFloors[level] = nil
+            if self.session.level == level { self.session.level = other }
+            if self.session.mapLevel == level { self.showLevel(other) }
+            self.publishLevels()
+        }
+        session.onDamageResolved = { [weak self] in
+            guard let self else { return }
+            if let spot = self.damageSpot { self.damageSpots.append(spot) }
+            self.damageSpot = nil
+        }
+        let hold = UILongPressGestureRecognizer(target: self, action: #selector(heldOnView(_:)))
+        hold.minimumPressDuration = 0.4
+        arView.addGestureRecognizer(hold)
         session.place.start()
         // After a pause the camera must find its place again, so new rooms land where they belong.
         // Without this ARKit starts fresh axes and the next stretch would be laid crooked over the first.
@@ -422,6 +494,156 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         session.map.floorY = levelFloors[level].map { CGFloat($0) }
     }
 
+    // MARK: Floor tracking
+
+    private func publishLevels() {
+        session.knownLevels = tracker.levels.map { ScanSession.KnownLevel(id: $0, name: tracker.name($0)) }
+        session.levelCount = max(1, tracker.levels.count)
+        if !session.climbing { session.levelName = tracker.name(session.level) }
+    }
+
+    /// What the floor tracker noticed: a staircase, a new floor, or being back on one already scanned.
+    private func followFloor(_ event: FloorTracker.Event, at here: SIMD3<Float>) {
+        switch event {
+        case .stairs:
+            stairPath = [here]
+            session.climbing = true
+            session.levelName = "Stairs"
+        case .newLevel(let level), .backOn(let level):
+            let from = session.level
+            session.climbing = false
+            if level != from {
+                stairPath.append(here)
+                if let height = tracker.heights[level] { levelFloors[level] = Float(height) }
+                if part == 0, stairPath.count >= 2 { stairPaths.append((stairPath, min(from, level))) }
+                session.level = level
+                session.mapLevel = level
+                session.stairsMarked = true
+                session.map.floorY = levelFloors[level].map { CGFloat($0) }
+            }
+            stairPath = []
+            publishLevels()
+            session.levelName = tracker.name(level)
+            if case .newLevel = event {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                let note = "\(tracker.name(level)): new level started"
+                session.levelNote = note
+                Task { @MainActor [weak self] in
+                    try? await Task.sleep(nanoseconds: 3_000_000_000)
+                    if self?.session.levelNote == note { self?.session.levelNote = nil }
+                }
+            }
+        }
+    }
+
+    // MARK: Marks
+
+    @objc private func heldOnView(_ press: UILongPressGestureRecognizer) {
+        guard press.state == .began else { return }
+        dropMark(at: press.location(in: arView))
+    }
+
+    /// The point in the home under a point on the screen: on a surface the scan can see, or two metres out.
+    private func worldPoint(under point: CGPoint) -> SIMD3<Float>? {
+        if let hit = arView.raycast(from: point, allowing: .estimatedPlane, alignment: .any).first {
+            let c = hit.worldTransform.columns.3
+            return SIMD3<Float>(c.x, c.y, c.z)
+        }
+        if let ray = arView.ray(through: point) { return ray.origin + simd_normalize(ray.direction) * 2 }
+        return nil
+    }
+
+    private func dropMark(at point: CGPoint) {
+        guard running, session.outdoorMode == nil, session.labelling == nil,
+              let frame = arSession.currentFrame, let world = worldPoint(under: point) else { return }
+        let id = UUID()
+        let photo = ScanMarkFiles.save(frame.capturedImage, id: id)
+        let mark = ScanMark(id: id, x: Double(world.x), y: Double(world.y), z: Double(world.z), level: session.level,
+                            photo: photo, time: CACurrentMediaTime() - scanBegan, outside: session.outside ? true : nil)
+        marks.append(mark)
+        markParts[id] = part
+        ScanMarkFiles.ripple(in: view, at: point)
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        let pin = ScanMarkFiles.pin()
+        view.addSubview(pin)
+        markPins[id] = pin
+        session.labelling = id
+        refreshMarkDots()
+    }
+
+    private func labelMark(_ id: UUID, _ label: String) {
+        let name = label.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, let i = marks.firstIndex(where: { $0.id == id }) else {
+            removeMark(id)
+            return
+        }
+        marks[i].label = name
+        markPins[id]?.text = "  \(name)  "
+        markPins[id]?.sizeToFit()
+        if session.labelling == id { session.labelling = nil }
+        ScanMarkFiles.count(name)
+        // Outside, the yard on the site plan hears about it too.
+        if marks[i].outside == true { session.markYard(name) }
+        refreshMarkDots()
+    }
+
+    private func removeMark(_ id: UUID) {
+        if let mark = marks.first(where: { $0.id == id }) { ScanMarkFiles.remove(mark.photo) }
+        marks.removeAll { $0.id == id }
+        markParts[id] = nil
+        markPins[id]?.removeFromSuperview()
+        markPins[id] = nil
+        if session.labelling == id { session.labelling = nil }
+        refreshMarkDots()
+    }
+
+    private func refreshMarkDots() {
+        session.markCount = marks.count
+        session.map.marks = marks.filter { (markParts[$0.id] ?? 0) == part }.map { CGPoint(x: $0.x, y: $0.z) }
+    }
+
+    /// Keeps each pin on the thing it names as the camera moves. Hidden when that is behind the camera.
+    private func placePins(_ frame: ARFrame) {
+        guard !markPins.isEmpty else { return }
+        let t = frame.camera.transform
+        let eye = SIMD3<Float>(t.columns.3.x, t.columns.3.y, t.columns.3.z)
+        let forward = -SIMD3<Float>(t.columns.2.x, t.columns.2.y, t.columns.2.z)
+        for mark in marks {
+            guard let pin = markPins[mark.id] else { continue }
+            let world = SIMD3<Float>(Float(mark.x), Float(mark.y), Float(mark.z))
+            let ahead = simd_dot(world - eye, forward) > 0.1 && (markParts[mark.id] ?? 0) == part
+            if ahead, let spot = arView.project(world), view.bounds.insetBy(dx: -40, dy: -40).contains(spot) {
+                pin.isHidden = false
+                pin.center = CGPoint(x: spot.x, y: spot.y - 18)
+            } else {
+                pin.isHidden = true
+            }
+        }
+    }
+
+    // MARK: Damage prompt
+
+    /// The live check saw something. Shown once per spot: a spot already dismissed or marked stays quiet.
+    private func promptDamage(_ what: String, box: [Double]?) {
+        guard running, session.damagePrompt == nil, session.labelling == nil else { return }
+        var rect: CGRect?
+        if let box, box.count == 4, box[2] > 0.02, box[3] > 0.02 {
+            rect = CGRect(x: min(1, max(0, box[0])), y: min(1, max(0, box[1])), width: min(1, box[2]), height: min(1, box[3]))
+        }
+        let size = view.bounds.size
+        let centre = rect.map { CGPoint(x: $0.midX * size.width, y: $0.midY * size.height) } ?? CGPoint(x: size.width / 2, y: size.height / 2)
+        let spot = worldPoint(under: centre)
+        if let spot, damageSpots.contains(where: { simd_distance($0, spot) < 1.2 }) { return }
+        damageSpot = spot
+        let prompt = ScanSession.DamagePrompt(what: what, box: rect)
+        session.damagePrompt = prompt
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 12_000_000_000)
+            // Walked on without answering: let it go, and don't ask about the same spot again.
+            if self?.session.damagePrompt == prompt { self?.session.resolveDamage() }
+        }
+    }
+
     // MARK: Outdoor areas
 
     private func startOutdoor(_ mode: ScanSession.OutdoorMode) {
@@ -524,6 +746,14 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
             "relocalised": relocalised,
         ]
         if let grid = meshGrid.snapshot() { notes["meshGrid"] = grid }
+        // What the user labelled, in the scan's first axes.
+        let labelled = marks.filter { !$0.label.isEmpty && (markParts[$0.id] ?? 0) == mainPart }
+        if !labelled.isEmpty { notes["marks"] = labelled.map(\.json) }
+        let named = tracker.customNames.compactMap { level, name -> [String: Any]? in
+            guard let height = tracker.heights[level], !name.isEmpty else { return nil }
+            return ["floorY": height, "name": name]
+        }
+        if !named.isEmpty { notes["levelNames"] = named }
         for (key, value) in extras(forPart: mainPart) { notes[key] = value }
         if !stairPaths.isEmpty {
             notes["stairPaths"] = stairPaths.map { path -> [String: Any] in
@@ -560,6 +790,8 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         meshAttempts = 0
         // A fresh scan starts its own safety copy.
         if rooms.isEmpty {
+            // Stills from marks in a scan that was thrown away are not carried into this one.
+            if marks.isEmpty { try? FileManager.default.removeItem(at: ScanMarkFiles.pendingFolder) }
             Self.clearCheckpoint()
             meshGrid.reset()
         }
@@ -594,6 +826,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         config.isCoachingEnabled = false
         roomSession.run(configuration: config)
         session.video.onDamage = { [weak self] in self?.showDamageCue() }
+        session.video.onDamageSeen = { [weak self] what, box in self?.promptDamage(what, box: box) }
         session.video.start(session: arSession)
         startDisplayLink()
         Task { @MainActor in self.session.phase = .scanning }
@@ -1020,6 +1253,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
             meshGrid.ingest(frame.anchors.compactMap { $0 as? ARMeshAnchor }, now: now, every: lowPower ? 3 : 1)
         }
         yard.tick(frame, now: now, session: session, tracking: trackingNormal)
+        placePins(frame)
         if lowPower {
             // Warm phone: the map and the scan carry on, the drawn wireframe does not.
             tickPhone(frame, now: now)
@@ -1067,6 +1301,10 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
             let here = SIMD3<Float>(t.columns.3.x, t.columns.3.y, t.columns.3.z)
             session.map.phoneY = CGFloat(here.y)
             if levelFloors[session.level] == nil, !session.climbing, trackingNormal { levelFloors[session.level] = here.y - 1.4 }
+            // The floor is followed from the phone's height. Only in the scan's first axes, where heights compare.
+            if trackingNormal, part == 0, session.outdoorMode == nil {
+                for event in tracker.feed(floorHeight: Double(here.y) - 1.4, time: now) { followFloor(event, at: here) }
+            }
             if session.climbing, let last = stairPath.last, simd_distance(last, here) > 0.3 { stairPath.append(here) }
             if session.outdoorMode == .walk, let last = outdoorPath.last {
                 let flat = SIMD2<Float>(here.x - last.x, here.z - last.z)

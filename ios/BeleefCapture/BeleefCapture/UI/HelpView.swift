@@ -13,15 +13,15 @@ struct ScanGuideCards: View {
 
     private let cards = [
         Card(id: 1, symbol: "door.left.hand.open", title: "Start and finish at the front door",
-             detail: "Start inside at the front door. Walk every room on every floor, then come back to the front door. Do outside last: the yard, balconies and any other building, like a granny flat. Just keep walking and filming outside; the yard is recorded by itself."),
+             detail: "1. Start inside at the front door. 2. Walk every room on every floor. Step out onto balconies and into the yard as you come to them. 3. Finish back at the front door. Outside, just keep walking and filming; the yard is recorded by itself."),
         Card(id: 2, symbol: "figure.walk", title: "Walk slowly along each wall",
              detail: "Point the iPhone at the wall from floor to ceiling and keep moving at a slow, steady pace. Outside, walk along fences and around pools and garden beds."),
         Card(id: 3, symbol: "lightbulb", title: "Open doors and turn on lights",
              detail: "Do this before you start, so you can walk the whole home in one go."),
         Card(id: 4, symbol: "map", title: "Finish when the map shows no red dots",
              detail: "The small map shows the walls so far. A red dot is a wall end the scanner hasn't joined up yet."),
-        Card(id: 5, symbol: "stairs", title: "More than one floor, balconies and decks",
-             detail: "Tap Upstairs before you climb and again when you arrive, so each floor is kept apart. For a balcony, deck or courtyard tap Outdoor area and walk its edge: the scanner can't see a space with no walls. If the iPhone gets hot, tap Pause and carry on when it has cooled. The app puts a wall back under glass doors by itself; if it misses one, open the checklist and tap Mark glass."),
+        Card(id: 5, symbol: "stairs", title: "Floors, balconies and things to label",
+             detail: "Floors are tracked by themselves: walk up or down the stairs and the app starts or carries on with that floor. A few steps down to a sunken room stay on the same floor. Balconies and the yard are recorded when you step out. To name something the scanner won't know, like a fireplace or an indoor garden, press and hold on it and type or say what it is. If the iPhone gets hot, tap Pause and carry on when it has cooled."),
     ]
 
     var body: some View {

@@ -9,6 +9,7 @@ enum ScanInspection {
         var frames: [KeyFrame] = []
         var positions: [Int: Point2] = [:]
         var seconds: Double = 0
+        var damage: [DamageNote] = []
     }
 
     @MainActor
@@ -65,9 +66,15 @@ enum ScanInspection {
 
         let (filled, note) = await InspectionAnalysis.run(report: report, frames: extracted.frames, server: inspections.analysisServer,
                                                           positions: extracted.positions, homeID: project.id, track: track)
-        inspections.save(filled)
+        var report2 = filled
+        // Damage recorded with Mark during the scan goes on its row, in the room it was seen in.
+        for damage in extracted.damage {
+            let frame = extracted.frames.min { abs($0.time - damage.time) < abs($1.time - damage.time) }
+            report2.applyDamage(damage, room: frame?.room ?? fallback)
+        }
+        inspections.save(report2)
         if let note { UserDefaults.standard.set(note, forKey: "inspectionNote-\(filled.id.uuidString)") }
-        return filled
+        return report2
     }
 
     /// The camera's path through the scan, with the home's walls and floors in the same coordinates.
@@ -106,6 +113,7 @@ enum ScanInspection {
         let length = sidecar.duration > 0 ? sidecar.duration : (sidecar.poses.last?.time ?? 0)
         guard length > 0 else { return out }
         out.seconds = length
+        out.damage = (sidecar.damageNotes ?? []).filter { $0.time <= length + 1 }
 
         var times: [(Double, Bool)] = []
         var t = 0.5

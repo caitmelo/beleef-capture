@@ -84,6 +84,14 @@ struct ScanMiniMap: View {
             context.fill(Path(ellipseIn: CGRect(x: c.x - dot, y: c.y - dot, width: dot * 2, height: dot * 2)), with: .color(Self.red))
         }
 
+        // Things the user has labelled.
+        for mark in map.marks {
+            let c = place(mark)
+            let r: CGFloat = large ? 5 : 3.5
+            let dot = Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2))
+            context.fill(dot, with: .color(.black))
+            context.stroke(dot, with: .color(.white), lineWidth: 1.5)
+        }
         if let phone = map.phone {
             let c = place(phone)
             let reach: CGFloat = large ? 26 : 16

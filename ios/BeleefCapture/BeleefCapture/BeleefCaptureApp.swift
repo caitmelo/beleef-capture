@@ -18,6 +18,8 @@ struct BeleefCaptureApp: App {
                 .tint(Theme.ink)
                 // The app is drawn light. Without this, the phone's dark mode turns the text white on the light pages.
                 .preferredColorScheme(.light)
+                // Scans whose video couldn't be looked through for built-in features (no connection) are tried again.
+                .task { FeatureSpotter.shared.runWaiting(store: store) }
         }
     }
 }

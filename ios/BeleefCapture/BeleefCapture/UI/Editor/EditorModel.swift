@@ -130,6 +130,7 @@ final class EditorModel: ObservableObject {
     /// How the canvas is showing the plan right now, so a finger position can be turned into a plan position.
     var liveViewport = PlanViewport(scale: 40, offset: .zero)
     private var yardWatch: NSObjectProtocol?
+    private var spotWatch: NSObjectProtocol?
 
     let store: ProjectStore
     private var undoStack: [Project] = []
@@ -155,6 +156,12 @@ final class EditorModel: ObservableObject {
             guard (note.object as? UUID) == id else { return }
             Task { @MainActor in self?.adoptYard() }
         }
+        // Built-in features found in the scan's video arrive the same way.
+        spotWatch = NotificationCenter.default.addObserver(forName: .featuresSpotted, object: nil, queue: .main) { [weak self] note in
+            guard (note.object as? UUID) == id else { return }
+            Task { @MainActor in self?.adoptSpotted() }
+        }
+        adoptSpotted()
     }
 
 

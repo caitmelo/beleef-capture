@@ -348,3 +348,10 @@ A plan is residential unless "Property type: Commercial" is chosen on the step b
 - Floors within about a metre of each other are one level. Each wall keeps the height it stands on (`Wall.baseHeight`), each room gets a `floorOffset` when it sits lower or higher, and `Floor.addLevelSteps()` draws a `steps.level` symbol (1 to 6 treads, about 17 cm a riser) at the doorway between the two heights. The 3D view drops that room's floor. "+" → Fixture → Steps and "add 3 steps to the living room" add them by hand.
 - Room chips gain Sauna, Sun Room, Gym, Theatre, Cellar and the rest (`HomeRooms`), each borrowing an existing kind.
 - Fixtures gain Zen garden, Indoor garden, Wine wall, Water feature, Built-in bench and Bar; a fireplace prints "FP".
+
+### Scan screen: hold to label, floor tracking, damage Mark
+
+- **Press and hold** on the camera view drops a mark on what was touched (ARKit raycast, or 2 m along the line of sight) and asks "What is this?" (type, say it, or tap a chip). Marks ride in the scan file as `beleef.marks` and become plan items after the scan (`Core/ScanMarks.swift`, `Store/FeatureSpotter.swift`): a library symbol when the label matches one, otherwise a small labelled box.
+- **Feature spotting:** after a scan, up to 24 stills from its video go to Claude to find built-in features the room scanner doesn't report. Each is placed by its line of sight and added with a Keep / Remove row. Waits for a connection when offline.
+- **Floor tracking** (`Core/FloorTracker.swift`): the floor comes from the phone's height. Under 1.2 m of change stays on the same floor; settling more than 1.2 m from every known floor starts a new one; within 0.6 m of a known floor carries on with it. There are no Upstairs or Downstairs buttons. The pill under the top bar shows the floor and opens the checklist, where a floor can be renamed or merged.
+- **Damage Mark (inspections only):** when the live check sees damage it shows a glow over that part of the picture and a card with Dismiss and Mark. Mark records the moment in the video (the still comes from there), takes an optional note, and the report marks that row as damaged.

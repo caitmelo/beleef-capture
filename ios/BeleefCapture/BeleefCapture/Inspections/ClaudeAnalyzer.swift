@@ -202,12 +202,12 @@ struct ClaudeAnalyzer: InspectionAnalyzer {
         let ask = """
         This is one frame from a rental inspection video\(room.isEmpty ? "" : " in the \(room)"). Is there visible damage or dirt \
         worth a closer look (a stain, mould, a crack, a hole, a scuff, something broken)? Ordinary wear, shadows and reflections do not count. \
-        Reply with JSON only: {"damage": true|false, "what": "a few words", "box": [x, y, w, h] or null}, the box as fractions of the frame from the top left.
+        Reply with JSON only: {"damage": true|false, "what": "the damaged thing in one or two words, such as wall, floor, ceiling, door, window, blinds, carpet, bench top, cupboard", "box": [x, y, w, h] or null}, the box as fractions of the frame from the top left.
         """
         guard let text = try? await ClaudeAPI.send(key: key, model: ClaudeAPI.liveModel, system: nil, parts: [.jpeg(jpeg), .text(ask)],
                                                    maxTokens: 120, timeout: 8),
               let reply = FindingParser.live(from: text) else { return nil }
-        return ServerAnalyzer.LiveReply(damage: reply.damage, box: reply.box)
+        return ServerAnalyzer.LiveReply(damage: reply.damage, box: reply.box, what: reply.what)
     }
 }
 
