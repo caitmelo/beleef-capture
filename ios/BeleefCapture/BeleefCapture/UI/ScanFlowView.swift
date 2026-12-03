@@ -941,6 +941,10 @@ private struct ScanReview: View {
     var keepScanning: () -> Void
     @State private var view = Mode.scan
     @State private var fixing: Fix?
+    /// A scan with hardly any walls can't become a plan: the user is told and kept on the scan.
+    private var tooLittle: Bool {
+        !approved && !CaptureGuard.enoughToPlan(walls: session.preview.reduce(0) { $0 + $1.walls.count })
+    }
 
     enum Mode: String, CaseIterable, Identifiable {
         case scan = "Scan", model = "Model", plan = "Plan"
@@ -1030,7 +1034,14 @@ private struct ScanReview: View {
                     .background(Color.white, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Theme.line))
                 }
+                if tooLittle {
+                    Text(CaptureGuard.tooLittle).font(.footnote).foregroundStyle(Theme.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
                 Button("Looks right") { approve() }.buttonStyle(PrimaryButton())
+                    .disabled(tooLittle)
+                    .opacity(tooLittle ? 0.4 : 1)
                 if !approved {
                     Button("Keep scanning") { keepScanning() }.buttonStyle(SecondaryButton())
                 }

@@ -1180,6 +1180,9 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         }
     }
 
+    private var storageCheckedAt = Date.distantPast
+    private var storageVerdict = CaptureGuard.Verdict.ok
+
     private func noteConditions(_ frame: ARFrame) {
         var notes: [String] = []
         if let lux = frame.lightEstimate?.ambientIntensity, lux < 80 { notes.append(CoachCopy.dark) }
@@ -1187,6 +1190,15 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         if battery >= 0, battery < 0.2 { notes.append(CoachCopy.battery) }
         let thermal = ProcessInfo.processInfo.thermalState
         if thermal == .serious || thermal == .critical { notes.append(CoachCopy.hot) }
+        // Free space is looked at every ten seconds: a warning first, then a pause that saves the scan.
+        if Date().timeIntervalSince(storageCheckedAt) > 10 {
+            storageCheckedAt = Date()
+            storageVerdict = CaptureGuard.storageWhileScanning(freeBytes: DeviceReadiness.freeBytes)
+            if storageVerdict.blocks, running, !completing {
+                pauseByUser(storageVerdict.message ?? "Storage is full. The scan has been paused and saved.")
+            }
+        }
+        if let line = storageVerdict.message { notes.insert(line, at: 0) }
         session.warning = notes.first
     }
 

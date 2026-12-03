@@ -234,4 +234,36 @@ final class EdgeCaseTests: XCTestCase {
         f.rooms[0].kind = .living
         XCTAssertFalse(f.isGarageDoor(f.openings[i]))
     }
+
+    // MARK: Before and during a scan
+
+    func testAScanIsNotStartedOnAFullPhone() {
+        XCTAssertTrue(CaptureGuard.storage(freeBytes: 800_000_000).blocks)
+        XCTAssertFalse(CaptureGuard.storage(freeBytes: 2_500_000_000).blocks)
+        XCTAssertNotNil(CaptureGuard.storage(freeBytes: 2_500_000_000).message)      // told how long they have
+        XCTAssertEqual(CaptureGuard.storage(freeBytes: 20_000_000_000), .ok)
+        XCTAssertEqual(CaptureGuard.storage(freeBytes: nil), .ok)                     // unknown never blocks
+        XCTAssertEqual(CaptureGuard.minutes(forFreeBytes: 2_550_000_000), 15)
+    }
+
+    func testStorageRunningOutMidScanWarnsThenStopsSafely() {
+        XCTAssertEqual(CaptureGuard.storageWhileScanning(freeBytes: 3_000_000_000), .ok)
+        XCTAssertFalse(CaptureGuard.storageWhileScanning(freeBytes: 400_000_000).blocks)
+        XCTAssertNotNil(CaptureGuard.storageWhileScanning(freeBytes: 400_000_000).message)
+        XCTAssertTrue(CaptureGuard.storageWhileScanning(freeBytes: 100_000_000).blocks)
+    }
+
+    func testBatteryWarningsNeverBlockAndStopWhenPluggedIn() {
+        XCTAssertEqual(CaptureGuard.battery(level: 0.8, charging: false), .ok)
+        XCTAssertNotNil(CaptureGuard.battery(level: 0.15, charging: false).message)
+        XCTAssertFalse(CaptureGuard.battery(level: 0.05, charging: false).blocks)
+        XCTAssertEqual(CaptureGuard.battery(level: 0.05, charging: true), .ok)
+        XCTAssertEqual(CaptureGuard.battery(level: -1, charging: false), .ok)         // simulator: unknown
+    }
+
+    func testAScanWithHardlyAnyWallsIsNotMadeIntoAHome() {
+        XCTAssertFalse(CaptureGuard.enoughToPlan(walls: 0))
+        XCTAssertFalse(CaptureGuard.enoughToPlan(walls: 1))
+        XCTAssertTrue(CaptureGuard.enoughToPlan(walls: 4))
+    }
 }

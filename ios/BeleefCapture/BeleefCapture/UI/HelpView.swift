@@ -139,17 +139,23 @@ struct BeforeFilmingSheet: View {
             }
             .background(Theme.paper.ignoresSafeArea())
             .safeAreaInset(edge: .bottom) {
-                Group {
+                VStack(spacing: 10) {
                     if wantsGuide && onGuide {
                         Button("Next") { onGuide = false }.buttonStyle(PrimaryButton())
                     } else {
+                        // A full or flat phone is said before the walk, not found out half way through.
+                        if let line = DeviceReadiness.storage.message ?? DeviceReadiness.battery.message {
+                            Text(line).font(.footnote).foregroundStyle(Theme.muted)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
                         Button("Start filming") {
                             proceed(FilmingConsent(by: name))
                             dismiss()
                         }
                         .buttonStyle(PrimaryButton())
-                        .disabled(!ticked)
-                        .opacity(ticked ? 1 : 0.4)
+                        .disabled(!ticked || DeviceReadiness.storage.blocks)
+                        .opacity(ticked && !DeviceReadiness.storage.blocks ? 1 : 0.4)
                     }
                 }
                 .padding(20)
@@ -251,4 +257,23 @@ struct HelpScreen: View {
 enum AppInfo {
     static var version: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "" }
     static var build: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "" }
+}
+
+/// The phone's free space and battery, read when asked.
+enum DeviceReadiness {
+    static var freeBytes: Int64? {
+        let home = URL(fileURLWithPath: NSHomeDirectory())
+        if let v = try? home.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]),
+           let n = v.volumeAvailableCapacityForImportantUsage, n > 0 { return n }
+        if let v = try? home.resourceValues(forKeys: [.volumeAvailableCapacityKey]), let n = v.volumeAvailableCapacity { return Int64(n) }
+        return nil
+    }
+
+    static var storage: CaptureGuard.Verdict { CaptureGuard.storage(freeBytes: freeBytes) }
+
+    static var battery: CaptureGuard.Verdict {
+        UIDevice.current.isBatteryMonitoringEnabled = true
+        let state = UIDevice.current.batteryState
+        return CaptureGuard.battery(level: Double(UIDevice.current.batteryLevel), charging: state == .charging || state == .full)
+    }
 }
