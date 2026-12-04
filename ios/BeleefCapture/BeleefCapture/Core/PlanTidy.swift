@@ -103,6 +103,8 @@ extension Floor {
         for o in savedOpenings where !present.contains(o.id) && !wallIDs.contains(o.wallID) { openings.append(o) }
         reattachOpenings(anchors)
         pruneVertices()
+        // 8. Ends that nearly meet, loose bits and leftover slivers, then fixtures square to what's left.
+        if atBuild { done += tidyScanLeftovers() }
         return done
     }
 

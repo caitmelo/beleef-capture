@@ -661,10 +661,35 @@ final class EditorModel: ObservableObject {
         if n == 0 { undoDiscard(); show("That wall is already straight.") }
     }
 
+    /// Straightens the walls, then clears what the straightening can't mean: loose bits of wall that
+    /// join nothing, ends that nearly meet, tiny leftover pieces. Says plainly what is left.
     func straightenAll() {
+        var n = 0, tidied = 0
+        edit { f in
+            n = f.straighten(within: 5)
+            tidied = f.cleanLeftovers() + f.autoJoinNearEnds()
+        }
+        let left = floor.openEnds.count
+        var line: String
+        if n == 0 && tidied == 0 {
+            undoDiscard()
+            line = "The walls are already straight."
+        } else {
+            var parts: [String] = []
+            if n > 0 { parts.append("straightened \(n) \(n == 1 ? "wall" : "walls")") }
+            if tidied > 0 { parts.append("cleared \(tidied) leftover \(tidied == 1 ? "piece" : "pieces")") }
+            line = parts.joined(separator: " and ").capitalizedFirst + "."
+        }
+        if left > 0 { line += " \(left) loose \(left == 1 ? "end is" : "ends are") still open; the AI check settles those when there is signal." }
+        show(line)
+    }
+
+    /// Squares every fixture, joinery piece, cupboard, appliance and sanitary fitting to its wall.
+    /// `rooms` limits it to those rooms; nil does the whole level.
+    func straightenFixtures(in rooms: Set<UUID>? = nil) {
         var n = 0
-        edit { n = $0.straighten(within: 5) }
-        if n == 0 { undoDiscard(); show("The walls are already straight.") } else { show("Straightened \(n) \(n == 1 ? "wall" : "walls").") }
+        edit { n = $0.straightenFixtures(in: rooms) }
+        if n == 0 { undoDiscard(); show("The fixtures are already straight.") } else { show("Straightened \(n) \(n == 1 ? "fixture" : "fixtures"). Undo if one was meant to be crooked.") }
     }
 
     /// The Fixtures and Furniture switches. They hide without deleting.
@@ -804,6 +829,7 @@ final class EditorModel: ObservableObject {
         case .addItems(let count, let key, _): remake = { "add \(count) \(key) in \($0)" }
         case .removeItems(let key, _): remake = { "remove \(key) from \($0)" }
         case .deleteDoor: remake = { "delete \($0) door" }
+        case .straightenFixtures: remake = { "straighten all \($0) fixtures" }
         case .split(_, let parts, let names):
             remake = { names.isEmpty ? "split \($0) in \(parts == 3 ? "three" : "two")" : "split \($0) into \(names.joined(separator: " and "))" }
         default: break
@@ -891,6 +917,21 @@ final class EditorModel: ObservableObject {
             if removed == 0 { undoDiscard(); show("No \(item.plural) to remove."); return false }
             show("Removed \(removed) \(removed == 1 ? item.singular : item.plural).")
         case .walkthrough: request = .model3D
+        case .straightenWalls: straightenAll()
+        case .straightenFixtures(let name):
+            if name.isEmpty {
+                straightenFixtures()
+            } else {
+                let found = CommandParser.findRooms(name, in: floor)
+                guard !found.isEmpty else { return noRoom(name) }
+                straightenFixtures(in: Set(found.map(\.id)))
+            }
+        case .addOpening(let kind, let front):
+            closePanel()
+            tool = kind == .window ? .window : .door
+            show(front ? "Tap the outside wall where the front door goes." : tool.hint)
+        case .addMenu:
+            help = CommandHelp(text: "Add what?", options: ["add door", "add front door", "add window", "add shape", "add text"].map { CommandHelp.Option(label: $0, command: $0) })
         case .deleteDoor(let name):
             guard let room = CommandParser.findRoom(name, in: floor) else { return noRoom(name) }
             var ok = false
@@ -1047,7 +1088,7 @@ final class EditorModel: ObservableObject {
     }
 
     /// What the scan's mesh added to the plan and still wants a yes or no on.
-    var meshChecks: [PlanChecksBox.Row] { PlanChecksBox.rows(in: project.floors) }
+    var meshChecks: [PlanChecksBox.Row] { PlanChecksBox.rows(in: project.floors, level: floorIndex) }
 
     func resolveCheck(_ row: PlanChecksBox.Row, keep: Bool) {
         guard project.floors.indices.contains(row.floor) else { return }
@@ -1131,8 +1172,13 @@ final class EditorModel: ObservableObject {
                 f.pruneVertices()
             case .opening(let id): f.openings.removeAll { $0.id == id }
             case .room(let id):
-                f.rooms.removeAll { $0.id == id }
-                f.pruneVertices()   // a section's corners belong to nothing else
+                if let r = f.rooms.first(where: { $0.id == id }), r.isApproximate, !r.isSection {
+                    // A made-up leftover (HALL approx, CORE approx): its walls and fixtures go with it.
+                    f.removeLeftoverRoom(id)
+                } else {
+                    f.rooms.removeAll { $0.id == id }
+                    f.pruneVertices()   // a section's corners belong to nothing else
+                }
             case .icon(let id): f.icons.removeAll { $0.id == id }
             case .label(let id): f.labels.removeAll { $0.id == id }
             case .dimension(let id): f.dimensions.removeAll { $0.id == id }

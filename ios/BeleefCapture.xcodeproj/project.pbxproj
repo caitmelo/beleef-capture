@@ -24,6 +24,7 @@
 		C7B2000400000000000000B1 /* FeatureSpotter.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7B2000400000000000000A1 /* FeatureSpotter.swift */; };
 		C7B3000100000000000000B1 /* AIPlanFix.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7B3000100000000000000A1 /* AIPlanFix.swift */; };
 		C7B3000200000000000000B1 /* ScanAutoRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7B3000200000000000000A1 /* ScanAutoRules.swift */; };
+		C7B3000400000000000000B1 /* ScanTidyExtras.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7B3000400000000000000A1 /* ScanTidyExtras.swift */; };
 		C7B3000300000000000000B1 /* PlanAICheck.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7B3000300000000000000A1 /* PlanAICheck.swift */; };
 		0E26687FF6517A74CCE3D714 /* AreaSelect.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D26687FF6517A74CCE3D714 /* AreaSelect.swift */; };
 		0E22F433DD93DAC5F21FA67C /* YardStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D22F433DD93DAC5F21FA67C /* YardStore.swift */; };
@@ -199,6 +200,7 @@
 		C7B2000400000000000000A1 /* FeatureSpotter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "FeatureSpotter.swift"; path = "Store/FeatureSpotter.swift"; sourceTree = "<group>"; };
 		C7B3000100000000000000A1 /* AIPlanFix.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "AIPlanFix.swift"; path = "Core/AIPlanFix.swift"; sourceTree = "<group>"; };
 		C7B3000200000000000000A1 /* ScanAutoRules.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ScanAutoRules.swift"; path = "Core/ScanAutoRules.swift"; sourceTree = "<group>"; };
+		C7B3000400000000000000A1 /* ScanTidyExtras.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ScanTidyExtras.swift"; path = "Core/ScanTidyExtras.swift"; sourceTree = "<group>"; };
 		C7B3000300000000000000A1 /* PlanAICheck.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "PlanAICheck.swift"; path = "Store/PlanAICheck.swift"; sourceTree = "<group>"; };
 		0D26687FF6517A74CCE3D714 /* AreaSelect.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "AreaSelect.swift"; path = "UI/Editor/AreaSelect.swift"; sourceTree = "<group>"; };
 		0D22F433DD93DAC5F21FA67C /* YardStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "YardStore.swift"; path = "Store/YardStore.swift"; sourceTree = "<group>"; };
@@ -395,6 +397,7 @@
 				C7B2000400000000000000A1 /* FeatureSpotter.swift */,
 				C7B3000100000000000000A1 /* AIPlanFix.swift */,
 				C7B3000200000000000000A1 /* ScanAutoRules.swift */,
+				C7B3000400000000000000A1 /* ScanTidyExtras.swift */,
 				C7B3000300000000000000A1 /* PlanAICheck.swift */,
 				0D26687FF6517A74CCE3D714 /* AreaSelect.swift */,
 				0D22F433DD93DAC5F21FA67C /* YardStore.swift */,
@@ -664,6 +667,7 @@
 				C7B2000400000000000000B1 /* FeatureSpotter.swift in Sources */,
 				C7B3000100000000000000B1 /* AIPlanFix.swift in Sources */,
 				C7B3000200000000000000B1 /* ScanAutoRules.swift in Sources */,
+				C7B3000400000000000000B1 /* ScanTidyExtras.swift in Sources */,
 				C7B3000300000000000000B1 /* PlanAICheck.swift in Sources */,
 				0E26687FF6517A74CCE3D714 /* AreaSelect.swift in Sources */,
 				0E22F433DD93DAC5F21FA67C /* YardStore.swift in Sources */,

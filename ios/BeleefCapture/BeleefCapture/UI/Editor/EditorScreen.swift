@@ -421,6 +421,7 @@ private struct EditorContent: View {
                 }
                 Button("Fit plan to screen", systemImage: "arrow.up.left.and.arrow.down.right") { model.fitRequest += 1 }
                 Button("Straighten all walls", systemImage: "square.dashed") { model.straightenAll() }
+                Button("Straighten all fixtures", systemImage: "rectangle.3.group") { model.straightenFixtures() }
                 Picker(selection: Binding(get: { model.project.property }, set: { model.setProperty($0) })) {
                     ForEach(PropertyType.allCases) { Text($0.title).tag($0) }
                 } label: {

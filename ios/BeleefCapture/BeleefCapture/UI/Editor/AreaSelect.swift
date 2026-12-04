@@ -25,6 +25,14 @@ extension EditorModel {
             show("That was too small. Tap + and Select area to try again.")
             return
         }
+        // A shape far bigger than the plan (a stray big loop) is never kept: it would cover everything.
+        let box = areaBox(result)
+        let xs = floor.vertices.map(\.position.x), ys = floor.vertices.map(\.position.y)
+        if let lx = xs.min(), let hx = xs.max(), let ly = ys.min(), let hy = ys.max(),
+           box.width > (hx - lx) * 1.3 + 2 || box.height > (hy - ly) * 1.3 + 2 {
+            show("That area is bigger than the plan. Tap + and Select area, then circle just the spot.")
+            return
+        }
         area = result
         show("What goes here? Type it below: a rug, an island bench, a void, a garage…")
     }

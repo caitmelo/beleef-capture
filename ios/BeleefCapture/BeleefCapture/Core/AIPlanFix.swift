@@ -89,6 +89,22 @@ public enum AIFix: Equatable, Sendable {
     case addOutdoor(room: UUID, kind: RoomKind, side: PlanSide, width: Double?, depth: Double?)
     case addRobe(room: UUID, side: PlanSide, width: Double?)
     case splitOpenPlan(room: UUID, parts: [AIOpenPart])
+    /// A loose wall end the scan left, settled by what the video shows there.
+    case resolveEnd(vertex: UUID, action: AIEndAction)
+    /// An approximate leftover piece that the video shows is not a real room.
+    case removeFragment(room: UUID)
+}
+
+/// What a loose wall end is, once the AI has looked at the video where it is.
+public enum AIEndAction: String, Sendable {
+    /// A real opening or doorway: the gap becomes an opening.
+    case opening
+    /// A real wall that should meet the next one: joined.
+    case join
+    /// A real wall that carries on in line: run on to the next wall.
+    case extend
+    /// Scan junk: taken away.
+    case delete
 }
 
 /// What the AI is shown: the plan as short ids and numbers. Ids go back to the real ones when its
@@ -99,6 +115,9 @@ public struct AIPlanDescription: Sendable {
     public var rooms: [String: UUID] = [:]
     public var roomFloor: [String: UUID] = [:]
     public var icons: [String: UUID] = [:]
+    /// "E2" → a loose wall end's corner, and which level it is on.
+    public var ends: [String: UUID] = [:]
+    public var endFloor: [String: UUID] = [:]
     /// Room short ids in drawing order, level by level: the numbers drawn on the plan images.
     public var roomOrder: [[String]] = []
     /// Up to this many things are described, so a huge home still fits one request.
@@ -108,9 +127,10 @@ public struct AIPlanDescription: Sendable {
 
     public static func make(_ project: Project) -> AIPlanDescription {
         var rooms: [String: UUID] = [:], roomFloor: [String: UUID] = [:], iconIDs: [String: UUID] = [:]
+        var endIDs: [String: UUID] = [:], endFloors: [String: UUID] = [:]
         var order: [[String]] = []
         var floorsOut: [[String: Any]] = []
-        var roomN = 0, iconN = 0
+        var roomN = 0, iconN = 0, endN = 0
         func r1(_ v: Double) -> Double { (v * 10).rounded() / 10 }
         for (fi, floor) in project.floors.enumerated() {
             var roomShort: [UUID: String] = [:]
@@ -132,6 +152,7 @@ public struct AIPlanDescription: Sendable {
                     item["y"] = [r1(top), r1(bottom)]
                 }
                 if room.isSection { item["drawnByHand"] = true }
+                if room.isApproximate { item["approximate"] = true }
                 if room.isVoid { item["void"] = true }
                 if room.kind.isExternal { item["external"] = true }
                 let alongDivider = floor.walls(of: room).contains { $0.isDivider }
@@ -160,7 +181,25 @@ public struct AIPlanDescription: Sendable {
                 item["side"] = PlanSide.facing(at - centre).rawValue
                 doorsOut.append(item)
             }
-            floorsOut.append(["floor": fi + 1, "name": floor.name, "rooms": roomsOut, "things": iconsOut, "doors": doorsOut])
+            // Loose wall ends the offline pass could not settle: each is asked about, with its stills.
+            var endsOut: [[String: Any]] = []
+            let open = floor.openEnds
+            for end in open.prefix(12) {
+                endN += 1
+                let short = "E\(endN)"
+                endIDs[short] = end.vertexID
+                endFloors[short] = floor.id
+                var item: [String: Any] = ["id": short, "at": [r1(end.position.x), r1(end.position.y)]]
+                if let w = floor.walls.first(where: { $0.start == end.vertexID || $0.end == end.vertexID }), let ab = floor.ends(of: w) {
+                    item["wallLengthM"] = r1(ab.0.distance(to: ab.1))
+                }
+                if let near = open.filter({ $0.vertexID != end.vertexID }).map({ $0.position.distance(to: end.position) }).min() {
+                    item["nearestOtherEndM"] = r1(near)
+                }
+                endsOut.append(item)
+            }
+            floorsOut.append(["floor": fi + 1, "name": floor.name, "rooms": roomsOut, "things": iconsOut, "doors": doorsOut,
+                              "looseWallEnds": endsOut])
             order.append(floorOrder)
         }
         let root: [String: Any] = ["levels": floorsOut]
@@ -169,6 +208,8 @@ public struct AIPlanDescription: Sendable {
         out.rooms = rooms
         out.roomFloor = roomFloor
         out.icons = iconIDs
+        out.ends = endIDs
+        out.endFloor = endFloors
         out.roomOrder = order
         return out
     }
@@ -229,6 +270,12 @@ public enum AIPlanParser {
                 }
                 guard parts.count >= 2 else { continue }
                 reply.fixes.append(.splitOpenPlan(room: room, parts: parts))
+            case "resolveEnd":
+                guard let vertex = plan.ends[string(raw["end"])], let action = AIEndAction(rawValue: string(raw["action"]).lowercased()) else { continue }
+                reply.fixes.append(.resolveEnd(vertex: vertex, action: action))
+            case "removeRoom":
+                guard let room = plan.rooms[string(raw["room"])] else { continue }
+                reply.fixes.append(.removeFragment(room: room))
             default:
                 break
             }
@@ -375,6 +422,52 @@ extension Floor {
     }
 }
 
+extension Floor {
+    /// The nearest other loose end to this one, within `reach` metres.
+    private func nearestOpenEnd(to id: UUID, within reach: Double) -> LooseEnd? {
+        let open = openEnds
+        guard let me = open.first(where: { $0.vertexID == id }) else { return nil }
+        return open.filter { other in
+            other.vertexID != id
+                && !walls.contains { ($0.start == id && $0.end == other.vertexID) || ($0.end == id && $0.start == other.vertexID) }
+        }
+        .filter { $0.position.distance(to: me.position) <= reach }
+        .min { $0.position.distance(to: me.position) < $1.position.distance(to: me.position) }
+    }
+
+    /// Settles one loose wall end the way the AI decided from the video. Returns a short line for the
+    /// fixes list, or nil when it can't be done safely (it is then left, and noted).
+    public mutating func resolveOpenEnd(_ id: UUID, action: AIEndAction) -> String? {
+        guard openEnds.contains(where: { $0.vertexID == id }) else { return nil }
+        switch action {
+        case .delete:
+            guard let w = walls.first(where: { ($0.start == id || $0.end == id) && !$0.isDivider }),
+                  let ab = ends(of: w), ab.0.distance(to: ab.1) < 3 else { return nil }
+            // Never a wall that is part of a room.
+            if rooms.contains(where: { walls(of: $0).contains { $0.id == w.id } }) { return nil }
+            openings.removeAll { $0.wallID == w.id }
+            deleteWall(w.id)
+            pruneVertices()
+            return "Removed a stray bit of wall"
+        case .extend:
+            return extendEnd(id, maxGap: 4) ? "Ran a wall on to meet the next wall" : nil
+        case .join:
+            if let other = nearestOpenEnd(to: id, within: 3), joinEnds(id, other.vertexID) { return "Joined two wall ends" }
+            return extendEnd(id, maxGap: 3) ? "Ran a wall on to meet the next wall" : nil
+        case .opening:
+            guard let other = nearestOpenEnd(to: id, within: 4), joinEnds(id, other.vertexID) else { return nil }
+            if let bridge = walls.first(where: { ($0.start == id && $0.end == other.vertexID) || ($0.start == other.vertexID && $0.end == id) }),
+               let ab = ends(of: bridge) {
+                let length = ab.0.distance(to: ab.1)
+                let width = min(max(length - 0.1, 0.3), 2.4)
+                openings.append(Opening(wallID: bridge.id, kind: .opening, offset: length / 2, width: width))
+                return "Made a doorway where the scan stopped"
+            }
+            return "Joined two wall ends"
+        }
+    }
+}
+
 extension Project {
     /// Applies the AI's confident fixes. Returns one short line for each that was made. Anything that
     /// doesn't fit the plan as drawn is skipped.
@@ -395,6 +488,9 @@ extension Project {
                       let ri = floors[fi].rooms.firstIndex(where: { $0.id == id }) else { continue }
                 let room = floors[fi].rooms[ri]
                 guard room.kind != kind, !room.isVoid else { continue }
+                // An office keeps office names: never Living, Dining or Family.
+                let homeKinds: Set<RoomKind> = [.living, .dining, .family]
+                if isCommercial, homeKinds.contains(kind) { continue }
                 // Never turns a furnished indoor room into an outdoor one, or a drawn outdoor area into a bedroom.
                 if kind.isExternal, floors[fi].hasIndoorFurniture(room) { continue }
                 if room.isOutdoorArea, !kind.isExternal { continue }
@@ -421,7 +517,18 @@ extension Project {
                 guard let fi = floors.firstIndex(where: { $0.rooms.contains { $0.id == id } }) else { continue }
                 let name = roomName(floors[fi], id)
                 if floors[fi].addAIRobe(room: id, side: side, width: width) { done.append("Added a built-in robe in \(name)") }
+            case .resolveEnd(let vertex, let action):
+                guard let fi = floors.firstIndex(where: { $0.vertices.contains { $0.id == vertex } }) else { continue }
+                if let line = floors[fi].resolveOpenEnd(vertex, action: action) { done.append(line) }
+            case .removeFragment(let id):
+                guard let fi = floors.firstIndex(where: { $0.rooms.contains { $0.id == id } }),
+                      let room = floors[fi].rooms.first(where: { $0.id == id }),
+                      room.isApproximate, !room.isSection, floors[fi].area(of: room) < 8 else { continue }
+                floors[fi].removeLeftoverRoom(id)
+                done.append("Removed a leftover piece the scan made up")
             case .splitOpenPlan(let id, let parts):
+                // An office is never split into living, dining and kitchen.
+                guard !isCommercial else { continue }
                 guard let fi = floors.firstIndex(where: { $0.rooms.contains { $0.id == id } }) else { continue }
                 if floors[fi].splitOpenPlanAt(room: id, parts: parts) {
                     done.append("Split an open-plan room into " + parts.sorted { $0.from < $1.from }.map { $0.kind.title }.joined(separator: ", "))
@@ -432,6 +539,8 @@ extension Project {
             for i in floors.indices { floors[i].refreshApproximate() }
             renumberRoomsAcrossLevels()
         }
+        // Whatever loose end the AI could not settle is asked about once per level, never before it has looked.
+        for i in floors.indices { floors[i].flagUnscannedSpaces() }
         return done
     }
 }

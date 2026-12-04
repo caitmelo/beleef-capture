@@ -521,7 +521,7 @@ final class ProjectStore: ObservableObject {
             built.floors[i].completePlan()
             meshPass.applyMesh(to: &built.floors[i])
             // A big kitchen, dining and living space gets its own names and sizes, with no wall drawn.
-            openPlan += built.floors[i].tidyOpenPlan()
+            openPlan += built.floors[i].tidyOpenPlan(commercial: PropertyType.remembered == .commercial)
         }
         var project = Project(
             addressLine1: addressLine1,
@@ -561,8 +561,12 @@ final class ProjectStore: ObservableObject {
         // A room nothing leads into may be a reflection: offered as keep or remove, never removed here.
         for i in project.floors.indices {
             project.floors[i].flagDoorlessRooms()
+            // Wall ends that nearly meet are joined, loose bits cleared and fixtures squared to the walls:
+            // the app settles these itself, and the AI check settles whatever is left.
+            project.floors[i].tidyScanLeftovers()
             // A locked or dark room behind an open wall end: asked once, added by hand in one tap.
-            project.floors[i].flagUnscannedSpaces()
+            // With an AI key the AI looks at each open end first and asks only about what it can't settle.
+            if !InspectionAI.hasKey { project.floors[i].flagUnscannedSpaces() }
         }
         // One Bed 1 for the whole home, a sound model, and the units used last time.
         project.repairIntegrity()
@@ -608,7 +612,7 @@ final class ProjectStore: ObservableObject {
         for i in project.floors.indices where !project.floors[i].walls.isEmpty {
             project.floors[i].completePlan(log: &closures)
             built.applyMesh(to: &project.floors[i])
-            _ = project.floors[i].tidyOpenPlan()
+            _ = project.floors[i].tidyOpenPlan(commercial: project.isCommercial)
         }
         var record = built.diagnostic
         record.closures = closures
@@ -627,8 +631,12 @@ final class ProjectStore: ObservableObject {
         project.applyCommercialIfNeeded()
         for i in project.floors.indices {
             project.floors[i].flagDoorlessRooms()
+            // Wall ends that nearly meet are joined, loose bits cleared and fixtures squared to the walls:
+            // the app settles these itself, and the AI check settles whatever is left.
+            project.floors[i].tidyScanLeftovers()
             // A locked or dark room behind an open wall end: asked once, added by hand in one tap.
-            project.floors[i].flagUnscannedSpaces()
+            // With an AI key the AI looks at each open end first and asks only about what it can't settle.
+            if !InspectionAI.hasKey { project.floors[i].flagUnscannedSpaces() }
         }
         project.repairIntegrity()
         project.renumberRoomsAcrossLevels()

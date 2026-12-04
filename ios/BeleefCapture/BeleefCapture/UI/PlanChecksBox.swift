@@ -17,10 +17,14 @@ struct PlanChecksBox: View {
     var keep: (Row) -> Void
     var remove: (Row) -> Void
 
-    static func rows(in floors: [Floor]) -> [Row] {
+    /// `level` limits it to the level being edited. The same "couldn't be scanned" question is shown once.
+    static func rows(in floors: [Floor], level only: Int? = nil) -> [Row] {
         var out: [Row] = []
         for (i, floor) in floors.enumerated() {
+            if let only, only != i { continue }
+            var seen = Set<String>()
             for check in floor.checks ?? [] {
+                if check.kind == "unscanned", !seen.insert(check.text).inserted { continue }
                 let level = floors.count > 1 ? " · \(floor.name)" : ""
                 out.append(Row(id: check.id, floor: i, text: check.text + level, asksToAdd: check.kind == "unscanned",
                                target: check.kind == "level" ? check.roomID : nil))

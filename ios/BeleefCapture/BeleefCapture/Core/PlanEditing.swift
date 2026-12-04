@@ -444,6 +444,8 @@ extension Floor {
         let len = a.distance(to: b)
         let width = min(kind.defaultWidth, max(0.3, len - 0.1))
         let t = min(max(Geometry.projectedOffset(of: p, onto: a, b), width / 2), len - width / 2)
+        // Two doors never sit on top of each other on one wall.
+        if openings.contains(where: { $0.wallID == w.id && abs($0.offset - t) < ($0.width + width) / 2 - 0.02 }) { return nil }
         let o = Opening(wallID: w.id, kind: kind, offset: t, width: width)
         openings.append(o)
         return o.id

@@ -28,6 +28,15 @@ public enum PlanCommand: Equatable, Sendable {
     /// "close gaps", "join walls": close the gaps the scan left in the walls.
     case closeGaps
     case deleteDoor(room: String)
+    /// "straighten all fixtures", "straighten all the kitchenette amenities": fixtures square to their
+    /// walls. An empty room means every fixture on this level.
+    case straightenFixtures(room: String)
+    /// "straighten walls".
+    case straightenWalls
+    /// "add front door", "add door", "add window": the next tap on a wall places it.
+    case addOpening(kind: OpeningKind, front: Bool)
+    /// A bare "add": what can be added.
+    case addMenu
     /// "split living into kitchen and dining", "divide the living room in two": an open-plan space
     /// gets dividers that are never printed. `names` may be empty.
     case split(room: String, parts: Int, names: [String])
@@ -66,6 +75,8 @@ public enum CommandParser {
         "remove <item>",
         "remove <item> from <room>",
         "delete <room> door",
+        "straighten all fixtures", "straighten all <room> fixtures", "straighten walls",
+        "add door", "add front door", "add window",
         "split <room> into <name> and <name>", "split <room> in two", "add a <name> section",
         "show furniture", "hide furniture", "show fixtures", "hide fixtures",
         "show internal size", "hide internal size", "show room sizes", "hide room sizes",
@@ -243,6 +254,12 @@ public enum CommandParser {
         guard !text.isEmpty else { return .unknown }
         let low = normalise(text)
 
+        if let command = straightenCommand(low) { return command }
+        if let g = match(#"^(?:add|put|place|insert|new)\s+(?:a\s+|an\s+|the\s+)?(front\s+|entry\s+|back\s+|main\s+|side\s+)?(doors?|dor|windows?|windo)$"#, low) {
+            return .addOpening(kind: g[1].hasPrefix("win") ? .window : .door, front: !g[0].isEmpty)
+        }
+        if match(#"^(?:add|new|insert)$"#, low) != nil { return .addMenu }
+
         if let g = match(#"^(?:add|draw|make)\s+(?:a\s+|an\s+)?(rectangle|box|square|shape|circle|ellipse|oval|line|skylight)$"#, low) {
             switch g[0] {
             case "circle", "ellipse", "oval": return .shape(symbol: "shape.ellipse")
@@ -318,6 +335,43 @@ public enum CommandParser {
         if low.contains("site") { return .site }
         if match(#"(walk|video|tour)"#, low) != nil { return .walkthrough }
         return .unknown
+    }
+
+    /// "straighten all fixtures", "straighten all the kitchenette amenities", "straighten walls", "square up
+    /// the cupboards in the bath". Nil when it isn't one of those.
+    static func straightenCommand(_ low: String) -> PlanCommand? {
+        guard let g = match(#"^(?:straighten|straigten|straighen|strighten|straigthen|square\s+up|line\s+up|align)(?:\s+(.*))?$"#, low) else { return nil }
+        var rest = g[0].trimmingCharacters(in: .whitespaces)
+        for prefix in ["up ", "all of ", "all ", "of ", "everything in ", "everything "] where rest.hasPrefix(prefix) {
+            rest = String(rest.dropFirst(prefix.count)).trimmingCharacters(in: .whitespaces)
+        }
+        if rest.hasPrefix("the ") { rest = String(rest.dropFirst(4)) }
+        if rest.hasPrefix("all ") { rest = String(rest.dropFirst(4)) }
+        let nouns = #"(?:amenities|amenity|fixtures?|fittings?|joinery|cupboards?|appliances?|sanitaryware|things|items|furniture)"#
+        if rest.isEmpty || rest == "wall" || rest == "walls" { return .straightenWalls }
+        // "fixtures in the kitchenette"
+        if let h = match("^" + nouns + #"\s+(?:in|of|on|from)\s+(?:the\s+)?(.+)$"#, rest) { return .straightenFixtures(room: h[0]) }
+        // "kitchenette amenities", "the amenities"
+        let stripped = rest.replacingOccurrences(of: #"\s*"# + nouns + "$", with: "", options: .regularExpression)
+            .trimmingCharacters(in: .whitespaces)
+        if stripped != rest { return .straightenFixtures(room: stripped) }
+        // "kitchenette": a room, not a noun
+        return .straightenFixtures(room: rest)
+    }
+
+    /// Every room a typed name could mean: "kitchenette" finds Kitchenette 1 and Kitchenette 2.
+    public static func findRooms(_ query: String, in floor: Floor) -> [Room] {
+        var q = query.trimmingCharacters(in: .whitespaces).lowercased()
+        if q.hasPrefix("the ") { q = String(q.dropFirst(4)) }
+        if q.hasSuffix(" room") { q = String(q.dropLast(5)) }
+        guard !q.isEmpty else { return [] }
+        let named = floor.rooms.filter { r in
+            let n = r.name.lowercased()
+            return q.count >= 3 && (n == q || n.hasPrefix(q) || n.contains(q))
+        }
+        if !named.isEmpty { return named }
+        if let one = findRoom(query, in: floor) { return [one] }
+        return []
     }
 
     /// "5.2" → 5.2 m; "5200" → 5.2 m (whole numbers of 100 or more are millimetres); "5,2" works too.

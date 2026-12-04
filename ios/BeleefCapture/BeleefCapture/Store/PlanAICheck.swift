@@ -105,10 +105,10 @@ final class PlanAICheck: ObservableObject {
             if let jpeg = PlanAIImage.jpeg(floor: floor, plan: plan) { parts.append(.jpeg(jpeg)) }
         }
         for still in stills {
-            parts.append(.text("A still from the scan's video, taken in room \(still.room) (\(still.name))."))
+            parts.append(.text(still.caption))
             parts.append(.jpeg(still.jpeg))
         }
-        parts.append(.text(Self.ask(plan: plan, hasStills: !stills.isEmpty)))
+        parts.append(.text(Self.ask(plan: plan, hasStills: !stills.isEmpty, commercial: project.isCommercial)))
         do {
             let text = try await ClaudeAPI.send(key: key, model: InspectionAI.model, system: Self.system, parts: parts,
                                                 maxTokens: 2500, timeout: 120)
@@ -161,7 +161,7 @@ final class PlanAICheck: ObservableObject {
     Reply with one JSON object and nothing else.
     """
 
-    static func ask(plan: AIPlanDescription, hasStills: Bool) -> String {
+    static func ask(plan: AIPlanDescription, hasStills: Bool, commercial: Bool = false) -> String {
         let kinds = RoomKind.allCases.map(\.rawValue).joined(separator: ", ")
         return """
         The plan as data, in metres (x to the right, y down the page, so "top" is up the page): \
@@ -177,12 +177,19 @@ final class PlanAICheck: ObservableObject {
         Rename only to one of: \(kinds).
         5. One big room that is really a living area, dining area and kitchen with no walls between: split it.
 
+        6. Red dots on the plan are loose wall ends the app could not settle ("looseWallEnds", ids E1, E2…), and rooms marked "approximate" may be leftovers. \
+        For each loose end decide from its still: a real opening or doorway ("opening"), a real wall that should meet the next one ("join"), \
+        a real wall that carries on in line ("extend"), or scan junk such as a reflection, a fence or the edge of a doorway ("delete"). \
+        A leftover approximate sliver or fragment that is not a real room is removed with "removeRoom". Decide every one you can; only leave one out if the stills really don't show it.\(commercial ? " This is an office or commercial property: never name rooms Living, Dining or Kitchen, and do not split rooms." : "")
+
         Reply with JSON only, like this (an empty list is fine and common):
         {"fixes": [
           {"type": "rename", "room": "R3", "kind": "ensuite", "confidence": "high", "why": "short reason"},
           {"type": "removeIcon", "icon": "I4", "confidence": "high", "why": "short reason"},
           {"type": "addBalcony", "room": "R2", "kind": "balcony", "side": "top", "width": 3.0, "depth": 1.5, "confidence": "high", "why": "short reason"},
           {"type": "addRobe", "room": "R5", "side": "left", "width": 2.4, "confidence": "high", "why": "short reason"},
+          {"type": "resolveEnd", "end": "E2", "action": "opening", "confidence": "high", "why": "short reason"},
+          {"type": "removeRoom", "room": "R6", "confidence": "high", "why": "short reason"},
           {"type": "splitOpenPlan", "room": "R1", "parts": [{"kind": "living", "from": 0, "to": 0.45}, {"kind": "kitchen", "from": 0.45, "to": 1}], "confidence": "high", "why": "short reason"}
         ], "doubts": ["one short line for anything you are not sure of"]}
         "side" is which side of that room the thing is on, as drawn on the page: top, bottom, left or right. \
@@ -193,7 +200,7 @@ final class PlanAICheck: ObservableObject {
 
     // MARK: Stills
 
-    struct Still { var room: String; var name: String; var jpeg: Data }
+    struct Still { var caption: String; var jpeg: Data }
 
     /// One still from the middle of the longest stretch of video spent in each of the largest rooms.
     static func stills(for project: Project, plan: AIPlanDescription) async -> [Still] {
@@ -201,17 +208,30 @@ final class PlanAICheck: ObservableObject {
         guard ProjectStore.hasVideo(id),
               let data = try? Data(contentsOf: ProjectStore.framesURL(id)),
               let sidecar = try? JSONDecoder().decode(ScanVideoRecorder.Sidecar.self, from: data) else { return [] }
-        var wanted: [(short: String, name: String, time: Double, area: Double)] = []
+        var wanted: [(caption: String, time: Double, area: Double)] = []
         for floor in project.floors {
             for room in floor.rooms where !room.isSection && !room.isVoid {
                 guard let short = plan.rooms.first(where: { $0.value == room.id })?.key else { continue }
                 let visits = RoomLocator.visits(to: room.id, poses: sidecar.poses, floors: project.floors, scale: project.calibrationScale)
                 guard let best = visits.first, best.length >= 1 else { continue }
-                wanted.append((short, room.name.isEmpty ? room.kind.title : room.name, (best.start + best.end) / 2, floor.area(of: room)))
+                let name = room.name.isEmpty ? room.kind.title : room.name
+                wanted.append(("A still from the scan's video, taken in room \(short) (\(name)).", (best.start + best.end) / 2, floor.area(of: room)))
+            }
+        }
+        // Each loose wall end gets the frame where the camera was nearest to it, looking its way.
+        let poses = sidecar.poses.sorted { $0.time < $1.time }
+        var endStills: [(caption: String, time: Double, area: Double)] = []
+        for floor in project.floors {
+            for end in floor.openEnds {
+                guard let short = plan.ends.first(where: { $0.value == end.vertexID })?.key else { continue }
+                let scale = project.calibrationScale
+                func gap(_ pose: RoomLocator.Pose) -> Double { Point2(pose.x * scale, pose.y * scale).distance(to: end.position) }
+                guard let pose = poses.min(by: { gap($0) < gap($1) }), gap(pose) <= 5 else { continue }
+                endStills.append(("A still from the scan's video, taken near the loose wall end \(short) (the red dot marked \(short) on the plan).", pose.time, 1000))
             }
         }
         // The biggest rooms first, so a big home still fits in one request.
-        let picked = Array(wanted.sorted { $0.area > $1.area }.prefix(14))
+        let picked = Array(endStills.prefix(10)) + Array(wanted.sorted { $0.area > $1.area }.prefix(14))
         guard !picked.isEmpty else { return [] }
         let url = ProjectStore.videoURL(id)
         return await Task.detached(priority: .utility) {
@@ -224,7 +244,7 @@ final class PlanAICheck: ObservableObject {
             for item in picked {
                 guard let cg = try? generator.copyCGImage(at: CMTime(seconds: item.time, preferredTimescale: 600), actualTime: nil),
                       let jpeg = UIImage(cgImage: cg).jpegData(compressionQuality: 0.55) else { continue }
-                out.append(Still(room: item.short, name: item.name, jpeg: jpeg))
+                out.append(Still(caption: item.caption, jpeg: jpeg))
             }
             return out
         }.value
@@ -272,6 +292,15 @@ enum PlanAIImage {
                 let box = text.size()
                 text.draw(at: CGPoint(x: centre.x - box.width / 2, y: centre.y - box.height / 2))
             }
+            // Walls that belong to no room (the loose bits) show too, so the loose ends can be seen.
+            ctx.setStrokeColor(UIColor.darkGray.cgColor)
+            ctx.setLineWidth(3)
+            for wall in floor.walls where !wall.isDivider {
+                guard let a = floor.point(wall.start), let b = floor.point(wall.end) else { continue }
+                ctx.move(to: at(a))
+                ctx.addLine(to: at(b))
+                ctx.strokePath()
+            }
             for opening in floor.openings {
                 guard let wall = floor.wall(opening.wallID), let a = floor.point(wall.start), let b = floor.point(wall.end),
                       let centre = floor.center(of: opening) else { continue }
@@ -282,6 +311,14 @@ enum PlanAIImage {
                 ctx.move(to: at(centre - dir * h))
                 ctx.addLine(to: at(centre + dir * h))
                 ctx.strokePath()
+            }
+            for (short, vertexID) in plan.ends {
+                guard let position = floor.point(vertexID) else { continue }
+                let p = at(position)
+                ctx.setFillColor(UIColor.systemRed.cgColor)
+                ctx.fillEllipse(in: CGRect(x: p.x - 7, y: p.y - 7, width: 14, height: 14))
+                NSAttributedString(string: short, attributes: [.font: font, .foregroundColor: UIColor.systemRed])
+                    .draw(at: CGPoint(x: p.x + 9, y: p.y - 9))
             }
             for (short, iconID) in plan.icons {
                 guard let icon = floor.icons.first(where: { $0.id == iconID }) else { continue }

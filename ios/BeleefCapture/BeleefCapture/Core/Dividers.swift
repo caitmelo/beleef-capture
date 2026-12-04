@@ -319,9 +319,11 @@ extension Floor {
     /// parts with dividers, so each has its own name and size. Returns the names made, in order, or
     /// an empty list if nothing was split. Deliberately cautious: clear groups, well apart.
     @discardableResult
-    public mutating func splitOpenPlan(minArea: Double = 16, minSeparation: Double = 2.0) -> [String] {
+    public mutating func splitOpenPlan(minArea: Double = 16, minSeparation: Double = 2.0, commercial: Bool = false) -> [String] {
         var made: [String] = []
-        for room in rooms where !room.kind.isExternal && !room.isSection && area(of: room) > minArea {
+        // An office is never read as living, dining and kitchen; a bathroom or amenities is never open plan.
+        guard !commercial else { return made }
+        for room in rooms where !room.kind.isExternal && !room.isSection && !isWetOrAmenity(room) && area(of: room) > minArea {
             let poly = polygon(of: room)
             var groups: [SpaceUse: [Point2]] = [:]
             for icon in icons where Geometry.contains(poly, icon.position) {
@@ -402,7 +404,9 @@ extension Floor {
     public mutating func nameKitchens() -> [String] {
         var made: [String] = []
         let fittings: Set<String> = ["stove.fill", "oven.fill", "refrigerator.fill", "dishwasher.fill"]
-        for room in rooms where !room.kind.isExternal && !room.isSection && room.kind != .kitchen {
+        // One kitchen to a level: a second room with a fridge in it is not another kitchen.
+        guard !rooms.contains(where: { $0.kind == .kitchen && !$0.isSection }) else { return made }
+        for room in rooms where !room.kind.isExternal && !room.isSection && room.kind != .kitchen && !isWetOrAmenity(room) {
             guard room.name.isEmpty || PlanNames.isAutomatic(room.name) else { continue }
             let poly = polygon(of: room)
             let spots = icons.filter { fittings.contains($0.symbol) && Geometry.contains(poly, $0.position) }.map(\.position)
@@ -443,7 +447,9 @@ extension Floor {
     /// Everything done by itself after a scan to name an open-plan space: the big kitchen, dining and
     /// living split, then any kitchen that is still part of another room.
     @discardableResult
-    public mutating func tidyOpenPlan() -> [String] {
+    public mutating func tidyOpenPlan(commercial: Bool = false) -> [String] {
+        // An office keeps the names the commercial naming gives it (Office, Boardroom, Kitchenette).
+        guard !commercial else { return [] }
         let first = splitOpenPlan()
         let second = nameKitchens()
         return first.isEmpty ? second : first
@@ -452,7 +458,10 @@ extension Floor {
 
 public enum OpenPlanText {
     /// "Open-plan area split into Kitchen, Dining and Living. Tap a dashed line to change it."
-    public static func note(_ names: [String]) -> String? {
+    public static func note(_ all: [String]) -> String? {
+        // Each name once, in the order first made: "Living, Dining, Living, Dining and Kitchen" is three names.
+        var names: [String] = []
+        for name in all where !names.contains(name) { names.append(name) }
         guard names.count >= 2 else { return nil }
         let list = names.dropLast().joined(separator: ", ") + " and " + (names.last ?? "")
         return "Open-plan area split into \(list). Tap a dashed line to change it."

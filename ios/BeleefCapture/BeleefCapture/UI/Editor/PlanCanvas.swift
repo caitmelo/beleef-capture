@@ -135,7 +135,9 @@ final class PlanCanvasView: UIView, UIGestureRecognizerDelegate {
         drawGrid(ctx)
         var options = PlanDrawOptions.forProject(model.project)
         options.editing = true
-        options.markGaps = true
+        // Red dots are never the default: the scan and the AI check settle every open end themselves.
+        // They show while drawing, or when the to-fix list is open.
+        options.markGaps = model.showingFixes || model.tool != .select
         options.markAssumed = true
         options.selection = model.selection
         options.minimumFontSize = 9

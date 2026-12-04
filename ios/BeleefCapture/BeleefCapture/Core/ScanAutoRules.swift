@@ -137,9 +137,13 @@ extension Floor {
         // Decided first, then removed: the room lookup reads the plan while the list is being changed.
         var impossible = Set<UUID>()
         for icon in icons where !icon.isShape {
-            guard let kind = room(containing: icon.position)?.kind else { continue }
+            guard let home = room(containing: icon.position) else { continue }
+            let kind = home.kind
             let s = icon.symbol
-            if s.hasPrefix("stairs"), stairsNever.contains(kind) {
+            // A small kitchen or kitchenette cannot hold a flight of stairs.
+            if s.hasPrefix("stairs"), kind == .kitchen, area(of: home) < 12 {
+                impossible.insert(icon.id)
+            } else if s.hasPrefix("stairs"), stairsNever.contains(kind) {
                 impossible.insert(icon.id)
             } else if s == "stove.fill" || s == "oven.fill" || s == "dishwasher.fill", cookingNever.contains(kind) {
                 impossible.insert(icon.id)

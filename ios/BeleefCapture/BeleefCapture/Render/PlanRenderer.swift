@@ -89,7 +89,7 @@ enum PlanRenderer {
             drawDimensions(floor, ctx: ctx, vp: vp, style: style, options: options)
         }
         if options.editing { drawEditing(floor, layout: layout, ctx: ctx, vp: vp, style: style, options: options) }
-        if options.markAssumed { drawApproximate(floor, ctx: ctx, vp: vp) }
+        if options.markAssumed, options.markGaps { drawApproximate(floor, ctx: ctx, vp: vp) }
         if options.markGaps { drawGaps(floor, ctx: ctx, vp: vp, options: options) }
         return layout
     }

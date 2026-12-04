@@ -5,14 +5,15 @@ import Foundation
 // hand there, with a size to type.
 
 extension Floor {
-    /// Raises one question for each open wall end (two at most), unless it was asked already.
+    /// Raises one question for a level, never more: every open wall end that is left (after the
+    /// scan's tidy-up and the AI check) is the same question, so it is asked once.
     @discardableResult
     public mutating func flagUnscannedSpaces() -> Int {
         var list = checks ?? []
         var raised = 0
-        for end in openEnds.prefix(2) {
+        for end in openEnds.prefix(1) {
             guard let wall = walls.first(where: { ($0.start == end.vertexID || $0.end == end.vertexID) && !$0.isDivider }) else { continue }
-            if list.contains(where: { $0.kind == "unscanned" && $0.wallID == wall.id }) { continue }
+            if list.contains(where: { $0.kind == "unscanned" }) { continue }
             list.append(PlanCheck(kind: "unscanned", text: "A room past this open wall couldn't be scanned. Add it by hand?", wallID: wall.id))
             raised += 1
         }
