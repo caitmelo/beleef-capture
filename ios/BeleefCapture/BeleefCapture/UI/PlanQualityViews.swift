@@ -142,13 +142,23 @@ struct AICheckRow: View {
     var toggle: () -> Void
     var undo: () -> Void
     var again: () -> Void
+    /// Where a running check is up to (nil when it isn't running).
+    var progress: PlanAICheck.Progress? = nil
+
+    private var timeLeft: String {
+        guard let progress else { return "" }
+        if progress.slow { return "taking longer than usual…" }
+        let s = progress.secondsLeft
+        return s < 60 ? "about \(max(s, 3)) seconds left" : "about \((s + 30) / 60) min left"
+    }
 
     private var title: String {
         switch check.state {
         case .checked:
             return check.fixes.isEmpty ? "Checked by AI" : (check.fixes.count == 1 ? "Checked by AI · fixed 1 thing" : "Checked by AI · fixed \(check.fixes.count) things")
         case .pending:
-            return working ? "AI is checking this plan…" : (offline ? "AI check will run when there's signal" : "AI check is starting…")
+            if working, let progress { return progress.step }
+            return working ? "AI is checking this plan…" : (offline ? "Waiting for signal. The AI check runs by itself once you're online." : "Waiting to start the AI check…")
         case .noKey: return "AI check isn't set up"
         case .failed: return "AI check will try again"
         case .undone: return "AI fixes undone"
@@ -195,6 +205,14 @@ struct AICheckRow: View {
                         .frame(height: 30)
                         .disabled(offline)
                 }
+            }
+            // A filling bar with the step and a rough time left, while the check is running.
+            if check.state == .pending, working, let progress {
+                ProgressView(value: min(max(progress.fraction, 0.02), 1))
+                    .tint(Theme.ink)
+                Text(timeLeft).font(.caption).foregroundStyle(Theme.muted)
+            } else if check.state == .pending, !offline {
+                ProgressView().progressViewStyle(.linear).tint(Theme.ink)
             }
             if open {
                 VStack(alignment: .leading, spacing: 4) {

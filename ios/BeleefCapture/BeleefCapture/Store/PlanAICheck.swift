@@ -14,6 +14,82 @@ final class PlanAICheck: ObservableObject {
 
     /// Homes being checked right now.
     @Published private(set) var running: Set<UUID> = []
+
+    /// Where a check is up to, in plain words, for the bar on the plan screen.
+    struct Progress: Equatable {
+        var step: String
+        var fraction: Double
+        var secondsLeft: Int
+        /// True once a step is taking longer than usual.
+        var slow = false
+    }
+    @Published private(set) var progress: [UUID: Progress] = [:]
+    private struct Stage { var step: String; var lo: Double; var hi: Double; var expected: Double; var since: Date }
+    private var stages: [UUID: Stage] = [:]
+    private var generation: [UUID: Int] = [:]
+    private var ticker: Task<Void, Never>?
+
+    /// The longest a whole check may take before it is given up with a plain message and a retry.
+    static let giveUpAfter: Double = 150
+
+    private func isCurrent(_ id: UUID, _ token: Int) -> Bool { generation[id] == token }
+
+    private func setStage(_ id: UUID, _ token: Int, _ step: String, lo: Double, hi: Double, expected: Double) {
+        guard isCurrent(id, token) else { return }
+        stages[id] = Stage(step: step, lo: lo, hi: hi, expected: expected, since: Date())
+        refreshProgress()
+        if ticker == nil {
+            ticker = Task { [weak self] in
+                while !Task.isCancelled {
+                    try? await Task.sleep(nanoseconds: 500_000_000)
+                    guard let self, !self.stages.isEmpty else { break }
+                    self.refreshProgress()
+                }
+                self?.ticker = nil
+            }
+        }
+    }
+
+    private func clearProgress(_ id: UUID) {
+        stages[id] = nil
+        progress[id] = nil
+        if stages.isEmpty { ticker?.cancel(); ticker = nil }
+    }
+
+    /// Rough time left: what remains of this step plus the steps after it.
+    private func refreshProgress() {
+        for (id, s) in stages {
+            let elapsed = Date().timeIntervalSince(s.since)
+            let within = min(0.95, elapsed / max(s.expected, 1))
+            let fraction = s.lo + (s.hi - s.lo) * within
+            let after = max(0, (1 - s.hi)) * Self.giveUpAfter * 0.12
+            let left = max(3, s.expected - elapsed) + after
+            progress[id] = Progress(step: s.step, fraction: fraction, secondsLeft: Int(left.rounded()), slow: elapsed > s.expected)
+        }
+    }
+
+    /// Runs `op`, but gives up after `seconds` and returns `fallback`, even if `op` never comes back.
+    static func race<T: Sendable>(_ seconds: Double, fallback: T, _ op: @escaping @Sendable () async -> T) async -> T {
+        await withCheckedContinuation { (cont: CheckedContinuation<T, Never>) in
+            let once = Once()
+            Task { let value = await op(); if once.take() { cont.resume(returning: value) } }
+            Task {
+                try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+                if once.take() { cont.resume(returning: fallback) }
+            }
+        }
+    }
+
+    final class Once: @unchecked Sendable {
+        private let lock = NSLock()
+        private var used = false
+        func take() -> Bool {
+            lock.lock(); defer { lock.unlock() }
+            if used { return false }
+            used = true
+            return true
+        }
+    }
     private var cancellables: Set<AnyCancellable> = []
     private weak var store: ProjectStore?
     private var started = false
@@ -29,6 +105,8 @@ final class PlanAICheck: ObservableObject {
     }
 
     private func keepBefore(_ plan: Project) {
+        // A dated copy as well, so the next check never replaces the only good one.
+        ProjectStore.writeBackup(plan, reason: "before-ai")
         var project = plan
         project.aiCheck = AICheck(state: .undone, at: Date())
         let encoder = JSONEncoder()
@@ -74,10 +152,25 @@ final class PlanAICheck: ObservableObject {
         }
         guard Connectivity.isOnline else { return }
         running.insert(id)
+        generation[id, default: 0] += 1
+        let token = generation[id] ?? 1
+        setStage(id, token, "Getting ready", lo: 0, hi: 0.05, expected: 2)
         Task {
             try? await Task.sleep(nanoseconds: 1_500_000_000)
-            await check(id, key: key)
-            running.remove(id)
+            // A check that hangs is given up after two and a half minutes, with a plain message and a retry.
+            let finished = await Self.race(Self.giveUpAfter, fallback: false) { [weak self] in
+                guard let self else { return false }
+                await self.check(id, key: key, token: token)
+                return true
+            }
+            if !finished, self.isCurrent(id, token) {
+                self.generation[id, default: 0] += 1
+                self.mark(id, AICheck(state: .failed, message: "The AI check took too long and was stopped. Tap Try now to run it again."))
+            }
+            if self.isCurrent(id, token) || !finished {
+                self.running.remove(id)
+                self.clearProgress(id)
+            }
         }
     }
 
@@ -91,14 +184,18 @@ final class PlanAICheck: ObservableObject {
         }
     }
 
-    private func check(_ id: UUID, key: String) async {
+    private func check(_ id: UUID, key: String, token: Int) async {
         guard let store, let project = store.project(id) else { return }
+        setStage(id, token, "Reading the plan", lo: 0.05, hi: 0.1, expected: 2)
         let plan = AIPlanDescription.make(project)
         guard !plan.rooms.isEmpty else {
             mark(id, AICheck(state: .checked, at: Date()))
             return
         }
-        let stills = await Self.stills(for: project, plan: plan)
+        // The video frames are cut out with a time limit of their own, so a stuck video never stalls the check.
+        setStage(id, token, "Looking at the video", lo: 0.1, hi: 0.35, expected: 10)
+        let stills = await Self.race(30, fallback: [Still]()) { await Self.stills(for: project, plan: plan) }
+        guard isCurrent(id, token) else { return }
         var parts: [ClaudeAPI.Part] = []
         for (n, floor) in project.floors.enumerated() where !floor.rooms.isEmpty {
             parts.append(.text("Level \(n + 1), \"\(floor.name)\": the drawn plan. Each room shows its id and its current name."))
@@ -109,14 +206,23 @@ final class PlanAICheck: ObservableObject {
             parts.append(.jpeg(still.jpeg))
         }
         parts.append(.text(Self.ask(plan: plan, hasStills: !stills.isEmpty, commercial: project.isCommercial)))
+        // What is being asked about, in words: real counts of what is under review.
+        var asking: [String] = []
+        if !plan.ends.isEmpty { asking.append("\(plan.ends.count) open wall end\(plan.ends.count == 1 ? "" : "s")") }
+        if !plan.glass.isEmpty { asking.append("\(plan.glass.count) glass wall\(plan.glass.count == 1 ? "" : "s")") }
+        asking.append("\(plan.rooms.count) room\(plan.rooms.count == 1 ? "" : "s")")
+        setStage(id, token, "Checking " + asking.joined(separator: ", ") + " with the AI", lo: 0.35, hi: 0.9, expected: 35)
         do {
             let text = try await ClaudeAPI.send(key: key, model: InspectionAI.model, system: Self.system, parts: parts,
                                                 maxTokens: 2500, timeout: 120)
+            guard isCurrent(id, token) else { return }
+            setStage(id, token, "Fixing what it found", lo: 0.9, hi: 1.0, expected: 2)
             let reply = AIPlanParser.parse(text, plan: plan)
             adopt(reply, into: id)
         } catch is CancellationError {
             return
         } catch let failure as ClaudeAPI.Failure {
+            guard isCurrent(id, token) else { return }
             if case .key = failure {
                 mark(id, AICheck(state: .noKey, message: "AI check isn't set up in this version of the app, so this plan hasn't been checked."))
             } else if case .paused = failure {
@@ -125,6 +231,7 @@ final class PlanAICheck: ObservableObject {
                 mark(id, AICheck(state: .failed, message: "The AI check didn't finish. It will try again by itself."))
             }
         } catch {
+            guard isCurrent(id, token) else { return }
             mark(id, AICheck(state: .failed, message: "The AI check didn't finish. It will try again by itself."))
         }
     }

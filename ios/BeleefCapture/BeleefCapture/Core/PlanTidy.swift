@@ -7,6 +7,21 @@ import Foundation
 extension Floor {
     @discardableResult
     public mutating func tidyForQuality(atBuild: Bool = true) -> [String] {
+        // The quality gate: a tidy that leaves the level worse than it was is rolled back, and a gentler pass
+        // (joins and squaring only) is tried instead.
+        let before = self
+        var done = tidyForQualityUnguarded(atBuild: atBuild)
+        if !PlanGate.floorFailures(self, against: before).isEmpty {
+            self = before
+            let wasOpenEnds = openEnds.count
+            gentlePass()
+            done = openEnds.count < wasOpenEnds ? ["Joined wall ends"] : []
+            if !PlanGate.floorFailures(self, against: before).isEmpty { self = before; done = [] }
+        }
+        return done
+    }
+
+    private mutating func tidyForQualityUnguarded(atBuild: Bool) -> [String] {
         var done: [String] = []
         let anchors = openingCentres()
         let savedOpenings = openings

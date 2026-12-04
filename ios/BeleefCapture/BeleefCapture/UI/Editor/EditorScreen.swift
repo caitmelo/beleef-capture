@@ -100,7 +100,8 @@ private struct EditorContent: View {
                                offerUndo: model.aiOffer, open: model.showingAI,
                                toggle: { model.showingAI.toggle() },
                                undo: { model.aiOffer = false; model.undo() },
-                               again: { model.checkAIAgain() })
+                               again: { model.checkAIAgain() },
+                               progress: ai.progress[model.project.id])
                 }
                 if !model.issues.isEmpty || !model.meshChecks.isEmpty, model.tool == .select, model.panel == nil {
                     // What the quality check and the mesh found, under one small chip. Nothing opens
@@ -288,6 +289,13 @@ private struct EditorContent: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("Makes the plan again from the original scan with all the latest fixes, then the AI check runs when there is signal. Undo takes it back.")
+        }
+        .task(id: model.project.aiCheck?.state) {
+            // A check that is waiting is nudged every few seconds, so it never sits on "starting" for good.
+            while !Task.isCancelled, model.project.aiCheck?.state == .pending {
+                if !ai.running.contains(model.project.id) { PlanAICheck.shared.start(store: model.store) }
+                try? await Task.sleep(nanoseconds: 4_000_000_000)
+            }
         }
         .alert("Can't rebuild this plan", isPresented: $noScanAlert) {
             Button("OK", role: .cancel) {}

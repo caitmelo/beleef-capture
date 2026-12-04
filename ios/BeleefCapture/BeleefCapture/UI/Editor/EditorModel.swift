@@ -237,6 +237,7 @@ final class EditorModel: ObservableObject {
         let key = "tidied.\(project.id.uuidString)"
         guard !UserDefaults.standard.bool(forKey: key) else { return }
         UserDefaults.standard.set(true, forKey: key)
+        ProjectStore.writeBackup(project, reason: "before-tidy")
         tidyForQuality(atBuild: true)
     }
 
@@ -483,7 +484,7 @@ final class EditorModel: ObservableObject {
         if store.rebuildAsCopy(project.id) != nil {
             show("A rebuilt copy is on the home screen.")
         } else {
-            show("The original scan couldn't be read.")
+            show(store.lastRebuildRefusal ?? "The original scan couldn't be read.")
         }
     }
 
@@ -496,6 +497,7 @@ final class EditorModel: ObservableObject {
             show(Self.noScanMessage)
             return
         }
+        saveNow()
         let old = project
         record()
         if var rebuilt = store.rebuildFromScan(project.id) {
@@ -515,7 +517,7 @@ final class EditorModel: ObservableObject {
         } else {
             _ = undoStack.popLast()
             updateUndoFlags()
-            show("The original scan couldn't be read.")
+            show(store.lastRebuildRefusal ?? "The original scan couldn't be read.")
         }
     }
 

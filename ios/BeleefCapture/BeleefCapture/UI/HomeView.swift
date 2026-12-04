@@ -115,7 +115,7 @@ struct HomeView: View {
                                             if store.hasScan(project.id) {
                                                 // Makes the plan again with every current fix; this plan stays exactly as it is.
                                                 importNote = store.rebuildAsCopy(project.id) == nil
-                                                    ? "The original scan couldn't be read."
+                                                    ? (store.lastRebuildRefusal ?? "The original scan couldn't be read.")
                                                     : "Rebuilt with the latest fixes. The new plan is at the top; the old one is untouched."
                                             } else {
                                                 importNote = EditorModel.noScanMessage
@@ -195,13 +195,19 @@ struct HomeView: View {
         }) {
             PlanStyleDoor().environmentObject(store)
         }
-        .onAppear { offerRebuildOncePerUpdate() }
+        .onAppear {
+            if !store.recoveryNotes.isEmpty { importNote = store.recoveryNotes.joined(separator: " ") }
+            offerRebuildOncePerUpdate()
+        }
+        .onChange(of: store.recoveryNotes) { _, notes in
+            if !notes.isEmpty { importNote = notes.joined(separator: " ") }
+        }
         .alert("Rebuild with the latest fixes?", isPresented: $showRebuildOffer) {
             Button("Rebuild (keeps the old plan)") {
                 var failed = 0
                 for project in rebuildOffer where store.rebuildAsCopy(project.id) == nil { failed += 1 }
                 importNote = failed == 0 ? "Rebuilt with the latest fixes. The new plans are at the top; the old ones are untouched."
-                                         : "Some scans couldn't be read, so those weren't rebuilt."
+                                         : "Some weren't rebuilt: a scan couldn't be read, or the rebuild would have come out emptier than the original. Those plans are unchanged."
             }
             Button("Not now", role: .cancel) {}
         } message: {

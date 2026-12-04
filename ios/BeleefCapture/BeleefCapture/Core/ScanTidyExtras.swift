@@ -246,7 +246,23 @@ extension Floor {
     /// belong to no room. Returns how many things went.
     @discardableResult
     public mutating func cleanLeftovers() -> Int {
+        // Never empty a level: if the clean-up would take away more than 30% of the walls or the room area,
+        // none of it is applied and the level stays as it was.
+        let before = self
+        let removed = cleanLeftoversUnguarded()
+        if removed > 0, lostTooMuch(from: before) || !PlanGate.floorFailures(self, against: before).isEmpty {
+            self = before
+            return 0
+        }
+        return removed
+    }
+
+    private mutating func cleanLeftoversUnguarded() -> Int {
         var removed = 0
+        // Leftovers are small next to the level they sit on. On a level with one room, or none, nothing is "left over".
+        let roomCount = rooms.filter { !$0.isSection && !$0.isVoid }.count
+        let totalArea = rooms.filter { !$0.isSection && !$0.isVoid }.reduce(0.0) { $0 + area(of: $1) }
+        func small(_ size: Double) -> Bool { roomCount >= 2 && size <= totalArea * 0.3 }
         let kinds: Set<RoomKind> = [.hallway, .other, .storage, .entry]
         let plain: Set<String> = ["core", "hall", "corridor", "lobby", "room"]
         for room in rooms where room.isApproximate && !room.isSection && !room.isVoid && kinds.contains(room.kind) {
@@ -262,7 +278,7 @@ extension Floor {
             let standsAlone = size < 6 && own.count == roomWalls.count
                 && !openings.contains { o in roomWalls.contains { $0.id == o.wallID } }
                 && !icons.contains { Geometry.contains(poly, $0.position) }
-            guard sliver || standsAlone else { continue }
+            guard (sliver || standsAlone), small(size) else { continue }
             removeLeftoverRoom(room.id)
             removed += 1
         }
@@ -285,7 +301,7 @@ extension Floor {
                !icons.contains(where: { $0.symbol == "toilet.fill" && Geometry.contains(poly, $0.position) }) { junk = true }
             if room.isApproximate, [.hallway, .other].contains(room.kind), size < 25, !hasDoor, !hasThing,
                own.count == roomWalls.count, automatic || room.name.lowercased().contains("hall") { junk = true }
-            if junk {
+            if junk, small(size) {
                 removeLeftoverRoom(room.id)
                 removed += 1
             }
@@ -322,11 +338,17 @@ extension Floor {
         var members: [UUID: [Wall]] = [:]
         for w in walls where !w.isDivider { members[find(w.start), default: []].append(w) }
         var drop = Set<UUID>()
-        for (_, group) in members {
-            let corners = Set(group.flatMap { [$0.start, $0.end] })
-            guard corners.isDisjoint(with: inRooms) else { continue }
-            let total = group.reduce(0.0) { sum, w in sum + (ends(of: w).map { $0.0.distance(to: $0.1) } ?? 0) }
-            if total < 4 { drop.formUnion(group.map(\.id)) }
+        // Walls that never joined up (a scan whose walls are all loose) are not debris. Only small groups next
+        // to a big joined-up group of walls are, and only when the level has rooms at all.
+        func length(_ group: [Wall]) -> Double { group.reduce(0.0) { sum, w in sum + (ends(of: w).map { $0.0.distance(to: $0.1) } ?? 0) } }
+        let biggest = members.values.map(length).max() ?? 0
+        if !rooms.isEmpty, biggest >= 8 {
+            for (_, group) in members {
+                let corners = Set(group.flatMap { [$0.start, $0.end] })
+                guard corners.isDisjoint(with: inRooms) else { continue }
+                let total = length(group)
+                if total < 4, total <= biggest * 0.25 { drop.formUnion(group.map(\.id)) }
+            }
         }
         if !drop.isEmpty {
             openings.removeAll { drop.contains($0.wallID) }
@@ -365,5 +387,43 @@ extension Floor {
         let fixtures = straightenFixtures()
         if fixtures > 0 { lines.append("Squared \(fixtures) fixture\(fixtures == 1 ? "" : "s") to the walls") }
         return lines
+    }
+}
+
+
+extension Floor {
+    /// Metres of wall drawn (dividers don't count).
+    public var drawnWallLength: Double {
+        walls.filter { !$0.isDivider }.reduce(0.0) { sum, w in sum + (ends(of: w).map { $0.0.distance(to: $0.1) } ?? 0) }
+    }
+
+    /// Square metres of room drawn (hand-drawn sections and voids don't count).
+    public var drawnRoomArea: Double {
+        rooms.filter { !$0.isSection && !$0.isVoid }.reduce(0.0) { $0 + area(of: $1) }
+    }
+
+    /// True when this level has lost more than `limit` of the wall or room area `before` had.
+    public func lostTooMuch(from before: Floor, limit: Double = 0.3) -> Bool {
+        let wall = before.drawnWallLength, room = before.drawnRoomArea
+        if wall >= 5, drawnWallLength < wall * (1 - limit) { return true }
+        if room >= 8, drawnRoomArea < room * (1 - limit) { return true }
+        return false
+    }
+}
+
+extension Project {
+    /// A plain sentence when this plan has much less drawn than `original` (over 30% less wall or room area on
+    /// any level, or fewer levels), otherwise nil. A rebuild that is emptier than what it replaces is not applied.
+    public func emptierReason(than original: Project, limit: Double = 0.3) -> String? {
+        if floors.count < original.floors.count {
+            return "The rebuild came out with fewer levels than the original, so nothing was changed."
+        }
+        for (i, was) in original.floors.enumerated() where i < floors.count {
+            if floors[i].lostTooMuch(from: was, limit: limit) {
+                let a = Int(was.drawnWallLength.rounded()), b = Int(floors[i].drawnWallLength.rounded())
+                return "The rebuild would have left \(was.name) with much less drawn (\(b) m of wall against \(a) m), so nothing was changed. The original plan is kept."
+            }
+        }
+        return nil
     }
 }

@@ -497,6 +497,20 @@ extension Project {
     /// doesn't fit the plan as drawn is skipped.
     @discardableResult
     public mutating func applyAIFixes(_ fixes: [AIFix]) -> [String] {
+        let original = floors
+        var done = applyAIFixesUnguarded(fixes)
+        // Never empty a level: any level the fixes would have emptied is put back exactly as it was.
+        var kept = false
+        for i in floors.indices where original.indices.contains(i)
+            && (floors[i].lostTooMuch(from: original[i]) || !PlanGate.floorFailures(floors[i], against: original[i]).isEmpty) {
+            floors[i] = original[i]
+            kept = true
+        }
+        if kept { done = ["Skipped some fixes: they would have removed most of a level"] }
+        return done
+    }
+
+    private mutating func applyAIFixesUnguarded(_ fixes: [AIFix]) -> [String] {
         var done: [String] = []
         var removed = 0
         let iconTotal = floors.reduce(0) { $0 + $1.icons.count }

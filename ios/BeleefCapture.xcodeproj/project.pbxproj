@@ -26,6 +26,8 @@
 		C7B3000200000000000000B1 /* ScanAutoRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7B3000200000000000000A1 /* ScanAutoRules.swift */; };
 		C7B3000400000000000000B1 /* ScanTidyExtras.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7B3000400000000000000A1 /* ScanTidyExtras.swift */; };
 		C7B3000500000000000000B1 /* VideoAware.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7B3000500000000000000A1 /* VideoAware.swift */; };
+		C7B3000600000000000000B1 /* PlanGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7B3000600000000000000A1 /* PlanGate.swift */; };
+		C7B3000700000000000000B1 /* PlanRecovery.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7B3000700000000000000A1 /* PlanRecovery.swift */; };
 		C7B3000300000000000000B1 /* PlanAICheck.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7B3000300000000000000A1 /* PlanAICheck.swift */; };
 		0E26687FF6517A74CCE3D714 /* AreaSelect.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D26687FF6517A74CCE3D714 /* AreaSelect.swift */; };
 		0E22F433DD93DAC5F21FA67C /* YardStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D22F433DD93DAC5F21FA67C /* YardStore.swift */; };
@@ -203,6 +205,8 @@
 		C7B3000200000000000000A1 /* ScanAutoRules.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ScanAutoRules.swift"; path = "Core/ScanAutoRules.swift"; sourceTree = "<group>"; };
 		C7B3000400000000000000A1 /* ScanTidyExtras.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ScanTidyExtras.swift"; path = "Core/ScanTidyExtras.swift"; sourceTree = "<group>"; };
 		C7B3000500000000000000A1 /* VideoAware.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "VideoAware.swift"; path = "Core/VideoAware.swift"; sourceTree = "<group>"; };
+		C7B3000600000000000000A1 /* PlanGate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "PlanGate.swift"; path = "Core/PlanGate.swift"; sourceTree = "<group>"; };
+		C7B3000700000000000000A1 /* PlanRecovery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "PlanRecovery.swift"; path = "Store/PlanRecovery.swift"; sourceTree = "<group>"; };
 		C7B3000300000000000000A1 /* PlanAICheck.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "PlanAICheck.swift"; path = "Store/PlanAICheck.swift"; sourceTree = "<group>"; };
 		0D26687FF6517A74CCE3D714 /* AreaSelect.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "AreaSelect.swift"; path = "UI/Editor/AreaSelect.swift"; sourceTree = "<group>"; };
 		0D22F433DD93DAC5F21FA67C /* YardStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "YardStore.swift"; path = "Store/YardStore.swift"; sourceTree = "<group>"; };
@@ -401,6 +405,8 @@
 				C7B3000200000000000000A1 /* ScanAutoRules.swift */,
 				C7B3000400000000000000A1 /* ScanTidyExtras.swift */,
 				C7B3000500000000000000A1 /* VideoAware.swift */,
+				C7B3000600000000000000A1 /* PlanGate.swift */,
+				C7B3000700000000000000A1 /* PlanRecovery.swift */,
 				C7B3000300000000000000A1 /* PlanAICheck.swift */,
 				0D26687FF6517A74CCE3D714 /* AreaSelect.swift */,
 				0D22F433DD93DAC5F21FA67C /* YardStore.swift */,
@@ -672,6 +678,8 @@
 				C7B3000200000000000000B1 /* ScanAutoRules.swift in Sources */,
 				C7B3000400000000000000B1 /* ScanTidyExtras.swift in Sources */,
 				C7B3000500000000000000B1 /* VideoAware.swift in Sources */,
+				C7B3000600000000000000B1 /* PlanGate.swift in Sources */,
+				C7B3000700000000000000B1 /* PlanRecovery.swift in Sources */,
 				C7B3000300000000000000B1 /* PlanAICheck.swift in Sources */,
 				0E26687FF6517A74CCE3D714 /* AreaSelect.swift in Sources */,
 				0E22F433DD93DAC5F21FA67C /* YardStore.swift in Sources */,

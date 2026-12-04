@@ -12,6 +12,8 @@ import UIKit
 @MainActor
 final class ProjectStore: ObservableObject {
     @Published private(set) var projects: [Project] = []
+    /// What the launch-time recovery did, in plain words, for the home screen.
+    @Published var recoveryNotes: [String] = []
 
     /// Agency details reused on every new plan.
     @Published var agencyName = UserDefaults.standard.string(forKey: "agencyName") ?? "" {
@@ -338,7 +340,7 @@ final class ProjectStore: ObservableObject {
         }
     }
 
-    private static let encoder: JSONEncoder = {
+    static let encoder: JSONEncoder = {
         let e = JSONEncoder()
         e.outputFormatting = [.prettyPrinted, .sortedKeys]
         e.dateEncodingStrategy = .iso8601
@@ -347,7 +349,7 @@ final class ProjectStore: ObservableObject {
         return e
     }()
 
-    private static let decoder: JSONDecoder = {
+    static let decoder: JSONDecoder = {
         let d = JSONDecoder()
         d.dateDecodingStrategy = .iso8601
         d.nonConformingFloatDecodingStrategy = .convertFromString(positiveInfinity: "inf", negativeInfinity: "-inf", nan: "nan")
@@ -419,6 +421,10 @@ final class ProjectStore: ObservableObject {
             encoded = try? Self.encoder.encode(p)
         }
         guard let data = encoded else { return }
+        // A save that takes away more than 30% of a level keeps the plan as it was, as a dated copy first.
+        if let old = projects.first(where: { $0.id == p.id }), p.emptierReason(than: old) != nil {
+            Self.backupFile(p.id, reason: "before-big-change")
+        }
         try? data.write(to: Self.projectURL(p.id), options: .atomic)
         // A copy outside the app once editing stops for a moment (homes from a scan only).
         if p.sample == nil { ScanBackup.schedule(p.id, name: p.addressLine1) }
@@ -537,6 +543,8 @@ final class ProjectStore: ObservableObject {
             // A big kitchen, dining and living space gets its own names and sizes, with no wall drawn.
             openPlan += built.floors[i].tidyOpenPlan(commercial: PropertyType.remembered == .commercial)
         }
+        // What the plan looks like before the automatic steps: they may never take away more than 30% of a level.
+        let checkpoint = built.floors
         var project = Project(
             addressLine1: addressLine1,
             addressLine2: addressLine2,
@@ -582,6 +590,8 @@ final class ProjectStore: ObservableObject {
             // With an AI key the AI looks at each open end first and asks only about what it can't settle.
             if !InspectionAI.hasKey { project.floors[i].flagUnscannedSpaces() }
         }
+        // The quality gate: any level the automatic steps made worse goes back, then a gentler pass is tried.
+        project.enforceGate(against: checkpoint)
         // One Bed 1 for the whole home, a sound model, and the units used last time.
         project.repairIntegrity()
         project.renumberRoomsAcrossLevels()
@@ -615,10 +625,16 @@ final class ProjectStore: ObservableObject {
     }
 
     /// Throws away edits and rebuilds the plan from the saved scan. Address, site and branding are kept.
-    func rebuildFromScan(_ id: UUID) -> Project? {
+    /// Why the last rebuild was not applied (it would have left the plan emptier than the original), if it wasn't.
+    private(set) var lastRebuildRefusal: String?
+
+    /// With `apply` false the rebuilt plan is only returned: nothing is saved and nothing is replaced.
+    func rebuildFromScan(_ id: UUID, apply: Bool = true) -> Project? {
+        lastRebuildRefusal = nil
         guard var project = project(id),
               let data = try? Data(contentsOf: Self.scanURL(id)),
               let scan = ScanParser.parse(data) else { return nil }
+        let original = project
         let built = PlanBuilder.build(scan)
         guard !built.floors.isEmpty else { return nil }
         project.floors = built.floors
@@ -629,6 +645,8 @@ final class ProjectStore: ObservableObject {
             project.floors[i].separatePowderRooms()
             _ = project.floors[i].tidyOpenPlan(commercial: project.isCommercial)
         }
+        // What the plan looks like before the automatic steps, for the quality gate.
+        let checkpoint = project.floors
         var record = built.diagnostic
         record.closures = closures
         record.rooms = project.floors.reduce(0) { $0 + $1.rooms.count }
@@ -655,15 +673,31 @@ final class ProjectStore: ObservableObject {
             // With an AI key the AI looks at each open end first and asks only about what it can't settle.
             if !InspectionAI.hasKey { project.floors[i].flagUnscannedSpaces() }
         }
+        project.enforceGate(against: checkpoint)
         project.repairIntegrity()
         project.renumberRoomsAcrossLevels()
+        guard apply else { return project }
+        // The plan must also hold up against the raw scan: every level there, a believable amount of wall and rooms.
+        if let why = PlanGate.scanFailures(project.floors, scan: scan).first {
+            lastRebuildRefusal = "The rebuild didn't pass the quality check (\(why)), so your plan was not changed."
+            return nil
+        }
+        // A rebuild is never allowed to leave the plan emptier than the one it replaces.
+        if let why = project.emptierReason(than: original) {
+            lastRebuildRefusal = why
+            return nil
+        }
+        // The plan as it is now is kept as a dated copy before anything replaces it.
+        Self.writeBackup(original, reason: "before-rebuild")
         project.madeWithBuild = ScanPackage.appBuild
         save(project)
+        PlanAICheck.shared.run(project.id, store: self)
         return project
     }
 
     /// A copy of the home, rebuilt from its scan with this version. The original is left as it was.
     func rebuildAsCopy(_ id: UUID) -> Project? {
+        lastRebuildRefusal = nil
         guard let original = project(id),
               let data = try? Data(contentsOf: Self.scanURL(id)) else { return nil }
         let usdz = try? Data(contentsOf: Self.modelURL(id))
@@ -675,7 +709,19 @@ final class ProjectStore: ObservableObject {
         ScanPackage.copyExtras(from: Self.folder(id), to: Self.folder(copy.id))
         copy.site = original.site
         Self.applyVideoStairs(&copy)
+        // A rebuilt copy is never emptier than the original without saying so: it isn't made at all.
+        if let why = copy.emptierReason(than: original) {
+            delete(copy.id)
+            lastRebuildRefusal = why
+            return nil
+        }
+        if let scan = ScanParser.parse(data), let why = PlanGate.scanFailures(copy.floors, scan: scan).first {
+            delete(copy.id)
+            lastRebuildRefusal = "The rebuilt copy didn't pass the quality check (\(why)), so it wasn't made. Your original is untouched."
+            return nil
+        }
         save(copy)
+        PlanAICheck.shared.run(copy.id, store: self)
         return copy
     }
 
