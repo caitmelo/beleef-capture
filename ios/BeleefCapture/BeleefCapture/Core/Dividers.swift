@@ -461,7 +461,14 @@ public enum OpenPlanText {
     public static func note(_ all: [String]) -> String? {
         // Each name once, in the order first made: "Living, Dining, Living, Dining and Kitchen" is three names.
         var names: [String] = []
-        for name in all where !names.contains(name) { names.append(name) }
+        // An entry can itself be a list ("Living, Dining and Kitchen"), so each is broken into single names first.
+        for entry in all {
+            let parts = entry.replacingOccurrences(of: " and ", with: ", ").components(separatedBy: ",")
+            for part in parts {
+                let name = part.trimmingCharacters(in: .whitespaces)
+                if !name.isEmpty, !names.contains(name) { names.append(name) }
+            }
+        }
         guard names.count >= 2 else { return nil }
         let list = names.dropLast().joined(separator: ", ") + " and " + (names.last ?? "")
         return "Open-plan area split into \(list). Tap a dashed line to change it."

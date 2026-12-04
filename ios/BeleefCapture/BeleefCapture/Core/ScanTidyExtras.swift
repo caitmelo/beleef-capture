@@ -43,6 +43,10 @@ extension Floor {
             let moved = fit.position.distance(to: icon.position) > 0.002
             let turned = abs(fit.rotation - icon.rotation) > 0.0005
             guard moved || turned || fit.swap else { continue }
+            // Already square to the wall and flush with it (within 3 cm and 1°): leave it exactly as placed,
+            // so a tidy never nudges or flips fixtures on a plan that is already right.
+            let off90 = abs((fit.rotation - icon.rotation).remainder(dividingBy: .pi / 2))
+            if off90 < 0.0175, fit.position.distance(to: icon.position) <= 0.03 { continue }
             var out = icon
             if fit.swap { out.width = icon.depth; out.depth = icon.width }
             out.rotation = fit.rotation

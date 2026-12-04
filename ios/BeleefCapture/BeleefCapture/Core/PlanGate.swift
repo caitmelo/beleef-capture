@@ -28,14 +28,18 @@ public enum PlanGate {
 
     /// Why `result` is worse than `raw` for one level, in plain words. Empty when it passes.
     public static func floorFailures(_ result: Floor, against raw: Floor) -> [String] {
+        // A change that clears a serious problem (a giant guessed room, overlapping rooms, crossing walls)
+        // without emptying the level is always kept, even if it opens a room or removes one.
+        if fixesBlockers(result, from: raw) { return [] }
         var why: [String] = []
         if isWiped(result), !isWiped(raw) {
             why.append("the level is left as little more than a line")
         }
         let rawWall = raw.drawnWallLength, wall = result.drawnWallLength
         if rawWall >= 5, wall < rawWall * 0.7 { why.append("it lost over 30% of the walls") }
-        let rawRooms = raw.rooms.filter { !$0.isSection && !$0.isVoid }.count
-        let rooms = result.rooms.filter { !$0.isSection && !$0.isVoid }.count
+        // Junk slivers (narrower than 0.8 m or under 1 m²) don't count: taking them away is the point of a clean-up.
+        let rawRooms = realRoomCount(raw)
+        let rooms = realRoomCount(result)
         if rawRooms >= 2, Double(rooms) < (Double(rawRooms) * 0.7).rounded(.up) { why.append("it lost too many rooms") }
         // Total area within about 15% (a few square metres of leftover may go).
         let rawArea = raw.drawnRoomArea, area = result.drawnRoomArea
@@ -57,6 +61,30 @@ public enum PlanGate {
         // Like the benchmark plans: every room keeps a name and a size.
         if unlabelledRooms(result) > unlabelledRooms(raw) + max(2, rooms / 4) { why.append("rooms lost their names or sizes") }
         return why
+    }
+
+    /// Serious problems on the level: the ones that block export.
+    public static func blockerCount(_ floor: Floor) -> Int {
+        PlanQuality.check(floor).filter(\.isBlocker).count
+    }
+
+    /// True when `result` has fewer serious problems than `raw` and still has most of its walls and rooms.
+    public static func fixesBlockers(_ result: Floor, from raw: Floor) -> Bool {
+        guard !isWiped(result) || isWiped(raw), !result.lostTooMuch(from: raw) else { return false }
+        let before = blockerCount(raw)
+        return before > 0 && blockerCount(result) < before
+    }
+
+    /// Rooms that are real rooms, not slivers the scan left behind.
+    public static func realRoomCount(_ floor: Floor) -> Int {
+        floor.rooms.filter { room in
+            guard !room.isSection, !room.isVoid else { return false }
+            let poly = floor.polygon(of: room)
+            guard poly.count >= 3 else { return false }
+            let xs = poly.map(\.x), ys = poly.map(\.y)
+            let short = min((xs.max() ?? 0) - (xs.min() ?? 0), (ys.max() ?? 0) - (ys.min() ?? 0))
+            return Geometry.area(poly) >= 1 && short >= 0.8
+        }.count
     }
 
     /// Rooms with no name to print, or a room big enough for a size that doesn't show one.
