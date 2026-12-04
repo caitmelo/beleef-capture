@@ -146,17 +146,15 @@ struct ScanFlowView: View {
             HStack {
                 FloatingIconButton(system: "xmark", label: "Stop scan") { confirmCancel = true }
                 Spacer()
-                VStack(spacing: 2) {
-                    StepIndicator(current: 1, light: true)
-                    HStack(spacing: 6) {
-                        TimelineView(.periodic(from: .now, by: 1)) { ctx in
-                            Text(elapsed(ctx.date)).monospacedDigit()
-                        }
-                        if session.wallCount > 0 { Text("· \(session.wallCount) walls") }
+                HStack(spacing: 8) {
+                    Circle().fill(.white).frame(width: 8, height: 8)
+                    TimelineView(.periodic(from: .now, by: 1)) { ctx in
+                        Text(elapsed(ctx.date)).monospacedDigit()
                     }
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.85))
+                    if session.wallCount > 0 { Text("· \(session.wallCount) walls") }
                 }
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(.white)
                 .padding(.horizontal, 14)
                 .frame(minHeight: 44)
                 .background(.black.opacity(0.55), in: Capsule())
@@ -1192,9 +1190,7 @@ private struct ScanReview: View {
     // The model comes first: the questions wait under one small chip.
     @State private var view = Mode.model
     @State private var fixing: Fix?
-    /// "What the app fixed", opened from More. Never shown on its own.
-    @State private var showChecks = false
-    /// Questions passed over with Skip; More brings them back.
+    /// Questions passed over with Skip.
     @State private var skipped: Set<String> = []
     /// A scan with hardly any walls can't become a plan: the user is told and kept on the scan.
     private var tooLittle: Bool {
@@ -1263,7 +1259,6 @@ private struct ScanReview: View {
         case .remove:
             _ = session.preview[i].removeForIssue(issue)
         case .keepScanning:
-            showChecks = false
             session.coach = "Walk this part again slowly, pointing at each wall"
             keepScanning()
         default:
@@ -1284,15 +1279,6 @@ private struct ScanReview: View {
             tidyPreview()
         }
         .onChange(of: session.preview) { _, _ in tidyPreview() }
-        .sheet(isPresented: $showChecks) {
-            NavigationStack {
-                ScrollView { fixedList.padding(20) }
-                    .navigationTitle("What the app fixed")
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showChecks = false } } }
-            }
-            .presentationDetents([.medium, .large])
-        }
         .sheet(item: $fixing) { fix in
             FixRoomSheet(session: session, fix: fix, scanRoom: {
                 fixing = nil
@@ -1305,12 +1291,7 @@ private struct ScanReview: View {
 
     @ViewBuilder private var reviewHeader: some View {
         VStack(alignment: .leading, spacing: 4) {
-            StepIndicator(current: 2)
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text("Check your scan").font(Theme.title(24)).lineLimit(1).minimumScaleFactor(0.8)
-                Spacer(minLength: 8)
-                reviewMore
-            }
+            Text("Check your scan").font(Theme.title(24)).lineLimit(1).minimumScaleFactor(0.8)
             Text(summary).font(.footnote).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -1323,25 +1304,6 @@ private struct ScanReview: View {
         .pickerStyle(.segmented)
         .padding(.horizontal, 20)
         .padding(.vertical, 10)
-    }
-
-    /// Everything that isn't the next step: one tap away.
-    private var reviewMore: some View {
-        Menu {
-            Button("What the app fixed", systemImage: "wand.and.stars") { showChecks = true }
-            if !skipped.isEmpty {
-                Button("Show skipped questions", systemImage: "arrow.uturn.backward") { skipped = [] }
-            }
-        } label: {
-            Text("More")
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(Theme.ink)
-                .lineLimit(1)
-                .padding(.horizontal, 14)
-                .frame(height: 34)
-                .background(Color.white, in: Capsule())
-                .overlay(Capsule().stroke(Theme.line))
-        }
     }
 
     private var reviewViewer: some View {
@@ -1427,28 +1389,6 @@ private struct ScanReview: View {
         session.preview[row.floor].removeCheck(row.id)
         if let target = row.target, let t = session.preview.firstIndex(where: { $0.id == target }) {
             Floor.combine(&session.preview, at: row.floor, into: t)
-        }
-    }
-
-    /// What the app did by itself (tidied, added from the mesh). Already on the plan; each can be taken back.
-    @ViewBuilder private var fixedList: some View {
-        let rows = meshChecks.filter { !$0.needsAnswer }
-        VStack(alignment: .leading, spacing: 10) {
-            if !tidiedNotes.isEmpty, let before = beforeTidy {
-                TidiedRow(count: tidiedNotes.count, undo: {
-                    session.preview = before
-                    lastTidied = before
-                    beforeTidy = nil
-                    tidiedNotes = []
-                }, dismiss: { tidiedNotes = [] })
-            }
-            if !rows.isEmpty {
-                PlanChecksBox(rows: rows, keep: keepRow, remove: removeRow)
-            }
-            if rows.isEmpty, tidiedNotes.isEmpty || beforeTidy == nil {
-                Text("Nothing to show. What the app worked out is already on the plan.")
-                    .font(.footnote).foregroundStyle(Theme.muted)
-            }
         }
     }
 

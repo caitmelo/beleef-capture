@@ -21,7 +21,7 @@ private struct EditorContent: View {
     var goHome: (() -> Void)?
     @Environment(\.dismiss) private var dismiss
     @State private var sheet: Sheet?
-    /// Questions passed over with Skip. More › Show skipped questions brings them back.
+    /// Questions passed over with Skip.
     @State private var skippedChecks: Set<String> = []
     /// The type bar is for people who want it: turned on under More › Advanced editing.
     @AppStorage("editorShowsTypeBar") private var showTypeBar = false
@@ -45,7 +45,7 @@ private struct EditorContent: View {
 
     enum Sheet: String, Identifiable {
         case details, site, siteSatellite, siteLot, sitePhoto, model3D, icons, branding, problem, yard
-        case files, shareScan, fixed
+        case files, shareScan
         var id: String { rawValue }
     }
 
@@ -221,10 +221,7 @@ private struct EditorContent: View {
         .animation(.easeInOut(duration: 0.2), value: model.toast)
         .animation(.easeInOut(duration: 0.15), value: skippedChecks)
         .safeAreaInset(edge: .top) {
-            VStack(spacing: 0) {
-                topBar
-                levelStrip
-            }
+            topBar
         }
         .background(Color.white)
         .connectionTag()
@@ -255,7 +252,6 @@ private struct EditorContent: View {
             case .files: HomeFilesScreen(project: model.project).environmentObject(model.store)
             case .shareScan: ScanShareSheet(project: model.project)
             case .yard: YardScreen(model: model)
-            case .fixed: FixedSheet(model: model, openYard: { sheet = .yard }, openSite: { which in sheet = which == "lot" ? .siteLot : .siteSatellite })
             case .icons:
                 IconPicker { symbol in
                     if let p = model.addPoint, let anchor = model.popoverAnchor {
@@ -352,7 +348,7 @@ private struct EditorContent: View {
             .filter { FileManager.default.fileExists(atPath: $0.path) }
     }
 
-    /// Back, where you are in the three steps, Undo, More and Next.
+    /// Back, the home and level, Undo, More and Next.
     private var topBar: some View {
         HStack(spacing: 4) {
             Button { model.saveNow(); dismiss() } label: {
@@ -361,11 +357,8 @@ private struct EditorContent: View {
             .accessibilityLabel("Back")
 
             VStack(alignment: .leading, spacing: 1) {
-                StepIndicator(current: 2)
-                Text(model.project.title)
-                    .font(.system(size: 12))
-                    .foregroundStyle(Theme.muted)
-                    .lineLimit(1)
+                Text(model.project.title).font(.system(size: 16, weight: .semibold)).lineLimit(1)
+                Text(model.floor.name).font(.footnote).foregroundStyle(Theme.muted).lineLimit(1)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -392,26 +385,11 @@ private struct EditorContent: View {
         .tint(Theme.ink)
     }
 
-    /// With more than one level, the level names in a row: tap to show one, tap it again to rename it.
-    @ViewBuilder private var levelStrip: some View {
-        if model.project.floors.count > 1 {
-            LevelSwitcher(names: model.project.floors.map { model.project.levelTitle($0) },
-                          index: Binding(get: { model.floorIndex }, set: { model.floorIndex = $0 }),
-                          allTitle: nil, rename: { floorName = model.floor.name; renamingFloor = true })
-                .background(Color.white)
-                .overlay(alignment: .bottom) { Divider() }
-        }
-    }
-
     /// Everything that isn't the next step, in three groups, one tap away.
     private var moreMenu: some View {
         Menu {
             Button("Redo", systemImage: "arrow.uturn.forward") { model.redo() }
                 .disabled(!model.canRedo)
-            Button("What the app fixed", systemImage: "wand.and.stars") { sheet = .fixed }
-            if !skippedChecks.isEmpty {
-                Button("Show skipped questions", systemImage: "questionmark.circle") { skippedChecks = [] }
-            }
             Button("Fit plan to screen", systemImage: "arrow.up.left.and.arrow.down.right") { model.fitRequest += 1 }
             floorsMenu
             advancedMenu
@@ -592,95 +570,6 @@ private struct EditorContent: View {
             }
         } label: {
             Label("Files", systemImage: "folder")
-        }
-    }
-}
-
-/// More › What the app fixed: what the app did by itself (the AI check, the tidy, open-plan splits,
-/// what the mesh added, the yard). Nothing here needs an answer; each can be taken back.
-private struct FixedSheet: View {
-    @ObservedObject var model: EditorModel
-    var openYard: () -> Void
-    var openSite: (String) -> Void
-    @ObservedObject private var ai = PlanAICheck.shared
-    @ObservedObject private var net = Connectivity.shared
-    @Environment(\.dismiss) private var dismiss
-
-    private var meshRows: [PlanChecksBox.Row] { model.meshChecks.filter { !$0.needsAnswer } }
-
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    aiRow
-                    tidiedRow
-                    noteRow
-                    YardRow(model: model, open: openYard)
-                    siteRow
-                    if !meshRows.isEmpty {
-                        PlanChecksBox(rows: meshRows, keep: { model.resolveCheck($0, keep: true) },
-                                      remove: { model.resolveCheck($0, keep: false) })
-                    }
-                    Text("What the app worked out is already on the plan. Undo takes any change back.")
-                        .font(.footnote).foregroundStyle(Theme.muted)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .padding(20)
-            }
-            .background(Theme.paper)
-            .navigationTitle("What the app fixed")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
-        }
-        .presentationDetents([.medium, .large])
-        .tint(Theme.ink)
-    }
-
-    @ViewBuilder private var aiRow: some View {
-        if let check = model.project.aiCheck {
-            AICheckRow(check: check, working: ai.running.contains(model.project.id), offline: net.state == .offline,
-                       offerUndo: model.aiOffer, open: model.showingAI,
-                       toggle: { model.showingAI.toggle() },
-                       undo: { model.aiOffer = false; model.undo() },
-                       again: { model.checkAIAgain() },
-                       progress: ai.progress[model.project.id])
-        }
-    }
-
-    @ViewBuilder private var tidiedRow: some View {
-        if !model.tidied.isEmpty {
-            TidiedRow(count: model.tidied.count, undo: {
-                model.tidied = []
-                model.undo()
-            }, dismiss: { model.tidied = [] })
-        }
-    }
-
-    @ViewBuilder private var noteRow: some View {
-        if let note = model.project.openPlanNote {
-            // Said after a scan split an open-plan space by itself.
-            HStack(alignment: .top, spacing: 8) {
-                Text(note).font(.footnote).foregroundStyle(Theme.ink)
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
-                Button("OK") { model.dismissOpenPlanNote() }
-                    .font(.footnote.weight(.semibold)).foregroundStyle(Theme.ink)
-                    .buttonStyle(.plain)
-            }
-            .padding(14)
-            .background(Color.white, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Theme.line))
-        }
-    }
-
-    @ViewBuilder private var siteRow: some View {
-        if let waiting = model.project.pendingSite {
-            Button { openSite(waiting) } label: {
-                Text(net.state == .offline ? "Site plan is waiting for internet" : "Site plan is ready to line up")
-                    .font(.footnote.weight(.semibold)).foregroundStyle(Theme.ink)
-            }
-            .buttonStyle(.plain)
-            .disabled(net.state == .offline)
         }
     }
 }

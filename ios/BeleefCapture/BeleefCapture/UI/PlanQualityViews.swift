@@ -366,43 +366,7 @@ struct AddressSheet: View {
     }
 }
 
-// MARK: Three steps, one question at a time
-
-/// "1 Scan · 2 Check · 3 Export", with the step the user is on in bold.
-struct StepIndicator: View {
-    /// 1, 2 or 3.
-    var current: Int
-    /// White text, for over the camera.
-    var light = false
-
-    static let names = ["Scan", "Check", "Export"]
-
-    var body: some View {
-        HStack(spacing: 5) {
-            ForEach(0..<3, id: \.self) { i in
-                if i > 0 {
-                    Text("·").foregroundStyle(dim)
-                }
-                stepText(i)
-            }
-        }
-        .font(.system(size: 13))
-        .lineLimit(1)
-        .minimumScaleFactor(0.8)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Step \(current) of 3: \(Self.names[max(0, min(current - 1, 2))])")
-    }
-
-    private func stepText(_ i: Int) -> some View {
-        let on = i + 1 == current
-        return Text("\(i + 1) \(Self.names[i])")
-            .fontWeight(on ? .bold : .regular)
-            .foregroundStyle(on ? ink : dim)
-    }
-
-    private var ink: Color { light ? Color.white : Theme.ink }
-    private var dim: Color { light ? Color.white.opacity(0.65) : Theme.muted }
-}
+// MARK: One question at a time
 
 /// One answer to a check: a big button.
 struct CheckAnswer {
@@ -537,6 +501,6 @@ extension CheckQuestion {
 
 extension PlanChecksBox.Row {
     /// A real question (a room that couldn't be scanned, two levels that may be one). Everything else the
-    /// mesh showed is already on the plan by default and is listed under "What the app fixed".
+    /// mesh showed is already on the plan by default and needs no answer.
     var needsAnswer: Bool { asksToAdd || target != nil }
 }
