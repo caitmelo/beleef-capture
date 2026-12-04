@@ -178,7 +178,7 @@ final class EditorModel: ObservableObject {
         adoptSpotted()
         EditorModel.current = self
         openAICheck()
-        issues = self.project.qualityIssues
+        issues = Self.worthALook(self.project.qualityIssues)
         tidyOnOpen()
     }
 
@@ -430,7 +430,7 @@ final class EditorModel: ObservableObject {
         if checked != project { project = checked }
         PlanNumbers.units = project.planUnits
         keepUndoHistory()
-        issues = project.qualityIssues
+        issues = Self.worthALook(project.qualityIssues)
     }
 
     /// Undo steps kept while the app is open, by home, so leaving the plan and coming back does not
@@ -517,6 +517,17 @@ final class EditorModel: ObservableObject {
             updateUndoFlags()
             show("The original scan couldn't be read.")
         }
+    }
+
+    /// Everything that blocks export stays; of the rest, only the few that matter most are kept as a small
+    /// "worth a look" list. The app fixes the others itself.
+    static func worthALook(_ all: [PlanIssue]) -> [PlanIssue] {
+        let blockers = all.filter(\.isBlocker)
+        let rank: [PlanIssue.Kind: Int] = [.oversizedRoom: 0, .areaMismatch: 1, .scaleOff: 2, .badRoomShape: 3, .overlappingRooms: 4,
+                                           .openEnd: 5, .crossingWalls: 6]
+        let rest = all.filter { !$0.isBlocker }
+            .sorted { (rank[$0.kind] ?? 9) < (rank[$1.kind] ?? 9) }
+        return blockers + Array(rest.prefix(5))
     }
 
     static let noScanMessage = "This plan has no stored scan data (it was made by hand, or before scans were saved), so it can't be rebuilt. Scan the property again to get the latest fixes."

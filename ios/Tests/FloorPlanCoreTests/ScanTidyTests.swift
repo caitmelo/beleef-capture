@@ -102,4 +102,64 @@ final class ScanTidyTests: XCTestCase {
         XCTAssertNotNil(f.addOpening(.door, near: Point2(3, 0)))
         XCTAssertNil(f.addOpening(.door, near: Point2(3.1, 0)))
     }
+
+    // MARK: Stairs, powder rooms, video levels
+
+    func testCrookedStairsTurnSquareToTheWall() {
+        var f = Floor(name: "Ground")
+        _ = box(&f, 6, 4)
+        var stairs = PlacedIcon(symbol: "stairs", position: Point2(3, 2), width: 1, depth: 3)
+        stairs.rotation = 0.08
+        f.icons.append(stairs)
+        XCTAssertEqual(f.straightenFixtures(), 1)
+        XCTAssertEqual(f.icons[0].rotation, 0, accuracy: 1e-6)
+    }
+
+    func testAToiletAndBasinAtOneEndOfABigRoomBecomeAPowderRoom() {
+        var f = Floor(name: "Ground")
+        let id = box(&f, 8, 5, kind: .other)
+        XCTAssertNotNil(id)
+        f.icons.append(PlacedIcon(symbol: "toilet.fill", position: Point2(0.5, 1), width: 0.4, depth: 0.7))
+        f.icons.append(PlacedIcon(symbol: "sink.fill", position: Point2(0.5, 2), width: 0.5, depth: 0.4))
+        XCTAssertEqual(f.separatePowderRooms(), 1)
+        XCTAssertEqual(f.rooms.count, 2)
+        XCTAssertTrue(f.rooms.contains { $0.name == "Powder Room" })
+    }
+
+    func testATinyLoungeStripIsRemoved() {
+        var f = Floor(name: "Ground")
+        _ = box(&f, 6, 5, kind: .living)
+        let p = [Point2(10, 0), Point2(12.3, 0), Point2(12.3, 0.7), Point2(10, 0.7)]
+        for i in p.indices { _ = f.addWall(from: p[i], to: p[(i + 1) % 4], snap: 0.01) }
+        _ = f.addRoom(at: Point2(11, 0.35), kind: .living)
+        XCTAssertEqual(f.rooms.count, 2)
+        XCTAssertGreaterThan(f.cleanLeftovers(), 0)
+        XCTAssertEqual(f.rooms.count, 1)
+    }
+
+    func testLevelFromPhoneHeight() {
+        let floors = [0.0, 3.2]
+        XCTAssertEqual(RoomLocator.level(ofHeight: 1.4, floorHeights: floors), 0)
+        XCTAssertEqual(RoomLocator.level(ofHeight: 4.6, floorHeights: floors), 1)
+    }
+
+    func testFirstFloorFootageNeverStartsOnTheGroundFloor() {
+        let poses = (0..<20).map { i in
+            RoomLocator.Pose(time: Double(i), x: 0, y: 0, height: i < 10 ? 1.4 : 4.6)
+        }
+        XCTAssertEqual(RoomLocator.firstTime(onLevel: 1, poses: poses, floorHeights: [0, 3.2]), 10)
+    }
+
+    func testAClimbInTheVideoIsFound() {
+        var poses: [RoomLocator.Pose] = []
+        for i in 0..<60 {
+            let t = Double(i) * 0.5
+            let climb = min(max((t - 10) / 8, 0), 1)
+            poses.append(RoomLocator.Pose(time: t, x: 1 + climb * 3, y: 2, height: 1.4 + climb * 3.2))
+        }
+        let climbs = RoomLocator.climbs(poses: poses, floorHeights: [0, 3.2])
+        XCTAssertEqual(climbs.count, 1)
+        XCTAssertEqual(climbs.first?.lower, 0)
+        XCTAssertEqual(climbs.first?.upper, 1)
+    }
 }

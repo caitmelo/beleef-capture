@@ -9,6 +9,7 @@ struct ScanVideoScreen: View {
     @Environment(\.dismiss) private var dismiss
     @StateObject private var walk = WalkPlayer()
     @State private var poses: [RoomLocator.Pose] = []
+    @State private var floorHeights: [Double] = []
     @State private var scrubbing = false
     @State private var scrubTime = 0.0
 
@@ -16,10 +17,23 @@ struct ScanVideoScreen: View {
 
     /// Where the phone was, on the plan as it is drawn now.
     private var pose: RoomLocator.Pose? { RoomLocator.pose(at: shownTime, in: poses) }
-    private var position: Point2? { pose.map { $0.point * project.calibrationScale } }
+    /// This screen's level, and the level the camera was on at this moment (when the scan recorded heights).
+    private var thisLevel: Int? { project.floors.firstIndex { $0.id == floor.id } }
+    private var cameraLevel: Int? {
+        guard floorHeights.count > 1, floorHeights.count == project.floors.count,
+              let h = pose?.height else { return nil }
+        return RoomLocator.level(ofHeight: h, floorHeights: floorHeights)
+    }
+    /// True when the video is showing a different level from the plan on screen.
+    private var onOtherLevel: Bool {
+        guard let cameraLevel, let thisLevel else { return false }
+        return cameraLevel != thisLevel
+    }
+    private var position: Point2? { onOtherLevel ? nil : pose.map { $0.point * project.calibrationScale } }
     private var roomName: String? {
         // A climb is the stairs, whatever room is drawn under it.
         if RoomLocator.onStairs(at: shownTime, in: poses) { return "Stairs" }
+        if onOtherLevel, let cameraLevel, project.floors.indices.contains(cameraLevel) { return nil }
         guard let position, let hit = RoomLocator.planRoom(at: position, floors: [floor]) else { return nil }
         return hit.room.name.isEmpty ? hit.room.kind.title : hit.room.name
     }
@@ -58,7 +72,8 @@ struct ScanVideoScreen: View {
             }
 
             HStack {
-                Text(roomName.map { "In: \($0)" } ?? (poses.isEmpty ? "This scan has no position track" : "Between rooms"))
+                Text(roomName.map { "In: \($0)" } ?? (poses.isEmpty ? "This scan has no position track"
+                     : (onOtherLevel ? "This part of the video is on \(project.floors[cameraLevel ?? 0].name)" : "Between rooms")))
                     .font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.ink)
                 Spacer()
             }
@@ -107,6 +122,12 @@ struct ScanVideoScreen: View {
             if let data = try? Data(contentsOf: ProjectStore.framesURL(project.id)),
                let sidecar = try? JSONDecoder().decode(ScanVideoRecorder.Sidecar.self, from: data) {
                 poses = sidecar.posesWithHeights
+                floorHeights = sidecar.floors ?? []
+                // Open on this level's own footage, never on another level's.
+                if let level = thisLevel,
+                   let start = RoomLocator.firstTime(onLevel: level, poses: poses, floorHeights: floorHeights) {
+                    walk.seek(max(start - 1, 0))
+                }
             }
         }
         .onDisappear { walk.close() }

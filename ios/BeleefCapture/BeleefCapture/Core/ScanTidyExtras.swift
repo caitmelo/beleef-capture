@@ -28,8 +28,17 @@ extension Floor {
         var changed = 0
         for i in icons.indices {
             let icon = icons[i]
-            guard FixtureSymbols.wallBound.contains(icon.symbol) else { continue }
+            let isStairs = icon.symbol.hasPrefix("stairs") && icon.symbol != "stairs.spiral"
+            guard isStairs || FixtureSymbols.wallBound.contains(icon.symbol) else { continue }
             if roomIDs != nil, !scope.contains(where: { Geometry.contains($0, icon.position) }) { continue }
+            // A flight of stairs is turned square to the nearest wall; it is never moved.
+            if isStairs {
+                if let turn = stairRotation(for: icon) {
+                    icons[i].rotation = turn
+                    changed += 1
+                }
+                continue
+            }
             guard let fit = wallFit(for: icon) else { continue }
             let moved = fit.position.distance(to: icon.position) > 0.002
             let turned = abs(fit.rotation - icon.rotation) > 0.0005
@@ -42,6 +51,23 @@ extension Floor {
             changed += 1
         }
         return changed
+    }
+
+    /// The turn that makes a flight of stairs square to the wall beside it (or to the page), when it is
+    /// within 12° of that already: crooked treads straighten, a real diagonal stair is left alone.
+    private func stairRotation(for icon: PlacedIcon) -> Double? {
+        var base = 0.0
+        if let w = nearestWall(to: icon.position, within: 3), !w.isDivider, case let (a, b)? = ends(of: w), a.distance(to: b) >= 1 {
+            let d = (b - a).normalized
+            base = atan2(d.y, d.x)
+        }
+        var best: (gap: Double, delta: Double)?
+        for k in 0..<4 {
+            let delta = StairShape.wrapped(base + Double(k) * .pi / 2 - icon.rotation)
+            if best == nil || abs(delta) < abs(best!.delta) { best = (abs(delta), delta) }
+        }
+        guard let pick = best, pick.gap > 0.0005, pick.gap <= 0.21 else { return nil }
+        return icon.rotation + pick.delta
     }
 
     /// Where a fixture should be to sit square and flush against the wall it is nearest, or nil when
@@ -93,6 +119,74 @@ extension Floor {
         let poly = polygon(of: room)
         guard poly.count >= 3 else { return false }
         return icons.contains { ["toilet.fill", "bathtub.fill", "shower.fill"].contains($0.symbol) && Geometry.contains(poly, $0.position) }
+    }
+
+    // MARK: A powder room inside a bigger room
+
+    /// A toilet and basin standing in one end of a big room (amenities that share a space with a meeting
+    /// room, say) get a divider, so the powder room is its own room and no wet fixture sits in the
+    /// meeting room. Only plain rectangular rooms over `minArea`. Returns how many were split.
+    @discardableResult
+    public mutating func separatePowderRooms(minArea: Double = 12) -> Int {
+        let wetSymbols: Set<String> = ["toilet.fill", "sink.fill", "vanity.double", "bathtub.fill", "shower.fill"]
+        var made = 0
+        for room in rooms where !room.isSection && !room.isVoid && !room.kind.isExternal {
+            guard let current = rooms.first(where: { $0.id == room.id }) else { continue }
+            let poly = polygon(of: current)
+            guard poly.count >= 3, area(of: current) >= minArea else { continue }
+            let wet = icons.filter { wetSymbols.contains($0.symbol) && Geometry.contains(poly, $0.position) }
+            guard wet.contains(where: { $0.symbol == "toilet.fill" }) else { continue }
+            let xs = poly.map(\.x), ys = poly.map(\.y)
+            guard let loX = xs.min(), let hiX = xs.max(), let loY = ys.min(), let hiY = ys.max() else { continue }
+            // Plain rectangles only: the room fills its box.
+            guard area(of: current) >= (hiX - loX) * (hiY - loY) * 0.9 else { continue }
+            let fx = wet.map { $0.position.x - max($0.width, $0.depth) / 2 }.min() ?? loX
+            let tx = wet.map { $0.position.x + max($0.width, $0.depth) / 2 }.max() ?? hiX
+            let fy = wet.map { $0.position.y - max($0.width, $0.depth) / 2 }.min() ?? loY
+            let ty = wet.map { $0.position.y + max($0.width, $0.depth) / 2 }.max() ?? hiY
+            // A cut across the room, past the fixtures and a door's width from them, leaving a real room on the far side.
+            func cut(_ lo: Double, _ hi: Double, _ from: Double, _ to: Double) -> Double? {
+                let span = hi - lo
+                if from - lo <= 1.0, hi - to >= 2.5 {
+                    let c = to + 0.9
+                    return (c - lo >= 1.2 && c - lo <= span * 0.6 && hi - c >= 2.0) ? c : nil
+                }
+                if hi - to <= 1.0, from - lo >= 2.5 {
+                    let c = from - 0.9
+                    return (hi - c >= 1.2 && hi - c <= span * 0.6 && c - lo >= 2.0) ? c : nil
+                }
+                return nil
+            }
+            var line: (Point2, Point2)?
+            var smallest = Double.greatestFiniteMagnitude
+            if let c = cut(loX, hiX, fx, tx) {
+                let part = min(c - loX, hiX - c) * (hiY - loY)
+                if part < smallest { smallest = part; line = (Point2(c, loY), Point2(c, hiY)) }
+            }
+            if let c = cut(loY, hiY, fy, ty) {
+                let part = min(c - loY, hiY - c) * (hiX - loX)
+                if part < smallest { smallest = part; line = (Point2(loX, c), Point2(hiX, c)) }
+            }
+            guard let line, let split = splitRoom(current.id, from: line.0, to: line.1) else { continue }
+            for id in split.rooms {
+                guard let part = rooms.first(where: { $0.id == id }) else { continue }
+                let inside = polygon(of: part)
+                if wet.contains(where: { Geometry.contains(inside, $0.position) }) {
+                    setKind(.wc, of: id)
+                    if let i = rooms.firstIndex(where: { $0.id == id }) { rooms[i].name = "Powder Room"; rooms[i].showSize = true }
+                } else if let i = rooms.firstIndex(where: { $0.id == id }) {
+                    // The other part is not wet, whatever the whole room was called.
+                    let name = rooms[i].name.lowercased()
+                    if isWetOrAmenity(rooms[i]) || ["amenit", "toilet", "wc", "bath", "powder"].contains(where: { name.contains($0) }) {
+                        setKind(.other, of: id)
+                        rooms[i].name = ""
+                    }
+                }
+            }
+            renumberRooms()
+            made += 1
+        }
+        return made
     }
 
     // MARK: Wall ends that nearly meet
@@ -171,6 +265,45 @@ extension Floor {
             guard sliver || standsAlone else { continue }
             removeLeftoverRoom(room.id)
             removed += 1
+        }
+        // Rooms that cannot be real: a lounge 0.7 m wide, an accessible WC box with no toilet, a hall that
+        // touches nothing else. Never one with a fixture in it or a door.
+        let habitable: Set<RoomKind> = [.living, .dining, .family, .kitchen, .entry, .other, .study, .bedroom]
+        for room in rooms where !room.isSection && !room.isVoid {
+            guard rooms.contains(where: { $0.id == room.id }) else { continue }
+            let poly = polygon(of: room)
+            guard poly.count >= 3, let e = Geometry.orientedExtents(poly) else { continue }
+            let size = area(of: room)
+            let roomWalls = walls(of: room)
+            let hasDoor = openings.contains { o in roomWalls.contains { $0.id == o.wallID } }
+            let hasThing = icons.contains { !$0.isShape && Geometry.contains(poly, $0.position) }
+            let automatic = room.name.isEmpty || PlanNames.isAutomatic(room.name)
+            let own = Set(wallsOnlyUsed(by: room))
+            var junk = false
+            if habitable.contains(room.kind), automatic, e.width < 1.0, size < 2.5, !hasThing { junk = true }
+            if room.isApproximate, room.kind == .wc, size < 6, !hasDoor,
+               !icons.contains(where: { $0.symbol == "toilet.fill" && Geometry.contains(poly, $0.position) }) { junk = true }
+            if room.isApproximate, [.hallway, .other].contains(room.kind), size < 25, !hasDoor, !hasThing,
+               own.count == roomWalls.count, automatic || room.name.lowercased().contains("hall") { junk = true }
+            if junk {
+                removeLeftoverRoom(room.id)
+                removed += 1
+            }
+        }
+        // Glass that sticks out into a room with a free end, or hangs on nothing: made up by the mesh.
+        var glassDegree: [UUID: Int] = [:]
+        for w in walls { glassDegree[w.start, default: 0] += 1; glassDegree[w.end, default: 0] += 1 }
+        let ringIDs = Set(rooms.flatMap { walls(of: $0).map(\.id) })
+        let strayGlass = walls.filter {
+            $0.isGlass && !ringIDs.contains($0.id) && ((glassDegree[$0.start] ?? 0) <= 1 || (glassDegree[$0.end] ?? 0) <= 1)
+        }.map(\.id)
+        if !strayGlass.isEmpty {
+            let gone = Set(strayGlass)
+            openings.removeAll { gone.contains($0.wallID) }
+            walls.removeAll { gone.contains($0.id) }
+            checks?.removeAll { $0.kind == "glass" && ($0.wallID.map { gone.contains($0) } ?? false) }
+            removed += strayGlass.count
+            pruneVertices()
         }
         // Floating wall that belongs to no room and is short: scan debris.
         let inRooms = Set(rooms.flatMap(\.vertexIDs))

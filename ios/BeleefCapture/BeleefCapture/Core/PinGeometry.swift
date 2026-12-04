@@ -251,7 +251,8 @@ extension RoomLocator {
 
     /// When the camera was in this room of the plan, longest visit first. `scale` is the plan's
     /// calibration scale: poses are stored as scanned.
-    public static func visits(to roomID: UUID, poses: [Pose], floors: [Floor], scale: Double = 1, mergeGap: Double = 1.5) -> [RoomVisit] {
+    public static func visits(to roomID: UUID, poses: [Pose], floors: [Floor], scale: Double = 1, mergeGap: Double = 1.5,
+                              floorHeights: [Double]? = nil) -> [RoomVisit] {
         let sorted = poses.sorted { $0.time < $1.time }
         // Footage shot while climbing belongs to the stairs, whatever room is drawn under it.
         var stairsPoly: [Point2]?
@@ -259,13 +260,23 @@ extension RoomLocator {
             if let room = floor.rooms.first(where: { $0.id == roomID }), room.kind == .stairs { stairsPoly = floor.polygon(of: room) }
         }
         let heights = sorted.contains { $0.height != nil }
+        // Footage for a room comes only from the level the room is on: the first floor never plays the ground floor.
+        var roomLevel: Int?
+        var searchFloors = floors
+        if let floorHeights, floorHeights.count == floors.count, floors.count > 1,
+           let index = floors.firstIndex(where: { $0.rooms.contains { $0.id == roomID } }) {
+            roomLevel = index
+            searchFloors = [floors[index]]
+        }
         let inside = sorted.map { pose -> Bool in
+            if let roomLevel, let floorHeights, let h = pose.height,
+               let seen = RoomLocator.level(ofHeight: h, floorHeights: floorHeights), seen != roomLevel { return false }
             if heights, onStairs(at: pose.time, in: sorted) {
                 guard let stairsPoly else { return false }
                 return Geometry.contains(stairsPoly, pose.point * scale)
                     || Geometry.distance(from: pose.point * scale, toPolygon: stairsPoly) <= 3
             }
-            guard let hit = planRoom(at: pose.point * scale, floors: floors) else { return false }
+            guard let hit = planRoom(at: pose.point * scale, floors: searchFloors) else { return false }
             return hit.room.id == roomID
         }
         return visits(times: sorted.map(\.time), inRoom: inside, mergeGap: mergeGap)

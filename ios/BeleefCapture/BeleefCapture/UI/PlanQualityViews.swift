@@ -90,7 +90,7 @@ struct PlanFixChip: View {
         Button(action: action) {
             HStack(spacing: 6) {
                 Image(systemName: blockers > 0 ? "exclamationmark.triangle.fill" : "info.circle")
-                Text(blockers > 0 ? "\(blockers) to fix" : (issues.count + extra == 1 ? "1 thing to check" : "\(issues.count + extra) things to check"))
+                Text(blockers > 0 ? "\(blockers) to fix" : (issues.count + extra == 1 ? "1 worth a look" : "\(issues.count + extra) worth a look"))
                 Image(systemName: open ? "chevron.down" : "chevron.up").font(.caption.weight(.semibold))
             }
             .font(.footnote.weight(.semibold))

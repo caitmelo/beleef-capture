@@ -182,6 +182,9 @@ final class PlanAICheck: ObservableObject {
         a real wall that carries on in line ("extend"), or scan junk such as a reflection, a fence or the edge of a doorway ("delete"). \
         A leftover approximate sliver or fragment that is not a real room is removed with "removeRoom". Decide every one you can; only leave one out if the stills really don't show it.\(commercial ? " This is an office or commercial property: never name rooms Living, Dining or Kitchen, and do not split rooms." : "")
 
+        7. "glassWalls" are glass walls or partitions the app drew from the LiDAR mesh. Glass fools LiDAR: a reflection or a real glass door can leave a glass wall sticking into the middle of a room. \
+        From the still near each (labelled G1, G2…), if there is no glass wall or partition there, remove it with "removeGlass". Keep real glass doors, windows and partitions.
+
         Reply with JSON only, like this (an empty list is fine and common):
         {"fixes": [
           {"type": "rename", "room": "R3", "kind": "ensuite", "confidence": "high", "why": "short reason"},
@@ -189,6 +192,7 @@ final class PlanAICheck: ObservableObject {
           {"type": "addBalcony", "room": "R2", "kind": "balcony", "side": "top", "width": 3.0, "depth": 1.5, "confidence": "high", "why": "short reason"},
           {"type": "addRobe", "room": "R5", "side": "left", "width": 2.4, "confidence": "high", "why": "short reason"},
           {"type": "resolveEnd", "end": "E2", "action": "opening", "confidence": "high", "why": "short reason"},
+          {"type": "removeGlass", "wall": "G1", "confidence": "high", "why": "short reason"},
           {"type": "removeRoom", "room": "R6", "confidence": "high", "why": "short reason"},
           {"type": "splitOpenPlan", "room": "R1", "parts": [{"kind": "living", "from": 0, "to": 0.45}, {"kind": "kitchen", "from": 0.45, "to": 1}], "confidence": "high", "why": "short reason"}
         ], "doubts": ["one short line for anything you are not sure of"]}
@@ -212,22 +216,41 @@ final class PlanAICheck: ObservableObject {
         for floor in project.floors {
             for room in floor.rooms where !room.isSection && !room.isVoid {
                 guard let short = plan.rooms.first(where: { $0.value == room.id })?.key else { continue }
-                let visits = RoomLocator.visits(to: room.id, poses: sidecar.poses, floors: project.floors, scale: project.calibrationScale)
+                let visits = RoomLocator.visits(to: room.id, poses: sidecar.posesWithHeights, floors: project.floors, scale: project.calibrationScale, floorHeights: sidecar.floors)
                 guard let best = visits.first, best.length >= 1 else { continue }
                 let name = room.name.isEmpty ? room.kind.title : room.name
                 wanted.append(("A still from the scan's video, taken in room \(short) (\(name)).", (best.start + best.end) / 2, floor.area(of: room)))
             }
         }
         // Each loose wall end gets the frame where the camera was nearest to it, looking its way.
-        let poses = sidecar.poses.sorted { $0.time < $1.time }
+        let poses = sidecar.posesWithHeights.sorted { $0.time < $1.time }
+        let heights = sidecar.floors ?? []
+        // Footage for a wall end or glass wall comes only from the level it is on.
+        func posesOn(_ level: Int) -> [RoomLocator.Pose] {
+            guard heights.count == project.floors.count, heights.count > 1 else { return poses }
+            let on = poses.filter { p in p.height.flatMap { RoomLocator.level(ofHeight: $0, floorHeights: heights) } == level }
+            return on.isEmpty ? poses : on
+        }
         var endStills: [(caption: String, time: Double, area: Double)] = []
-        for floor in project.floors {
+        for (level, floor) in project.floors.enumerated() {
+            let levelPoses = posesOn(level)
             for end in floor.openEnds {
                 guard let short = plan.ends.first(where: { $0.value == end.vertexID })?.key else { continue }
                 let scale = project.calibrationScale
                 func gap(_ pose: RoomLocator.Pose) -> Double { Point2(pose.x * scale, pose.y * scale).distance(to: end.position) }
-                guard let pose = poses.min(by: { gap($0) < gap($1) }), gap(pose) <= 5 else { continue }
+                guard let pose = levelPoses.min(by: { gap($0) < gap($1) }), gap(pose) <= 5 else { continue }
                 endStills.append(("A still from the scan's video, taken near the loose wall end \(short) (the red dot marked \(short) on the plan).", pose.time, 1000))
+            }
+        }
+        for (level, floor) in project.floors.enumerated() {
+            let levelPoses = posesOn(level)
+            for (short, wallID) in plan.glass {
+                guard let wall = floor.walls.first(where: { $0.id == wallID }), let ab = floor.ends(of: wall) else { continue }
+                let mid = (ab.0 + ab.1) / 2
+                let scale = project.calibrationScale
+                func gap(_ pose: RoomLocator.Pose) -> Double { Point2(pose.x * scale, pose.y * scale).distance(to: mid) }
+                guard let pose = levelPoses.min(by: { gap($0) < gap($1) }), gap(pose) <= 5 else { continue }
+                endStills.append(("A still from the scan's video, taken near the glass wall \(short) (drawn in blue on the plan).", pose.time, 1000))
             }
         }
         // The biggest rooms first, so a big home still fits in one request.
@@ -298,9 +321,15 @@ enum PlanAIImage {
             ctx.setLineWidth(3)
             for wall in floor.walls where !wall.isDivider {
                 guard let a = floor.point(wall.start), let b = floor.point(wall.end) else { continue }
+                ctx.setStrokeColor((wall.isGlass ? UIColor.systemBlue : UIColor.darkGray).cgColor)
+                ctx.setLineWidth(wall.isGlass ? 5 : 3)
                 ctx.move(to: at(a))
                 ctx.addLine(to: at(b))
                 ctx.strokePath()
+                if wall.isGlass, let short = plan.glass.first(where: { $0.value == wall.id })?.key {
+                    NSAttributedString(string: short, attributes: [.font: font, .foregroundColor: UIColor.systemBlue])
+                        .draw(at: CGPoint(x: (at(a).x + at(b).x) / 2 + 6, y: (at(a).y + at(b).y) / 2 - 8))
+                }
             }
             for opening in floor.openings {
                 guard let wall = floor.wall(opening.wallID), let a = floor.point(wall.start), let b = floor.point(wall.end),

@@ -93,6 +93,8 @@ public enum AIFix: Equatable, Sendable {
     case resolveEnd(vertex: UUID, action: AIEndAction)
     /// An approximate leftover piece that the video shows is not a real room.
     case removeFragment(room: UUID)
+    /// A glass wall or partition the scan drew that the video shows is not there.
+    case removeGlass(wall: UUID)
 }
 
 /// What a loose wall end is, once the AI has looked at the video where it is.
@@ -118,6 +120,8 @@ public struct AIPlanDescription: Sendable {
     /// "E2" → a loose wall end's corner, and which level it is on.
     public var ends: [String: UUID] = [:]
     public var endFloor: [String: UUID] = [:]
+    /// "G1" → a glass wall.
+    public var glass: [String: UUID] = [:]
     /// Room short ids in drawing order, level by level: the numbers drawn on the plan images.
     public var roomOrder: [[String]] = []
     /// Up to this many things are described, so a huge home still fits one request.
@@ -127,7 +131,8 @@ public struct AIPlanDescription: Sendable {
 
     public static func make(_ project: Project) -> AIPlanDescription {
         var rooms: [String: UUID] = [:], roomFloor: [String: UUID] = [:], iconIDs: [String: UUID] = [:]
-        var endIDs: [String: UUID] = [:], endFloors: [String: UUID] = [:]
+        var endIDs: [String: UUID] = [:], endFloors: [String: UUID] = [:], glassIDs: [String: UUID] = [:]
+        var glassN = 0
         var order: [[String]] = []
         var floorsOut: [[String: Any]] = []
         var roomN = 0, iconN = 0, endN = 0
@@ -198,8 +203,23 @@ public struct AIPlanDescription: Sendable {
                 }
                 endsOut.append(item)
             }
+            // Glass walls and partitions drawn on the plan (from the mesh or the scan): each is checked against the video.
+            var glassOut: [[String: Any]] = []
+            var degree: [UUID: Int] = [:]
+            for w in floor.walls { degree[w.start, default: 0] += 1; degree[w.end, default: 0] += 1 }
+            let ring = Set(floor.rooms.flatMap { floor.walls(of: $0).map(\.id) })
+            for w in floor.walls where w.isGlass && glassOut.count < 8 {
+                guard let ab = floor.ends(of: w) else { continue }
+                glassN += 1
+                let short = "G\(glassN)"
+                glassIDs[short] = w.id
+                let mid = (ab.0 + ab.1) / 2
+                glassOut.append(["id": short, "at": [r1(mid.x), r1(mid.y)], "lengthM": r1(ab.0.distance(to: ab.1)),
+                                 "hasFreeEnd": (degree[w.start] ?? 0) <= 1 || (degree[w.end] ?? 0) <= 1,
+                                 "closesARoom": ring.contains(w.id)])
+            }
             floorsOut.append(["floor": fi + 1, "name": floor.name, "rooms": roomsOut, "things": iconsOut, "doors": doorsOut,
-                              "looseWallEnds": endsOut])
+                              "looseWallEnds": endsOut, "glassWalls": glassOut])
             order.append(floorOrder)
         }
         let root: [String: Any] = ["levels": floorsOut]
@@ -210,6 +230,7 @@ public struct AIPlanDescription: Sendable {
         out.icons = iconIDs
         out.ends = endIDs
         out.endFloor = endFloors
+        out.glass = glassIDs
         out.roomOrder = order
         return out
     }
@@ -273,6 +294,9 @@ public enum AIPlanParser {
             case "resolveEnd":
                 guard let vertex = plan.ends[string(raw["end"])], let action = AIEndAction(rawValue: string(raw["action"]).lowercased()) else { continue }
                 reply.fixes.append(.resolveEnd(vertex: vertex, action: action))
+            case "removeGlass":
+                guard let wall = plan.glass[string(raw["wall"])] else { continue }
+                reply.fixes.append(.removeGlass(wall: wall))
             case "removeRoom":
                 guard let room = plan.rooms[string(raw["room"])] else { continue }
                 reply.fixes.append(.removeFragment(room: room))
@@ -520,6 +544,18 @@ extension Project {
             case .resolveEnd(let vertex, let action):
                 guard let fi = floors.firstIndex(where: { $0.vertices.contains { $0.id == vertex } }) else { continue }
                 if let line = floors[fi].resolveOpenEnd(vertex, action: action) { done.append(line) }
+            case .removeGlass(let wallID):
+                guard let fi = floors.firstIndex(where: { $0.walls.contains { $0.id == wallID && $0.isGlass } }) else { continue }
+                if let check = floors[fi].checks?.first(where: { $0.kind == "glass" && $0.wallID == wallID }) {
+                    floors[fi].removeCheck(check.id)
+                }
+                if floors[fi].walls.contains(where: { $0.id == wallID }) {
+                    floors[fi].openings.removeAll { $0.wallID == wallID }
+                    floors[fi].deleteWall(wallID)
+                    floors[fi].pruneVertices()
+                    _ = floors[fi].syncRoomsToWalls()
+                }
+                done.append("Removed glass the video shows is not there")
             case .removeFragment(let id):
                 guard let fi = floors.firstIndex(where: { $0.rooms.contains { $0.id == id } }),
                       let room = floors[fi].rooms.first(where: { $0.id == id }),
@@ -540,7 +576,12 @@ extension Project {
             renumberRoomsAcrossLevels()
         }
         // Whatever loose end the AI could not settle is asked about once per level, never before it has looked.
-        for i in floors.indices { floors[i].flagUnscannedSpaces() }
+        for i in floors.indices {
+            // What the mesh asked about (glass, balconies, voids, things seen in the video) has now been looked at
+            // against the video: it stays as drawn and is not left as a question.
+            floors[i].checks?.removeAll { ["glass", "balcony", "void", "feature"].contains($0.kind) }
+            floors[i].flagUnscannedSpaces()
+        }
         return done
     }
 }

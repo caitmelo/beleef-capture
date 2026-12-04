@@ -503,6 +503,18 @@ final class ProjectStore: ObservableObject {
         try? fm.removeItem(at: side)
     }
 
+    /// Puts stairs where the scan video shows the camera climbing, and takes away flights it never climbed.
+    /// Does nothing when no video was saved or the scan has one level.
+    @discardableResult
+    nonisolated static func applyVideoStairs(_ project: inout Project) -> [String] {
+        guard let data = try? Data(contentsOf: framesURL(project.id)),
+              let sidecar = try? JSONDecoder().decode(ScanVideoRecorder.Sidecar.self, from: data),
+              let heights = sidecar.floors else { return [] }
+        let lines = project.placeStairsFromVideo(poses: sidecar.posesWithHeights, floorHeights: heights)
+        if !lines.isEmpty { project.markVoidsOverStairs() }
+        return lines
+    }
+
     func createProject(scanJSON: Data, usdz: Data?, mesh: Data? = nil, floors: [Floor]? = nil,
                        addressLine1: String, addressLine2: String, consent: FilmingConsent? = nil) -> Project? {
         guard let scan = ScanParser.parse(scanJSON) else { return nil }
@@ -520,6 +532,8 @@ final class ProjectStore: ObservableObject {
         for i in built.floors.indices {
             built.floors[i].completePlan()
             meshPass.applyMesh(to: &built.floors[i])
+            // A toilet and basin at one end of a big room become their own powder room.
+            built.floors[i].separatePowderRooms()
             // A big kitchen, dining and living space gets its own names and sizes, with no wall drawn.
             openPlan += built.floors[i].tidyOpenPlan(commercial: PropertyType.remembered == .commercial)
         }
@@ -612,6 +626,7 @@ final class ProjectStore: ObservableObject {
         for i in project.floors.indices where !project.floors[i].walls.isEmpty {
             project.floors[i].completePlan(log: &closures)
             built.applyMesh(to: &project.floors[i])
+            project.floors[i].separatePowderRooms()
             _ = project.floors[i].tidyOpenPlan(commercial: project.isCommercial)
         }
         var record = built.diagnostic
@@ -624,6 +639,8 @@ final class ProjectStore: ObservableObject {
         project.calibrationScale = 1
         // The same finishing steps as a new scan: voids, separate buildings, office naming,
         // rooms nothing leads into offered as keep or remove, a sound model and one run of room numbers.
+        // Stairs go where the video shows the camera climbing; a flight it never climbed is taken away.
+        Self.applyVideoStairs(&project)
         project.markVoidsOverStairs()
         _ = project.applyScanAutoRules()
         project.aiCheck = .pending
@@ -657,6 +674,7 @@ final class ProjectStore: ObservableObject {
                                        consent: original.filmingConsent) else { return nil }
         ScanPackage.copyExtras(from: Self.folder(id), to: Self.folder(copy.id))
         copy.site = original.site
+        Self.applyVideoStairs(&copy)
         save(copy)
         return copy
     }

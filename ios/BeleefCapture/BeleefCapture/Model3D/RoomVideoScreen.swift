@@ -16,6 +16,7 @@ struct RoomVideoScreen: View {
     @Environment(\.dismiss) private var dismiss
     @StateObject private var walk = WalkPlayer()
     @State private var poses: [RoomLocator.Pose] = []
+    @State private var floorHeights: [Double]?
     @State private var visits: [RoomVisit] = []
     @State private var part = 0
     @State private var ready = false
@@ -112,13 +113,14 @@ struct RoomVideoScreen: View {
         if let data = try? Data(contentsOf: ProjectStore.framesURL(project.id)),
            let sidecar = try? JSONDecoder().decode(ScanVideoRecorder.Sidecar.self, from: data) {
             poses = sidecar.posesWithHeights
+            floorHeights = sidecar.floors
         }
         show()
     }
 
     private func show() {
         walk.pause()
-        visits = RoomLocator.visits(to: roomID, poses: poses, floors: project.floors, scale: project.calibrationScale)
+        visits = RoomLocator.visits(to: roomID, poses: poses, floors: project.floors, scale: project.calibrationScale, floorHeights: floorHeights)
         part = 0
         ready = true
         startPart()

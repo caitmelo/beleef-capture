@@ -1043,6 +1043,7 @@ struct ScanFlowView: View {
         ProjectStore.adoptScanMarks(for: project.id)
         let asMade = made
         ScanMarkImporter.apply(scanJSON: json, to: &made)
+        ProjectStore.applyVideoStairs(&made)
         if made != asMade { store.save(made) }
         // With no address yet, the spot is kept so the address can be filled in once there is a connection.
         if made.addressLine1.isEmpty, made.site.latitude == nil, let lat = placeLatitude, let lon = placeLongitude {
