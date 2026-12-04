@@ -31,6 +31,9 @@ struct HomeView: View {
     @State private var sharingScan: Project?
     @State private var importing = false
     @State private var importNote: String?
+    /// Homes made with an older version, offered a rebuild once after each app update.
+    @State private var rebuildOffer: [Project] = []
+    @State private var showRebuildOffer = false
     @AppStorage("scanGuideSeen") private var guideSeen = false
     /// The "Your plan style" screen, shown once before the first scan while no style has been matched.
     @AppStorage("planStyleAsked") private var styleAsked = false
@@ -108,14 +111,18 @@ struct HomeView: View {
                                             if let copy = store.duplicate(project.id) { path.append(copy.id) }
                                         }
                                         Button("Export files", systemImage: "square.and.arrow.up") { filesFor = project }
+                                        Button("Rebuild plan", systemImage: "arrow.clockwise") {
+                                            if store.hasScan(project.id) {
+                                                // Makes the plan again with every current fix; this plan stays exactly as it is.
+                                                importNote = store.rebuildAsCopy(project.id) == nil
+                                                    ? "The original scan couldn't be read."
+                                                    : "Rebuilt with the latest fixes. The new plan is at the top; the old one is untouched."
+                                            } else {
+                                                importNote = EditorModel.noScanMessage
+                                            }
+                                        }
                                         if store.hasScan(project.id) {
                                             Button("Share scan file", systemImage: "square.and.arrow.up.on.square") { sharingScan = project }
-                                            if ScanPackage.isOlder(project.madeWithBuild) {
-                                                Button("Rebuild as a copy", systemImage: "arrow.clockwise") {
-                                                    importNote = store.rebuildAsCopy(project.id) == nil
-                                                        ? "The original scan couldn't be read." : "A rebuilt copy is at the top."
-                                                }
-                                            }
                                             Button("Report a problem with this scan", systemImage: "exclamationmark.bubble") { reporting = project }
                                         }
                                         Button("Delete", systemImage: "trash", role: .destructive) { confirmDelete = project }
@@ -187,6 +194,19 @@ struct HomeView: View {
             beforeFilming = true
         }) {
             PlanStyleDoor().environmentObject(store)
+        }
+        .onAppear { offerRebuildOncePerUpdate() }
+        .alert("Rebuild with the latest fixes?", isPresented: $showRebuildOffer) {
+            Button("Rebuild (keeps the old plan)") {
+                var failed = 0
+                for project in rebuildOffer where store.rebuildAsCopy(project.id) == nil { failed += 1 }
+                importNote = failed == 0 ? "Rebuilt with the latest fixes. The new plans are at the top; the old ones are untouched."
+                                         : "Some scans couldn't be read, so those weren't rebuilt."
+            }
+            Button("Not now", role: .cancel) {}
+        } message: {
+            let names = rebuildOffer.prefix(3).map { $0.addressLine1.isEmpty ? "Untitled" : $0.addressLine1 }.joined(separator: ", ")
+            Text("\(names)\(rebuildOffer.count > 3 ? " and \(rebuildOffer.count - 3) more were" : (rebuildOffer.count == 1 ? " was" : " were")) made with an older version. Rebuilding uses the saved scan, not a new one, and keeps the old plan. You can also rebuild any plan from its menu.")
         }
         .alert("The camera is turned off for this app", isPresented: $cameraOff) {
             Button("Open Settings") {
@@ -449,5 +469,22 @@ struct PlanThumbnail: View {
                 PlanRenderer.draw(floor, in: cg, viewport: vp, style: style, options: options)
             }
         }
+    }
+}
+
+
+extension HomeView {
+    /// Once per app version: homes with a saved scan that an older version made are offered a rebuild.
+    func offerRebuildOncePerUpdate() {
+        let key = "beleef.rebuildOffered.\(ScanPackage.appBuild)"
+        guard !UserDefaults.standard.bool(forKey: key) else { return }
+        let old = store.projects.filter {
+            store.hasScan($0.id) && ScanPackage.isOlder($0.madeWithBuild) && !$0.addressLine1.hasSuffix("(rebuilt)")
+        }
+        // A fresh install has nothing to offer; the question is not asked again for this version.
+        UserDefaults.standard.set(true, forKey: key)
+        guard !old.isEmpty else { return }
+        rebuildOffer = old
+        showRebuildOffer = true
     }
 }

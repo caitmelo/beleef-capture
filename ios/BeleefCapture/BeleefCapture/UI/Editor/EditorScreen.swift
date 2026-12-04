@@ -25,6 +25,7 @@ private struct EditorContent: View {
     @State private var showExport = false
     @State private var showScanVideo = false
     @State private var confirmRebuild = false
+    @State private var noScanAlert = false
     @State private var olderSeen = false
     @State private var addingRoom = false
     @State private var addingBuilding = false
@@ -281,10 +282,17 @@ private struct EditorContent: View {
         .fullScreenCover(item: $model.watchingRoom) { target in
             RoomVideoScreen(project: model.project, floor: model.floor, roomID: target.roomID)
         }
-        .confirmationDialog("Rebuild from the scan?", isPresented: $confirmRebuild, titleVisibility: .visible) {
-            Button("Rebuild plan", role: .destructive) { model.rebuildFromScan() }
+        .confirmationDialog("Rebuild plan?", isPresented: $confirmRebuild, titleVisibility: .visible) {
+            Button("Rebuild and keep my names, text and measurements") { model.rebuildFromScan(keepEdits: true) }
+            Button("Rebuild fresh (replace my edits)", role: .destructive) { model.rebuildFromScan(keepEdits: false) }
+            Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Your edits to walls, rooms, fixtures and text are replaced with a fresh plan from the original scan. You can undo this.")
+            Text("Makes the plan again from the original scan with all the latest fixes, then the AI check runs when there is signal. Undo takes it back.")
+        }
+        .alert("Can't rebuild this plan", isPresented: $noScanAlert) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(EditorModel.noScanMessage)
         }
         .confirmationDialog("Delete \(model.floor.name)?", isPresented: $confirmDeleteFloor, titleVisibility: .visible) {
             Button("Delete level", role: .destructive) { model.deleteFloor() }
@@ -450,8 +458,8 @@ private struct EditorContent: View {
                         }
                     }
                 }
-                if model.store.hasScan(model.project.id) {
-                    Button("Rebuild from the scan", systemImage: "arrow.clockwise") { confirmRebuild = true }
+                Button("Rebuild plan", systemImage: "arrow.clockwise") {
+                    if model.store.hasScan(model.project.id) { confirmRebuild = true } else { noScanAlert = true }
                 }
                 }
                 Section("Files") {

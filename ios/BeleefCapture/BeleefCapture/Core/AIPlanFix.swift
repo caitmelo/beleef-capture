@@ -338,7 +338,7 @@ extension Floor {
         for k in 0..<5 {
             for j in 0..<5 {
                 let p = mid + dir * ((Double(k) / 4 - 0.5) * (w - 0.2)) + e.outward * (0.1 + Double(j) / 4 * (d - 0.2))
-                if room(containing: p) != nil { return false }
+                if self.room(containing: p) != nil { return false }
             }
         }
         guard let id = addOutdoorArea(outline, kind: kind), let i = rooms.firstIndex(where: { $0.id == id }) else { return false }

@@ -257,6 +257,7 @@ enum PlanAIImage {
     static func jpeg(floor: Floor, plan: AIPlanDescription) -> Data? {
         var points: [Point2] = []
         for room in floor.rooms { points += floor.polygon(of: room) }
+        points += floor.vertices.map(\.position)
         guard let minX = points.map(\.x).min(), let maxX = points.map(\.x).max(),
               let minY = points.map(\.y).min(), let maxY = points.map(\.y).max() else { return nil }
         let side: CGFloat = 1100, pad: CGFloat = 40

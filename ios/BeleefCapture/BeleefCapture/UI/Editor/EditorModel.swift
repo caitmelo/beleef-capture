@@ -487,22 +487,62 @@ final class EditorModel: ObservableObject {
         }
     }
 
-    func rebuildFromScan() {
+    /// Makes the plan again from the stored scan with every current rule: straighten walls and fixtures,
+    /// join near ends, clear slivers, open-plan rules, stairs, then the AI check (by itself, when online).
+    /// The plan as it was is one Undo step. With `keepEdits`, the names, text, measurements and hand-drawn
+    /// sections you made are carried onto the new plan; the walls and fixtures are made fresh.
+    func rebuildFromScan(keepEdits: Bool = false) {
+        guard store.hasScan(project.id) else {
+            show(Self.noScanMessage)
+            return
+        }
+        let old = project
         record()
-        if let rebuilt = store.rebuildFromScan(project.id) {
+        if var rebuilt = store.rebuildFromScan(project.id) {
+            if keepEdits { Self.carryEdits(from: old, onto: &rebuilt) }
             // Already finished by the store: gaps closed, estimated rooms marked.
             project = rebuilt
             clampFloor()
             selection = nil
             fitRequest += 1
-            show("Plan rebuilt from the original scan.")
+            show(keepEdits ? "Plan rebuilt. Your names, text and measurements are kept. Undo takes it back." : "Plan rebuilt from the original scan. Undo takes it back.")
             scheduleSave()
             // A rebuilt plan is tidied like a new one, as its own undo step.
             tidyForQuality(atBuild: true)
+            // Then the AI check looks again, when there is signal, at the plan as it is now.
+            saveNow()
+            PlanAICheck.shared.checkAgain(project.id, store: store)
         } else {
             _ = undoStack.popLast()
             updateUndoFlags()
             show("The original scan couldn't be read.")
+        }
+    }
+
+    static let noScanMessage = "This plan has no stored scan data (it was made by hand, or before scans were saved), so it can't be rebuilt. Scan the property again to get the latest fixes."
+
+    /// Names, kinds, text, measurements and hand-drawn sections from `old`, matched by position.
+    static func carryEdits(from old: Project, onto new: inout Project) {
+        for fi in new.floors.indices where old.floors.indices.contains(fi) {
+            let was = old.floors[fi]
+            for r in new.floors[fi].rooms where !r.isSection {
+                let poly = new.floors[fi].polygon(of: r)
+                guard poly.count >= 3 else { continue }
+                let centre = Geometry.centroid(poly)
+                guard let match = was.rooms.first(where: { !$0.isSection && Geometry.contains(was.polygon(of: $0), centre) }) else { continue }
+                if match.kind != r.kind { new.floors[fi].setKind(match.kind, of: r.id) }
+                if !match.name.isEmpty, !PlanNames.isAutomatic(match.name),
+                   let i = new.floors[fi].rooms.firstIndex(where: { $0.id == r.id }) {
+                    new.floors[fi].rooms[i].name = match.name
+                }
+            }
+            new.floors[fi].labels = was.labels
+            new.floors[fi].dimensions = was.dimensions
+            for s in was.rooms where s.isSection { new.floors[fi].rooms.append(s) }
+            for v in was.vertices where !new.floors[fi].vertices.contains(where: { $0.id == v.id }) {
+                let used = was.rooms.contains { $0.isSection && $0.vertexIDs.contains(v.id) }
+                if used { new.floors[fi].vertices.append(v) }
+            }
         }
     }
 
@@ -1186,4 +1226,8 @@ final class EditorModel: ObservableObject {
         }
         selection = nil
     }
+}
+
+private extension String {
+    var capitalizedFirst: String { String(prefix(1)).uppercased() + String(dropFirst()) }
 }
