@@ -93,3 +93,38 @@ final class PlanGateTests: XCTestCase {
         XCTAssertFalse(PlanGate.isWiped(f))
     }
 }
+
+/// The benchmark checks: rooms closed, named and sized, no stray lines; and the gentlest rebuilds.
+final class PlanReferenceTests: XCTestCase {
+    func testTheSampleMatchesTheBenchmarkChecks() {
+        for floor in SampleHome.project().floors {
+            XCTAssertFalse(PlanGate.referenceIssues(floor).contains("the level is nearly empty"))
+        }
+    }
+
+    func testANearlyEmptyLevelIsReported() {
+        var f = SampleHome.floor()
+        f.walls = Array(f.walls.prefix(1))
+        f.rooms = []
+        XCTAssertTrue(PlanGate.referenceIssues(f).contains("the level is nearly empty"))
+        XCTAssertFalse(PlanRescue.usable(f))
+        XCTAssertTrue(PlanRescue.usable(SampleHome.floor()))
+    }
+
+    func testMatchingALevelFallsBackToItsNumberThenItsPlace() {
+        let a = Floor(name: "Ground Floor", level: 0)
+        let b = Floor(name: "First Floor", level: 1)
+        var lost = Floor(name: "First Floor", level: 1)
+        lost.id = UUID()
+        XCTAssertEqual(PlanRescue.match(lost, index: 0, in: [a, b])?.id, b.id)
+        var odd = Floor(name: "Loft", level: 7)
+        odd.id = UUID()
+        XCTAssertEqual(PlanRescue.match(odd, index: 0, in: [a, b])?.id, a.id)
+    }
+
+    func testAreaRowsFollowTheBenchmarkBreakdown() {
+        let rows = SampleHome.project().areaRows
+        XCTAssertEqual(rows.first?.name, "Internal Area")
+        XCTAssertEqual(rows.last?.name, "Total Area")
+    }
+}

@@ -60,7 +60,7 @@ struct ExportScreen: View {
             case .satellite: return "Satellite"
             case .photo: return "Drone"
             case .lot: return "Lot (NSW)"
-            case .none: return "None"
+            case .none: return "Footprint"
             }
         }
 
@@ -98,9 +98,10 @@ struct ExportScreen: View {
     private func pickSite(_ choice: SiteChoice) {
         switch choice {
         case .none:
+            // No photo or land records: the site panel shows the home's footprint on its own.
             wantsPhoto = false
-            includeSite = false
-            model.editProject { $0.site.showOnPlan = false }
+            includeSite = model.project.hasSitePanel
+            model.editProject { $0.site.showOnPlan = true }
         case .satellite, .photo, .lot:
             let wanted: SiteSource = choice.source
             if hasSite, model.project.site.source == wanted {
@@ -622,7 +623,7 @@ struct ExportScreen: View {
                 }
             }
             .sheet(item: $siteSetup, onDismiss: {
-                includeSite = hasSite && model.project.site.showOnPlan
+                includeSite = model.project.hasSitePanel && model.project.site.showOnPlan
                 wantsPhoto = false
                 render()
             }) { choice in
@@ -748,7 +749,7 @@ struct ExportScreen: View {
     @ViewBuilder private var areasCard: some View {
         if model.project.areaRows.count >= 3 && !model.project.isCommercial {
             card("Areas table") {
-                Toggle("Areas for each level", isOn: Binding(get: { model.project.showAreaTable }, set: { v in
+                Toggle("Area breakdown: internal, external, garage, total", isOn: Binding(get: { model.project.showAreaTable }, set: { v in
                     model.editProject { $0.showAreaTable = v }
                     render()
                 }))
@@ -1069,7 +1070,7 @@ struct ExportScreen: View {
         var clean = i.project
         clean.sheetPlanOffset = nil
         clean.sheetSiteOffset = nil
-        let showSite = i.includeSite && i.project.site.source != .none
+        let showSite = i.includeSite && i.project.hasSitePanel
         let base = SheetRenderer.blocks(clean, template: i.template, showSite: showSite)
         let now = SheetRenderer.blocks(i.project, template: i.template, showSite: showSite)
         let size = SheetRenderer.page(i.project.orientation)
@@ -1210,7 +1211,7 @@ struct ExportScreen: View {
 
     private func input(withLogo: Bool) -> SheetRenderer.Input {
         let project = model.project
-        var input = SheetRenderer.Input(project: project, template: template, includeSite: includeSite && hasSite,
+        var input = SheetRenderer.Input(project: project, template: template, includeSite: includeSite && model.project.hasSitePanel,
                                         siteImage: model.siteImage)
         input.isoImages = isoImages
         if withLogo {

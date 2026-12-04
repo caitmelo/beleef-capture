@@ -146,7 +146,7 @@ enum Furniture3D {
             box(n, x: 0, z: d / 2, y: 0.2, w: w * 0.8, h: 0.5, d: 0.01, color: steel, round: 0.003)
         case "refrigerator.fill":
             box(n, x: 0, z: 0, y: 0, w: w, h: 1.2, d: d, color: steel, round: 0.02)
-        case "cabinet.fill", "robe.builtin", "pantry.builtin", "store.builtin", "joinery.builtin":
+        case "cabinet.fill", "robe.builtin", "pantry.builtin", "linen.builtin", "store.builtin", "joinery.builtin":
             // Joinery, cut at bench height so the room behind still reads.
             box(n, x: 0, z: 0, y: 0, w: w, h: 0.9, d: d, color: white, round: 0.01)
             if symbol == "robe.builtin" {

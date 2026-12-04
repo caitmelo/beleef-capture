@@ -9,7 +9,7 @@ extension FixtureSymbols {
     public static let wallBound: Set<String> = [
         "toilet.fill", "bathtub.fill", "shower.fill", "sink.fill", "sink.kitchen", "vanity.double",
         "stove.fill", "oven.fill", "refrigerator.fill", "dishwasher.fill", "washer.fill", "dryer.fill",
-        "cabinet.fill", "robe.builtin", "pantry.builtin", "store.builtin", "joinery.builtin",
+        "cabinet.fill", "robe.builtin", "pantry.builtin", "linen.builtin", "store.builtin", "joinery.builtin",
         "bench.builtin", "bar.builtin", "fireplace.fill", "wine.wall", "desk.reception", "rack.server",
     ]
 }
@@ -386,6 +386,7 @@ extension Floor {
         if gone > 0 { lines.append("Cleared \(gone) leftover piece\(gone == 1 ? "" : "s")") }
         let fixtures = straightenFixtures()
         if fixtures > 0 { lines.append("Squared \(fixtures) fixture\(fixtures == 1 ? "" : "s") to the walls") }
+        lines += applyBenchmarkRules()
         return lines
     }
 }

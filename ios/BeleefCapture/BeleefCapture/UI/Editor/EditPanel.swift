@@ -185,6 +185,7 @@ struct EditPanel: View {
                     PanelChip(title: "Robe") { updateIcon(id) { $0.symbol = "robe.builtin" } }
                     PanelChip(title: "Cupboard") { updateIcon(id) { $0.symbol = "cabinet.fill" } }
                     PanelChip(title: "Pantry") { updateIcon(id) { $0.symbol = "pantry.builtin" } }
+                    PanelChip(title: "Linen") { updateIcon(id) { $0.symbol = "linen.builtin" } }
                     PanelChip(title: "Store") { updateIcon(id) { $0.symbol = "store.builtin" } }
                 }
                 // Stretches it along its long side to the walls or fittings either end.
@@ -194,22 +195,23 @@ struct EditPanel: View {
                     if !grew { model.show("There's no gap to fill either end. Drag a round grip to stretch it.") }
                 }
                 PanelChip(title: "Rotate 90°") { updateIcon(id) { $0.rotation += .pi / 2 } }
+                if FixtureSymbols.isBuiltIn(icon.symbol) {
+                    // Turns only the printed name, upright or a quarter turn; the item stays where it is. Kept per item.
+                    PanelChip(title: "Rotate label") {
+                        updateIcon(id) { item in
+                            var along = item.rotation + (item.width >= item.depth ? 0 : .pi / 2)
+                            while along >= .pi / 2 - 0.01 { along -= .pi }
+                            while along < -.pi / 2 - 0.01 { along += .pi }
+                            let standing = abs(along) >= .pi / 4
+                            let now = item.nameTurn ?? (standing ? -.pi / 2 : 0)
+                            item.nameTurn = abs(now) < 0.01 ? -.pi / 2 : 0
+                        }
+                    }
+                }
                 PanelChip(title: FixtureSymbols.isBuiltIn(icon.symbol) ? "Remove" : "Delete", destructive: true) { model.deleteSelection() }
             }
             PanelMore {
                 PanelChip(title: "Rotate 45°") { updateIcon(id) { $0.rotation += .pi / 4 } }
-                if FixtureSymbols.isBuiltIn(icon.symbol) {
-                    // The printed name is upright by default; this turns it a quarter each tap, then back.
-                    PanelChip(title: "Turn name") {
-                        updateIcon(id) { item in
-                            switch item.nameTurn {
-                            case nil: item.nameTurn = -.pi / 2
-                            case .some(let t) where t < 0: item.nameTurn = .pi / 2
-                            default: item.nameTurn = nil
-                            }
-                        }
-                    }
-                }
                 if icon.isShape {
                     if icon.symbol != "shape.line" {
                         PanelChip(title: "Fill: \(icon.fill ?? "none")") {

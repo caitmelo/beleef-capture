@@ -88,6 +88,8 @@ public enum AIFix: Equatable, Sendable {
     case removeIcon(icon: UUID)
     case addOutdoor(room: UUID, kind: RoomKind, side: PlanSide, width: Double?, depth: Double?)
     case addRobe(room: UUID, side: PlanSide, width: Double?)
+    /// A cupboard the video shows being opened (linen, pantry, robe, store), added as joinery with its name.
+    case addCupboard(room: UUID, side: PlanSide, width: Double?, symbol: String)
     case splitOpenPlan(room: UUID, parts: [AIOpenPart])
     /// A loose wall end the scan left, settled by what the video shows there.
     case resolveEnd(vertex: UUID, action: AIEndAction)
@@ -281,6 +283,17 @@ public enum AIPlanParser {
             case "addRobe":
                 guard let room = plan.rooms[string(raw["room"])], let side = PlanSide(rawValue: string(raw["side"]).lowercased()) else { continue }
                 reply.fixes.append(.addRobe(room: room, side: side, width: number(raw["width"])))
+            case "addCupboard":
+                guard let room = plan.rooms[string(raw["room"])], let side = PlanSide(rawValue: string(raw["side"]).lowercased()) else { continue }
+                let symbol: String
+                switch string(raw["name"]).lowercased() {
+                case "linen", "linen cupboard": symbol = "linen.builtin"
+                case "pantry": symbol = "pantry.builtin"
+                case "robe", "bir", "built-in robe", "wardrobe": symbol = "robe.builtin"
+                case "store", "storage": symbol = "store.builtin"
+                default: symbol = "cabinet.fill"
+                }
+                reply.fixes.append(.addCupboard(room: room, side: side, width: number(raw["width"]), symbol: symbol))
             case "splitOpenPlan":
                 guard let room = plan.rooms[string(raw["room"])] else { continue }
                 var parts: [AIOpenPart] = []
@@ -373,19 +386,20 @@ extension Floor {
 
     /// A built-in robe along the wall that faces `side`, inside a bedroom or robe room.
     @discardableResult
-    public mutating func addAIRobe(room roomID: UUID, side: PlanSide, width: Double?) -> Bool {
+    public mutating func addAIRobe(room roomID: UUID, side: PlanSide, width: Double?, anyRoom: Bool = false) -> Bool {
         guard let room = rooms.first(where: { $0.id == roomID }), !room.isSection,
-              room.kind == .bedroom || room.kind == .wir || room.kind == .other,
+              anyRoom || room.kind == .bedroom || room.kind == .wir || room.kind == .other,
               let e = edge(of: room, facing: side, minLength: 1.0) else { return false }
         let poly = polygon(of: room)
         // Not where a robe or cupboard already stands.
-        if icons.contains(where: { $0.symbol == "robe.builtin" && Geometry.contains(poly, $0.position) }) { return false }
+        if !anyRoom, icons.contains(where: { $0.symbol == "robe.builtin" && Geometry.contains(poly, $0.position) }) { return false }
         let len = e.a.distance(to: e.b)
         let dir = (e.b - e.a).normalized
         let w = min(max(width ?? 2.4, 0.8), len - 0.1)
         let depth = 0.6
         let mid = (e.a + e.b) / 2 - e.outward * (depth / 2 + 0.05)
         guard Geometry.contains(poly, mid) else { return false }
+        if anyRoom, icons.contains(where: { FixtureSymbols.isBuiltIn($0.symbol) && $0.position.distance(to: mid) < 0.6 }) { return false }
         // Not on top of a door.
         let doorSpots = openings.filter { $0.wallID == e.wall.id && $0.kind != .window }.compactMap { center(of: $0) }
         if doorSpots.contains(where: { abs(($0 - mid).dot(dir)) < w / 2 + 0.3 }) { return false }
@@ -555,6 +569,17 @@ extension Project {
                 guard let fi = floors.firstIndex(where: { $0.rooms.contains { $0.id == id } }) else { continue }
                 let name = roomName(floors[fi], id)
                 if floors[fi].addAIRobe(room: id, side: side, width: width) { done.append("Added a built-in robe in \(name)") }
+            case .addCupboard(let id, let side, let width, let symbol):
+                guard let fi = floors.firstIndex(where: { $0.rooms.contains { $0.id == id } }) else { continue }
+                let name = roomName(floors[fi], id)
+                let before = floors[fi].icons.count
+                if floors[fi].addAIRobe(room: id, side: side, width: width ?? 1.0, anyRoom: true), floors[fi].icons.count == before + 1 {
+                    let i = floors[fi].icons.count - 1
+                    floors[fi].icons[i].symbol = symbol
+                    if symbol != "robe.builtin" { floors[fi].icons[i].depth = min(floors[fi].icons[i].depth, 0.6) }
+                    let word = (FixtureSymbols.builtInLabel(symbol) ?? "cupboard").lowercased()
+                    done.append("Added the \(word) cupboard seen in the video in \(name)")
+                }
             case .resolveEnd(let vertex, let action):
                 guard let fi = floors.firstIndex(where: { $0.vertices.contains { $0.id == vertex } }) else { continue }
                 if let line = floors[fi].resolveOpenEnd(vertex, action: action) { done.append(line) }

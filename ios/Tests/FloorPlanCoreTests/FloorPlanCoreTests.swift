@@ -1311,7 +1311,8 @@ final class CommandParserTests: XCTestCase {
     func testAreaRows() {
         var project = SampleHome.project()
         let rows = project.areaRows
-        XCTAssertEqual(rows.last?.name, "Total")
+        XCTAssertEqual(rows.last?.name, "Total Area")
+        XCTAssertEqual(rows.first?.name, "Internal Area")
         XCTAssertEqual(rows.last?.area ?? 0, project.totalArea, accuracy: 1e-9)
         XCTAssertEqual(rows.dropLast().reduce(0) { $0 + $1.area }, project.totalArea, accuracy: 1e-6)
         project.floors = []

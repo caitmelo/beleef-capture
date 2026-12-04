@@ -217,7 +217,7 @@ enum FixtureDrawing {
             seg(CGPoint(x: r.minX, y: r.minY + h * 0.25), CGPoint(x: r.maxX, y: r.minY + h * 0.25))
         case "tv.fill":
             ctx.fill(CGRect(x: r.minX, y: r.minY, width: w, height: h * 0.4))
-        case "cabinet.fill", "robe.builtin", "pantry.builtin", "store.builtin", "joinery.builtin":
+        case "cabinet.fill", "robe.builtin", "pantry.builtin", "linen.builtin", "store.builtin", "joinery.builtin":
             // Built-in joinery: a quiet grey box. Its name is printed by the plan renderer, upright.
             ctx.setFillColor(color.withAlphaComponent(0.13).cgColor)
             ctx.fill(r)

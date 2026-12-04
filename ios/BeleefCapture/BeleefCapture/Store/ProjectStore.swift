@@ -13,7 +13,7 @@ import UIKit
 final class ProjectStore: ObservableObject {
     @Published private(set) var projects: [Project] = []
     /// What the launch-time recovery did, in plain words, for the home screen.
-    @Published var recoveryNotes: [String] = []
+    @Published var recoveryNotes: [RecoveryNotice] = []
 
     /// Agency details reused on every new plan.
     @Published var agencyName = UserDefaults.standard.string(forKey: "agencyName") ?? "" {
@@ -435,6 +435,17 @@ final class ProjectStore: ObservableObject {
         }
     }
 
+    /// Moves a home out of the list without deleting it: it goes to Documents/Homes-merged.
+    func foldAway(_ id: UUID) {
+        let fm = FileManager.default
+        let target = Self.root.deletingLastPathComponent().appendingPathComponent("Homes-merged", isDirectory: true)
+        try? fm.createDirectory(at: target, withIntermediateDirectories: true)
+        let to = target.appendingPathComponent(id.uuidString, isDirectory: true)
+        try? fm.removeItem(at: to)
+        guard (try? fm.moveItem(at: Self.root.appendingPathComponent(id.uuidString, isDirectory: true), to: to)) != nil else { return }
+        projects.removeAll { $0.id == id }
+    }
+
     func delete(_ id: UUID) {
         try? FileManager.default.removeItem(at: Self.root.appendingPathComponent(id.uuidString, isDirectory: true))
         projects.removeAll { $0.id == id }
@@ -535,6 +546,9 @@ final class ProjectStore: ObservableObject {
         var openPlan: [String] = []
         // A copy to read the mesh grid from while the floors are being changed.
         let meshPass = built
+        // The plan as the scan first gives it, closed into rooms: nothing after may leave a level worse than this.
+        var rawBase = built.floors
+        for i in rawBase.indices where !rawBase[i].walls.isEmpty { rawBase[i].completePlan() }
         for i in built.floors.indices {
             built.floors[i].completePlan()
             meshPass.applyMesh(to: &built.floors[i])
@@ -543,6 +557,7 @@ final class ProjectStore: ObservableObject {
             // A big kitchen, dining and living space gets its own names and sizes, with no wall drawn.
             openPlan += built.floors[i].tidyOpenPlan(commercial: PropertyType.remembered == .commercial)
         }
+        for (i, _) in PlanGate.review(built.floors, against: rawBase) where built.floors.indices.contains(i) { built.floors[i] = rawBase[i] }
         // What the plan looks like before the automatic steps: they may never take away more than 30% of a level.
         let checkpoint = built.floors
         var project = Project(
@@ -639,12 +654,15 @@ final class ProjectStore: ObservableObject {
         guard !built.floors.isEmpty else { return nil }
         project.floors = built.floors
         var closures: [Double] = []
+        var rawBase = built.floors
+        for i in rawBase.indices where !rawBase[i].walls.isEmpty { rawBase[i].completePlan() }
         for i in project.floors.indices where !project.floors[i].walls.isEmpty {
             project.floors[i].completePlan(log: &closures)
             built.applyMesh(to: &project.floors[i])
             project.floors[i].separatePowderRooms()
             _ = project.floors[i].tidyOpenPlan(commercial: project.isCommercial)
         }
+        for (i, _) in PlanGate.review(project.floors, against: rawBase) where project.floors.indices.contains(i) { project.floors[i] = rawBase[i] }
         // What the plan looks like before the automatic steps, for the quality gate.
         let checkpoint = project.floors
         var record = built.diagnostic

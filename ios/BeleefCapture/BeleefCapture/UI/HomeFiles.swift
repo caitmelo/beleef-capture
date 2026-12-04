@@ -102,7 +102,7 @@ enum HomeFiles {
         for (style, suffix) in styles {
             // The same site drawing as the export screen: only when it is switched on, with its picture.
             var input = SheetRenderer.Input(project: project, template: style,
-                                            includeSite: project.site.source != .none && project.site.showOnPlan,
+                                            includeSite: project.hasSitePanel && project.site.showOnPlan,
                                             siteImage: store.siteImage(project))
             input.logo = store.logo(for: project)
             input.logoPlacement = project.logo ?? store.logoPlacement

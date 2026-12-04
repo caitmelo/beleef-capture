@@ -90,6 +90,26 @@ struct HomeView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(Color.white, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                     }
+                    // What launch recovery did: one short line per home, tap to open it, X to dismiss.
+                    ForEach(store.recoveryNotes) { note in
+                        HStack(alignment: .top, spacing: 10) {
+                            Button {
+                                if store.project(note.home) != nil { path.append(note.home) }
+                            } label: {
+                                Text(note.text).font(.footnote.weight(.medium)).foregroundStyle(Theme.ink)
+                                    .lineLimit(2).multilineTextAlignment(.leading)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                            .buttonStyle(.plain)
+                            Button { store.dismissRecovery(note.id) } label: {
+                                Image(systemName: "xmark").font(.system(size: 12, weight: .semibold)).frame(width: 28, height: 28)
+                            }
+                            .foregroundStyle(Theme.muted)
+                            .accessibilityLabel("Dismiss")
+                        }
+                        .padding(12)
+                        .cardStyle()
+                    }
                     if let importNote {
                         Text(importNote).font(.footnote.weight(.semibold)).foregroundStyle(Theme.ink)
                             .fixedSize(horizontal: false, vertical: true)
@@ -195,13 +215,7 @@ struct HomeView: View {
         }) {
             PlanStyleDoor().environmentObject(store)
         }
-        .onAppear {
-            if !store.recoveryNotes.isEmpty { importNote = store.recoveryNotes.joined(separator: " ") }
-            offerRebuildOncePerUpdate()
-        }
-        .onChange(of: store.recoveryNotes) { _, notes in
-            if !notes.isEmpty { importNote = notes.joined(separator: " ") }
-        }
+        .onAppear { offerRebuildOncePerUpdate() }
         .alert("Rebuild with the latest fixes?", isPresented: $showRebuildOffer) {
             Button("Rebuild (keeps the old plan)") {
                 var failed = 0

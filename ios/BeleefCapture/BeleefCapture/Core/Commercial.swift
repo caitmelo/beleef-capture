@@ -207,7 +207,7 @@ extension Floor {
             case "toilet.fill": c.toilets += 1
             case "stairs", "stairs.down": c.stairs += 1
             case "sofa.fill": c.sofas += 1
-            case "cabinet.fill", "store.builtin", "joinery.builtin", "robe.builtin", "pantry.builtin": c.storage += 1
+            case "cabinet.fill", "store.builtin", "joinery.builtin", "robe.builtin", "pantry.builtin", "linen.builtin": c.storage += 1
             default: break
             }
         }

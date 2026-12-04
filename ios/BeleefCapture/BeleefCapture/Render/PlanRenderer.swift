@@ -494,44 +494,43 @@ enum PlanRenderer {
                 ctx.stroke(rect.insetBy(dx: -4, dy: -4))
             }
             ctx.restoreGState()
-            // A built-in's name, along its long side and never upside down, only when it fits.
+            // A built-in's name: upright and readable, inside its box and clear of the grips at its ends.
+            // A narrow box standing up the page has it run up its long side, bottom to top, like the
+            // benchmark plans' robes. Rotate label on the item's panel turns only the words (0 or 90°).
             if options.showText, let word = FixtureSymbols.builtInLabel(icon.symbol) {
                 let long = max(w, h), short = min(w, h)
-                // The angle the box's long side makes with the page.
+                // The angle the box's long side makes with the page, read bottom to top when it stands up.
                 var along = CGFloat(icon.rotation) + (w >= h ? 0 : .pi / 2)
-                while along > .pi / 2 { along -= .pi }
-                while along <= -.pi / 2 { along += .pi }
+                while along >= .pi / 2 - 0.01 { along -= .pi }
+                while along < -.pi / 2 - 0.01 { along += .pi }
                 let colour = selected ? style.accent : style.fixture
                 func width(_ size: CGFloat) -> CGFloat {
                     NSAttributedString(string: word, attributes: [.font: style.sizeFont(size)]).size().width
                 }
-                let lying = abs(along) < .pi / 4   // the long side runs across the page
-                if let turn = icon.nameTurn {
-                    // Set by hand: as large as fits the box's long side.
-                    var size = min(short * 0.42, 0.17 * vp.scale)
-                    while size > 4, width(size) > long * 0.92 { size -= 0.5 }
-                    drawLines([(word, style.sizeFont(size), colour)], centeredAt: c, rotation: CGFloat(turn))
-                } else if lying {
-                    let size = min(short * 0.42, 0.17 * vp.scale)
-                    if size >= 3.5, width(size) <= long * 0.92 {
-                        drawLines([(word, style.sizeFont(size), colour)], centeredAt: c, rotation: along)
-                    }
-                } else {
-                    // A tall, narrow box: the name stays upright and shrinks to fit across it. Only when
-                    // it can't be read at that size does it run up the box instead.
-                    var size = min(short * 0.6, 0.17 * vp.scale)
-                    while size > 5, width(size) > short * 0.94 { size -= 0.5 }
-                    if width(size) <= short * 0.94 {
-                        drawLines([(word, style.sizeFont(size), colour)], centeredAt: c, rotation: 0)
-                    } else {
-                        let tall = min(short * 0.42, 0.17 * vp.scale)
-                        if tall >= 3.5, width(tall) <= long * 0.92 {
-                            drawLines([(word, style.sizeFont(tall), colour)], centeredAt: c, rotation: along)
-                        }
-                    }
+                let turn = CGFloat(icon.nameTurn ?? Double(Self.autoLabelTurn(along: along, long: long, short: short,
+                                                                              fitsUpright: { width($0) })))
+                // Does the text run along the long side, or across it?
+                var diff = abs(turn - along).truncatingRemainder(dividingBy: .pi)
+                if diff > .pi / 2 { diff = .pi - diff }
+                let runs = diff < .pi / 4
+                let room = runs ? long * 0.74 : short * 0.9
+                let cross = runs ? short : long
+                var size = min(cross * 0.42, 0.17 * vp.scale)
+                while size > 3, width(size) > room { size -= 0.25 }
+                if size >= 3, width(size) <= room {
+                    drawLines([(word, style.sizeFont(size), colour)], centeredAt: c, rotation: turn)
                 }
             }
         }
+    }
+
+    /// The turn a built-in's name takes by itself: along the box when it lies across the page; upright when
+    /// it stands up and the name still fits across it at a readable size; otherwise up its long side.
+    static func autoLabelTurn(along: CGFloat, long: CGFloat, short: CGFloat, fitsUpright width: (CGFloat) -> CGFloat) -> CGFloat {
+        if abs(along) < .pi / 4 { return abs(along) < 0.03 ? 0 : along }
+        var size = min(short * 0.6, long * 0.42)
+        while size > 6, width(size) > short * 0.9 { size -= 0.5 }
+        return width(size) <= short * 0.9 && size >= 6 ? 0 : along
     }
 
     /// A hand-drawn rectangle, ellipse or line, in the box `r` (already turned to the shape's angle).

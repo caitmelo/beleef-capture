@@ -256,7 +256,38 @@ enum SiteRenderer {
 
     /// The scanned footprint: white, a heavy outline, 45° hatching in colour, and its name.
     /// Returns the rectangles its lettering took.
+    /// The house on the site: the residence hatched and named, with its garage and outdoor areas (alfresco,
+    /// porch, deck, balcony) drawn beside it, outlined and named, like the benchmark site plans.
     static func drawHouse(_ house: Floor, vp: PlanViewport, pal: Palette, ctx: CGContext, name: String = "RESIDENCE") -> [CGRect] {
+        let outer = house.rooms.filter { !$0.isSection && ($0.kind.isExternal || $0.kind == .garage) }
+        var inside = house
+        if !outer.isEmpty, outer.count < house.rooms.count {
+            let ids = Set(outer.map(\.id))
+            inside.rooms.removeAll { ids.contains($0.id) }
+        }
+        var placed = drawHouseBody(inside, vp: vp, pal: pal, ctx: ctx, name: name)
+        guard inside.rooms.count < house.rooms.count else { return placed }
+        for room in outer {
+            let ring = house.polygon(of: room)
+            guard ring.count >= 3 else { continue }
+            let path = PlanRenderer.polygonPath(ring, vp)
+            ctx.addPath(path)
+            ctx.setFillColor(UIColor(white: 0.93, alpha: 1).cgColor)
+            ctx.fillPath()
+            ctx.addPath(path)
+            ctx.setStrokeColor(UIColor.black.cgColor)
+            ctx.setLineWidth(1.2)
+            ctx.strokePath()
+            let label = (room.name.isEmpty ? room.kind.title : room.name).uppercased()
+            let box = path.boundingBoxOfPath
+            if let r = fitLabel(label, at: CGPoint(x: box.midX, y: box.midY), inside: box, avoiding: placed, color: pal.ink) {
+                placed.append(r)
+            }
+        }
+        return placed
+    }
+
+    private static func drawHouseBody(_ house: Floor, vp: PlanViewport, pal: Palette, ctx: CGContext, name: String) -> [CGRect] {
         var rings = house.rooms.map { house.polygon(of: $0) }.filter { $0.count >= 3 }
         if rings.isEmpty, let b = house.bounds {
             rings = [[b.min, Point2(b.max.x, b.min.y), b.max, Point2(b.min.x, b.max.y)]]

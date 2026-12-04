@@ -52,7 +52,37 @@ public enum PlanGate {
         }
         // No more stray lines than before.
         if result.openEnds.count > raw.openEnds.count + 2 { why.append("more stray wall ends") }
+        // No new jagged or diagonal wall pieces.
+        if result.nonOrthogonalStubs > raw.nonOrthogonalStubs + 1 { why.append("more crooked wall pieces") }
+        // Like the benchmark plans: every room keeps a name and a size.
+        if unlabelledRooms(result) > unlabelledRooms(raw) + max(2, rooms / 4) { why.append("rooms lost their names or sizes") }
         return why
+    }
+
+    /// Rooms with no name to print, or a room big enough for a size that doesn't show one.
+    public static func unlabelledRooms(_ floor: Floor) -> Int {
+        floor.rooms.filter { room in
+            guard !room.isSection, !room.isVoid else { return false }
+            let unnamed = room.kind == .other && room.name.trimmingCharacters(in: .whitespaces).isEmpty
+            let unsized = room.showSize != true && Floor.showsSize(kind: room.kind, area: floor.area(of: room))
+            return unnamed || unsized
+        }.count
+    }
+
+    /// How a level measures up to the benchmark plans, in plain words: rooms closed, named and sized, no stray lines.
+    /// Empty when it matches.
+    public static func referenceIssues(_ floor: Floor) -> [String] {
+        var out: [String] = []
+        let c = closedRooms(floor)
+        if c.total > c.closed { out.append("\(c.total - c.closed) room\(c.total - c.closed == 1 ? " isn't" : "s aren't") closed") }
+        let unlabelled = unlabelledRooms(floor)
+        if unlabelled > 0 { out.append("\(unlabelled) room\(unlabelled == 1 ? " has" : "s have") no name or size") }
+        let ends = floor.openEnds.count
+        if ends > 0 { out.append("\(ends) stray wall end\(ends == 1 ? "" : "s")") }
+        let crooked = floor.nonOrthogonalStubs
+        if crooked > 0 { out.append("\(crooked) crooked wall piece\(crooked == 1 ? "" : "s")") }
+        if isWiped(floor) { out.append("the level is nearly empty") }
+        return out
     }
 
     /// Levels of `result` that fail against the same level of `raw`, with the reasons. A missing level fails too.
@@ -108,5 +138,42 @@ extension Project {
             notes.append("\(was.name) kept as scanned: the automatic clean-up would have made it worse (\(why.first ?? "quality check"))")
         }
         return notes
+    }
+}
+
+/// The gentlest ways to make a plan from a scan, used when a level has to be put back. In order: the plan as the
+/// builder first draws it, then each level built straight from the scan's own walls and closed into rooms.
+public enum PlanRescue {
+    /// How many walls the scan holds on each of its levels, lowest first.
+    public static func wallCounts(_ scan: ScanData) -> [Int] {
+        scan.stories.map { story in scan.surfaces.filter { $0.kind == .wall && $0.story == story }.count }
+    }
+
+    public static func rawBuilds(_ scan: ScanData) -> [[Floor]] {
+        var out: [[Floor]] = []
+        var built = PlanBuilder.build(scan).floors
+        for i in built.indices where !built[i].walls.isEmpty { built[i].completePlan() }
+        if !built.isEmpty { out.append(built) }
+        var bare: [Floor] = []
+        for story in scan.stories {
+            var floor = PlanBuilder.buildFloor(scan: scan, story: story, options: PlanBuilder.Options())
+            floor.completePlan()
+            bare.append(floor)
+        }
+        if !bare.isEmpty { out.append(bare) }
+        return out
+    }
+
+    /// The level in `floors` that stands for `floor`: the same id, else the same level number, else the same place in the list.
+    public static func match(_ floor: Floor, index: Int, in floors: [Floor]) -> Floor? {
+        if let same = floors.first(where: { $0.id == floor.id }) { return same }
+        if let same = floors.first(where: { $0.level == floor.level }) { return same }
+        return floors.indices.contains(index) ? floors[index] : nil
+    }
+
+    /// A level good enough to put back: not a stray line, with at least a small room's worth of wall.
+    public static func usable(_ floor: Floor?) -> Bool {
+        guard let floor else { return false }
+        return !PlanGate.isWiped(floor) && floor.drawnWallLength >= 8
     }
 }

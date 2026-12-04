@@ -292,12 +292,17 @@ final class PlanAICheck: ObservableObject {
         7. "glassWalls" are glass walls or partitions the app drew from the LiDAR mesh. Glass fools LiDAR: a reflection or a real glass door can leave a glass wall sticking into the middle of a room. \
         From the still near each (labelled G1, G2…), if there is no glass wall or partition there, remove it with "removeGlass". Keep real glass doors, windows and partitions.
 
+        8. A cupboard that is opened on camera in a still (a linen cupboard, pantry, built-in robe or storage cupboard) and that the plan has no built-in for: \
+        add it with "addCupboard" and its "name" (linen, pantry, robe or store) on the side of the room it is on. \
+        A shallow cupboard behind a small door is a cupboard, not a room and never stairs. Stairs are only real where the camera climbs them.
+
         Reply with JSON only, like this (an empty list is fine and common):
         {"fixes": [
           {"type": "rename", "room": "R3", "kind": "ensuite", "confidence": "high", "why": "short reason"},
           {"type": "removeIcon", "icon": "I4", "confidence": "high", "why": "short reason"},
           {"type": "addBalcony", "room": "R2", "kind": "balcony", "side": "top", "width": 3.0, "depth": 1.5, "confidence": "high", "why": "short reason"},
           {"type": "addRobe", "room": "R5", "side": "left", "width": 2.4, "confidence": "high", "why": "short reason"},
+          {"type": "addCupboard", "room": "R7", "name": "linen", "side": "right", "width": 0.9, "confidence": "high", "why": "short reason"},
           {"type": "resolveEnd", "end": "E2", "action": "opening", "confidence": "high", "why": "short reason"},
           {"type": "removeGlass", "wall": "G1", "confidence": "high", "why": "short reason"},
           {"type": "removeRoom", "room": "R6", "confidence": "high", "why": "short reason"},

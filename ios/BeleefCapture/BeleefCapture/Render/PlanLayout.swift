@@ -140,12 +140,20 @@ extension PlanRenderer {
             guard var placed = placeRoomLabel(room, poly: poly, floor: floor, vp: vp, style: style, options: options,
                                               obstacles: obstacles) else { continue }
             if let turn = room.nameTurn, abs(turn) > 0.01 {
-                placed.turn = CGFloat(turn)
-                // Standing on its side, the block is as wide as it was tall.
+                // Standing on its side, the block is as wide as it was tall. A turned name that would run out of
+                // its room (and be cut by the walls, like "TAIRS") stays as it was placed, which fits.
                 let quarter = abs(abs(turn).truncatingRemainder(dividingBy: Double.pi) - Double.pi / 2) < 0.4
-                if quarter {
-                    let r = placed.rect
-                    placed.rect = CGRect(x: placed.center.x - r.height / 2, y: placed.center.y - r.width / 2, width: r.height, height: r.width)
+                let r = placed.rect
+                let turned = quarter
+                    ? CGRect(x: placed.center.x - r.height / 2, y: placed.center.y - r.width / 2, width: r.height, height: r.width)
+                    : r
+                let screenPoly = poly.map { vp.screen($0) }
+                let xs = screenPoly.map(\.x), ys = screenPoly.map(\.y)
+                let roomBox = CGRect(x: xs.min() ?? 0, y: ys.min() ?? 0,
+                                     width: (xs.max() ?? 0) - (xs.min() ?? 0), height: (ys.max() ?? 0) - (ys.min() ?? 0))
+                if !quarter || roomBox.insetBy(dx: -2, dy: -2).contains(turned) {
+                    placed.turn = CGFloat(turn)
+                    placed.rect = turned
                 }
             }
             layout.roomLabels.append(placed)

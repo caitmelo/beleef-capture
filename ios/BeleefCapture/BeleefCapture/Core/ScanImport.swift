@@ -1209,6 +1209,7 @@ public enum FixtureSymbols {
         Item(symbol: "cabinet.fill", title: "Cupboard", width: 1.2, depth: 0.6),
         Item(symbol: "robe.builtin", title: "Robe", width: 1.8, depth: 0.6),
         Item(symbol: "pantry.builtin", title: "Pantry", width: 0.9, depth: 0.6),
+        Item(symbol: "linen.builtin", title: "Linen", width: 0.9, depth: 0.5),
         Item(symbol: "store.builtin", title: "Store", width: 1.2, depth: 0.6),
         Item(symbol: "joinery.builtin", title: "Joinery", width: 1.2, depth: 0.6),
         Item(symbol: "car.fill", title: "Car", width: 1.9, depth: 4.6),
@@ -1224,11 +1225,11 @@ public enum FixtureSymbols {
     public static let fixtures: Set<String> = [
         "toilet.fill", "bathtub.fill", "shower.fill", "sink.fill", "stove.fill", "oven.fill", "refrigerator.fill",
         "dishwasher.fill", "washer.fill", "dryer.fill", "fireplace.fill", "stairs", "stairs.down", "steps.level", "garden.zen", "garden.indoor", "wine.wall", "water.feature", "bench.builtin", "bench.island", "sink.kitchen", "vanity.double", "bar.builtin", "skylight", "shape.rect", "shape.ellipse", "shape.line", "air.conditioner.horizontal.fill",
-        "fan.ceiling.fill", "cabinet.fill", "robe.builtin", "pantry.builtin", "store.builtin", "joinery.builtin",
+        "fan.ceiling.fill", "cabinet.fill", "robe.builtin", "pantry.builtin", "linen.builtin", "store.builtin", "joinery.builtin",
     ]
 
     /// Built-in joinery: drawn as a light grey box with its name, not as loose furniture.
-    public static let builtIns: [String] = ["robe.builtin", "cabinet.fill", "pantry.builtin", "store.builtin", "joinery.builtin"]
+    public static let builtIns: [String] = ["robe.builtin", "cabinet.fill", "pantry.builtin", "linen.builtin", "store.builtin", "joinery.builtin"]
     public static func isBuiltIn(_ symbol: String) -> Bool { builtIns.contains(symbol) }
 
     /// The word printed on a built-in, when it fits. Kitchen joinery prints none.
@@ -1237,6 +1238,7 @@ public enum FixtureSymbols {
         case "robe.builtin": return "ROBE"
         case "cabinet.fill": return "CUPBOARDS"
         case "pantry.builtin": return "PANTRY"
+        case "linen.builtin": return "LINEN"
         case "store.builtin": return "STORE"
         default: return nil
         }

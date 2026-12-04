@@ -2,9 +2,9 @@ import Foundation
 
 // Nothing a plan is built from is ever lost. Before any automatic change (a rebuild, the AI check, a big
 // edit) the plan is kept as a dated copy beside it, in `plan-backups`. On every launch, a level that has
-// been left as little more than a line is put back from the best of those copies (or from the AI check's
-// "before" copy), or, with none, rebuilt from the home's scan file. A home that lost its scan video gets
-// it back from the home it was rebuilt from.
+// been left as little more than a line is put back by itself: from the best saved copy, from another copy
+// of the same home, or rebuilt from the home's scan file (the full pipeline first, then gentler builds).
+// What happened is written to `recovery-log.txt` in the home's folder and shown once, one line per home.
 //
 //     Documents/Homes/<id>/project.json        the plan
 //     Documents/Homes/<id>/plan-backups/       dated copies of the plan
@@ -12,6 +12,14 @@ import Foundation
 //     Documents/Homes/<id>/scan.json           the raw scan, never changed
 //     Documents/Homes/<id>/frames.json         the camera track
 //     Documents/Homes/<id>/video.mov           the scan video
+//     Documents/Homes-merged/<id>/             broken copies folded into their home (kept, not deleted)
+
+/// One line on the home screen about what launch recovery did for a home.
+struct RecoveryNotice: Identifiable, Equatable, Codable {
+    var id: String
+    var home: UUID
+    var text: String
+}
 
 extension ProjectStore {
     static func backupsFolder(_ id: UUID) -> URL {
@@ -71,66 +79,124 @@ extension ProjectStore {
         }
     }
 
-    /// Puts back any level that has been left as little more than a line. Returns plain lines for the home screen.
-    func recoverEmptiedPlans() -> [String] {
-        var notes: [String] = []
-        for original in projects where original.sample == nil {
-            var project = original
-            var changed = false
-            var rebuilt: Project?
-            var tried = false
-            var candidates: [Project]?
-            for fi in project.floors.indices {
-                let floor = project.floors[fi]
-                guard PlanGate.isWiped(floor) else { continue }
-                // Once per level: if it is wiped again on purpose, it stays that way.
-                let key = "beleef.recovered.\(original.id.uuidString).\(floor.id.uuidString)"
-                guard !UserDefaults.standard.bool(forKey: key) else { continue }
-                var best: Floor?
-                if candidates == nil { candidates = Self.backupCandidates(original.id) }
-                for c in candidates ?? [] {
-                    guard let f = c.floors.first(where: { $0.id == floor.id }), !PlanGate.isWiped(f), f.drawnWallLength >= 10 else { continue }
-                    if best == nil || f.drawnWallLength > best!.drawnWallLength { best = f }
-                }
-                var how = "from a saved copy"
-                if best == nil, hasScan(original.id) {
-                    if !tried { tried = true; rebuilt = rebuildFromScan(original.id, apply: false) }
-                    if let r = rebuilt, r.floors.indices.contains(fi), !PlanGate.isWiped(r.floors[fi]), r.floors[fi].drawnWallLength >= 10 {
-                        var f = r.floors[fi]
-                        f.id = floor.id
-                        best = f
-                        how = "rebuilt from the original scan"
-                    }
-                }
-                guard let best else {
-                    notes.append("\(original.addressLine1) · \(floor.name) is nearly empty and couldn't be restored automatically. The scan is safe: open the plan and choose Rebuild plan.")
-                    continue
-                }
-                project.floors[fi] = best
-                UserDefaults.standard.set(true, forKey: key)
-                changed = true
-                notes.append("Restored \(floor.name) of \(original.addressLine1) \(how).")
-            }
-            if changed {
-                // The emptied plan is kept too, before it is replaced.
-                Self.backupFile(original.id, reason: "emptied")
-                project.aiCheck = .pending
-                save(project)
-            }
-        }
-        return notes
-    }
-
     /// The name a home had before it was rebuilt or copied.
-    private static func baseName(_ line: String) -> String {
+    static func baseName(_ line: String) -> String {
         var s = line
         for suffix in [" (rebuilt)", " (copy)", " (imported)"] { s = s.replacingOccurrences(of: suffix, with: "") }
         return s.trimmingCharacters(in: .whitespaces)
     }
 
-    /// A home that has no scan video but was rebuilt from (or is the source of) one that has gets it back.
-    func recoverVideos() -> [String] {
-        var notes: [String] = []
+    static func isBroken(_ p: Project) -> Bool {
+        p.floors.isEmpty || p.floors.contains(where: { PlanGate.isWiped($0) })
+    }
+
+    private static func log(_ id: UUID, _ lines: [String]) {
+        let url = folder(id).appendingPathComponent("recovery-log.txt")
+        let text = "\(stamp()) build \(ScanPackage.appBuild)\n" + lines.map { "  " + $0 }.joined(separator: "\n") + "\n"
+        if let handle = try? FileHandle(forWritingTo: url) {
+            handle.seekToEndOfFile()
+            handle.write(Data(text.utf8))
+            try? handle.close()
+        } else {
+            try? Data(text.utf8).write(to: url)
+        }
+    }
+
+    /// Puts back every level that has been left as little more than a line. Returns one plain line per home.
+    func recoverEmptiedPlans() -> [RecoveryNotice] {
+        var notices: [RecoveryNotice] = []
+        for original in projects where original.sample == nil && Self.isBroken(original) {
+            var project = original
+            var restored: [String] = []
+            var failed: [String] = []
+            var lines: [String] = []
+            var candidates: [Project]?
+            var rebuilds: [[Floor]]?
+            var scanReason: String?
+
+            // A home with no levels at all takes the levels its scan gives.
+            if project.floors.isEmpty, let full = rebuildFromScan(original.id, apply: false), full.floors.contains(where: { PlanRescue.usable($0) }) {
+                project.floors = full.floors
+                restored.append("the plan")
+                lines.append("no levels: rebuilt all \(full.floors.count) from the scan")
+            }
+            for fi in project.floors.indices where PlanGate.isWiped(project.floors[fi]) {
+                let floor = project.floors[fi]
+                var best: Floor?
+                var how = ""
+                // 1. A saved copy of this plan, or another copy of the same home that is still good.
+                if candidates == nil {
+                    let base = Self.baseName(original.addressLine1)
+                    candidates = Self.backupCandidates(original.id)
+                        + projects.filter { $0.id != original.id && !base.isEmpty && Self.baseName($0.addressLine1) == base }
+                }
+                for c in candidates ?? [] {
+                    guard let f = PlanRescue.match(floor, index: fi, in: c.floors), PlanRescue.usable(f) else { continue }
+                    if best == nil || f.drawnWallLength > best!.drawnWallLength { best = f; how = "from a saved copy" }
+                }
+                // 2. The scan file: the full pipeline first, then the gentler builds.
+                if best == nil {
+                    if rebuilds == nil {
+                        rebuilds = []
+                        if !hasScan(original.id) {
+                            scanReason = "no scan file was saved for this home"
+                        } else if let data = try? Data(contentsOf: Self.scanURL(original.id)) {
+                            if let scan = ScanParser.parse(data) {
+                                let walls = PlanRescue.wallCounts(scan)
+                                lines.append("scan.json \(data.count) bytes, walls per level \(walls)")
+                                if let full = rebuildFromScan(original.id, apply: false) { rebuilds?.append(full.floors) }
+                                rebuilds?.append(contentsOf: PlanRescue.rawBuilds(scan))
+                                if walls.reduce(0, +) < 3 { scanReason = "the scan file has almost no walls in it" }
+                            } else {
+                                scanReason = "the scan file couldn't be read"
+                                lines.append("scan.json \(data.count) bytes, did not parse")
+                            }
+                        } else {
+                            scanReason = "the scan file couldn't be opened"
+                        }
+                    }
+                    for (n, build) in (rebuilds ?? []).enumerated() {
+                        let f = PlanRescue.match(floor, index: fi, in: build)
+                        var what = "no such level"
+                        if let f { what = "\(Int(f.drawnWallLength)) m wall, \(f.rooms.count) rooms" }
+                        lines.append("rebuild \(n): " + what)
+                        guard best == nil, let f, PlanRescue.usable(f) else { continue }
+                        best = f
+                        how = "rebuilt from the scan"
+                    }
+                    if best == nil, scanReason == nil { scanReason = "rebuilding from the scan also came out empty" }
+                }
+                guard var good = best else {
+                    failed.append(floor.name)
+                    lines.append("\(floor.name): not restored (\(scanReason ?? "no good copy"))")
+                    continue
+                }
+                good.id = floor.id
+                good.name = floor.name
+                project.floors[fi] = good
+                restored.append(floor.name)
+                lines.append("\(floor.name): restored \(how), \(Int(good.drawnWallLength)) m of wall")
+            }
+            if !restored.isEmpty {
+                Self.backupFile(original.id, reason: "emptied")
+                project.aiCheck = .pending
+                save(project)
+            }
+            if !lines.isEmpty { Self.log(original.id, lines) }
+            let name = original.addressLine1.isEmpty ? "A home" : original.addressLine1
+            if failed.isEmpty, !restored.isEmpty {
+                notices.append(RecoveryNotice(id: "\(original.id.uuidString)-restored", home: original.id,
+                                              text: "\(name): \(restored.joined(separator: ", ")) restored."))
+            } else if !failed.isEmpty {
+                notices.append(RecoveryNotice(id: "\(original.id.uuidString)-failed", home: original.id,
+                                              text: "\(name): \(failed.joined(separator: ", ")) couldn't be restored (\(scanReason ?? "no good copy")). Tap to open."))
+            }
+        }
+        return notices
+    }
+
+    /// A home that has no scan video gets it back from another copy of the same home. No notice: it just works.
+    func recoverVideos() {
         let fm = FileManager.default
         for project in projects where project.sample == nil && !Self.hasVideo(project.id) && hasScan(project.id) {
             let name = Self.baseName(project.addressLine1)
@@ -143,14 +209,78 @@ extension ProjectStore {
                 guard fm.fileExists(atPath: from.path), !fm.fileExists(atPath: to.path) else { continue }
                 if (try? fm.linkItem(at: from, to: to)) == nil { try? fm.copyItem(at: from, to: to) }
             }
-            if Self.hasVideo(project.id) { notes.append("Found the scan video for \(project.addressLine1) again.") }
         }
-        return notes
     }
 
-    /// Everything the launch does to look after the plans, in order. Says plainly what it did.
+    /// Copies of a home that are still broken, beside another copy of it, are folded away so there is one home,
+    /// not a row of empty duplicates. They are moved, not deleted. Returns the homes kept, with how many were folded in.
+    func mergeBrokenDuplicates() -> [UUID: Int] {
+        var merged: [UUID: Int] = [:]
+        let homes = projects.filter { $0.sample == nil }
+        let groups = Dictionary(grouping: homes) { Self.baseName($0.addressLine1) }
+        for (base, group) in groups where !base.isEmpty && group.count > 1 {
+            let broken = group.filter { Self.isBroken($0) }
+            guard !broken.isEmpty else { continue }
+            // The home kept: a good one if there is one, else the original (not a "(rebuilt)" copy), else the oldest.
+            let keep = group.first(where: { !Self.isBroken($0) })
+                ?? group.filter { $0.addressLine1 == base }.min(by: { $0.createdAt < $1.createdAt })
+                ?? group.min(by: { $0.createdAt < $1.createdAt })!
+            // Only copies are folded away; an original home with edits of its own always stays.
+            for p in broken where p.id != keep.id && p.addressLine1 != base {
+                // Its video goes to the home kept first, if that has none.
+                for file in ["video.mov", "frames.json"] {
+                    let from = Self.folder(p.id).appendingPathComponent(file)
+                    let to = Self.folder(keep.id).appendingPathComponent(file)
+                    if FileManager.default.fileExists(atPath: from.path), !FileManager.default.fileExists(atPath: to.path) {
+                        try? FileManager.default.copyItem(at: from, to: to)
+                    }
+                }
+                if !hasScan(keep.id), hasScan(p.id) {
+                    try? FileManager.default.copyItem(at: Self.scanURL(p.id), to: Self.scanURL(keep.id))
+                }
+                foldAway(p.id)
+                merged[keep.id, default: 0] += 1
+            }
+        }
+        return merged
+    }
+
+    private static let seenKey = "beleef.recovery.seen"
+    private static let pendingKey = "beleef.recovery.pending"
+    private static var ranThisLaunch = false
+
+    /// Everything the launch does to look after the plans, in order. Each notice is posted once; it stays
+    /// until dismissed and is never posted again.
     func recoverOnLaunch() {
-        let notes = recoverEmptiedPlans() + recoverVideos()
-        if !notes.isEmpty { recoveryNotes = notes }
+        let defaults = UserDefaults.standard
+        var pending = (defaults.data(forKey: Self.pendingKey)).flatMap { try? JSONDecoder().decode([RecoveryNotice].self, from: $0) } ?? []
+        if !Self.ranThisLaunch {
+            Self.ranThisLaunch = true
+            recoverVideos()
+            var notices = recoverEmptiedPlans()
+            for (home, count) in mergeBrokenDuplicates() {
+                let name = project(home)?.addressLine1 ?? "A home"
+                notices.append(RecoveryNotice(id: "\(home.uuidString)-merged", home: home,
+                                              text: "\(name): \(count) empty cop\(count == 1 ? "y" : "ies") merged into this home."))
+            }
+            var seen = Set(defaults.stringArray(forKey: Self.seenKey) ?? [])
+            for n in notices where !seen.contains(n.id) {
+                seen.insert(n.id)
+                pending.removeAll { $0.home == n.home }
+                pending.append(n)
+            }
+            defaults.set(Array(seen), forKey: Self.seenKey)
+        }
+        // Only homes still on the phone, one line each.
+        var byHome: [UUID: RecoveryNotice] = [:]
+        for n in pending where project(n.home) != nil { byHome[n.home] = n }
+        pending = pending.filter { byHome[$0.home] == $0 }
+        defaults.set(try? JSONEncoder().encode(pending), forKey: Self.pendingKey)
+        recoveryNotes = pending
+    }
+
+    func dismissRecovery(_ id: String) {
+        recoveryNotes.removeAll { $0.id == id }
+        UserDefaults.standard.set(try? JSONEncoder().encode(recoveryNotes), forKey: Self.pendingKey)
     }
 }

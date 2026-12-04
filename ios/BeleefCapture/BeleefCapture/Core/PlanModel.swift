@@ -851,7 +851,7 @@ public struct Project: Codable, Hashable, Identifiable, Sendable {
     }
 
     public var showAreaTable: Bool {
-        get { areaTableShown ?? false }
+        get { areaTableShown ?? true }
         set { areaTableShown = newValue }
     }
 
@@ -966,15 +966,12 @@ public struct Project: Codable, Hashable, Identifiable, Sendable {
     public var areaRows: [AreaRow] {
         if let fixed = sheetAreaRows { return fixed }
         if isCommercial { return commercialAreaRows }
-        var rows: [AreaRow] = []
-        for floor in floors where floor.internalArea >= 0.5 {
-            rows.append(AreaRow(name: floor.name.isEmpty ? Floor.defaultName(level: floor.level) : floor.name,
-                                area: floor.internalArea, isTotal: false))
-        }
-        if garageArea >= 0.5 { rows.append(AreaRow(name: "Garage", area: garageArea, isTotal: false)) }
-        if externalArea >= 0.5 { rows.append(AreaRow(name: "Outdoor", area: externalArea, isTotal: false)) }
-        guard !rows.isEmpty else { return [] }
-        rows.append(AreaRow(name: "Total", area: totalArea, isTotal: true))
+        // The breakdown the benchmark plans print: internal, external, garage, then the total.
+        guard floors.contains(where: { $0.internalArea >= 0.5 }) || garageArea >= 0.5 || externalArea >= 0.5 else { return [] }
+        var rows: [AreaRow] = [AreaRow(name: "Internal Area", area: internalArea, isTotal: false)]
+        if externalArea >= 0.5 { rows.append(AreaRow(name: "External Area", area: externalArea, isTotal: false)) }
+        if garageArea >= 0.5 { rows.append(AreaRow(name: "Garage Area", area: garageArea, isTotal: false)) }
+        rows.append(AreaRow(name: "Total Area", area: totalArea, isTotal: true))
         return rows
     }
 

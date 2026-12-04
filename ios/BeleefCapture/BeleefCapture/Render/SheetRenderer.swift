@@ -21,7 +21,7 @@ enum SheetRenderer {
     /// whichever lets the plan (and the site plan, when it is shown) be drawn larger.
     static func orientation(_ p: Project) -> SheetOrientation {
         guard p.orientationFixed != true else { return p.orientation }
-        let showSite = p.site.source != .none && p.site.showOnPlan
+        let showSite = p.hasSitePanel && p.site.showOnPlan
         return autoOrientation(p, template: p.template, showSite: showSite)
     }
 
@@ -45,7 +45,7 @@ enum SheetRenderer {
         if let template { out.template = template }
         guard p.orientationFixed != true else { return out }
         out.orientation = autoOrientation(p, template: template ?? p.template,
-                                          showSite: showSite ?? (p.site.source != .none && p.site.showOnPlan))
+                                          showSite: showSite ?? (p.hasSitePanel && p.site.showOnPlan))
         out.orientationFixed = true
         return out
     }
@@ -129,14 +129,14 @@ enum SheetRenderer {
     static func settle(_ input: Input) -> Input {
         var out = input
         out.project = settled(input.project, template: input.template,
-                              showSite: input.includeSite && input.project.site.source != .none)
+                              showSite: input.includeSite && input.project.hasSitePanel)
         return out
     }
 
     /// The blocks for a sheet about to be drawn, in page points.
     static func blocks(for input: Input) -> Blocks {
         let i = settle(input)
-        return blocks(i.project, template: i.template, showSite: i.includeSite && i.project.site.source != .none)
+        return blocks(i.project, template: i.template, showSite: i.includeSite && i.project.hasSitePanel)
     }
 
     /// Height kept for the disclaimer strip along the bottom, when it is on.
@@ -213,7 +213,9 @@ enum SheetRenderer {
         // Bottom right, just above the disclaimer strip.
         var y = pageSize.height - disclaimerHeight(p) - 12
         var stack = SizeStack()
-        if p.showInternalSize {
+        // With the area breakdown on the sheet (internal, external, garage, total), the single size line would repeat it.
+        let tableShown = p.showAreaTable && (p.isCommercial ? p.areaRows.count >= 2 : p.areaRows.count >= 3)
+        if p.showInternalSize && !tableShown {
             let size = NSAttributedString(string: p.internalSizeText, attributes: internalSizeAttributes(.black, family: family(p))).size()
             y -= size.height
             stack.internalSize = CGRect(x: right - size.width, y: y, width: size.width, height: size.height)
@@ -225,7 +227,7 @@ enum SheetRenderer {
             stack.landSize = CGRect(x: right - size.width, y: y, width: size.width, height: size.height)
             y -= 4
         }
-        if p.showAreaTable {
+        if tableShown {
             let rows = p.areaRows
             if rows.count >= 2 {
                 let h = CGFloat(rows.count) * tableRowHeight + 4
@@ -313,7 +315,7 @@ enum SheetRenderer {
         guard input.template != .iso3D else { return [input] }
         let shown = p.floors.indices.filter { !p.floors[$0].walls.isEmpty || !p.floors[$0].rooms.isEmpty }
         guard shown.count > 1 else { return [input] }
-        let showSite = input.includeSite && p.site.source != .none
+        let showSite = input.includeSite && p.hasSitePanel
         let rect = blocks(p, template: input.template, showSite: showSite).plan
         var sizes: [(w: Double, h: Double)] = []
         for i in shown {
@@ -364,7 +366,7 @@ enum SheetRenderer {
     static func draw(_ input: Input, in ctx: CGContext) {
         // Settle landscape or portrait once, for everything below.
         let p = settled(input.project, template: input.template,
-                        showSite: input.includeSite && input.project.site.source != .none)
+                        showSite: input.includeSite && input.project.hasSitePanel)
         // Metres or feet for everything printed on this sheet.
         PlanNumbers.units = p.planUnits
         let pageSize = page(p)
@@ -452,7 +454,7 @@ enum SheetRenderer {
 
         // Areas.
         // The site is a drawing made from the photo. The photo itself never goes on the sheet.
-        let showSite = input.includeSite && p.site.source != .none
+        let showSite = input.includeSite && p.hasSitePanel
         // The plan is drawn as large as the page allows; the site plan sits beside a tall plan and
         // under a wide one. Both can be dragged on the Export preview.
         let north = northRect(p)
@@ -667,7 +669,7 @@ enum SheetRenderer {
     static func levelBoxes(for input: Input) -> [LevelBox] {
         let i = settle(input)
         let p = i.project
-        let showSite = i.includeSite && p.site.source != .none
+        let showSite = i.includeSite && p.hasSitePanel
         let plan = blocks(p, template: i.template, showSite: showSite).plan
         let floors = p.withSheetCaptions(p.floors.filter { !$0.walls.isEmpty || !$0.rooms.isEmpty })
         return placeFloors(floors, in: plan).placements.map { LevelBox(id: $0.floor.id, box: $0.box.union($0.box.offsetBy(dx: 0, dy: 30))) }
@@ -787,4 +789,11 @@ enum SheetRenderer {
         n.draw(at: CGPoint(x: -n.size().width / 2, y: -r - 24))
         ctx.restoreGState()
     }
+}
+
+
+extension Project {
+    /// Every sheet gets a site plan panel, like the benchmark plans: from the site photo or land records when
+    /// there is one, otherwise the home's footprint on its own (residence hatched, garage and outdoor areas named).
+    var hasSitePanel: Bool { site.source != .none || SiteRenderer.house(self) != nil }
 }
