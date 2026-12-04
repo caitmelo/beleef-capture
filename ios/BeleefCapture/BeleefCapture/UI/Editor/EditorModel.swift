@@ -126,6 +126,12 @@ final class EditorModel: ObservableObject {
     @Published private(set) var siteImage: UIImage?
     /// Bumped to make the canvas refit the drawing.
     @Published var fitRequest = 0
+    /// Just after the AI check fixed things: "Undo" is offered next to its note until the next edit.
+    @Published var aiOffer = false
+    /// The AI note's list of what was fixed is open.
+    @Published var showingAI = false
+    /// The plan being edited now, so the AI check can hand its fixes to it as one undo step.
+    private(set) static weak var current: EditorModel?
     /// A screen the type bar asked for; the editor opens it and clears this.
     @Published var request: EditorRequest?
 
@@ -170,8 +176,57 @@ final class EditorModel: ObservableObject {
             Task { @MainActor in self?.adoptSpotted() }
         }
         adoptSpotted()
+        EditorModel.current = self
+        openAICheck()
         issues = self.project.qualityIssues
         tidyOnOpen()
+    }
+
+    // MARK: AI check
+
+    /// The first time a plan is opened after the AI fixed it: Undo is offered, and takes the fixes back
+    /// even if the app was closed since.
+    private func openAICheck() {
+        guard let check = project.aiCheck, check.state == .checked, check.fresh else { return }
+        if !check.fixes.isEmpty {
+            if undoStack.isEmpty, let before = PlanAICheck.beforeSnapshot(project.id) {
+                undoStack = [before]
+                updateUndoFlags()
+            }
+            aiOffer = true
+        }
+        project.aiCheck?.fresh = false
+        store.save(project)
+    }
+
+    /// The AI's answer, put on the plan as it is now. One undo step takes every fix back.
+    func adoptAIResult(_ reply: AIPlanReply) {
+        var after = project
+        let done = after.applyAIFixes(reply.fixes)
+        after.aiCheck = AICheck(state: .checked, at: Date(), fixes: done, doubts: reply.doubts, fresh: false)
+        if !done.isEmpty {
+            var before = project
+            before.aiCheck = AICheck(state: .undone, at: Date())
+            hasEdited = true
+            undoStack.append(before)
+            if undoStack.count > 100 { undoStack.removeFirst() }
+            redoStack.removeAll()
+            updateUndoFlags()
+            aiOffer = true
+        }
+        project = after
+        clampFloor()
+        scheduleSave()
+    }
+
+    /// What the plan says about its AI check (waiting, no key, failed), as no undo step.
+    func setAICheck(_ check: AICheck) {
+        project.aiCheck = check
+        scheduleSave()
+    }
+
+    func checkAIAgain() {
+        PlanAICheck.shared.checkAgain(project.id, store: store)
     }
 
     // MARK: Quality
@@ -316,6 +371,7 @@ final class EditorModel: ObservableObject {
     func endDrag() {
         if let snap = dragSnapshot, snap != project {
             hasEdited = true
+            aiOffer = false
             undoStack.append(snap)
             redoStack.removeAll()
             updateUndoFlags()
@@ -326,6 +382,7 @@ final class EditorModel: ObservableObject {
 
     private func record() {
         hasEdited = true
+        aiOffer = false
         undoStack.append(project)
         if undoStack.count > 100 { undoStack.removeFirst() }
         redoStack.removeAll()
@@ -334,6 +391,7 @@ final class EditorModel: ObservableObject {
 
     func undo() {
         guard let previous = undoStack.popLast() else { return }
+        aiOffer = false
         redoStack.append(project)
         project = previous
         clampFloor()

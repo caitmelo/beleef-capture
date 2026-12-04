@@ -23,6 +23,15 @@ public enum SpaceUse: String, Sendable, CaseIterable {
         default: return nil
         }
     }
+
+    /// The same, for a big room that may be open plan: a kitchen sink or island counts as kitchen
+    /// fittings too, so a kitchen with only a sink and a bench is still found.
+    public static func openPlanUse(ofSymbol symbol: String) -> SpaceUse? {
+        switch symbol {
+        case "sink.kitchen", "bench.island", "sink.fill": return .kitchen
+        default: return use(ofSymbol: symbol)
+        }
+    }
 }
 
 extension Floor {
@@ -310,13 +319,13 @@ extension Floor {
     /// parts with dividers, so each has its own name and size. Returns the names made, in order, or
     /// an empty list if nothing was split. Deliberately cautious: clear groups, well apart.
     @discardableResult
-    public mutating func splitOpenPlan(minArea: Double = 18, minSeparation: Double = 2.5) -> [String] {
+    public mutating func splitOpenPlan(minArea: Double = 16, minSeparation: Double = 2.0) -> [String] {
         var made: [String] = []
         for room in rooms where !room.kind.isExternal && !room.isSection && area(of: room) > minArea {
             let poly = polygon(of: room)
             var groups: [SpaceUse: [Point2]] = [:]
             for icon in icons where Geometry.contains(poly, icon.position) {
-                if let use = SpaceUse.use(ofSymbol: icon.symbol) { groups[use, default: []].append(icon.position) }
+                if let use = SpaceUse.openPlanUse(ofSymbol: icon.symbol) { groups[use, default: []].append(icon.position) }
             }
             guard groups.count >= 2 else { continue }
             // Read the room left to right (or top to bottom), whichever way its corners wind, so the

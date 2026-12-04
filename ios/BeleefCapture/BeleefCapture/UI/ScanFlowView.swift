@@ -185,6 +185,8 @@ struct ScanFlowView: View {
                                 .buttonStyle(.plain)
                             }
                         }
+                        // Early warning: said as soon as the phone is warming, before anything stops.
+                        if session.heatLevel == .fair, let line = session.heatLine { darkTag(line, light: false) }
                         if listOpen { checklist }
                         if session.outside, session.outdoorMode == nil {
                             darkTag("Outside · recording the yard", light: true)
@@ -206,8 +208,15 @@ struct ScanFlowView: View {
                     Text(message).font(.headline).multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
                     if session.heat != .fine || session.coolUntil != nil {
-                        Text("To cool it down: take the case off, keep it out of the sun and wait.")
-                            .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("To cool it down:").font(.footnote.weight(.semibold))
+                            ForEach(ThermalPolicy.coolingTips, id: \.self) { tip in
+                                Text("• " + tip).font(.footnote).foregroundStyle(.secondary)
+                            }
+                        }
+                        .fixedSize(horizontal: false, vertical: true)
+                        Text(ThermalPolicy.savedAndResumeLine)
+                            .font(.footnote.weight(.semibold)).multilineTextAlignment(.center)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     if let until = session.coolUntil {
@@ -814,7 +823,7 @@ struct ScanFlowView: View {
 
     private var heatCard: some View {
         VStack(spacing: 10) {
-            Text(session.heatLine ?? "Phone is warm — video paused so scanning can continue")
+            Text(session.heatLine ?? "Phone is hot — keeping key stills only so scanning can continue")
                 .font(.headline).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
             Text("Keep scanning, or pause for two minutes to let it cool. Nothing is lost.")
                 .font(.footnote).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
@@ -1044,6 +1053,8 @@ struct ScanFlowView: View {
         editor = EditorModel(project: made, store: store)
         // Built-in features the scanner doesn't report are looked for in the video, in the background.
         FeatureSpotter.shared.run(made.id, store: store)
+        // The AI looks over the plan and fixes what it is sure about, as soon as there is signal.
+        PlanAICheck.shared.run(made.id, store: store)
         // The choices made last time are already selected on the next two steps.
         step = .site
     }

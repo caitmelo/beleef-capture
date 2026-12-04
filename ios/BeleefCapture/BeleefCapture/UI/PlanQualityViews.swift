@@ -131,6 +131,100 @@ struct TidiedRow: View {
     }
 }
 
+/// What the AI check says about this plan: waiting for signal, done (with what it fixed), not set up,
+/// or didn't finish. Always said, never skipped quietly. Leftover doubts are one small line, not jobs.
+struct AICheckRow: View {
+    var check: AICheck
+    var working: Bool
+    var offline: Bool
+    var offerUndo: Bool
+    var open: Bool
+    var toggle: () -> Void
+    var undo: () -> Void
+    var again: () -> Void
+
+    private var title: String {
+        switch check.state {
+        case .checked:
+            return check.fixes.isEmpty ? "Checked by AI" : (check.fixes.count == 1 ? "Checked by AI · fixed 1 thing" : "Checked by AI · fixed \(check.fixes.count) things")
+        case .pending:
+            return working ? "AI is checking this plan…" : (offline ? "AI check will run when there's signal" : "AI check is starting…")
+        case .noKey: return "AI check isn't set up"
+        case .failed: return "AI check will try again"
+        case .undone: return "AI fixes undone"
+        }
+    }
+
+    private var icon: String {
+        switch check.state {
+        case .checked: return "sparkles"
+        case .pending: return working ? "hourglass" : (offline ? "wifi.slash" : "hourglass")
+        case .noKey, .failed: return "exclamationmark.circle"
+        case .undone: return "arrow.uturn.backward"
+        }
+    }
+
+    /// Something to open: what was fixed, the doubts, or the reason it hasn't run.
+    private var hasDetail: Bool {
+        !check.fixes.isEmpty || !check.doubts.isEmpty || !(check.message ?? "").isEmpty
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 10) {
+                Button(action: toggle) {
+                    HStack(spacing: 8) {
+                        Image(systemName: icon).foregroundStyle(Theme.muted)
+                        Text(title).font(.footnote.weight(.semibold)).foregroundStyle(Theme.ink)
+                            .fixedSize(horizontal: false, vertical: true)
+                        if hasDetail { Image(systemName: open ? "chevron.up" : "chevron.down").font(.caption2.weight(.semibold)).foregroundStyle(Theme.muted) }
+                    }
+                }
+                .buttonStyle(.plain)
+                .disabled(!hasDetail)
+                Spacer(minLength: 0)
+                if offerUndo, check.state == .checked, !check.fixes.isEmpty {
+                    Button("Undo", action: undo)
+                        .font(.footnote.weight(.semibold)).foregroundStyle(Theme.ink)
+                        .padding(.horizontal, 12).frame(height: 30)
+                        .background(Theme.paper, in: Capsule())
+                }
+                if check.state == .undone || check.state == .checked || check.state == .failed {
+                    Button(check.state == .failed ? "Try now" : "Check again", action: again)
+                        .font(.footnote.weight(.semibold)).foregroundStyle(Theme.muted)
+                        .frame(height: 30)
+                        .disabled(offline)
+                }
+            }
+            if open {
+                VStack(alignment: .leading, spacing: 4) {
+                    if let message = check.message, !message.isEmpty {
+                        Text(message).font(.footnote).foregroundStyle(Theme.muted)
+                    }
+                    ForEach(Array(check.fixes.enumerated()), id: \.offset) { _, line in
+                        Text("• " + line).font(.footnote).foregroundStyle(Theme.ink)
+                    }
+                    if !check.doubts.isEmpty {
+                        Text("Worth a look: " + check.doubts.joined(separator: " · ")).font(.footnote).foregroundStyle(Theme.muted)
+                    }
+                    if check.state == .checked {
+                        Text("The AI is good but not perfect: check the plan against the home.").font(.caption).foregroundStyle(Theme.muted)
+                    }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+            } else if check.state == .checked, let doubt = check.doubts.first {
+                Text("Worth a look: " + doubt).font(.caption).foregroundStyle(Theme.muted)
+                    .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+            } else if check.state == .noKey || check.state == .failed, let message = check.message, !message.isEmpty {
+                Text(message).font(.caption).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(.horizontal, 14).padding(.vertical, 8)
+        .background(Color.white, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Theme.line))
+    }
+}
+
 /// Shown on the export screen while something blocks it: what to fix, and the way back to it.
 struct ExportBlockedBox: View {
     var issues: [PlanIssue]

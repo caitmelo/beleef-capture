@@ -34,15 +34,22 @@ final class ThermalPolicyTests: XCTestCase {
         XCTAssertEqual(cool.meshEvery, 2)
         XCTAssertFalse(cool.liveChecks)
         let fair = ThermalPolicy.settings(.fair, inspection: false)
-        XCTAssertEqual(fair.videoFPS, 15)
+        XCTAssertEqual(fair.videoFPS, 12)
         XCTAssertEqual(fair.meshEvery, 4)
+        // Warming: the live 3D preview goes, the screen dims, and the phone says so early.
+        XCTAssertFalse(fair.wireframe)
+        XCTAssertTrue(fair.dimScreen)
+        XCTAssertEqual(fair.line, "Phone warming, slowing down to keep going")
+        XCTAssertFalse(cool.dimScreen)
+        XCTAssertTrue(cool.wireframe)
         let serious = ThermalPolicy.settings(.serious, inspection: false)
-        XCTAssertEqual(serious.videoFPS, 0)
+        // Hot: key stills only, so the video, the poses and the AI check still have something to use.
+        XCTAssertEqual(serious.videoFPS, ThermalPolicy.keyStillFPS)
         XCTAssertNil(serious.meshEvery)
         XCTAssertFalse(serious.wireframe)
         XCTAssertTrue(serious.suggestPause)
         XCTAssertFalse(serious.autoPause)
-        XCTAssertEqual(serious.line, "Phone is warm — video paused so scanning can continue")
+        XCTAssertTrue(serious.line?.contains("key stills") == true)
         let critical = ThermalPolicy.settings(.critical, inspection: true)
         XCTAssertTrue(critical.autoPause)
         XCTAssertEqual(critical.videoFPS, 0)
@@ -52,6 +59,14 @@ final class ThermalPolicyTests: XCTestCase {
         XCTAssertTrue(ThermalPolicy.settings(.nominal, inspection: true).liveChecks)
         XCTAssertFalse(ThermalPolicy.settings(.serious, inspection: true).liveChecks)
         XCTAssertGreaterThan(ThermalPolicy.settings(.serious, inspection: true).videoFPS, 0)
+    }
+
+    func testCoolingTipsNameTheCaseAndTheCarAndWarnAboutTheFridge() {
+        let tips = ThermalPolicy.coolingTips.joined(separator: " ").lowercased()
+        XCTAssertTrue(tips.contains("case"))
+        XCTAssertTrue(tips.contains("air conditioning"))
+        XCTAssertTrue(tips.contains("never") && tips.contains("fridge") && tips.contains("freezer"))
+        XCTAssertTrue(ThermalPolicy.savedAndResumeLine.contains("saved"))
     }
 
     func testResumeFloorsAndBreaks() {

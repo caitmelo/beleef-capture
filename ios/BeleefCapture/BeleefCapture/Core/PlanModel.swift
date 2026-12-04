@@ -831,6 +831,8 @@ public struct Project: Codable, Hashable, Identifiable, Sendable {
     public var madeWithBuild: String?
     /// "commercial" for offices, shops and warehouses. Nil is residential.
     public var propertyType: String?
+    /// The AI plan check: waiting, done, or why it hasn't run. Nil for homes made before it existed.
+    public var aiCheck: AICheck?
     /// Which area a commercial sheet prints: nil is NLA, else "gla" or "internal".
     public var areaBasis: String?
     /// "imperial" prints sizes in feet and inches and areas in ft². Nil is metres.
@@ -889,7 +891,7 @@ public struct Project: Codable, Hashable, Identifiable, Sendable {
         case landSizeShown, landSize, areaTableShown, brandID, styleOverrides, templateOff
         case orientationFixed, sheetPlanOffset, sheetSiteOffset, sheetSiteScale, pendingSite, openPlanNote
         case loosePieces, scanDiagnostic, outdoorAsked, madeWithBuild
-        case propertyType, areaBasis, units, dressEmptyRooms
+        case propertyType, areaBasis, units, dressEmptyRooms, aiCheck
     }
 
     /// Reads homes saved by earlier versions, which lack the newer settings.
@@ -938,6 +940,7 @@ public struct Project: Codable, Hashable, Identifiable, Sendable {
         areaBasis = try? c.decodeIfPresent(String.self, forKey: .areaBasis)
         units = try? c.decodeIfPresent(String.self, forKey: .units)
         dressEmptyRooms = try? c.decodeIfPresent(Bool.self, forKey: .dressEmptyRooms)
+        aiCheck = try? c.decodeIfPresent(AICheck.self, forKey: .aiCheck)
     }
 
     /// The land's area: what the user typed, otherwise the area inside the lot boundary.

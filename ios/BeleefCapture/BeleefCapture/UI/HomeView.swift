@@ -377,6 +377,7 @@ struct HomeView: View {
                     ProjectStore.adoptScanVideo(for: p.id)
                     ProjectStore.adoptOutdoor(for: p.id)
                     YardBuilder.shared.run(p.id, store: store)
+                    PlanAICheck.shared.run(p.id, store: store)
                     path.append(p.id)
                 }
             }

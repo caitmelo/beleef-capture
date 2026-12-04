@@ -19,10 +19,12 @@ public enum HeatLevel: Int, Comparable, Codable, Sendable {
 /// What the scanner does at each heat level. Pure, so it is tested without a phone; the scan
 /// engine reads it whenever the phone's thermal state changes.
 ///
-/// Every scan runs in Cool mode: 1280 video at 24 fps, the mesh grid every 2 s, the drawn wireframe
-/// a few times a second, AI cues only for inspections. As the phone warms it does less, and the
-/// scan itself (RoomPlan) never stops for heat until the phone says it is critical, when the scan
-/// pauses on the same path as a user pause, saving everything.
+/// Every scan runs in Cool mode: 1280×720 video at 24 fps, the mesh grid every 2 s, the drawn wireframe
+/// a few times a second, AI cues only for inspections. The plan itself is only built after the scan.
+/// As the phone warms it does less: at fair the live 3D preview goes, the screen dims and the video
+/// slows; at serious the video is a few key stills a second. The scan itself (RoomPlan) never stops
+/// for heat until the phone says it is critical, when the scan pauses on the same path as a user
+/// pause, saving everything so it can be carried on once the phone has cooled.
 public enum ThermalPolicy {
 
     /// The before-scan page.
@@ -43,6 +45,8 @@ public enum ThermalPolicy {
         public var wireframe: Bool
         /// Live AI damage checks.
         public var liveChecks: Bool
+        /// Turn the screen down and keep it from sleeping the scan: less to power, less heat.
+        public var dimScreen: Bool
         /// The line shown on the scan screen, or nil.
         public var line: String?
         /// Offer "Pause for 2 minutes".
@@ -59,6 +63,20 @@ public enum ThermalPolicy {
     public static let floorCoolSeconds = 60
     /// The shortest cool-down after the phone got too hot.
     public static let criticalCoolSeconds = 120
+    /// Key stills a second while the phone is hot: enough for the AI check and the report.
+    public static let keyStillFPS = 2
+    /// Screen brightness while warm, as a fraction of what it was.
+    public static let dimmedBrightness = 0.35
+
+    /// What to do to cool a phone that has stopped the scan. Never the fridge or freezer: cold
+    /// followed by room air makes water form inside the phone.
+    public static let coolingTips: [String] = [
+        "Take the case off.",
+        "Move out of the sun, into shade or a cool room.",
+        "Use the car's air conditioning if you're in the car.",
+        "Never put it in the fridge or freezer: the sudden cold can damage it.",
+    ]
+    public static let savedAndResumeLine = "Everything so far is saved. Resume once it has cooled, or finish with what you have: your scan won't be lost."
 
     public static func beforeScan(_ level: HeatLevel, charging: Bool, battery: Float?) -> BeforeScan {
         if level >= .serious {
@@ -80,17 +98,19 @@ public enum ThermalPolicy {
         switch level {
         case .nominal:
             return Settings(videoFPS: 24, meshEvery: 2, wireframe: true, liveChecks: inspection,
-                            line: nil, suggestPause: false, autoPause: false)
+                            dimScreen: false, line: nil, suggestPause: false, autoPause: false)
         case .fair:
-            return Settings(videoFPS: 15, meshEvery: 4, wireframe: true, liveChecks: inspection,
-                            line: nil, suggestPause: false, autoPause: false)
+            return Settings(videoFPS: 12, meshEvery: 4, wireframe: false, liveChecks: inspection,
+                            dimScreen: true, line: "Phone warming, slowing down to keep going",
+                            suggestPause: false, autoPause: false)
         case .serious:
-            return Settings(videoFPS: inspection ? 8 : 0, meshEvery: nil, wireframe: false, liveChecks: false,
-                            line: inspection ? "Phone is warm — video slowed so scanning can continue"
-                                             : "Phone is warm — video paused so scanning can continue",
+            return Settings(videoFPS: inspection ? 8 : keyStillFPS, meshEvery: nil, wireframe: false, liveChecks: false,
+                            dimScreen: true,
+                            line: "Phone is hot — keeping key stills only so scanning can continue",
                             suggestPause: true, autoPause: false)
         case .critical:
             return Settings(videoFPS: 0, meshEvery: nil, wireframe: false, liveChecks: false,
+                            dimScreen: true,
                             line: "The iPhone got too hot, so the scan paused itself. Everything so far is saved.",
                             suggestPause: false, autoPause: true)
         }

@@ -388,6 +388,8 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
     private let altimeter = CMAltimeter()
     private var altimeterOn = false
     private var baro: Double?
+    /// The barometer's reading when each level was first stood on, to see if it agrees with a climb.
+    private var levelBaro: [Int: Double] = [:]
     /// The user said "I'm inside": outside is not guessed again until the floor or the part changes.
     private var saidInside = false
     private var restartAfterEnd = false
@@ -562,7 +564,8 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
 
     // MARK: Heat
 
-    /// Warm: do less (no wireframe, slower video, no live damage checks). Hot: pause and save.
+    /// Warming: no live 3D preview, a dimmer screen, slower video. Hot: key stills only. Too hot: pause and save.
+    /// (Older note:) Warm: do less (no wireframe, slower video, no live damage checks). Hot: pause and save.
     private func noteHeat() {
         let level = Self.heatLevel(ProcessInfo.processInfo.thermalState)
         let changed = level != session.heatLevel || thermalLog.isEmpty
@@ -572,6 +575,8 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         session.heatLine = rules.line
         meshEvery = rules.meshEvery
         session.video.setFrameRate(rules.videoFPS)
+        // Warming: the screen is turned down, which cools the phone as much as anything else.
+        ScreenCare.dim(rules.dimScreen && running && !completing)
         let low = !rules.wireframe
         if low != lowPower {
             lowPower = low
@@ -643,7 +648,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
             stopRoom(pauseAR: false)
             restAR()
         }
-        UIApplication.shared.isIdleTimerDisabled = false
+        UIApplication.shared.isIdleTimerDisabled = false; ScreenCare.restore()
         Task { @MainActor in
             self.session.phase = .paused(message)
             self.session.coach = CoachCopy.relocalize
@@ -977,7 +982,15 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         var isNew = true
         switch pending {
         case .newLevel(let level, let height):
-            let up = height > (tracker.heights[session.level] ?? 0)
+            let from = tracker.heights[session.level] ?? 0
+            // The camera's climb and the barometer agree it is another floor: no question is asked.
+            if let b = baro, let b0 = levelBaro[session.level],
+               FloorTracker.barometerConfirms(heightChange: height - from, barometerChange: b - b0) {
+                levelLog.append(String(format: "%.0fs new floor confirmed: height %+.1f m, barometer %+.1f m", now - stretchBegan, height - from, b - b0))
+                answerFloor(true)
+                return
+            }
+            let up = height > from
             text = up ? "Looks like you're upstairs. Start \(tracker.name(level))?"
                       : "Looks like you've gone downstairs. Start \(tracker.name(level))?"
         case .backOn(let level):
@@ -1328,7 +1341,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
     deinit {
         displayLink?.invalidate()
         observers.forEach { NotificationCenter.default.removeObserver($0) }
-        UIApplication.shared.isIdleTimerDisabled = false
+        UIApplication.shared.isIdleTimerDisabled = false; ScreenCare.restore()
     }
 
     override func viewDidLayoutSubviews() {
@@ -1376,6 +1389,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         }
         lastCheckpoint = CACurrentMediaTime()
         UIApplication.shared.isIdleTimerDisabled = true
+        ScreenCare.dim(session.heatLevel >= .fair)
         UIDevice.current.isBatteryMonitoringEnabled = true
         let world = ARWorldTrackingConfiguration()
         world.planeDetection = [.horizontal, .vertical]
@@ -1398,6 +1412,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
             partAxes.append(axes)
             earlierSegments.removeAll()
             levelFloors.removeAll()
+            levelBaro.removeAll()
             session.map.floorY = nil
             session.map.walls = []
             session.map.loose = []
@@ -1453,7 +1468,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
             yard.save()
             if session.meshData == nil, let mesh = MeshArchive.capture(from: arSession) ?? MeshArchive.encode(cachedTriangles) { session.meshData = mesh }
             clearMesh()
-            UIApplication.shared.isIdleTimerDisabled = false
+            UIApplication.shared.isIdleTimerDisabled = false; ScreenCare.restore()
             completing = true
             Task { @MainActor in self.session.phase = .processing }
             Task {
@@ -1479,7 +1494,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         let mesh = MeshArchive.capture(from: arSession) ?? MeshArchive.encode(cachedTriangles)
         if let mesh { session.meshData = mesh }
         clearMesh()
-        UIApplication.shared.isIdleTimerDisabled = false
+        UIApplication.shared.isIdleTimerDisabled = false; ScreenCare.restore()
         Task { @MainActor in self.session.phase = .processing }
         // didEndWith arrives next, then the export runs.
         stopRoom(pauseAR: false)
@@ -1631,7 +1646,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
             altimeterOn = false
         }
         roomSession.stop(pauseARSession: true)
-        UIApplication.shared.isIdleTimerDisabled = false
+        UIApplication.shared.isIdleTimerDisabled = false; ScreenCare.restore()
         rooms.removeAll()
         earlierSegments.removeAll()
     }
@@ -2036,7 +2051,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
             keepSafetyCopy = true
             resume()
         } else {
-            UIApplication.shared.isIdleTimerDisabled = false
+            UIApplication.shared.isIdleTimerDisabled = false; ScreenCare.restore()
             session.phase = .paused(verdict.carryOn ? verdict.line + " Your scan is saved." : verdict.line)
             session.coach = CoachCopy.relocalize
         }
@@ -2174,6 +2189,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
             lastHere = here
             session.map.phoneY = CGFloat(here.y)
             if levelFloors[session.level] == nil, !session.climbing, trackingNormal { levelFloors[session.level] = here.y - 1.4 }
+            if levelBaro[session.level] == nil, !session.climbing, trackingNormal, let b = baro { levelBaro[session.level] = b }
             // The floor is followed from the phone's height, carried across lost places by the barometer.
             let fresh = axesJustReset && trackingNormal
             if fresh { axesJustReset = false }
@@ -2423,4 +2439,28 @@ struct ScanCameraView: UIViewControllerRepresentable {
 
     func makeUIViewController(context: Context) -> ScanViewController { ScanViewController(session: session) }
     func updateUIViewController(_ controller: ScanViewController, context: Context) {}
+}
+
+/// Turns the screen down while the phone is warm, and puts it back as it was. The screen is the
+/// biggest source of heat that the scan can control. Always works on the main thread.
+enum ScreenCare {
+    private static var original: CGFloat?
+
+    static func dim(_ on: Bool) {
+        guard on else { restore(); return }
+        DispatchQueue.main.async {
+            let screen = UIScreen.main
+            if original == nil { original = screen.brightness }
+            guard let was = original else { return }
+            screen.brightness = min(was, max(0.15, was * CGFloat(ThermalPolicy.dimmedBrightness)))
+        }
+    }
+
+    static func restore() {
+        DispatchQueue.main.async {
+            guard let was = original else { return }
+            UIScreen.main.brightness = was
+            original = nil
+        }
+    }
 }

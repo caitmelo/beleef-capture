@@ -316,6 +316,22 @@ public enum MeshGridPass {
         return out
     }
 
+    /// Ceiling over the middle of a room with open floor beyond it on two opposite sides: a sloped
+    /// attic, whose ceiling drops below what the mesh reads near the walls. Never a balcony.
+    static func ceilingBetweenOpen(_ all: [Sample]) -> Bool {
+        let covered = all.filter { $0.flags & MeshGrid.floor != 0 && $0.flags & MeshGrid.ceiling != 0 }
+        let open = all.filter { $0.flags & MeshGrid.floor != 0 && $0.flags & MeshGrid.ceiling == 0 }
+        guard covered.count >= 100, open.count >= 40 else { return false }
+        for axis in 0..<2 {
+            let along: (Sample) -> Double = { axis == 0 ? $0.p.x : $0.p.y }
+            guard let lo = covered.map(along).min(), let hi = covered.map(along).max() else { continue }
+            let before = open.filter { along($0) < lo - 0.3 }.count
+            let after = open.filter { along($0) > hi + 0.3 }.count
+            if before >= 20 && after >= 20 { return true }
+        }
+        return false
+    }
+
     /// Whether ceilings were captured well enough on this level to trust "no ceiling" as "outside".
     static func ceilingsSeen(_ level: MeshGrid.Level) -> Bool {
         var floor = 0, covered = 0
@@ -509,11 +525,16 @@ public enum MeshGridPass {
         var made = 0
         for roomID in floor.rooms.filter({ !$0.isSection && !$0.kind.isExternal && $0.voidSpace != true }).map(\.id) {
             guard let room = floor.rooms.first(where: { $0.id == roomID }) else { continue }
+            // A room with a bed, a sofa or a robe in it is indoors, whatever the ceiling looks like.
+            if floor.hasIndoorFurniture(room) { continue }
             let poly = floor.polygon(of: room)
             let all = samples(in: poly, view: view)
             let floored = all.filter { $0.flags & MeshGrid.floor != 0 }
             guard floored.count >= 100 else { continue }
             let open = floored.filter { $0.flags & MeshGrid.ceiling == 0 }
+            // A sloped attic: the ceiling is there in the middle but too low to read along both sides.
+            // A balcony is open on one side only.
+            if ceilingBetweenOpen(all) { continue }
 
             // A whole room under open sky that the app could not name is a balcony.
             if Double(open.count) >= 0.85 * Double(floored.count) {
@@ -654,6 +675,8 @@ public enum MeshGridPass {
                 // No floor and no ceiling over it is outside, not a hole in the floor: a balcony the
                 // mesh could not read the paving of. So is a narrow outer room behind a door.
                 let underSky = skyTrusted && Double(openSky) >= 0.7 * Double(count)
+                // An indoor room (a bed, a sofa, a robe in it) is never a balcony or a void: the gap is the scan's.
+                if floor.hasIndoorFurniture(room) { continue roomLoop }
                 if underSky || floor.looksLikeBalcony(room) {
                     if let i = floor.rooms.firstIndex(where: { $0.id == room.id }), floor.rooms[i].kind == .other,
                        floor.rooms[i].name.isEmpty || PlanNames.isAutomatic(floor.rooms[i].name) {
@@ -681,6 +704,7 @@ extension Floor {
     /// what a balcony looks like when the scanner could not see its floor.
     public func looksLikeBalcony(_ room: Room) -> Bool {
         guard room.kind == .other, !room.isSection, room.name.isEmpty || PlanNames.isAutomatic(room.name) else { return false }
+        guard !hasIndoorFurniture(room) else { return false }
         let poly = polygon(of: room)
         guard let e = Geometry.orientedExtents(poly), e.width <= 2.2, Geometry.area(poly) <= 10 else { return false }
         let mine = walls(of: room).filter { !$0.isDivider }

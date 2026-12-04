@@ -36,6 +36,7 @@ private struct EditorContent: View {
     @FocusState private var commandFocused: Bool
     @Environment(\.scenePhase) private var scenePhase
     @ObservedObject private var net = Connectivity.shared
+    @ObservedObject private var ai = PlanAICheck.shared
 
     enum Sheet: String, Identifiable {
         case details, site, siteSatellite, siteLot, sitePhoto, model3D, icons, branding, problem, yard
@@ -91,6 +92,14 @@ private struct EditorContent: View {
                         model.tidied = []
                         model.undo()
                     }, dismiss: { model.tidied = [] })
+                }
+                if let check = model.project.aiCheck, model.tool == .select, model.panel == nil {
+                    // The AI check: always said, whether it is waiting, done, not set up or didn't finish.
+                    AICheckRow(check: check, working: ai.running.contains(model.project.id), offline: net.state == .offline,
+                               offerUndo: model.aiOffer, open: model.showingAI,
+                               toggle: { model.showingAI.toggle() },
+                               undo: { model.aiOffer = false; model.undo() },
+                               again: { model.checkAIAgain() })
                 }
                 if !model.issues.isEmpty || !model.meshChecks.isEmpty, model.tool == .select, model.panel == nil {
                     // What the quality check and the mesh found, under one small chip. Nothing opens

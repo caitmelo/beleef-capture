@@ -547,6 +547,10 @@ final class ProjectStore: ObservableObject {
         // A part of the scan that couldn't be placed waits to be lined up by hand.
         project.loosePieces = built.loosePieces.isEmpty ? nil : built.loosePieces
         project.markVoidsOverStairs()
+        // Garages, ensuites, robes, shower cubicles and made-up fixtures: offline, no taps.
+        _ = project.applyScanAutoRules()
+        // The AI check runs by itself once there is signal.
+        project.aiCheck = .pending
         // A granny flat or studio that stands apart from the house becomes its own building.
         project.separateBuildings()
         // Offices, shops and warehouses: office room names, office furniture and the lettable-area wording.
@@ -617,6 +621,8 @@ final class ProjectStore: ObservableObject {
         // The same finishing steps as a new scan: voids, separate buildings, office naming,
         // rooms nothing leads into offered as keep or remove, a sound model and one run of room numbers.
         project.markVoidsOverStairs()
+        _ = project.applyScanAutoRules()
+        project.aiCheck = .pending
         project.separateBuildings()
         project.applyCommercialIfNeeded()
         for i in project.floors.indices {
