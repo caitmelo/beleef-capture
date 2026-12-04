@@ -1823,11 +1823,24 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         notes["appBuild"] = ScanPackage.appBuild
         notes["deviceModel"] = ProblemReport.deviceModel
         do {
-            let structure = try await StructureBuilder(options: [.beautifyObjects]).capturedStructure(from: captured)
+            guard let joined = await ScanViewController.joinRobustly(captured) else { throw CocoaError(.featureUnsupported) }
+            let structure = joined.structure
             var pieces: [(structure: CapturedStructure, level: Int, extras: [String: Any])] = []
+            // Rooms the joiner wouldn't take with the rest: kept as pieces in the same axes and on the same floor.
+            if !joined.setAside.isEmpty {
+                let extras = await MainActor.run { () -> [String: Any] in
+                    var out: [String: Any] = [:]
+                    let mine = main < self.partAxes.count ? self.partAxes[main] : main
+                    out["trackedLevel"] = main < levels.count ? levels[main] : 0
+                    out["axes"] = mine
+                    if let h = self.axesHeadings[mine] { out["heading"] = h }
+                    return out
+                }
+                for alone in joined.setAside { pieces.append((alone, main < levels.count ? levels[main] : 0, extras)) }
+            }
             for key in order where key != main {
                 guard let rooms = groups[key], rooms.contains(where: { !$0.walls.isEmpty }),
-                      let built = try? await StructureBuilder(options: [.beautifyObjects]).capturedStructure(from: rooms) else { continue }
+                      let built = await ScanViewController.joinRobustly(rooms)?.structure else { continue }
                 // Outdoor areas and glass marked during this part travel with it, in its own axes.
                 let extras = await MainActor.run { () -> [String: Any] in
                     var out = self.extras(forPart: key)
@@ -1857,7 +1870,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         } catch {
             await MainActor.run {
                 self.completing = false
-                self.session.phase = .failed("The scan is saved on this iPhone but couldn't be joined up. Resume and scan a little more.")
+                self.session.phase = .failed("None of the rooms could be built yet. Your scan is kept on this iPhone: resume and walk the walls of one room, then tap Finish again.")
             }
         }
     }
@@ -2363,6 +2376,44 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
             && !fm.fileExists(atPath: usedMark.path)
     }
 
+    /// Joins rooms into one structure without ever giving up on the whole scan. Apple's joiner can refuse a
+    /// set of rooms because of one bad room (no walls, a scrap of a stretch, a room it can't line up). So:
+    /// all of them first; then only rooms with walls; then one at a time, setting aside any room that
+    /// stops the join. Set-aside rooms come back on their own so they can be placed as separate pieces
+    /// (they share the camera session, so they keep their place). Nil only when no room builds at all.
+    nonisolated static func joinRobustly(_ rooms: [CapturedRoom]) async -> (structure: CapturedStructure, setAside: [CapturedStructure])? {
+        func build(_ group: [CapturedRoom]) async -> CapturedStructure? {
+            guard !group.isEmpty else { return nil }
+            return try? await StructureBuilder(options: [.beautifyObjects]).capturedStructure(from: group)
+        }
+        let all = await build(rooms)
+        if let all = all { return (all, []) }
+        let walled = rooms.filter { !$0.walls.isEmpty }
+        if walled.count < rooms.count {
+            let some = await build(walled)
+            if let some = some { return (some, []) }
+        }
+        var kept: [CapturedRoom] = []
+        var aside: [CapturedRoom] = []
+        var current: CapturedStructure?
+        for room in walled {
+            let grown = await build(kept + [room])
+            if let grown = grown {
+                kept.append(room)
+                current = grown
+            } else {
+                aside.append(room)
+            }
+        }
+        guard let structure = current else { return nil }
+        var alone: [CapturedStructure] = []
+        for room in aside {
+            let one = await build([room])
+            if let one = one { alone.append(one) }
+        }
+        return (structure, alone)
+    }
+
     /// Joins saved stretches the way a finished scan does: the first part with walls is the plan's
     /// own axes, and a part that lost its place stays a piece of its own, fitted when the plan is built.
     nonisolated private static func joinParts(_ rooms: [CapturedRoom]) async
@@ -2376,12 +2427,20 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         }
         let order = groups.keys.sorted()
         let main = order.first { key in (groups[key] ?? []).contains { !$0.walls.isEmpty } } ?? order.first ?? 0
-        guard let first = groups[main],
-              let structure = try? await StructureBuilder(options: [.beautifyObjects]).capturedStructure(from: first) else { return nil }
+        guard let first = groups[main], let joinedMain = await joinRobustly(first) else { return nil }
+        let structure = joinedMain.structure
         var pieces: [(structure: CapturedStructure, level: Int, extras: [String: Any])] = []
+        for alone in joinedMain.setAside {
+            var extras: [String: Any] = [:]
+            if let axes = side?.axes, main < axes.count {
+                extras["axes"] = axes[main]
+                extras["trackedLevel"] = main < levels.count ? levels[main] : 0
+            }
+            pieces.append((alone, main < levels.count ? levels[main] : 0, extras))
+        }
         for key in order where key != main {
             guard let group = groups[key], group.contains(where: { !$0.walls.isEmpty }),
-                  let built = try? await StructureBuilder(options: [.beautifyObjects]).capturedStructure(from: group) else { continue }
+                  let built = await joinRobustly(group)?.structure else { continue }
             var extras: [String: Any] = [:]
             if let axes = side?.axes, key < axes.count {
                 // Saved with the floor and axes of each part, so a recovered scan keeps its floors apart.
