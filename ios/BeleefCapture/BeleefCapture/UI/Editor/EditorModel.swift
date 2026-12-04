@@ -10,7 +10,7 @@ enum EditorTool: String, CaseIterable, Identifiable {
         case .select: return "Edit"
         case .wall: return "Draw wall"
         case .measure: return "Measure"
-        case .divider: return "Add divider"
+        case .divider: return "Split room"
         case .section: return "Section"
         case .door: return "Door"
         case .window: return "Window"

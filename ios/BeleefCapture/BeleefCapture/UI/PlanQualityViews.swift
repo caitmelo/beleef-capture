@@ -365,3 +365,178 @@ struct AddressSheet: View {
         }
     }
 }
+
+// MARK: Three steps, one question at a time
+
+/// "1 Scan · 2 Check · 3 Export", with the step the user is on in bold.
+struct StepIndicator: View {
+    /// 1, 2 or 3.
+    var current: Int
+    /// White text, for over the camera.
+    var light = false
+
+    static let names = ["Scan", "Check", "Export"]
+
+    var body: some View {
+        HStack(spacing: 5) {
+            ForEach(0..<3, id: \.self) { i in
+                if i > 0 {
+                    Text("·").foregroundStyle(dim)
+                }
+                stepText(i)
+            }
+        }
+        .font(.system(size: 13))
+        .lineLimit(1)
+        .minimumScaleFactor(0.8)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Step \(current) of 3: \(Self.names[max(0, min(current - 1, 2))])")
+    }
+
+    private func stepText(_ i: Int) -> some View {
+        let on = i + 1 == current
+        return Text("\(i + 1) \(Self.names[i])")
+            .fontWeight(on ? .bold : .regular)
+            .foregroundStyle(on ? ink : dim)
+    }
+
+    private var ink: Color { light ? Color.white : Theme.ink }
+    private var dim: Color { light ? Color.white.opacity(0.65) : Theme.muted }
+}
+
+/// One answer to a check: a big button.
+struct CheckAnswer {
+    var title: String
+    var primary = false
+    var action: () -> Void
+}
+
+/// One question the app wants answered about the plan. Shown one at a time in `CheckCard`.
+struct CheckQuestion: Identifiable {
+    var id: String
+    var text: String
+    var detail: String? = nil
+    var answers: [CheckAnswer]
+}
+
+/// A big black or white button that always fits its words.
+struct BigChoice: View {
+    var title: String
+    var primary = false
+    var action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 16, weight: .semibold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .foregroundStyle(primary ? Color.white : Theme.ink)
+                .padding(.horizontal, 10)
+                .frame(maxWidth: .infinity, minHeight: 48)
+                .background(primary ? Theme.ink : Color.white, in: Capsule())
+                .overlay(Capsule().stroke(primary ? Color.clear : Theme.ink.opacity(0.25)))
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// The one card under the plan: the next question, its two or three answers, "1 of 6" and Skip.
+/// Answered questions drop out of the list by themselves; skipped ones are remembered by the screen.
+struct CheckCard: View {
+    var questions: [CheckQuestion]
+    @Binding var skipped: Set<String>
+
+    static func next(_ questions: [CheckQuestion], skipped: Set<String>) -> CheckQuestion? {
+        questions.first { !skipped.contains($0.id) }
+    }
+
+    var body: some View {
+        if let question = Self.next(questions, skipped: skipped) {
+            card(question)
+                .id(question.id)
+                .transition(.opacity)
+        }
+    }
+
+    private var position: Int {
+        (questions.firstIndex { !skipped.contains($0.id) } ?? 0) + 1
+    }
+
+    private func card(_ question: CheckQuestion) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("\(position) of \(questions.count)")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Theme.muted)
+                Spacer(minLength: 0)
+                Button("Skip") { withAnimation(.easeInOut(duration: 0.15)) { _ = skipped.insert(question.id) } }
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Theme.muted)
+                    .buttonStyle(.plain)
+            }
+            Text(question.text)
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(Theme.ink)
+                .fixedSize(horizontal: false, vertical: true)
+            if let detail = question.detail {
+                Text(detail)
+                    .font(.footnote)
+                    .foregroundStyle(Theme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            answerRow(question)
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.white, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Theme.line))
+    }
+
+    private func answerRow(_ question: CheckQuestion) -> some View {
+        let answers = Array(question.answers.prefix(3))
+        return HStack(spacing: 8) {
+            if answers.isEmpty {
+                BigChoice(title: "OK", primary: true) {
+                    withAnimation(.easeInOut(duration: 0.15)) { _ = skipped.insert(question.id) }
+                }
+            }
+            ForEach(Array(answers.enumerated()), id: \.offset) { pair in
+                BigChoice(title: pair.element.title, primary: pair.element.primary) {
+                    withAnimation(.easeInOut(duration: 0.15)) { pair.element.action() }
+                }
+            }
+        }
+    }
+}
+
+extension CheckQuestion {
+    /// A quality-check finding with its first few one-tap fixes; the first fix is the main button.
+    static func issue(_ issue: PlanIssue, level: String?, offered: Set<PlanIssue.Fix>,
+                      apply: @escaping (PlanIssue, PlanIssue.Fix) -> Void) -> CheckQuestion {
+        let fixes = Array(issue.fixes.filter { offered.contains($0) }.prefix(3))
+        var answers: [CheckAnswer] = []
+        for (i, fix) in fixes.enumerated() {
+            answers.append(CheckAnswer(title: fix.title, primary: i == 0, action: { apply(issue, fix) }))
+        }
+        let text = issue.text + (level.map { " · \($0)" } ?? "")
+        return CheckQuestion(id: "issue-" + issue.id, text: text, answers: answers)
+    }
+
+    /// Something the mesh showed that the app wants a yes or no on.
+    static func meshRow(_ row: PlanChecksBox.Row, keep: @escaping (PlanChecksBox.Row) -> Void,
+                        remove: @escaping (PlanChecksBox.Row) -> Void) -> CheckQuestion {
+        let removeTitle = row.target != nil ? "Combine" : (row.asksToAdd ? "Nothing there" : "Remove")
+        let keepTitle = row.target != nil ? "Keep separate" : (row.asksToAdd ? "Add by hand" : "Keep")
+        return CheckQuestion(id: "mesh-\(row.id)", text: row.text, answers: [
+            CheckAnswer(title: removeTitle, action: { remove(row) }),
+            CheckAnswer(title: keepTitle, primary: true, action: { keep(row) }),
+        ])
+    }
+}
+
+extension PlanChecksBox.Row {
+    /// A real question (a room that couldn't be scanned, two levels that may be one). Everything else the
+    /// mesh showed is already on the plan by default and is listed under "What the app fixed".
+    var needsAnswer: Bool { asksToAdd || target != nil }
+}

@@ -53,7 +53,6 @@ struct ScanFlowView: View {
     /// "Walk back to where you started on this floor", asked once when Finish is tapped far from it.
     @State private var walkBack: WalkBack?
     private enum WalkBack { case floor, scan }
-    @State private var pickingOutdoor = false
     // Press and hold to label.
     @State private var markText = ""
     @FocusState private var markFocused: Bool
@@ -147,17 +146,19 @@ struct ScanFlowView: View {
             HStack {
                 FloatingIconButton(system: "xmark", label: "Stop scan") { confirmCancel = true }
                 Spacer()
-                HStack(spacing: 8) {
-                    Circle().fill(.white).frame(width: 8, height: 8)
-                    TimelineView(.periodic(from: .now, by: 1)) { ctx in
-                        Text(elapsed(ctx.date)).monospacedDigit()
+                VStack(spacing: 2) {
+                    StepIndicator(current: 1, light: true)
+                    HStack(spacing: 6) {
+                        TimelineView(.periodic(from: .now, by: 1)) { ctx in
+                            Text(elapsed(ctx.date)).monospacedDigit()
+                        }
+                        if session.wallCount > 0 { Text("· \(session.wallCount) walls") }
                     }
-                    if session.wallCount > 0 { Text("· \(session.wallCount) walls") }
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.85))
                 }
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(.white)
                 .padding(.horizontal, 14)
-                .frame(height: 44)
+                .frame(minHeight: 44)
                 .background(.black.opacity(0.55), in: Capsule())
                 Spacer()
                 if case .scanning = session.phase {
@@ -174,6 +175,15 @@ struct ScanFlowView: View {
             .padding(.top, 8)
 
             if case .scanning = session.phase {
+                Text("Walk every room on every floor. Step onto balconies and into the yard as you go.")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 14).padding(.vertical, 8)
+                    .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .padding(.horizontal, 20)
+                    .padding(.top, 10)
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 8) {
                         HStack(spacing: 8) {
@@ -353,11 +363,14 @@ struct ScanFlowView: View {
                 finishCard
             } else if session.labelling == nil {
                 // Never blocked: the app finishes the plan and lists what it had to estimate.
-                Button("Finish scan") {
-                    if session.awayFromFloorStart { walkBack = .scan }
-                    else if missing.isEmpty { session.complete() } else { finishCheck = true }
+                HStack(spacing: 10) {
+                    scanMoreMenu
+                    Button("Finish scan") {
+                        if session.awayFromFloorStart { walkBack = .scan }
+                        else if missing.isEmpty { session.complete() } else { finishCheck = true }
+                    }
+                    .buttonStyle(SecondaryButton())
                 }
-                .buttonStyle(SecondaryButton())
                 .padding(.horizontal, 20)
             }
         }
@@ -629,21 +642,56 @@ struct ScanFlowView: View {
 
     /// The floor the phone is on, worked out from its height. Opens the checklist.
     private var levelPill: some View {
-        Button {
-            withAnimation(.easeInOut(duration: 0.15)) { listOpen.toggle() }
-        } label: {
-            HStack(spacing: 6) {
-                Text(session.outside && session.outdoorMode == nil ? "Outside" : session.levelName)
-                Image(systemName: listOpen ? "chevron.up" : "chevron.down").font(.system(size: 10, weight: .bold))
-            }
+        Text(session.outside && session.outdoorMode == nil ? "Outside" : session.levelName)
             .font(.system(size: 13, weight: .semibold))
             .foregroundStyle(.white)
+            .lineLimit(1)
             .padding(.horizontal, 14)
-            .frame(height: 36)
+            .frame(height: 32)
             .background(.black.opacity(0.55), in: Capsule())
+            .accessibilityLabel("Floor: \(session.levelName)")
+    }
+
+    /// Everything that isn't the next step while scanning: floors and outdoor areas, one tap away.
+    private var scanMoreMenu: some View {
+        Menu {
+            Section("Floors") {
+                Button(listOpen ? "Hide floor checklist" : "Floor checklist", systemImage: "checklist") {
+                    withAnimation(.easeInOut(duration: 0.15)) { listOpen.toggle() }
+                }
+                Button("Next floor", systemImage: "arrow.up") { listOpen = false; session.stepFloor(up: true) }
+                    .disabled(resting)
+                Button("Previous floor", systemImage: "arrow.down") { listOpen = false; session.stepFloor(up: false) }
+                    .disabled(resting)
+                // The dependable way up a staircase the camera can't follow.
+                Button("Finish this floor", systemImage: "checkmark.circle") {
+                    listOpen = false
+                    if session.awayFromFloorStart { walkBack = .floor } else { session.finishFloor() }
+                }
+                .disabled(resting)
+                if session.betweenFloors {
+                    Button("Start next floor", systemImage: "arrow.up.square") { session.startNextFloor() }
+                }
+            }
+            Section("Outside") {
+                // Rarely needed: outside is recorded by itself and the app finds most glass doors.
+                Menu("Outline a balcony or deck…") {
+                    Button("Walk the edge") { listOpen = false; session.startOutdoor(.walk) }
+                    Button("Tap the corners") { listOpen = false; session.startOutdoor(.corners) }
+                }
+                Button("Mark glass…") { listOpen = false; session.startOutdoor(.glass) }
+            }
+        } label: {
+            Text("More")
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .padding(.horizontal, 20)
+                .frame(minHeight: 54)
+                .background(.black.opacity(0.6), in: Capsule())
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Floor: \(session.levelName). Opens the checklist.")
+        .accessibilityLabel("More: floors and outdoor areas")
     }
 
     /// What a whole-house scan should cover. Ticks come from the scan; a row can also be marked "none here".
@@ -654,7 +702,7 @@ struct ScanFlowView: View {
             listRow("Upstairs", (session.levelCount > 1 && upperDone) ? .done : (noStairs ? .none : .todo), toggle: nil)
             listRow("Outdoor areas", (session.outdoorCount > 0 || session.outside) ? .done : (noOutdoor ? .none : .todo)) { noOutdoor.toggle() }
             listRow("Back where this floor started", session.backAtFloorStart ? .done : .todo, toggle: nil)
-            Text("When you reach another floor the app asks; tap Yes. Tap a row to mark it as not here.")
+            Text("When you reach another floor the app asks; tap Yes. Tap a row to mark it as not here. Floors and outdoor areas are under More.")
                 .font(.system(size: 10)).opacity(0.7).fixedSize(horizontal: false, vertical: true)
             if session.knownLevels.count > 1 {
                 Divider().overlay(Color.white.opacity(0.25))
@@ -693,38 +741,8 @@ struct ScanFlowView: View {
                     }
                 }
             }
-            Divider().overlay(Color.white.opacity(0.25))
-            HStack(spacing: 14) {
-                Button("Next floor") { listOpen = false; session.stepFloor(up: true) }
-                Button("Previous floor") { listOpen = false; session.stepFloor(up: false) }
-            }
-            .font(.system(size: 13, weight: .semibold)).buttonStyle(.plain)
-            .disabled(resting)
-            Divider().overlay(Color.white.opacity(0.25))
-            // The dependable way up a staircase the camera can't follow.
-            Button("Finish this floor") {
-                listOpen = false
-                if session.awayFromFloorStart { walkBack = .floor } else { session.finishFloor() }
-            }
-            .font(.system(size: 13, weight: .semibold)).buttonStyle(.plain)
-            .disabled(resting)
-            Text("If the scan loses its place on the stairs: finish this floor, walk up, then start the next one.")
-                .font(.system(size: 10)).opacity(0.7).fixedSize(horizontal: false, vertical: true)
-            Divider().overlay(Color.white.opacity(0.25))
-            // Rarely needed: outside is recorded by itself and the app finds most glass doors.
-            if pickingOutdoor {
-                HStack(spacing: 10) {
-                    Button("Walk the edge") { pickingOutdoor = false; listOpen = false; session.startOutdoor(.walk) }
-                    Button("Tap the corners") { pickingOutdoor = false; listOpen = false; session.startOutdoor(.corners) }
-                }
-                .font(.system(size: 12, weight: .semibold)).buttonStyle(.plain)
-            } else {
-                HStack(spacing: 12) {
-                    Button("Outline a balcony or deck…") { pickingOutdoor = true }
-                    Button("Mark glass…") { listOpen = false; session.startOutdoor(.glass) }
-                }
-                .font(.system(size: 12)).buttonStyle(.plain).opacity(0.85)
-            }
+            Button("Close") { withAnimation(.easeInOut(duration: 0.15)) { listOpen = false } }
+                .font(.system(size: 13, weight: .semibold)).buttonStyle(.plain)
         }
         .foregroundStyle(.white)
         .padding(.horizontal, 14).padding(.vertical, 12)
@@ -1174,8 +1192,10 @@ private struct ScanReview: View {
     // The model comes first: the questions wait under one small chip.
     @State private var view = Mode.model
     @State private var fixing: Fix?
-    /// The list of things to check, opened from the chip. Never shown on its own.
+    /// "What the app fixed", opened from More. Never shown on its own.
     @State private var showChecks = false
+    /// Questions passed over with Skip; More brings them back.
+    @State private var skipped: Set<String> = []
     /// A scan with hardly any walls can't become a plan: the user is told and kept on the scan.
     private var tooLittle: Bool {
         !approved && !CaptureGuard.enoughToPlan(walls: session.preview.reduce(0) { $0 + $1.walls.count })
@@ -1266,13 +1286,12 @@ private struct ScanReview: View {
         .onChange(of: session.preview) { _, _ in tidyPreview() }
         .sheet(isPresented: $showChecks) {
             NavigationStack {
-                ScrollView { checksList.padding(20) }
-                    .navigationTitle(checkCount == 1 ? "1 thing to check" : "\(checkCount) things to check")
+                ScrollView { fixedList.padding(20) }
+                    .navigationTitle("What the app fixed")
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showChecks = false } } }
             }
             .presentationDetents([.medium, .large])
-            .presentationBackgroundInteraction(.enabled(upThrough: .medium))
         }
         .sheet(item: $fixing) { fix in
             FixRoomSheet(session: session, fix: fix, scanRoom: {
@@ -1285,20 +1304,44 @@ private struct ScanReview: View {
     }
 
     @ViewBuilder private var reviewHeader: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Check your scan").font(Theme.title(24))
-            Text(summary).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
-    }
+        VStack(alignment: .leading, spacing: 4) {
+            StepIndicator(current: 2)
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text("Check your scan").font(Theme.title(24)).lineLimit(1).minimumScaleFactor(0.8)
+                Spacer(minLength: 8)
+                reviewMore
+            }
+            Text(summary).font(.footnote).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
+        }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 20)
-        .padding(.top, 20)
+        .padding(.top, 14)
 
         Picker("View", selection: $view) {
             ForEach(Mode.allCases) { Text($0.rawValue).tag($0) }
-    }
+        }
         .pickerStyle(.segmented)
         .padding(.horizontal, 20)
-        .padding(.vertical, 12)
+        .padding(.vertical, 10)
+    }
+
+    /// Everything that isn't the next step: one tap away.
+    private var reviewMore: some View {
+        Menu {
+            Button("What the app fixed", systemImage: "wand.and.stars") { showChecks = true }
+            if !skipped.isEmpty {
+                Button("Show skipped questions", systemImage: "arrow.uturn.backward") { skipped = [] }
+            }
+        } label: {
+            Text("More")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(Theme.ink)
+                .lineLimit(1)
+                .padding(.horizontal, 14)
+                .frame(height: 34)
+                .background(Color.white, in: Capsule())
+                .overlay(Capsule().stroke(Theme.line))
+        }
     }
 
     private var reviewViewer: some View {
@@ -1314,105 +1357,104 @@ private struct ScanReview: View {
                 }
             case .plan: ReviewLevelsPlan(floors: $session.preview)
             }
-    }
+        }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.white)
     }
 
-    /// How many questions and notes are waiting under the chip.
-    private var checkCount: Int {
-        var n = approximate.count + meshChecks.count + blockers.count
-        if outsideDoors > 0, session.outdoorCount == 0, !saidNoOutdoor { n += 1 }
-        if !tidiedNotes.isEmpty, beforeTidy != nil { n += 1 }
-        return n
+    private func levelName(_ id: UUID) -> String? {
+        session.preview.count > 1 ? session.preview.first(where: { $0.id == id })?.name : nil
     }
 
-    /// Everything the scan wants a second look at. Each card is optional: what the app worked out is
-    /// already on the plan (glass walls kept, crooked walls straightened) until changed here.
-    @ViewBuilder private var checksList: some View {
+    /// The questions, most important first: drawing problems, rooms the scanner couldn't finish, an
+    /// outside door with nothing beyond it, then what the mesh showed that really needs a yes or no.
+    private var questions: [CheckQuestion] {
+        var out: [CheckQuestion] = []
+        if !tooLittle {
+            for issue in blockers {
+                out.append(CheckQuestion.issue(issue, level: levelName(issue.floorID), offered: reviewFixes,
+                                               apply: { i, f in applyFix(f, to: i) }))
+            }
+        }
+        for room in approximate {
+            out.append(approximateQuestion(id: room.id, floor: room.floor, name: room.name))
+        }
+        if outsideDoors > 0, session.outdoorCount == 0, !saidNoOutdoor {
+            out.append(outdoorQuestion)
+        }
+        for row in meshChecks where row.needsAnswer {
+            out.append(CheckQuestion.meshRow(row, keep: keepRow, remove: removeRow))
+        }
+        return out
+    }
+
+    private func approximateQuestion(id: UUID, floor: Int, name: String) -> CheckQuestion {
+        var answers: [CheckAnswer] = []
+        if !approved {
+            answers.append(CheckAnswer(title: "Scan again", action: {
+                session.coach = "Scan \(name): point at each wall, floor to ceiling"
+                keepScanning()
+            }))
+        }
+        answers.append(CheckAnswer(title: "Type size", action: { fixing = Fix(id: id, floor: floor, name: name) }))
+        answers.append(CheckAnswer(title: "It's fine", primary: true, action: {
+            guard session.preview.indices.contains(floor) else { return }
+            session.preview[floor].confirmRoom(id)
+        }))
+        return CheckQuestion(id: "approx-\(id)", text: "\(name) wasn't fully scanned. Is its size right?",
+                             detail: "Its size is the app's estimate, outlined in red on the plan.", answers: answers)
+    }
+
+    private var outdoorQuestion: CheckQuestion {
+        let text = outsideDoors == 1 ? "Is there a balcony or deck outside this door?"
+                                     : "Is there a balcony or deck outside these \(outsideDoors) doors?"
+        return CheckQuestion(id: "outdoor", text: text, answers: [
+            CheckAnswer(title: "No", action: { saidNoOutdoor = true }),
+            CheckAnswer(title: "Yes, add it", primary: true, action: {
+                session.coach = "Go outside, tap More, Outline a balcony or deck, then walk its edge"
+                keepScanning()
+            }),
+        ])
+    }
+
+    private func keepRow(_ row: PlanChecksBox.Row) {
+        guard session.preview.indices.contains(row.floor) else { return }
+        session.preview[row.floor].keepCheck(row.id)
+    }
+
+    private func removeRow(_ row: PlanChecksBox.Row) {
+        guard session.preview.indices.contains(row.floor) else { return }
+        session.preview[row.floor].removeCheck(row.id)
+        if let target = row.target, let t = session.preview.firstIndex(where: { $0.id == target }) {
+            Floor.combine(&session.preview, at: row.floor, into: t)
+        }
+    }
+
+    /// What the app did by itself (tidied, added from the mesh). Already on the plan; each can be taken back.
+    @ViewBuilder private var fixedList: some View {
+        let rows = meshChecks.filter { !$0.needsAnswer }
         VStack(alignment: .leading, spacing: 10) {
-                if !approximate.isEmpty {
-                    ApproximateBox(rooms: approximate, roomCount: roomCount) { id, floor in
-                        if let room = approximate.first(where: { $0.id == id }) {
-                            // One sheet at a time: close the list, then open the room's own fix.
-                            showChecks = false
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
-                                fixing = Fix(id: id, floor: floor, name: room.name)
-                            }
-                        }
-                    }
-                }
-                if !meshChecks.isEmpty {
-                    // What the mesh showed: already on the plan, one tap to keep or take off.
-                    PlanChecksBox(rows: meshChecks, keep: { row in
-                        guard session.preview.indices.contains(row.floor) else { return }
-                        session.preview[row.floor].keepCheck(row.id)
-                    }, remove: { row in
-                        guard session.preview.indices.contains(row.floor) else { return }
-                        session.preview[row.floor].removeCheck(row.id)
-                        if let target = row.target, let t = session.preview.firstIndex(where: { $0.id == target }) {
-                            Floor.combine(&session.preview, at: row.floor, into: t)
-                        }
-                    })
-                }
-                if outsideDoors > 0, session.outdoorCount == 0, !saidNoOutdoor {
-                    // An outside door with nothing drawn beyond it usually opens onto a balcony or deck.
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(outsideDoors == 1 ? "Is there a balcony or deck outside this door?"
-                                               : "Is there a balcony or deck outside these \(outsideDoors) doors?")
-                            .font(.subheadline.weight(.semibold))
-                        Text("The scanner can't see outdoor areas. Walk the edge and it is added to the plan.")
-                            .font(.footnote).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
-                        HStack(spacing: 10) {
-                            Button("No") { saidNoOutdoor = true }.buttonStyle(SecondaryButton())
-                            Button("Add outdoor area") {
-                                showChecks = false
-                                session.coach = "Go outside, tap Outdoor area, then walk its edge"
-                                keepScanning()
-                            }
-                            .buttonStyle(PrimaryButton())
-                        }
-                    }
-                    .padding(14)
-                    .background(Color.white, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Theme.line))
-                }
-                if !tidiedNotes.isEmpty, let before = beforeTidy {
-                    TidiedRow(count: tidiedNotes.count, undo: {
-                        session.preview = before
-                        lastTidied = before
-                        beforeTidy = nil
-                        tidiedNotes = []
-                    }, dismiss: { tidiedNotes = [] })
-                }
-                let stops = blockers
-                if !stops.isEmpty, !tooLittle {
-                    // Nothing jumbled is approved: each problem with its one-tap fix.
-                    PlanFixList(issues: stops, levelName: { id in
-                        session.preview.count > 1 ? session.preview.first(where: { $0.id == id })?.name : nil
-                    }, offered: reviewFixes, limit: 3, apply: { issue, fix in applyFix(fix, to: issue) })
-                }
+            if !tidiedNotes.isEmpty, let before = beforeTidy {
+                TidiedRow(count: tidiedNotes.count, undo: {
+                    session.preview = before
+                    lastTidied = before
+                    beforeTidy = nil
+                    tidiedNotes = []
+                }, dismiss: { tidiedNotes = [] })
+            }
+            if !rows.isEmpty {
+                PlanChecksBox(rows: rows, keep: keepRow, remove: removeRow)
+            }
+            if rows.isEmpty, tidiedNotes.isEmpty || beforeTidy == nil {
+                Text("Nothing to show. What the app worked out is already on the plan.")
+                    .font(.footnote).foregroundStyle(Theme.muted)
+            }
         }
     }
 
     private var reviewActions: some View {
         VStack(alignment: .leading, spacing: 10) {
-            let stops = blockers
-            if checkCount > 0 {
-                // One small chip; the model above is never covered.
-                Button { showChecks = true } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: stops.isEmpty ? "checklist" : "exclamationmark.triangle.fill")
-                        Text(checkCount == 1 ? "1 thing to check" : "\(checkCount) things to check")
-                    }
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(stops.isEmpty ? Theme.ink : Color.white)
-                    .padding(.horizontal, 12).frame(height: 30)
-                    .background(stops.isEmpty ? Color.white : Color.red, in: Capsule())
-                    .overlay(Capsule().stroke(stops.isEmpty ? Theme.line : Color.clear))
-                }
-                .buttonStyle(.plain)
-            }
+            CheckCard(questions: questions, skipped: $skipped)
             if tooLittle {
                 Text(CaptureGuard.tooLittle).font(.footnote).foregroundStyle(Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)
@@ -1422,28 +1464,35 @@ private struct ScanReview: View {
                 if !approved {
                     Button("Keep scanning") { keepScanning() }.buttonStyle(SecondaryButton())
                 }
-                if stops.isEmpty || tooLittle {
-                    Button("Looks right") { approve() }.buttonStyle(PrimaryButton())
-                        .disabled(tooLittle)
-                        .opacity(tooLittle ? 0.4 : 1)
-                } else {
-                    // A real drawing problem (walls crossing, rooms on top of each other) opens the list.
-                    Button(stops.count == 1 ? "Fix 1 thing first" : "Fix \(stops.count) things first") { showChecks = true }
-                        .buttonStyle(PrimaryButton())
-                }
+                primaryAction
             }
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 12)
+        .animation(.easeInOut(duration: 0.15), value: skipped)
+    }
+
+    /// Next, once nothing jumbled is left. A real drawing problem brings its question back first.
+    @ViewBuilder private var primaryAction: some View {
+        let stops = tooLittle ? [] : blockers
+        if stops.isEmpty {
+            Button("Next") { approve() }.buttonStyle(PrimaryButton())
+                .disabled(tooLittle)
+                .opacity(tooLittle ? 0.4 : 1)
+        } else {
+            Button(stops.count == 1 ? "Fix 1 thing first" : "Fix \(stops.count) things first") {
+                skipped = skipped.filter { !$0.hasPrefix("issue-") }
+            }
+            .buttonStyle(PrimaryButton())
+        }
     }
 
     private var summary: String {
         let area = session.preview.reduce(0) { $0 + $1.internalArea }
         let levels = session.preview.count
         let open = session.preview.reduce(0) { $0 + $1.openEnds.count }
-        let tail = open == 0 ? "Every room has a size."
-            : "\(open) wall end\(open == 1 ? " is" : "s are") still open: the app won't guess a wall across a wide gap. Keep scanning there, or close it on the plan."
-        return "\(roomCount) room\(roomCount == 1 ? "" : "s") on \(levels) level\(levels == 1 ? "" : "s"), about \(PlanNumbers.area(area)) inside. Turn it with one finger. \(tail)"
+        let tail = open == 0 ? "" : " \(open) wall end\(open == 1 ? "" : "s") still open."
+        return "\(roomCount) room\(roomCount == 1 ? "" : "s") on \(levels) level\(levels == 1 ? "" : "s"), about \(PlanNumbers.area(area)) inside.\(tail)"
     }
 }
 

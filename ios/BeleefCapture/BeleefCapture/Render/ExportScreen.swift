@@ -548,6 +548,7 @@ struct ExportScreen: View {
             .navigationTitle("Export")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .principal) { StepIndicator(current: 3) }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(reportIsNext ? "Next" : "Done") { finish() }.fontWeight(.semibold)
                 }
