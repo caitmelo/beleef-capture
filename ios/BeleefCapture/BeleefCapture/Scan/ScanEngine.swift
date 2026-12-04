@@ -244,6 +244,28 @@ final class ScanSession: ObservableObject {
     /// RoomPlan's structure, wrapped with what we know about the capture. `pieces` are stretches that
     /// lost their place and have their own axes; `notes` are the capture's own counts and extras
     /// (outdoor areas, stair paths).
+    /// The rooms as scanned, without Apple's joiner: each room's walls, doors, windows and objects are already in
+    /// the one camera session's coordinates, so the plan builder reads them like a joined structure.
+    nonisolated static func wrapRooms(_ rooms: [CapturedRoom], heading: Double?, notes: [String: Any] = [:]) throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        var list: [Any] = []
+        for room in rooms {
+            guard let data = try? encoder.encode(room), let json = try? JSONSerialization.jsonObject(with: data) else { continue }
+            list.append(json)
+        }
+        guard !list.isEmpty else { throw CocoaError(.coderInvalidValue) }
+        var meta: [String: Any] = [
+            "captureMethod": "roomplan-lidar",
+            "deviceModel": UIDevice.current.model,
+            "capturedAt": ISO8601DateFormatter().string(from: Date()),
+        ]
+        if let heading { meta["cameraFacingHeadingDeg"] = heading }
+        for (key, value) in notes { meta[key] = value }
+        let root: [String: Any] = ["structure": ["rooms": list], "beleef": meta]
+        return try JSONSerialization.data(withJSONObject: root)
+    }
+
     nonisolated static func wrap(structure: CapturedStructure, heading: Double?,
                                  pieces: [(structure: CapturedStructure, level: Int, extras: [String: Any])] = [],
                                  notes: [String: Any] = [:]) throws -> Data {
@@ -1822,8 +1844,27 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         notes["rawStretches"] = raw
         notes["appBuild"] = ScanPackage.appBuild
         notes["deviceModel"] = ProblemReport.deviceModel
+        let joinedMain = await ScanViewController.joinRobustly(captured)
+        guard let joined = joinedMain else {
+            // Apple's joiner wouldn't take a single room. No pop-up: the plan is built straight from the
+            // rooms as scanned (the 3D model is left out this once), and the scan carries on to the review.
+            let heading = await MainActor.run { () -> Double? in
+                let mainAxes = main < self.partAxes.count ? self.partAxes[main] : 0
+                return self.axesHeadings[mainAxes] ?? (mainAxes == self.axes ? self.heading : nil)
+            }
+            notes["joinedRaw"] = true
+            let json = try? ScanSession.wrapRooms(everything, heading: heading, notes: notes)
+            await MainActor.run {
+                self.completing = false
+                if let json {
+                    self.session.finished(json: json, usdz: nil)
+                } else {
+                    self.session.phase = .failed("Nothing usable was scanned yet. Resume and walk the walls of a room.")
+                }
+            }
+            return
+        }
         do {
-            guard let joined = await ScanViewController.joinRobustly(captured) else { throw CocoaError(.featureUnsupported) }
             let structure = joined.structure
             var pieces: [(structure: CapturedStructure, level: Int, extras: [String: Any])] = []
             // Rooms the joiner wouldn't take with the rest: kept as pieces in the same axes and on the same floor.
@@ -1868,9 +1909,17 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
                 self.session.finished(json: json, usdz: usdz)
             }
         } catch {
+            // Saving the joined model failed: carry on with the rooms as scanned rather than stopping.
+            var raw = notes
+            raw["joinedRaw"] = true
+            let json = try? ScanSession.wrapRooms(everything, heading: nil, notes: raw)
             await MainActor.run {
                 self.completing = false
-                self.session.phase = .failed("None of the rooms could be built yet. Your scan is kept on this iPhone: resume and walk the walls of one room, then tap Finish again.")
+                if let json {
+                    self.session.finished(json: json, usdz: nil)
+                } else {
+                    self.session.phase = .failed("Nothing usable was scanned yet. Resume and walk the walls of a room.")
+                }
             }
         }
     }
@@ -2321,9 +2370,52 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         var axes: [Int]?
     }
 
+    /// Set when the user taps Discard. The scan's files stay for 7 days so a discard by mistake can be undone.
+    nonisolated private static var discardedMark: URL {
+        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("scan-discarded.mark")
+    }
+
+    /// Discard without losing anything for a week: the scan is hidden, not deleted.
+    nonisolated static func discardSoftly() {
+        let fm = FileManager.default
+        let docs = fm.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        let any = [partialURL, checkpointURL, docs.appendingPathComponent("pending-scan.json")].contains { fm.fileExists(atPath: $0.path) }
+        guard any else { return }
+        try? Data().write(to: discardedMark)
+        try? Data().write(to: usedMark)
+    }
+
+    /// True for 7 days after Discard, while the discarded scan's files are still here.
+    nonisolated static var hasDiscardedScan: Bool {
+        let fm = FileManager.default
+        guard let made = (try? fm.attributesOfItem(atPath: discardedMark.path))?[.modificationDate] as? Date else { return false }
+        if Date().timeIntervalSince(made) > 7 * 24 * 3600 { forgetDiscarded(); return false }
+        let docs = fm.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        return [partialURL, checkpointURL, docs.appendingPathComponent("pending-scan.json")].contains { fm.fileExists(atPath: $0.path) }
+    }
+
+    /// Undoes Discard: the scan comes back as "Recover your last scan".
+    nonisolated static func restoreDiscarded() {
+        try? FileManager.default.removeItem(at: discardedMark)
+        try? FileManager.default.removeItem(at: usedMark)
+    }
+
+    /// A new scan has started writing: the discarded one is let go for good, so it can never be recovered in its place.
+    nonisolated private static func forgetDiscarded() {
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: discardedMark.path) else { return }
+        let docs = fm.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        for url in [partialURL, checkpointURL, checkpointPartsURL,
+                    docs.appendingPathComponent("pending-scan.json"), docs.appendingPathComponent("pending-scan.usdz")] {
+            try? fm.removeItem(at: url)
+        }
+        try? fm.removeItem(at: discardedMark)
+    }
+
     nonisolated static func saveCheckpoint(_ rooms: [CapturedRoom], parts: [Int] = [], levels: [Int] = [], axes: [Int]? = nil) {
         guard !rooms.isEmpty else { return }
         scanCheckpointQueue.async {
+            forgetDiscarded()
             guard let data = try? JSONEncoder().encode(rooms) else { return }
             try? data.write(to: checkpointURL, options: .atomic)
             if let side = try? JSONEncoder().encode(CheckpointParts(parts: parts, levels: levels, axes: axes)) {
@@ -2342,6 +2434,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
 
     nonisolated static func savePartial(_ data: CapturedRoomData) {
         guard let archived = try? NSKeyedArchiver.archivedData(withRootObject: data, requiringSecureCoding: true) else { return }
+        forgetDiscarded()
         try? archived.write(to: partialURL, options: .atomic)
         try? FileManager.default.removeItem(at: usedMark)
     }
@@ -2356,6 +2449,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
 
     /// The whole finished scan, kept until it becomes a home.
     nonisolated static func savePending(json: Data, usdz: Data?) {
+        forgetDiscarded()
         try? json.write(to: pendingJSON, options: .atomic)
         if let usdz { try? usdz.write(to: pendingUSDZ, options: .atomic) }
         try? FileManager.default.removeItem(at: usedMark)
@@ -2477,6 +2571,13 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
             let usdz = try? Data(contentsOf: tmp)
             markPartialUsed()
             return (json, usdz)
+        }
+        // The joiner refused everything: the rooms as scanned still make a plan.
+        if let saved = try? Data(contentsOf: checkpointURL),
+           let rooms = try? JSONDecoder().decode([CapturedRoom].self, from: saved), !rooms.isEmpty,
+           let json = try? ScanSession.wrapRooms(rooms, heading: nil, notes: ["joinedRaw": true]) {
+            markPartialUsed()
+            return (json, nil)
         }
         guard let raw = try? Data(contentsOf: partialURL),
               // Same call the earlier app used to read this file back.

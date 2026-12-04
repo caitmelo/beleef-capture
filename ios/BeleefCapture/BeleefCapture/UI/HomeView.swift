@@ -14,6 +14,7 @@ struct HomeView: View {
     /// The inspection report chosen before the scan couldn't be made (the scan has no video).
     @State private var reportFailed = false
     @State private var canRecover = ScanViewController.hasUnsavedPartial
+    @State private var canUndiscard = ScanViewController.hasDiscardedScan
     @State private var confirmDelete: Project?
     @EnvironmentObject private var inspections: InspectionStore
     /// "" for a floor plan only, or the inspection report to make from the same walk. Asked before filming.
@@ -74,6 +75,7 @@ struct HomeView: View {
                         .frame(maxWidth: .infinity, minHeight: 44)
                     }
                     if canRecover { recoverCard }
+                    if !canRecover && canUndiscard { undiscardCard }
                     ForEach(store.unopened) { home in
                         VStack(alignment: .leading, spacing: 8) {
                             Text("A home couldn't be opened")
@@ -376,6 +378,29 @@ struct HomeView: View {
         openReport = ref
     }
 
+    private var undiscardCard: some View {
+        HStack(spacing: 14) {
+            Image(systemName: "arrow.uturn.backward.circle.fill").font(.title2).foregroundStyle(Theme.accent)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Discarded a scan by mistake?").font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.ink)
+                Text("It's still on this iPhone until you start your next scan.").font(.footnote).foregroundStyle(Theme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer()
+            if recovering {
+                ProgressView()
+            } else {
+                Button("Bring back") {
+                    ScanViewController.restoreDiscarded()
+                    canUndiscard = false
+                    recover()
+                }.font(.system(size: 15, weight: .semibold))
+            }
+        }
+        .padding(16)
+        .cardStyle()
+    }
+
     private var recoverCard: some View {
         HStack(spacing: 14) {
             Image(systemName: "arrow.counterclockwise.circle.fill").font(.title2).foregroundStyle(Theme.accent)
@@ -412,6 +437,7 @@ struct HomeView: View {
             await MainActor.run {
                 recovering = false
                 canRecover = ScanViewController.hasUnsavedPartial
+                canUndiscard = ScanViewController.hasDiscardedScan
                 if let result, let p = store.createProject(scanJSON: result.json, usdz: result.usdz, addressLine1: "", addressLine2: "") {
                     // The video filmed up to the moment the app closed comes with it.
                     ProjectStore.adoptScanVideo(for: p.id)

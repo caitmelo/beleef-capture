@@ -113,14 +113,15 @@ struct ScanFlowView: View {
         .confirmationDialog("Stop this scan?", isPresented: $confirmCancel, titleVisibility: .visible) {
             Button("Discard scan", role: .destructive) {
                 session.cancel()
-                session.video.discard()
-                // Only this explicit choice lets go of the saved scan.
-                ScanViewController.markPartialUsed()
+                // The video is closed properly, not deleted, so a scan brought back keeps its walkthrough.
+                session.video.finish { _ in }
+                // Hidden, not deleted: it can be brought back from Homes for 7 days, until a new scan starts.
+                ScanViewController.discardSoftly()
                 done(nil)
             }
             Button("Keep scanning", role: .cancel) {}
         } message: {
-            Text("What you've scanned so far will be lost.")
+            Text("You can bring it back from Homes until you start your next scan.")
         }
         .sheet(item: $siteChoice, onDismiss: { if step == .site { step = .options } }) { choice in
             // Lined up on its own page; closing it carries on to the next step.
