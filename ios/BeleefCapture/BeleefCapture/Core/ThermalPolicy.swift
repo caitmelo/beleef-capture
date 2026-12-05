@@ -21,8 +21,9 @@ public enum HeatLevel: Int, Comparable, Codable, Sendable {
 ///
 /// Every scan runs in Cool mode: 1280×720 video at 24 fps, the mesh grid every 2 s, the drawn wireframe
 /// a few times a second, AI cues only for inspections. The plan itself is only built after the scan.
-/// As the phone warms it does less: at fair the live 3D preview goes, the screen dims and the video
-/// slows; at serious the video is a few key stills a second. The scan itself (RoomPlan) never stops
+/// As the phone warms it does less: at fair the wireframe redraws once a second, the screen dims and the
+/// video slows; at serious the wireframe redraws every 2 s and the video is a few key stills a second.
+/// Heat never restarts the room capture: a restart is where the scan can lose its place. The scan itself (RoomPlan) never stops
 /// for heat until the phone says it is critical, when the scan pauses on the same path as a user
 /// pause, saving everything so it can be carried on once the phone has cooled.
 public enum ThermalPolicy {
@@ -41,8 +42,11 @@ public enum ThermalPolicy {
         public var videoFPS: Int
         /// Seconds between mesh-grid updates; nil is off.
         public var meshEvery: Double?
-        /// The drawn wireframe over the camera.
+        /// The drawn wireframe over the camera. It stays on whenever the scan runs: it is how the user sees
+        /// what has been captured, so a warm phone draws it less often instead of hiding it.
         public var wireframe: Bool
+        /// Seconds between wireframe redraws.
+        public var wireEvery: Double = 0.45
         /// Live AI damage checks.
         public var liveChecks: Bool
         /// Turn the screen down and keep it from sleeping the scan: less to power, less heat.
@@ -100,11 +104,11 @@ public enum ThermalPolicy {
             return Settings(videoFPS: 24, meshEvery: 2, wireframe: true, liveChecks: inspection,
                             dimScreen: false, line: nil, suggestPause: false, autoPause: false)
         case .fair:
-            return Settings(videoFPS: 12, meshEvery: 4, wireframe: false, liveChecks: inspection,
+            return Settings(videoFPS: 12, meshEvery: 4, wireframe: true, wireEvery: 1.0, liveChecks: inspection,
                             dimScreen: true, line: "Phone warming, slowing down to keep going",
                             suggestPause: false, autoPause: false)
         case .serious:
-            return Settings(videoFPS: inspection ? 8 : keyStillFPS, meshEvery: nil, wireframe: false, liveChecks: false,
+            return Settings(videoFPS: inspection ? 8 : keyStillFPS, meshEvery: nil, wireframe: true, wireEvery: 2.0, liveChecks: false,
                             dimScreen: true,
                             line: "Phone is hot — keeping key stills only so scanning can continue",
                             suggestPause: true, autoPause: false)

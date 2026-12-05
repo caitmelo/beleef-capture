@@ -429,6 +429,8 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
     private var outdoorPath: [SIMD3<Float>] = []
     private var outdoorAreas: [(points: [SIMD3<Float>], level: Int, kind: String, walked: Bool, part: Int)] = []
     private var lowPower = false
+    /// Seconds between wireframe redraws; longer when the phone is warm.
+    private var wireEvery: Double = 0.45
     /// Seconds between mesh-grid updates from the heat ladder; nil is off.
     private var meshEvery: Double? = 2
     private var thermalLog: [[String: Any]] = []
@@ -604,6 +606,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
             lowPower = low
             if low { clearMesh() }
         }
+        wireEvery = rules.wireEvery
         var action = "video \(rules.videoFPS) fps, mesh grid " + (rules.meshEvery.map { "every \(Int($0)) s" } ?? "off")
         if rules.autoPause, running, !completing {
             thermalPauses += 1
@@ -611,9 +614,11 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
             session.coolUntil = Date().addingTimeInterval(TimeInterval(ThermalPolicy.criticalCoolSeconds))
             pauseByUser(rules.line ?? "The iPhone got too hot, so the scan paused itself. Everything so far is saved.")
         }
-        if changed, level == .fair, running, !completing, CACurrentMediaTime() - stretchBegan >= StretchWatch.minSeconds {
-            action += "; room saved early"
-            cutForRoom(.long)
+        // Heat no longer cuts the room early: restarting the capture is where the scan lost its place.
+        // A safety copy is written instead, which costs nothing to tracking.
+        if changed, level >= .fair, running, !completing {
+            action += "; saved a safety copy"
+            saveNow()
         }
         if changed { logHeat(level.name, action) }
     }
@@ -933,9 +938,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         guard !completing, !session.betweenFloors, !session.climbing, session.outdoorMode == nil, session.labelling == nil else { return }
         let c = frame.camera.transform.columns.3
         let seconds = now - stretchBegan
-        var cut = stretchWatch.check(camera: Point2(Double(c.x), Double(c.z)), doors: doorCentres, room: roomBox, seconds: seconds)
-        // A warm phone keeps each capture shorter, so less is held in memory and less heat builds.
-        if cut == .keepGoing, session.heatLevel >= .fair, seconds >= 90 { cut = .long }
+        let cut = stretchWatch.check(camera: Point2(Double(c.x), Double(c.z)), doors: doorCentres, room: roomBox, seconds: seconds)
         if cut != .keepGoing { cutForRoom(cut) }
     }
 
@@ -2198,13 +2201,13 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         yard.tick(frame, now: now, session: session, tracking: trackingNormal)
         placePins(frame)
         if lowPower {
-            // Warm phone: the map and the scan carry on, the drawn wireframe does not.
+            // Only when the scan itself is paused for heat: the wireframe stays on at every other heat level.
             tickPhone(frame, now: now)
             return
         }
         enableMeshIfNeeded()
         tickPhone(frame, now: now)
-        if now - lastWireAt > 0.45 {
+        if now - lastWireAt > wireEvery {
             lastWireAt = now
             let anchors = frame.anchors.compactMap { $0 as? ARMeshAnchor }
             if !anchors.isEmpty {

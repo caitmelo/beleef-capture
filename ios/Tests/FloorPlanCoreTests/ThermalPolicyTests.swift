@@ -37,7 +37,8 @@ final class ThermalPolicyTests: XCTestCase {
         XCTAssertEqual(fair.videoFPS, 12)
         XCTAssertEqual(fair.meshEvery, 4)
         // Warming: the live 3D preview goes, the screen dims, and the phone says so early.
-        XCTAssertFalse(fair.wireframe)
+        XCTAssertTrue(fair.wireframe)
+        XCTAssertGreaterThan(fair.wireEvery, 0.45)
         XCTAssertTrue(fair.dimScreen)
         XCTAssertEqual(fair.line, "Phone warming, slowing down to keep going")
         XCTAssertFalse(cool.dimScreen)
@@ -46,7 +47,7 @@ final class ThermalPolicyTests: XCTestCase {
         // Hot: key stills only, so the video, the poses and the AI check still have something to use.
         XCTAssertEqual(serious.videoFPS, ThermalPolicy.keyStillFPS)
         XCTAssertNil(serious.meshEvery)
-        XCTAssertFalse(serious.wireframe)
+        XCTAssertTrue(serious.wireframe)
         XCTAssertTrue(serious.suggestPause)
         XCTAssertFalse(serious.autoPause)
         XCTAssertTrue(serious.line?.contains("key stills") == true)
