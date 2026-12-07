@@ -106,6 +106,12 @@ extension ConditionReport {
     public mutating func ensureRoom(named name: String, like: String) {
         let key = ConditionReport.normalise(name)
         if rooms.contains(where: { ConditionReport.normalise($0.name) == key }) { return }
+        if isShortPeriodic {
+            let room = ReportRoom(name: name, items: [ReportItem(name: ConditionReport.periodicRow)])
+            let before = rooms.firstIndex { ConditionReport.normalise($0.name) == "outside" } ?? rooms.count
+            rooms.insert(room, at: before)
+            return
+        }
         let rows = ConditionReport.templateRooms.first { ConditionReport.normalise($0.0) == ConditionReport.normalise(like) }?.1
             ?? ConditionReport.templateRooms.first { $0.0 == "Lounge room" }?.1 ?? ["other"]
         let room = ReportRoom(name: name, items: rows.map { ReportItem(name: $0) })

@@ -133,6 +133,8 @@ extension ConditionReport {
         if !c.alarmsNotApplicable, c.alarms.isEmpty || c.alarms.contains(where: { !$0.isDone }) { out.append("Smoke alarms") }
         func blank(_ s: String) -> Bool { s.trimmingCharacters(in: .whitespaces).isEmpty }
         // A meter that could not be reached is dealt with: the report says "no access" and why.
+        // A routine visit doesn't read the meters.
+        if isShortPeriodic { return out }
         if !c.water.notApplicable, blank(waterReading), !meterNoAccess("water") { out.append("Water meter") }
         if !c.electricity.notApplicable, blank(c.electricity.reading), !meterNoAccess("electricity") { out.append("Electricity meter") }
         if !c.gas.notApplicable, blank(c.gas.reading), !meterNoAccess("gas") { out.append("Gas meter") }

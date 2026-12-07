@@ -282,10 +282,10 @@ public struct ConditionReport: Codable, Equatable, Identifiable, Sendable {
         self.address = address
         self.createdAt = now
         self.updatedAt = now
-        self.rooms = ConditionReport.templateRooms.map { room in
+        self.rooms = ConditionReport.rooms(for: kind).map { room in
             ReportRoom(name: room.0, items: room.1.map { ReportItem(name: $0) })
         }
-        self.questions = ConditionReport.templateQuestions
+        self.questions = ConditionReport.questions(for: kind)
         self.tenantReceivedCopyOn = ""
         self.workDates = [:]
         self.landlordPromise = ""
@@ -352,8 +352,13 @@ public struct ConditionReport: Codable, Equatable, Identifiable, Sendable {
         guard rooms.indices.contains(r) else { return nil }
         let key = ConditionReport.normalise(name)
         let items = rooms[r].items
-        return items.firstIndex { ConditionReport.normalise($0.name) == key }
+        let found = items.firstIndex { ConditionReport.normalise($0.name) == key }
             ?? items.firstIndex { ConditionReport.normalise($0.name).contains(key) || key.contains(ConditionReport.normalise($0.name)) }
+        if found == nil, isShortPeriodic {
+            // A short periodic form has one row per room: anything seen in the room goes on it.
+            return items.firstIndex { $0.name == ConditionReport.periodicRow }
+        }
+        return found
     }
 
     static func normalise(_ s: String) -> String {
@@ -438,10 +443,61 @@ public struct ConditionReport: Codable, Equatable, Identifiable, Sendable {
         ]
     }()
 
-    public static var questionSections: [String] {
+    public static var questionSections: [String] { questionSections(for: .ingoing) }
+
+    public static func questionSections(for kind: InspectionKind) -> [String] {
         var seen: [String] = []
-        for q in templateQuestions where !seen.contains(q.section) { seen.append(q.section) }
+        for q in questions(for: kind) where !seen.contains(q.section) { seen.append(q.section) }
         return seen
+    }
+
+    // MARK: Periodic (routine) inspections
+
+    /// A routine visit checks that the home is being looked after and what needs fixing, not the
+    /// condition of every item: one row per room (clean, undamaged, working, a note and photos),
+    /// plus the outside. Ingoing and outgoing keep the full Schedule 2 form.
+    public static let periodicRow = "room overall"
+
+    public static let periodicRooms: [(String, [String])] = [
+        ("Entrance / hall", [periodicRow]),
+        ("Lounge room", [periodicRow]),
+        ("Dining room", [periodicRow]),
+        ("Kitchen", [periodicRow]),
+        ("Bedroom 1", [periodicRow]),
+        ("Ensuite", [periodicRow]),
+        ("Bedroom 2", [periodicRow]),
+        ("Bedroom 3", [periodicRow]),
+        ("Bathroom", [periodicRow]),
+        ("Laundry", [periodicRow]),
+        ("Outside", ["grounds/garden/lawns", "swimming pool/pool fence/gate"]),
+    ]
+
+    public static let periodicQuestions: [ReportQuestion] = {
+        let ri = "Routine inspection"
+        return [
+            ReportQuestion(id: "pr-leaks", section: ri, text: "Any water leaks, or signs of mould or damp?", noteLabel: "Where"),
+            ReportQuestion(id: "pr-pests", section: ri, text: "Any signs of pests or vermin?", noteLabel: "Where"),
+            ReportQuestion(id: "pr-damage", section: ri, text: "Any damage beyond fair wear and tear?", noteLabel: "What and where"),
+            ReportQuestion(id: "pr-repairs", section: ri, text: "Any repairs or maintenance needed?", noteLabel: "What needs doing"),
+            ReportQuestion(id: "pr-hazards", section: ri, text: "Any visible electrical, gas or other safety hazards?", noteLabel: "What and where"),
+            ReportQuestion(id: "pr-grounds", section: ri, text: "Are the gardens, lawns and outside areas being kept up?", allowsNA: true),
+            ReportQuestion(id: "pr-pool", section: ri, text: "Is the pool safety barrier secure, with the gate self-closing and self-latching?", allowsNA: true),
+            ReportQuestion(id: "pr-terms", section: ri, text: "Any alterations, pets or occupants that weren't agreed to?", noteLabel: "What"),
+            ReportQuestion(id: "pr-tenant", section: ri, text: "Has the tenant raised any problems or repair requests?", noteLabel: "What they raised"),
+        ]
+    }()
+
+    public static func rooms(for kind: InspectionKind) -> [(String, [String])] {
+        kind == .periodic ? periodicRooms : templateRooms
+    }
+
+    public static func questions(for kind: InspectionKind) -> [ReportQuestion] {
+        kind == .periodic ? periodicQuestions : templateQuestions
+    }
+
+    /// True for a periodic report made with the short form (older periodic reports have the full one).
+    public var isShortPeriodic: Bool {
+        kind == .periodic && questions.contains { $0.id.hasPrefix("pr-") }
     }
 }
 
@@ -491,10 +547,25 @@ extension ConditionReport {
             var s = rooms[r].items[i].state(phase)
             if keepFilled, s.isChecked || !s.comment.trimmingCharacters(in: .whitespaces).isEmpty { continue }
             matched += 1
-            if let v = tri(f.clean) { s.clean = v }
-            if let v = tri(f.undamaged) { s.undamaged = v }
-            if let v = tri(f.working) { s.working = v }
-            if let c = f.comment, !c.isEmpty { s.comment = c }
+            if isShortPeriodic {
+                // Many things land on the one room row: a "No" is never undone by a later "Yes",
+                // and every comment is kept.
+                func merge(_ old: Tri, _ new: Tri?) -> Tri {
+                    guard let new else { return old }
+                    return old == .no ? .no : (new == .no ? .no : (old == .unset ? new : old))
+                }
+                s.clean = merge(s.clean, tri(f.clean))
+                s.undamaged = merge(s.undamaged, tri(f.undamaged))
+                s.working = merge(s.working, tri(f.working))
+                if let c = f.comment, !c.isEmpty, !s.comment.contains(c) {
+                    s.comment = s.comment.isEmpty ? c : s.comment + "; " + c
+                }
+            } else {
+                if let v = tri(f.clean) { s.clean = v }
+                if let v = tri(f.undamaged) { s.undamaged = v }
+                if let v = tri(f.working) { s.working = v }
+                if let c = f.comment, !c.isEmpty { s.comment = c }
+            }
             rooms[r].items[i].setState(s, phase)
             setUncertain(f.uncertain == true, item: rooms[r].items[i].id)
             if let index = f.frameIndex, let p = photo(index), !rooms[r].items[i].photos.contains(where: { $0.fileName == p.fileName }) {

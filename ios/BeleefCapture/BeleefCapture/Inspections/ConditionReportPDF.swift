@@ -475,7 +475,7 @@ enum ConditionReportPDF {
             var column = 0
             let top = y
             func x() -> CGFloat { m + CGFloat(column) * (colW + 24) }
-            for section in ConditionReport.questionSections {
+            for section in ConditionReport.questionSections(for: report.isShortPeriodic ? .periodic : .ingoing) {
                 let qs = report.questions.filter { $0.section == section }
                 let needed = qs.reduce(CGFloat(18)) { $0 + max(12, height($1.text, width: colW - 44, font: font(7.5)) + 4) + ($1.dateLabel == nil ? 0 : 11) }
                 if y + min(needed, 120) > bottom {
@@ -620,7 +620,10 @@ enum ConditionReportPDF {
             rows.append(row("The landlord agrees to complete that work by", report.landlordPromiseBy))
             rows.append(row("Furniture", report.furniture))
             rows.append(row("Additional comments / information", report.additionalComments))
-            if report.isCommercial {
+            if report.isShortPeriodic {
+                // A routine visit: no meters, work dates or landlord promises.
+                rows = [row("Additional comments / information", report.additionalComments)]
+            } else if report.isCommercial {
                 // A commercial report keeps only what applies to it: no tenancy water or landlord rows.
                 rows = [row("Furniture, fittings and equipment", report.furniture),
                         row("Additional comments / information", report.additionalComments)]
@@ -651,10 +654,10 @@ enum ConditionReportPDF {
             // A commercial report speaks of a lease, a lessor and a lessee.
             let term = report.isCommercial ? "lease" : "tenancy"
             let party = report.partyWord, owner = report.ownerWord
-            let blocks: [(String, ReportSignature, ReportSignature)] = [
-                ("Condition report at START of \(term)", report.startAgent, report.startTenant),
-                ("Condition report at END of \(term)", report.endAgent, report.endTenant),
-            ]
+            let blocks: [(String, ReportSignature, ReportSignature)] = report.isShortPeriodic
+                ? [("Periodic inspection", report.startAgent, report.startTenant)]
+                : [("Condition report at START of \(term)", report.startAgent, report.startTenant),
+                   ("Condition report at END of \(term)", report.endAgent, report.endTenant)]
             for (title, agent, tenant) in blocks {
                 draw(title, in: CGRect(x: m, y: y, width: 400, height: 12), font: font(9.5, .semibold))
                 y += 16

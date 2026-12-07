@@ -568,7 +568,7 @@ private struct ConditionReportContent: View {
 
     private var addRoomButton: some View {
         Button {
-            let room = ReportRoom(name: "New room", items: ConditionReport.templateRooms[1].1.map { ReportItem(name: $0) })
+            let room = ReportRoom(name: "New room", items: (model.report.isShortPeriodic ? [ConditionReport.periodicRow] : ConditionReport.templateRooms[1].1).map { ReportItem(name: $0) })
             model.report.rooms.append(room)
             openRoom = room.id
             newName = ""
@@ -1182,7 +1182,7 @@ private struct ReportQuestionsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             // A commercial report has none of the residential standards questions.
-            ForEach(model.report.isCommercial ? [] : ConditionReport.questionSections, id: \.self) { section in
+            ForEach(model.report.isCommercial ? [] : ConditionReport.questionSections(for: model.report.isShortPeriodic ? .periodic : .ingoing), id: \.self) { section in
                 sectionTitle(section).padding(.top, 10)
                 VStack(spacing: 0) {
                     ForEach($model.report.questions) { $q in
@@ -1203,7 +1203,7 @@ private struct ReportQuestionsView: View {
                             Divider()
                         }
                     }
-                    if section == ConditionReport.questionSections.first {
+                    if section == ConditionReport.questionSections(for: model.report.isShortPeriodic ? .periodic : .ingoing).first {
                         Text("Answer these yourself. The video can't confirm them.")
                             .font(.caption).foregroundStyle(Theme.muted)
                             .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 10)
@@ -1221,6 +1221,21 @@ private struct ReportDetailsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
+            // A routine visit doesn't record meters, work dates or the landlord's promises.
+            if !model.report.isShortPeriodic { tenancyDetails }
+            sectionTitle("Furniture and comments").padding(.top, 10)
+            VStack(spacing: 10) {
+                if !model.report.isShortPeriodic {
+                    LabeledField(title: "Furniture", text: $model.report.furniture, placeholder: "If applicable", plain: true, lines: 4)
+                }
+                LabeledField(title: "Additional comments", text: $model.report.additionalComments, placeholder: "", plain: true, lines: 6)
+            }
+            .padding(14)
+            .cardStyle()
+        }
+    }
+
+    @ViewBuilder private var tenancyDetails: some View {
             sectionTitle("Water meter").padding(.top, 10)
             VStack(spacing: 10) {
                 LabeledField(title: "Last checked for water efficiency", text: $model.report.waterLastChecked, placeholder: "dd/mm/yyyy", plain: true)
@@ -1255,14 +1270,6 @@ private struct ReportDetailsView: View {
             .padding(14)
             .cardStyle()
 
-            sectionTitle("Furniture and comments").padding(.top, 10)
-            VStack(spacing: 10) {
-                LabeledField(title: "Furniture", text: $model.report.furniture, placeholder: "If applicable", plain: true, lines: 4)
-                LabeledField(title: "Additional comments", text: $model.report.additionalComments, placeholder: "", plain: true, lines: 6)
-            }
-            .padding(14)
-            .cardStyle()
-        }
     }
 }
 
