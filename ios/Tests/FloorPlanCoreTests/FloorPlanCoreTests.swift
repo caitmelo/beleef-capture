@@ -1490,10 +1490,10 @@ final class CommandParserTests: XCTestCase {
     func testChangesSinceTheLastReport() {
         var before = ConditionReport(kind: .periodic, address: "1 Test St")
         before.rooms[0].items[0].start = ItemState(clean: .yes, undamaged: .yes, working: .yes)
-        before.rooms[0].items[1].start = ItemState(clean: .no, undamaged: .yes, working: .yes)
+        before.rooms[1].items[0].start = ItemState(clean: .no, undamaged: .yes, working: .yes)
         var now = ConditionReport(kind: .periodic, address: "1 Test St")
         now.rooms[0].items[0].start = ItemState(clean: .yes, undamaged: .no, working: .yes)
-        now.rooms[0].items[1].start = ItemState(clean: .yes, undamaged: .yes, working: .yes)
+        now.rooms[1].items[0].start = ItemState(clean: .yes, undamaged: .yes, working: .yes)
         let changes = now.changes(since: before)
         XCTAssertEqual(changes.filter { $0.kind == .worse }.count, 1)
         XCTAssertEqual(changes.filter { $0.kind == .better }.count, 1)

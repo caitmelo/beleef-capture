@@ -136,7 +136,8 @@ final class ReportMoreTests: XCTestCase {
         let pairs = now.roomPairs(with: last)
         let value = now.lastValue(for: now.rooms[0].items[0], in: now.rooms[0], from: last, pairs: pairs)
         XCTAssertEqual(value?.changed, true)
-        let same = now.lastValue(for: now.rooms[0].items[1], in: now.rooms[0], from: last, pairs: pairs)
+        // A periodic room has one row, so "unchanged" is checked on the next room.
+        let same = now.lastValue(for: now.rooms[1].items[0], in: now.rooms[1], from: last, pairs: pairs)
         XCTAssertNil(same)
     }
 }
