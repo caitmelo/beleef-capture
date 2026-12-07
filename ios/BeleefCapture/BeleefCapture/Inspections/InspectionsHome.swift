@@ -8,17 +8,21 @@ struct RootTabView: View {
 
     /// A tenant doing their own inspection sees only that.
     @AppStorage("tenantMode") private var tenantMode = false
+    @State private var tab = Device.canScan ? 0 : 1
 
     var body: some View {
         Group {
             if tenantMode {
                 TenantHome()
             } else {
-                TabView {
+                // An iPhone that can't scan opens on Inspections, the part it can use.
+                TabView(selection: $tab) {
                     HomeView()
                         .tabItem { Label("Floor plans", systemImage: "square.split.bottomrightquarter") }
+                        .tag(0)
                     InspectionsHome()
                         .tabItem { Label("Inspections", systemImage: "checklist") }
+                        .tag(1)
                 }
             }
         }

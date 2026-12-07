@@ -287,7 +287,32 @@ struct HomeView: View {
         }
     }
 
-    private var scanCard: some View {
+    @ViewBuilder private var scanCard: some View {
+        if Device.canScan { scanCardActive } else { scanCardNeedsPro }
+    }
+
+    /// An iPhone without LiDAR: scanning is shown greyed out, with what this phone can do instead.
+    private var scanCardNeedsPro: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Image(systemName: "viewfinder")
+                .font(.system(size: 28, weight: .medium))
+                .foregroundStyle(Theme.muted)
+            Text("Scan a home").font(Theme.title(22)).foregroundStyle(Theme.muted)
+            Text("Floor plan scanning needs an iPhone Pro or Pro Max (iPhone 12 Pro or newer). Inspections work on this iPhone: tap Inspections below.")
+                .foregroundStyle(Theme.muted)
+                .fixedSize(horizontal: false, vertical: true)
+            Text("Needs iPhone Pro")
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(Theme.muted)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 14)
+                .background(Theme.muted.opacity(0.15), in: Capsule())
+        }
+        .padding(20)
+        .cardStyle()
+    }
+
+    private var scanCardActive: some View {
         VStack(alignment: .leading, spacing: 14) {
             Image(systemName: "viewfinder")
                 .font(.system(size: 28, weight: .medium))
