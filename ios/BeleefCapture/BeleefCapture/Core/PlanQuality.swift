@@ -584,6 +584,13 @@ extension Floor {
     public mutating func lineUpForIssue(_ issue: PlanIssue) -> Bool {
         let before = self
         tidyForQuality(atBuild: false)
+        if issue.kind == .turnedPart {
+            // Asked for by hand: the piece is squared even when the careful tidy held back.
+            let ids = Set(issue.wallIDs)
+            for piece in PlanQuality.turnedPieces(self) where !ids.isDisjoint(with: piece.walls) {
+                squareTurnedPiece(walls: piece.walls, degrees: piece.degrees)
+            }
+        }
         if issue.kind == .crookedWall {
             for id in issue.wallIDs where wall(id) != nil { _ = straighten(only: id) }
         }

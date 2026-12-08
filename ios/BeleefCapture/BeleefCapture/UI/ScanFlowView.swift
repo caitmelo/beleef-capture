@@ -1377,10 +1377,10 @@ private struct ScanReview: View {
                     CheckAnswer(title: "Keep it", action: { settle(issue) { f in f.pinIcons(issue.iconIDs) } })]
         case .crossingWalls:
             return [CheckAnswer(title: "Join them", primary: true, action: { settle(issue, lineUp) }),
-                    CheckAnswer(title: "Remove the short one", action: { settle(issue, remove) })]
+                    CheckAnswer(title: "Remove shorter", action: { settle(issue, remove) })]
         case .overlappingRooms:
             return [CheckAnswer(title: "Redraw them", primary: true, action: { settle(issue, lineUp) }),
-                    CheckAnswer(title: "Remove the smaller", action: { settle(issue, remove) })]
+                    CheckAnswer(title: "Remove smaller", action: { settle(issue, remove) })]
         case .badRoomShape:
             return [CheckAnswer(title: "Redraw it", primary: true, action: { settle(issue, lineUp) }),
                     CheckAnswer(title: "Remove it", action: { settle(issue, remove) })]

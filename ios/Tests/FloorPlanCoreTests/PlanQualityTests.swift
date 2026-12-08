@@ -382,6 +382,17 @@ final class PlanQualityTests: XCTestCase {
         XCTAssertEqual(f.rooms.count, 2, "both rooms kept")
     }
 
+    func testSquareItSquaresATurnedPiece() {
+        var f = Floor(name: "Ground Floor")
+        box(&f, x: 0, y: 0, w: 10, h: 8)
+        _ = f.addRoom(at: Point2(5, 4), kind: .living)
+        let c = Point2(14.5, 2)
+        ring(&f, turned([Point2(12.5, 0.5), Point2(16.5, 0.5), Point2(16.5, 3.5), Point2(12.5, 3.5)], about: c, degrees: -25))
+        guard let issue = PlanQuality.check(f).first(where: { $0.kind == .turnedPart }) else { return XCTFail("turned piece not found") }
+        XCTAssertTrue(f.lineUpForIssue(issue))
+        XCTAssertTrue(PlanQuality.turnedPieces(f).isEmpty)
+    }
+
     func testRealAngledWingIsLeftAlone() {
         var f = Floor(name: "Ground Floor")
         box(&f, x: 0, y: 0, w: 10, h: 8)
