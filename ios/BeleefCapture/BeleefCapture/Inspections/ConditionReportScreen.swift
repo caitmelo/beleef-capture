@@ -137,6 +137,47 @@ final class ReportModel: ObservableObject {
         }
     }
 
+    /// The AI is sorting a routine report's photos into areas and writing its notes.
+    @Published var tidying = false
+
+    /// A routine report whose photos the AI hasn't looked at (made before photos were labelled, or
+    /// added from the video by hand): each photo is labelled so it shows only under the area it is
+    /// of, and areas with photos but no note get one. Anything typed meanwhile is kept.
+    func tidyRoutine() {
+        guard report.usesRoutineFormat, !report.isLocked, !analysing, !tidying, report.analysisPending == nil,
+              let key = InspectionAI.key, Connectivity.isOnline else { return }
+        let unlabelled = report.allRoutinePhotos.filter { $0.seenRoom == nil && $0.time != nil }
+        let reportID = id
+        let roomNames = report.rooms.map(\.name)
+        tidying = true
+        Task { @MainActor in
+            var labels: [UUID: PhotoLabel] = [:]
+            if !unlabelled.isEmpty {
+                labels = await ClaudeAnalyzer.labelPhotos(unlabelled, reportID: reportID, roomNames: roomNames, key: key)
+            }
+            var sorted = self.report
+            sorted.applyRoutineAI(labels: labels, notes: [:])
+            let stored = sorted.routineData.areas
+            let wanting = sorted.routineAreas().filter { a in
+                guard !a.notApplicable, !a.photos.isEmpty || !a.findings.isEmpty,
+                      let s = stored.first(where: { $0.id == a.id }) else { return false }
+                return s.note == nil && s.autoNote == nil
+            }
+            var notes: [String: String] = [:]
+            if !wanting.isEmpty {
+                notes = await ClaudeAnalyzer.areaNotes(wanting, reportID: reportID, key: key)
+                // Asked and answered: an area the AI said nothing of keeps the note made from its rows.
+                if !notes.isEmpty { for a in wanting where notes[a.id] == nil { notes[a.id] = "" } }
+            }
+            self.tidying = false
+            guard !self.report.isLocked, !labels.isEmpty || !notes.isEmpty else { return }
+            var now = self.report
+            now.applyRoutineAI(labels: labels, notes: notes)
+            self.setQuietly(now)
+            self.saveNow()
+        }
+    }
+
     var id: UUID { report.id }
     var phase: ReportPhase { report.phase }
 
@@ -322,7 +363,13 @@ private struct ConditionReportContent: View {
             if !locked {
                 var r = model.report
                 r.prefillRoutine(from: model.store.reports)
+                // Who inspected: the name given last time, asked once and remembered.
+                if r.usesRoutineFormat, (r.edgeData.inspectedBy ?? "").trimmingCharacters(in: .whitespaces).isEmpty {
+                    let name = InspectorProfile.name
+                    if !name.isEmpty { r.editEdge { $0.inspectedBy = name } }
+                }
                 if r != model.report { model.setQuietly(r) }
+                model.tidyRoutine()
             }
             if model.report.edgeData.addLocation == true { PhotoLocation.shared.turnOn() }
             model.store.openReports.insert(model.id)

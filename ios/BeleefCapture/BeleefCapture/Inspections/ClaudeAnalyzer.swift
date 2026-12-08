@@ -220,35 +220,49 @@ struct ClaudeAnalyzer: InspectionAnalyzer {
         return (all, note, readRooms, plan.unread)
     }
 
-    /// Which room each still is in, for stills filmed on Auto. Small copies go a batch at a time; the
-    /// model answers with the report's room names, or a plain name for a room the report lacks.
-    /// Returns still index → room name. Empty when nothing could be read.
-    func labelRooms(frames: [KeyFrame], roomNames: [String]) async -> [Int: String] {
-        var out: [Int: String] = [:]
+    /// Which room each still is in, and what it shows as a photo (a wide view, a close-up, the front of
+    /// the property, or a poor picture: mostly ceiling, a plain wall, blurry or tilted). Small copies go
+    /// a batch at a time; the model answers with the report's room names, or a plain name for a room
+    /// the report lacks. Returns still index → label. Empty when nothing could be read.
+    func labelRooms(frames: [KeyFrame], roomNames: [String]) async -> [Int: PhotoLabel] {
+        let urls = frames.map { (key: $0.index, url: InspectionStore.frameURL(inspectionID, $0.index)) }
+        return await Self.label(urls, roomNames: roomNames, key: key)
+    }
+
+    /// The same reading for photos already on the report (made before photos were labelled, or added
+    /// from the video by hand). Returns photo id → label.
+    static func labelPhotos(_ photos: [ReportPhoto], reportID: UUID, roomNames: [String], key: String) async -> [UUID: PhotoLabel] {
+        let urls = photos.map { (key: $0.id, url: InspectionStore.photoURL(reportID, $0.fileName)) }
+        return await label(urls, roomNames: roomNames, key: key)
+    }
+
+    static func label<K: Hashable>(_ items: [(key: K, url: URL)], roomNames: [String], key: String) async -> [K: PhotoLabel] {
+        var out: [K: PhotoLabel] = [:]
         let batch = 16
         var before: String?
         var start = 0
-        while start < frames.count {
+        while start < items.count {
             if Task.isCancelled { break }
-            let slice = Array(frames[start..<min(start + batch, frames.count)])
+            let slice = Array(items[start..<min(start + batch, items.count)])
             start += batch
             var parts: [ClaudeAPI.Part] = []
-            var indexes: [Int] = []
-            for f in slice {
-                guard let jpeg = ServerAnalyzer.smallJPEG(InspectionStore.frameURL(inspectionID, f.index), maxSide: 384, quality: 0.45) else { continue }
-                indexes.append(f.index)
-                parts.append(.text("Photo \(indexes.count)"))
+            var keys: [K] = []
+            for item in slice {
+                guard let jpeg = ServerAnalyzer.smallJPEG(item.url, maxSide: 384, quality: 0.45) else { continue }
+                keys.append(item.key)
+                parts.append(.text("Photo \(keys.count)"))
                 parts.append(.jpeg(jpeg))
             }
-            guard !indexes.isEmpty else { continue }
-            parts.append(.text(Self.roomPrompt(rooms: roomNames, count: indexes.count, before: before)))
+            guard !keys.isEmpty else { continue }
+            parts.append(.text(roomPrompt(rooms: roomNames, count: keys.count, before: before)))
             guard let text = try? await ClaudeAPI.send(key: key, model: ClaudeAPI.liveModel, system: nil, parts: parts,
-                                                       maxTokens: 900, timeout: 60) else { continue }
-            let labels = FindingParser.roomLabels(from: text)
-            for (k, index) in indexes.enumerated() {
-                if let room = labels[k + 1] { out[index] = room }
+                                                       maxTokens: 1400, timeout: 60) else { continue }
+            let labels = FindingParser.photoLabels(from: text)
+            for (k, id) in keys.enumerated() {
+                // A photo the model skipped is unsure, and is left off the routine report.
+                out[id] = labels[k + 1] ?? PhotoLabel(room: "Unknown", view: nil)
             }
-            if let last = indexes.last, let room = out[last], !RoomMatcher.isMeaningless(room) { before = room }
+            if let last = keys.last, let room = out[last]?.room, !RoomMatcher.isMeaningless(room) { before = room }
         }
         return out
     }
@@ -259,10 +273,51 @@ struct ClaudeAnalyzer: InspectionAnalyzer {
         These are Photo 1 to Photo \(count) from a video walk-through of a property, in the order filmed.\(earlier)
         The rooms on the report are: \(rooms.joined(separator: ", ")).
 
-        For each photo, say which room the camera is in. Use the report's name when the room is one of these, even if you would call it something else (a living, family or formal living room is the report's lounge room; "Bed 2" is Bedroom 2). If the photo shows a room that is not on the list, such as a study, a study nook, a toilet, a garage or a walk-in robe, give its plain name. Say "Unknown" for a doorway, a blur, or a close-up of a floor or wall that could be anywhere.
+        For each photo, say which room the camera is in, judged only from what the photo shows (not from the photos before it). Use the report's name when the room is one of these, even if you would call it something else (a living, family or formal living room is the report's lounge room; "Bed 2" is Bedroom 2). If the photo shows a room that is not on the list, such as a study, a study nook, a toilet, a laundry, a garage or a walk-in robe, give its plain name. Outside the house, say "Front exterior" for the front of the property or the street view of it, and "Outside", "Back yard", "Garage" or "Balcony" otherwise. Say "Unknown" for a doorway, a blur, or a close-up of a floor or wall that could be anywhere.
 
-        Reply with JSON only: [{"photo": 1, "room": "..."}]
+        Also say what the photo shows, as a photo for an inspection report, with one word:
+        - "wide": a level view showing most of the room or area
+        - "detail": a clear close view of one thing (an appliance, a stain, a fixture)
+        - "front": the front of the property, the facade seen from the street or driveway
+        - "ceiling": mostly ceiling or lights
+        - "wall": mostly a plain wall, door or cupboard face with little else
+        - "floor": mostly floor or feet
+        - "blurry": smeared or out of focus
+        - "tilted": the camera is clearly tilted or sideways
+        - "dark": too dark to see
+
+        Reply with JSON only: [{"photo": 1, "room": "...", "view": "wide"}]
         """
+    }
+
+    /// One or two sentences for each area of a routine report, written from its photos and what was
+    /// recorded on its rows. Returns area id → note.
+    static func areaNotes(_ areas: [RoutineAreaView], reportID: UUID, key: String) async -> [String: String] {
+        var parts: [ClaudeAPI.Part] = []
+        var asked: [String] = []
+        for area in areas where !area.notApplicable && (!area.photos.isEmpty || !area.findings.isEmpty) {
+            asked.append(area.id)
+            let findings = area.findings.isEmpty ? "nothing recorded" : area.findings.prefix(12).joined(separator: "; ")
+            parts.append(.text("Area id \"\(area.id)\": \(area.name). Recorded: \(findings). Photos of this area follow (\(min(area.photos.count, 3)))."))
+            for p in area.photos.prefix(3) {
+                if let jpeg = ServerAnalyzer.smallJPEG(InspectionStore.photoURL(reportID, p.fileName), maxSide: 512, quality: 0.5) {
+                    parts.append(.jpeg(jpeg))
+                }
+            }
+        }
+        guard !asked.isEmpty else { return [:] }
+        parts.append(.text("""
+        You are writing the condition notes of a routine (periodic) rental inspection report that goes to the landlord. \
+        For each area above, write one or two short, natural sentences (at most 30 words) about its condition, from its photos and what was recorded. \
+        Say first anything that needs cleaning, repair or maintenance. Don't repeat yourself, don't list every item, and don't mention photos, \
+        the video or AI. Describe only that area. If nothing is wrong, say so plainly, for example "Clean and well kept, with no damage seen."
+
+        Reply with JSON only, one entry per area id: {"\(asked[0])": "..."}
+        """))
+        guard let text = try? await ClaudeAPI.send(key: key, model: InspectionAI.model, system: nil, parts: parts,
+                                                   maxTokens: 1200, timeout: 90) else { return [:] }
+        let notes = FindingParser.areaNotes(from: text)
+        return notes.filter { asked.contains($0.key) }
     }
 
     /// Every marked still, then the rest spread evenly through the room.

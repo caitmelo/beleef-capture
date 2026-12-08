@@ -184,21 +184,27 @@ enum InspectionAnalysis {
         // Which room each still is in: what the agent picked stands; stills filmed on Auto are read by the
         // AI when it is there. Every still then belongs to a room on the report, adding a study, toilet or
         // garage the report didn't have, so nothing filmed is left out.
-        var labels: [Int: String] = [:]
-        if let key = InspectionAI.key, online, given.contains(where: { $0.chosen != true }) {
+        // Every still is read, not only those on Auto: what it shows decides whether it can be a photo,
+        // and in which room (a glance into the laundry from the hall is the laundry, or nothing).
+        var seen: [Int: PhotoLabel] = [:]
+        if let key = InspectionAI.key, online, onlyRooms == nil || given.contains(where: { $0.chosen != true }) {
             let analyzer = ClaudeAnalyzer(key: key, model: InspectionAI.model, inspectionID: report.id)
-            labels = await analyzer.labelRooms(frames: given.filter { $0.chosen != true }, roomNames: report.rooms.map(\.name))
+            seen = await analyzer.labelRooms(frames: given, roomNames: report.rooms.map(\.name))
         }
+        let autoFrames = Set(given.filter { $0.chosen != true }.map(\.index))
+        let labels = seen.filter { autoFrames.contains($0.key) }.mapValues(\.room)
         let frames = placeInRooms(given, labels: labels, report: &report)
         if report.roomSpans == nil || !keepFilled || !labels.isEmpty {
             report.roomSpans = ConditionReport.spans(from: frames.map { (time: $0.time, room: $0.room) })
         }
 
-        // How good each still is: grey, dark and smeared ones are never sent or used as photos.
+        // How good each still is: grey, dark and smeared ones are never sent or used as photos, and nor
+        // are ones the AI called mostly ceiling, a plain wall, blurry or tilted, or of another room.
         let id = report.id
         let qualities = await Task.detached(priority: .userInitiated) { FrameMeasure.qualities(frames, report: id) }.value
         var planner = PhotoPlanner(frames: frames.map {
-            PhotoCandidate(index: $0.index, time: $0.time, room: $0.room, marked: $0.marked, quality: qualities[$0.index])
+            PhotoCandidate(index: $0.index, time: $0.time, room: $0.room, marked: $0.marked, quality: qualities[$0.index],
+                           label: seen[$0.index]?.room, view: seen[$0.index]?.view)
         })
         claimExisting(report, frames: frames, planner: &planner)
         let readable = frames.filter { f in f.marked || (qualities[f.index]?.isUsable ?? true) }
@@ -208,7 +214,7 @@ enum InspectionAnalysis {
             report.analysisPending = PendingAnalysis.offlineReason
             if !keepFilled {
                 addMarked(to: &report, frames: frames, planner: &planner, positions: positions, homeID: homeID, track: track)
-                addGallery(to: &report, frames: frames, planner: &planner, positions: positions, homeID: homeID)
+                addGallery(to: &report, frames: frames, planner: &planner, positions: positions, homeID: homeID, seen: seen)
             }
             return (report, nil)
         }
@@ -225,6 +231,8 @@ enum InspectionAnalysis {
                 p?.planY = spot.y
                 p?.homeID = homeID
             }
+            p?.seenRoom = seen[index]?.room
+            p?.seenView = seen[index]?.view
             return p
         }
 
@@ -276,9 +284,31 @@ enum InspectionAnalysis {
         // Marked moments were placed the first time; a later reading only fills in rows.
         if !keepFilled { addMarked(to: &report, frames: frames, planner: &planner, positions: positions, homeID: homeID, track: track) }
         // Several different photos of every room filmed, spread through the time spent in it.
-        addGallery(to: &report, frames: frames, planner: &planner, positions: positions, homeID: homeID)
+        addGallery(to: &report, frames: frames, planner: &planner, positions: positions, homeID: homeID, seen: seen)
+        if report.usesRoutineFormat {
+            addCover(to: &report, planner: planner, frames: frames, seen: seen)
+            // A note for every area with photos or findings, written as one or two natural sentences.
+            if let key = InspectionAI.key {
+                let notes = await ClaudeAnalyzer.areaNotes(report.routineAreas(), reportID: id, key: key)
+                report.applyRoutineAI(labels: [:], notes: notes)
+            }
+        }
         if report.analysisPending == nil, report.unreadRooms.isEmpty { PendingAnalysis.clear(report.id) }
         return (report, note)
+    }
+
+    /// The front of the property, when the AI saw it in the video, goes on the cover of a routine
+    /// report that has none yet.
+    private static func addCover(to report: inout ConditionReport, planner: PhotoPlanner, frames: [KeyFrame], seen: [Int: PhotoLabel]) {
+        guard report.routineCoverPhoto() == nil, let index = planner.frontFrame(),
+              let frame = frames.first(where: { $0.index == index }),
+              let image = UIImage(contentsOfFile: InspectionStore.frameURL(report.id, index).path),
+              var p = InspectionStore.addPhoto(image, to: report.id, time: frame.time, phase: report.phase) else { return }
+        p.seenRoom = seen[index]?.room
+        p.seenView = seen[index]?.view
+        var data = report.routineData
+        data.cover = p
+        report.routine = data
     }
 
     /// Photos a room ends up with, at most, counting the ones on its rows.
@@ -370,7 +400,7 @@ enum InspectionAnalysis {
 
     /// Up to `photosPerRoom` different, good photos of each room filmed, spread through the time spent in it.
     private static func addGallery(to report: inout ConditionReport, frames: [KeyFrame], planner: inout PhotoPlanner,
-                                   positions: [Int: Point2], homeID: UUID?) {
+                                   positions: [Int: Point2], homeID: UUID?, seen: [Int: PhotoLabel] = [:]) {
         let id = report.id
         let phase = report.phase
         for r in report.rooms.indices {
@@ -388,6 +418,8 @@ enum InspectionAnalysis {
                     p.planY = spot.y
                     p.homeID = homeID
                 }
+                p.seenRoom = seen[index]?.room
+                p.seenView = seen[index]?.view
                 report.rooms[r].loosePhotos.append(p)
             }
         }

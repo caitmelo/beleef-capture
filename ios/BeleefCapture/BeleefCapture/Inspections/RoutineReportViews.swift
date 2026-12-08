@@ -55,6 +55,16 @@ struct RoutineReportForm: View {
     }
 }
 
+/// The inspector's name, asked once and put on every routine report after.
+enum InspectorProfile {
+    static let key = "inspectorName"
+
+    static var name: String {
+        get { (UserDefaults.standard.string(forKey: key) ?? "").trimmingCharacters(in: .whitespaces) }
+        set { UserDefaults.standard.set(newValue.trimmingCharacters(in: .whitespaces), forKey: key) }
+    }
+}
+
 struct RoutineAreaTarget: Identifiable {
     var id: String
 }
@@ -235,7 +245,10 @@ private struct RoutineTenancyCard: View {
 
     private var inspectedBy: Binding<String> {
         Binding(get: { model.report.edgeData.inspectedBy ?? "" },
-                set: { value in model.report.editEdge { $0.inspectedBy = value.isEmpty ? nil : value } })
+                set: { value in
+                    model.report.editEdge { $0.inspectedBy = value.isEmpty ? nil : value }
+                    InspectorProfile.name = value
+                })
     }
 
     private var inspectedOn: Binding<String> {

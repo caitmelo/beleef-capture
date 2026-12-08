@@ -90,6 +90,12 @@ public struct ReportPhoto: Codable, Equatable, Identifiable, Sendable {
     public var longitude: Double?
     /// The photo this one is a marked-up copy of. The original is kept.
     public var markupOf: UUID?
+    /// The room the AI saw in this picture ("Laundry", "Front exterior", "Unknown"), when it was asked.
+    /// A routine report shows the photo only under the area this names.
+    public var seenRoom: String?
+    /// What the AI said of the picture as a photo: wide, detail, front, ceiling, wall, floor, blurry,
+    /// tilted or dark (see `PhotoView`).
+    public var seenView: String?
 
     public init(id: UUID = UUID(), fileName: String, time: Double? = nil, phase: ReportPhase, caption: String = "",
                 planX: Double? = nil, planY: Double? = nil, homeID: UUID? = nil) {

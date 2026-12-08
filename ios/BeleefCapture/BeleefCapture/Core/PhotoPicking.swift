@@ -105,13 +105,142 @@ public struct PhotoCandidate: Equatable, Sendable {
     public var marked: Bool
     /// Nil when the still couldn't be measured; it is then trusted.
     public var quality: FrameQuality?
+    /// The room the AI saw in the still, and what it said of it as a photo. Nil when it wasn't asked.
+    public var label: String?
+    public var view: String?
 
-    public init(index: Int, time: Double, room: String, marked: Bool = false, quality: FrameQuality? = nil) {
+    public init(index: Int, time: Double, room: String, marked: Bool = false, quality: FrameQuality? = nil,
+                label: String? = nil, view: String? = nil) {
         self.index = index
         self.time = time
         self.room = room
         self.marked = marked
         self.quality = quality
+        self.label = label
+        self.view = view
+    }
+
+    /// What the AI said of the still as a photo.
+    public var photoView: PhotoView? { view.map { PhotoView(label: $0) } }
+}
+
+/// What a still shows, as a photo for the report. Only wide views of a room, close views of a thing
+/// and the front of the property are worth printing.
+public enum PhotoView: String, Codable, Sendable, CaseIterable {
+    case wide, detail, front, ceiling, wall, floor, blurry, tilted, dark, unknown
+
+    /// Reads the model's word loosely: "room" and "wide shot" are wide, "facade" is the front.
+    public init(label: String) {
+        let t = label.lowercased()
+        if t.contains("front") || t.contains("facade") || t.contains("façade") || t.contains("street") { self = .front; return }
+        if t.contains("blur") || t.contains("smear") || t.contains("motion") { self = .blurry; return }
+        if t.contains("tilt") || t.contains("sideways") || t.contains("crooked") { self = .tilted; return }
+        if t.contains("ceiling") || t.contains("light") { self = .ceiling; return }
+        if t.contains("dark") { self = .dark; return }
+        if t.contains("wall") { self = .wall; return }
+        if t.contains("floor") || t.contains("feet") { self = .floor; return }
+        if t.contains("wide") || t.contains("room") || t.contains("good") || t.contains("overview") { self = .wide; return }
+        if t.contains("detail") || t.contains("close") { self = .detail; return }
+        self = .unknown
+    }
+
+    /// Worth printing.
+    public var isGood: Bool { self == .wide || self == .detail || self == .front }
+}
+
+/// The AI's reading of one still or photo: the room it is in and what it shows as a photo.
+public struct PhotoLabel: Equatable, Sendable {
+    public var room: String
+    public var view: String?
+
+    public init(room: String, view: String? = nil) {
+        self.room = room
+        self.view = view
+    }
+}
+
+/// Which photos may go where, from the AI's label of each: a photo is printed only under the area
+/// its label names, never under the area it was filmed in when the label says otherwise.
+public enum PhotoPlacement {
+    /// The routine area a room label names. Nil when the label says nothing ("Unknown", "Doorway").
+    public static func area(forLabel label: String) -> RoutineAreaKind? {
+        if RoomMatcher.isMeaningless(label) { return nil }
+        let t = label.lowercased()
+        if t.contains("front") && !t.contains("bed") && !t.contains("living") && !t.contains("lounge") { return .exterior }
+        return RoutineAreaKind.kind(forName: label)
+    }
+
+    /// Whether a photo with this label may be shown in the room or area named `place`. A photo the AI
+    /// wasn't asked about may; one it called poor (ceiling, wall, blurry, tilted), unsure, or of
+    /// another kind of room may not.
+    public static func agrees(label: String?, view: String?, with place: String) -> Bool {
+        guard let label else { return true }
+        if let view, !PhotoView(label: view).isGood { return false }
+        guard let seen = area(forLabel: label) else { return false }
+        if let mine = RoutineAreaKind.kind(forName: place) { return mine == seen }
+        if area(forLabel: place) == seen { return true }
+        // A room whose name says nothing about the kind of room ("General"): only the same name.
+        return ConditionReport.normalise(label) == ConditionReport.normalise(place)
+    }
+
+    /// One photo that could be printed under a routine area.
+    public struct Candidate: Equatable, Sendable {
+        public var area: String
+        public var photo: ReportPhoto
+        /// Put there by hand: it stays whatever the label says.
+        public var pinned: Bool
+
+        public init(area: String, photo: ReportPhoto, pinned: Bool = false) {
+            self.area = area
+            self.photo = photo
+            self.pinned = pinned
+        }
+    }
+
+    /// One routine area, as far as placing photos goes.
+    public struct Slot: Equatable, Sendable {
+        public var id: String
+        public var kind: RoutineAreaKind?
+        /// Marked N/A by hand: takes no photos.
+        public var closed: Bool
+
+        public init(id: String, kind: RoutineAreaKind?, closed: Bool = false) {
+            self.id = id
+            self.kind = kind
+            self.closed = closed
+        }
+    }
+
+    /// The photos for each area, by area id. Photos put there by hand, photos without a label and
+    /// photos in an area the inspector added stay where they are (unless called poor); a labelled
+    /// photo goes to the area its label names, after that area's own photos, or is left out when the
+    /// label is unsure, poor, or names an area that isn't on the report.
+    public static func assign(_ candidates: [Candidate], slots: [Slot]) -> [String: [ReportPhoto]] {
+        var stay: [String: [ReportPhoto]] = [:]
+        var moved: [String: [ReportPhoto]] = [:]
+        let kinds = Dictionary(slots.map { ($0.id, $0.kind) }, uniquingKeysWith: { a, _ in a })
+        for c in candidates {
+            let p = c.photo
+            if c.pinned || p.seenRoom == nil {
+                stay[c.area, default: []].append(p)
+                continue
+            }
+            if let v = p.seenView, !PhotoView(label: v).isGood { continue }
+            // An area the inspector added (a granny flat) keeps what was filmed in it.
+            if kinds[c.area] == .some(nil) {
+                stay[c.area, default: []].append(p)
+                continue
+            }
+            guard let seen = area(forLabel: p.seenRoom ?? ""),
+                  let target = slots.first(where: { $0.kind == seen && !$0.closed }) else { continue }
+            if target.id == c.area { stay[c.area, default: []].append(p) } else { moved[target.id, default: []].append(p) }
+        }
+        var out: [String: [ReportPhoto]] = [:]
+        for slot in slots {
+            let list = (stay[slot.id] ?? []) + (moved[slot.id] ?? [])
+            if !list.isEmpty { out[slot.id] = list }
+        }
+        return out
     }
 }
 
@@ -138,8 +267,10 @@ public struct PhotoPlanner: Sendable {
         }
     }
 
-    /// A picture worth putting on the report.
+    /// A picture worth putting on the report: not grey, dark or smeared, and not a still the AI called
+    /// mostly ceiling, a plain wall, blurry or tilted.
     public func isGood(_ f: PhotoCandidate) -> Bool {
+        if let v = f.photoView, !v.isGood { return false }
         guard let q = f.quality else { return true }
         guard q.isUsable else { return false }
         let typical = typicalSharpness[f.room] ?? 0
@@ -154,6 +285,20 @@ public struct PhotoPlanner: Sendable {
                FrameQuality.distance(a, b) <= sameView { return true }
             return false
         }
+    }
+
+    /// The AI's label for the still, when there is one, agrees with the room it would go in.
+    public func fits(_ f: PhotoCandidate, _ room: String) -> Bool {
+        PhotoPlacement.agrees(label: f.label, view: f.view, with: room)
+    }
+
+    /// The best still of the front of the property: one the AI called the front, a good picture and
+    /// the sharpest of them. Nil when there is none.
+    public func frontFrame() -> Int? {
+        let fronts = frames.filter { f in
+            f.photoView == .front && (f.quality?.isUsable ?? true) && f.label.map { PhotoPlacement.area(forLabel: $0) == .exterior } ?? true
+        }
+        return fronts.max { ($0.quality?.sharpness ?? 0) < ($1.quality?.sharpness ?? 0) }?.index
     }
 
     /// Records a still as on the report already.
@@ -171,7 +316,7 @@ public struct PhotoPlanner: Sendable {
         let t = asked?.time ?? 0
         let inRoom = asked.map { $0.room == room } ?? false
         let choices = frames.filter { f in
-            f.room == room && isGood(f) && !isDuplicate(f) && (!inRoom || abs(f.time - t) <= reach)
+            f.room == room && isGood(f) && fits(f, room) && !isDuplicate(f) && (!inRoom || abs(f.time - t) <= reach)
         }
         guard let best = choices.min(by: { a, b in
             let da = abs(a.time - t) - (a.index == index ? 0.01 : 0), db = abs(b.time - t) - (b.index == index ? 0.01 : 0)
@@ -186,13 +331,16 @@ public struct PhotoPlanner: Sendable {
     public mutating func gallery(room: String, want: Int) -> [Int] {
         guard want > 0 else { return [] }
         var out: [Int] = []
-        let mine = frames.filter { $0.room == room && isGood($0) }
+        let mine = frames.filter { $0.room == room && isGood($0) && fits($0, room) }
         guard !mine.isEmpty else { return [] }
         let start = mine.first?.time ?? 0, end = mine.last?.time ?? 0
         for k in 0..<want {
             let target = start + (end - start) * (Double(k) + 0.5) / Double(want)
             let left = mine.filter { !isDuplicate($0) }
-            guard let best = left.min(by: { abs($0.time - target) < abs($1.time - target) }) else { break }
+            // A wide view of the room before a close-up, when there is one.
+            let wide = left.filter { $0.photoView == nil || $0.photoView == .wide }
+            let pool = wide.isEmpty ? left : wide
+            guard let best = pool.min(by: { abs($0.time - target) < abs($1.time - target) }) else { break }
             used.append(best)
             out.append(best.index)
         }
@@ -234,6 +382,44 @@ public enum RoomSegments {
 }
 
 extension FindingParser {
+    /// The room and the kind of view the model gave for each photo, by photo number (1 up):
+    /// `[{"photo": 1, "room": "Kitchen", "view": "wide"}]`. Photos without a room are left out.
+    public static func photoLabels(from text: String) -> [Int: PhotoLabel] {
+        guard let data = jsonSlice(text), let json = try? JSONSerialization.jsonObject(with: data) else { return [:] }
+        var out: [Int: PhotoLabel] = [:]
+        let rows: [[String: Any]] = (json as? [[String: Any]]) ?? ((json as? [String: Any])?["photos"] as? [[String: Any]]) ?? []
+        for row in rows {
+            let n = (row["photo"] as? NSNumber)?.intValue ?? (row["photo"] as? String).flatMap { Int($0) }
+                ?? (row["index"] as? NSNumber)?.intValue
+            guard let n, let room = row["room"] as? String else { continue }
+            let view = (row["view"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+            out[n] = PhotoLabel(room: room.trimmingCharacters(in: .whitespacesAndNewlines), view: view)
+        }
+        if out.isEmpty {
+            for (n, room) in roomLabels(from: text) { out[n] = PhotoLabel(room: room) }
+        }
+        return out
+    }
+
+    /// A note per area, by area id: `{"kitchen": "Clean and tidy."}`.
+    public static func areaNotes(from text: String) -> [String: String] {
+        guard let data = jsonSlice(text), let json = try? JSONSerialization.jsonObject(with: data) else { return [:] }
+        var out: [String: String] = [:]
+        if let object = json as? [String: Any] {
+            let source = (object["areas"] as? [String: Any]) ?? object
+            for (k, v) in source {
+                if let note = v as? String { out[k] = note.trimmingCharacters(in: .whitespacesAndNewlines) }
+            }
+        } else if let list = json as? [[String: Any]] {
+            for row in list {
+                if let id = (row["id"] as? String) ?? (row["area"] as? String), let note = row["note"] as? String {
+                    out[id] = note.trimmingCharacters(in: .whitespacesAndNewlines)
+                }
+            }
+        }
+        return out.filter { !$0.value.isEmpty }
+    }
+
     /// The room the model gave for each photo, by photo number (1 up): `[{"photo": 1, "room": "Kitchen"}]`
     /// or `{"1": "Kitchen"}`.
     public static func roomLabels(from text: String) -> [Int: String] {

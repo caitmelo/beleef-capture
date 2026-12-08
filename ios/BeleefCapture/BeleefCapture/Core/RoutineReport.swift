@@ -35,7 +35,8 @@ public enum RoutineAreaKind: String, Codable, Sendable, CaseIterable, Identifiab
         if has(n, ["bed", "robe", "nursery", "guest room"]) { return .bedrooms }
         if has(n, ["garage", "carport", "outside", "outdoor", "yard", "balcony", "deck", "garden", "exterior", "patio",
                    "porch", "alfresco", "driveway", "lawn", "terrace", "veranda", "verandah", "shed", "grounds",
-                   "fence", "gate", "clothesline", "letter box", "letterbox", "gutter", "paving", "bins", "roof"]) { return .exterior }
+                   "fence", "gate", "clothesline", "letter box", "letterbox", "gutter", "paving", "bins", "roof", "facade",
+                   "façade", "street", "carpark", "car park"]) { return .exterior }
         if has(n, ["lounge", "living", "family", "hall", "entrance", "entry", "foyer", "study", "office", "rumpus",
                    "media", "theatre", "stair", "landing", "sitting", "retreat", "library", "games"]) { return .living }
         return nil
@@ -57,6 +58,9 @@ public struct RoutineArea: Codable, Equatable, Identifiable, Sendable {
     public var notApplicable: Bool?
     /// Photos taken or chosen for this area by hand.
     public var photos: [ReportPhoto]?
+    /// The note the AI wrote for the area from its photos and findings. Empty when it was asked and
+    /// had nothing to say. Shown until the inspector types their own.
+    public var autoNote: String?
 
     public init(kind: RoutineAreaKind) {
         self.id = kind.rawValue
@@ -90,10 +94,13 @@ public struct RoutineData: Codable, Equatable, Sendable {
     public var recommendations: String?
     /// Where the walk-through video can be watched, when it has been uploaded somewhere.
     public var videoLink: String
-    /// The photo on the cover. Nil picks the first outside or entrance photo.
+    /// The photo on the cover, chosen from the report's photos. Nil uses `cover`, then a photo the AI
+    /// called the front of the property.
     public var coverPhoto: UUID?
     /// Photos taken off the report by hand.
     public var hiddenPhotos: [UUID]?
+    /// A front photo taken or picked for the cover (or found in the video), kept apart from the areas.
+    public var cover: ReportPhoto?
 
     public init() {
         areas = RoutineAreaKind.allCases.map { RoutineArea(kind: $0) }
@@ -124,6 +131,11 @@ public struct RoutineAreaView: Equatable, Sendable, Identifiable {
     public var photos: [ReportPhoto]
     /// Something in the rooms needs attention (a No, or damage).
     public var hasProblems: Bool
+    /// What needs repairing and what needs cleaning, from the rows, for the recommendations.
+    public var repairs: [String] = []
+    public var cleaning: [String] = []
+    /// What was recorded on the rows, one line each, for the AI to write the note from.
+    public var findings: [String] = []
 
     /// Done for Finalise: a note, or not applicable.
     public var isComplete: Bool { notApplicable || !note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
@@ -192,8 +204,68 @@ extension ConditionReport {
         return out
     }
 
+    /// The words of a clause that carry meaning, for telling near-duplicates apart.
+    static func noteWords(_ s: String) -> Set<String> {
+        let small: Set<String> = ["a", "an", "the", "and", "or", "of", "in", "on", "is", "are", "with", "to", "at", "no", "has", "have"]
+        let words = s.lowercased().map { $0.isLetter || $0.isNumber ? $0 : " " }
+        return Set(String(words).split(separator: " ").map(String.init).filter { !small.contains($0) })
+    }
+
+    /// Two clauses that say the same thing: "clean, no damage" and "Clean and no damage.", or one that
+    /// is the other with a word or two more.
+    public static func similarClauses(_ a: String, _ b: String) -> Bool {
+        let wa = noteWords(a), wb = noteWords(b)
+        if wa.isEmpty || wb.isEmpty { return wa == wb }
+        let common = Double(wa.intersection(wb).count)
+        return common / Double(min(wa.count, wb.count)) >= 0.8 || common / Double(wa.union(wb).count) >= 0.6
+    }
+
+    /// Clauses with near-duplicates dropped, first kept.
+    public static func distinctClauses(_ list: [String]) -> [String] {
+        var out: [String] = []
+        for c in list where !c.isEmpty && !out.contains(where: { similarClauses($0, c) }) { out.append(c) }
+        return out
+    }
+
+    /// The thing a clause says is fine ("Floor clean, no damage" → "floor"), "" when it names nothing
+    /// ("Clean, no damage"), or nil when the clause says more than that it is fine.
+    static func fineSubject(_ clause: String) -> String? {
+        var t = " " + String(clause.lowercased().map { $0.isLetter || $0.isNumber ? $0 : " " }) + " "
+        t = t.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+        let fine = ["no visible damage", "no damage seen", "no damage", "no visible marks", "no marks", "no stains", "undamaged",
+                    "in good condition", "good condition", "in good order", "good order", "well maintained", "well kept",
+                    "clean and tidy", "clean", "tidy", "intact", "satisfactory", "good"]
+        var found = false
+        for phrase in fine where t.contains(" \(phrase) ") {
+            found = true
+            t = t.replacingOccurrences(of: " \(phrase) ", with: " ")
+        }
+        guard found else { return nil }
+        let filler: Set<String> = ["and", "with", "is", "are", "looks", "look", "appears", "appear", "seen", "visible", "overall", "very", "all"]
+        let left = t.split(separator: " ").map(String.init).filter { !filler.contains($0) }
+        let bad: Set<String> = ["not", "dirty", "stain", "stained", "stains", "crack", "cracked", "chip", "chipped", "hole", "mould", "mold",
+                                "broken", "scuff", "scuffed", "marks", "marked", "worn", "damaged", "damage", "missing", "loose", "leak",
+                                "leaking", "but", "except", "needs", "need", "dust", "dusty", "cobwebs", "grime", "rubbish", "clutter"]
+        guard left.count <= 3, !left.contains(where: { bad.contains($0) }) else { return nil }
+        return left.joined(separator: " ")
+    }
+
+    /// "walls, floor and benchtop"
+    static func spokenList(_ list: [String]) -> String {
+        guard list.count > 1 else { return list.first ?? "" }
+        return list.dropLast().joined(separator: ", ") + " and " + (list.last ?? "")
+    }
+
+    static func asSentence(_ s: String) -> String {
+        let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty else { return "" }
+        return t.prefix(1).uppercased() + t.dropFirst() + (t.hasSuffix(".") ? "" : ".")
+    }
+
     /// A one or two sentence note made from what was recorded on the rows: what needs attention
     /// first, otherwise what the video said, otherwise "Satisfactory" when everything was checked.
+    /// Clauses that say the same thing are said once, and the things that are simply clean and
+    /// undamaged are named together in one sentence.
     static func routineNote(items: [ReportItem], phase: ReportPhase) -> String {
         func clean(_ s: String) -> String {
             var t = s.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -207,7 +279,7 @@ extension ConditionReport {
             let s = item.state(phase)
             if s.isChecked { anyChecked = true }
             // A row's comment may hold several things joined with "; ".
-            let parts = s.comment.components(separatedBy: "; ").map(clean).filter { !$0.isEmpty }
+            let parts = s.comment.components(separatedBy: ";").map(clean).filter { !$0.isEmpty }
             if s.needsAttention {
                 if parts.isEmpty {
                     let what = item.name == periodicRow ? "" : item.title + " "
@@ -221,20 +293,60 @@ extension ConditionReport {
                 said += parts
             }
         }
-        func unique(_ list: [String]) -> [String] {
-            var seen = Set<String>()
-            return list.filter { seen.insert(normalise($0)).inserted }
+        let bad = distinctClauses(problems)
+        if !bad.isEmpty {
+            let shown = bad.prefix(2).map(asSentence).joined(separator: " ")
+            return shown + (bad.count > 2 ? " \(bad.count - 2) more noted." : "")
         }
-        func sentence(_ list: [String]) -> String {
-            let first = list.joined(separator: "; ")
-            return first.prefix(1).uppercased() + first.dropFirst() + "."
+        var subjects: [String] = []
+        var anyFine = false
+        var other: [String] = []
+        for clause in said {
+            if let subject = fineSubject(clause) {
+                anyFine = true
+                if !subject.isEmpty, !subjects.contains(where: { similarClauses($0, subject) }) { subjects.append(subject) }
+            } else {
+                other.append(clause)
+            }
         }
-        let bad = unique(problems)
-        if !bad.isEmpty { return sentence(Array(bad.prefix(2))) + (bad.count > 2 ? " \(bad.count - 2) more noted." : "") }
-        let good = unique(said)
-        if !good.isEmpty { return sentence(Array(good.prefix(2))) }
+        var sentences: [String] = []
+        if !subjects.isEmpty {
+            sentences.append(asSentence(spokenList(Array(subjects.prefix(4))) + " clean with no damage"))
+        } else if anyFine {
+            sentences.append("Clean with no damage seen.")
+        }
+        sentences += distinctClauses(other).prefix(2).map(asSentence)
+        if !sentences.isEmpty { return sentences.prefix(3).joined(separator: " ") }
         return anyChecked ? "Satisfactory. Clean, undamaged and working." : ""
     }
+
+    /// Lines for the recommendations and the AI: what needs repairing, what needs cleaning, and every
+    /// comment, from the rows.
+    static func routineFindings(items: [ReportItem], phase: ReportPhase) -> (repairs: [String], cleaning: [String], lines: [String]) {
+        var repairs: [String] = [], cleaning: [String] = [], lines: [String] = []
+        for item in items {
+            let s = item.state(phase)
+            let comment = s.comment.trimmingCharacters(in: CharacterSet(charactersIn: " .;\n"))
+            let what = comment.isEmpty ? (item.name == periodicRow ? "General" : item.title) : comment
+            if s.undamaged == .no || s.working == .no {
+                repairs.append(what)
+            } else if s.clean == .no {
+                cleaning.append(what)
+            }
+            var flags: [String] = []
+            if s.clean == .no { flags.append("not clean") }
+            if s.undamaged == .no { flags.append("damaged") }
+            if s.working == .no { flags.append("not working") }
+            if !comment.isEmpty || !flags.isEmpty {
+                let name = item.name == periodicRow ? "" : item.title + ": "
+                lines.append(name + ([comment] + flags).filter { !$0.isEmpty }.joined(separator: ", "))
+            }
+        }
+        return (distinctClauses(repairs), distinctClauses(cleaning), lines)
+    }
+
+    /// The note printed for an area with photos but nothing written about it.
+    public static let photosOnlyNote = "Viewed at this inspection. No issues were noted."
 
     /// The areas as shown and printed. `previous` is the last periodic or ingoing report for this
     /// address: an area whose state differs from then is marked "Changed".
@@ -250,13 +362,14 @@ extension ConditionReport {
             for a in p.routineAreas(previous: nil) { map[a.id] = a }
             return map
         }()
-        var used = Set<String>()
         var out: [RoutineAreaView] = []
+        var candidates: [PhotoPlacement.Candidate] = []
         for area in data.areas {
             let g = groups[area.id]
             // Rows marked N/A or not inspected say nothing about the area.
             let items = (g?.items ?? []).filter { !isRowNotApplicable($0) && !isNotInspected($0) }
             let auto = ConditionReport.routineNote(items: items, phase: phase)
+            let found = ConditionReport.routineFindings(items: items, phase: phase)
             let problems = items.contains { $0.state(phase).needsAttention }
             let recorded = items.contains { $0.state(phase).isChecked || !$0.state(phase).comment.isEmpty } || !(area.photos ?? []).isEmpty
             // The pool is N/A unless something was recorded about it; other areas when the home has none.
@@ -268,7 +381,8 @@ extension ConditionReport {
             } else {
                 autoNA = g == nil || (g?.allNA == true)
             }
-            let note = area.note ?? auto
+            let written = (area.autoNote ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let note = area.note ?? (written.isEmpty ? auto : written)
             var changed = area.changed
             if changed == .unset {
                 if let then = before[area.id], !then.notApplicable {
@@ -278,25 +392,45 @@ extension ConditionReport {
                 }
             }
             let needs = area.needsWork == .unset ? (problems ? .yes : .no) : area.needsWork
-            // Photos: by hand first, then the rows that need attention, then the rest. Each picture once,
-            // and not two frames from the same moment of the video.
-            var candidates = area.photos ?? []
+            // Photos: by hand first, then the rows that need attention, then the rest.
+            for p in area.photos ?? [] { candidates.append(PhotoPlacement.Candidate(area: area.id, photo: p, pinned: true)) }
             let ordered = items.filter { $0.state(phase).needsAttention } + items.filter { !$0.state(phase).needsAttention }
-            for item in ordered { candidates += item.photos.filter { $0.phase == phase } }
-            candidates += g?.loose ?? []
-            let replaced = Set(candidates.compactMap(\.markupOf))
+            for item in ordered {
+                for p in item.photos where p.phase == phase { candidates.append(PhotoPlacement.Candidate(area: area.id, photo: p)) }
+            }
+            for p in g?.loose ?? [] { candidates.append(PhotoPlacement.Candidate(area: area.id, photo: p)) }
+            var view = RoutineAreaView(id: area.id, kind: area.kind, name: area.name, note: note,
+                                       noteIsAutomatic: area.note == nil, changed: changed, needsWork: needs,
+                                       bondClaim: area.bondClaim == .unset ? .no : area.bondClaim,
+                                       notApplicable: area.notApplicable ?? autoNA, rooms: g?.rooms ?? [],
+                                       photos: [], hasProblems: problems)
+            view.repairs = found.repairs
+            view.cleaning = found.cleaning
+            view.findings = found.lines
+            out.append(view)
+        }
+        // Each photo goes under the area the AI saw in it, never just where it was filmed.
+        let slots = data.areas.map { PhotoPlacement.Slot(id: $0.id, kind: $0.kind, closed: $0.notApplicable == true) }
+        let placed = PhotoPlacement.assign(candidates.filter { !hidden.contains($0.photo.id) }, slots: slots)
+        // Each picture once across the report, and not two frames from the same moment of the video.
+        let replaced = Set(candidates.compactMap(\.photo.markupOf))
+        var used = Set<String>()
+        for i in out.indices {
             var chosen: [ReportPhoto] = []
-            for p in candidates where chosen.count < ConditionReport.routinePhotoLimit {
-                if hidden.contains(p.id) || replaced.contains(p.id) || used.contains(p.fileName) { continue }
+            for p in placed[out[i].id] ?? [] where chosen.count < ConditionReport.routinePhotoLimit {
+                if replaced.contains(p.id) || used.contains(p.fileName) { continue }
                 if let t = p.time, chosen.contains(where: { q in q.time.map { abs($0 - t) < 1.5 } ?? false }) { continue }
                 used.insert(p.fileName)
                 chosen.append(p)
             }
-            out.append(RoutineAreaView(id: area.id, kind: area.kind, name: area.name, note: note,
-                                       noteIsAutomatic: area.note == nil, changed: changed, needsWork: needs,
-                                       bondClaim: area.bondClaim == .unset ? .no : area.bondClaim,
-                                       notApplicable: area.notApplicable ?? autoNA, rooms: g?.rooms ?? [],
-                                       photos: chosen, hasProblems: problems))
+            out[i].photos = chosen
+            let stored = data.areas.first { $0.id == out[i].id }
+            // An area the report had no room for, that photos were found for, is on the report after all.
+            if !chosen.isEmpty, stored?.notApplicable == nil { out[i].notApplicable = false }
+            // Photos but nothing written: say it was seen, rather than leave the note blank.
+            if !chosen.isEmpty, stored?.note == nil, out[i].note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                out[i].note = ConditionReport.photosOnlyNote
+            }
         }
         return out
     }
@@ -306,30 +440,90 @@ extension ConditionReport {
         routineAreas().filter { !$0.isComplete }.map(\.name)
     }
 
-    /// The recommendations as printed: what was typed, or one line per area that needs work or may
-    /// be claimed against the bond.
+    /// Printed when nothing needs doing.
+    public static let nothingToRecommend = "No action needed at this time."
+
+    /// The recommendations as printed: what was typed, or one line per area that needs work, may be
+    /// claimed against the bond, or has repairs or cleaning recorded on its rows.
     public func routineRecommendations(_ areas: [RoutineAreaView]) -> String {
         if let typed = routineData.recommendations { return typed }
         var lines: [String] = []
-        for a in areas where !a.notApplicable && (a.needsWork == .yes || a.bondClaim == .yes) {
-            let what = a.note.trimmingCharacters(in: .whitespacesAndNewlines)
-            let tag = a.bondClaim == .yes ? (a.needsWork == .yes ? "Needs work, potential bond claim" : "Potential bond claim") : "Needs work"
-            lines.append("\(a.name) (\(tag)): \(what.isEmpty ? "see photos" : what)")
+        for a in areas where !a.notApplicable {
+            let flagged = a.needsWork == .yes || a.bondClaim == .yes
+            guard flagged || !a.repairs.isEmpty || !a.cleaning.isEmpty else { continue }
+            var parts: [String] = []
+            if !a.repairs.isEmpty { parts.append("Arrange repairs: " + ConditionReport.spokenList(a.repairs.prefix(4).map { $0.lowercased() }) + ".") }
+            if !a.cleaning.isEmpty { parts.append("Ask the tenant to clean: " + ConditionReport.spokenList(a.cleaning.prefix(4).map { $0.lowercased() }) + ".") }
+            if parts.isEmpty {
+                let what = a.note.trimmingCharacters(in: .whitespacesAndNewlines)
+                parts.append(what.isEmpty || what == ConditionReport.photosOnlyNote ? "Attend to the work noted in the photos." : "Attend to: " + what)
+            }
+            if a.bondClaim == .yes { parts.append("Potential bond claim.") }
+            lines.append("\(a.name): " + parts.joined(separator: " "))
         }
-        return lines.isEmpty ? "No work is needed at this time. The property is being well maintained." : lines.joined(separator: "\n")
+        return lines.isEmpty ? ConditionReport.nothingToRecommend : lines.joined(separator: "\n")
     }
 
-    /// The photo on the cover: the one chosen, else the first outside photo, else the first from the
-    /// living areas (usually the entrance), else any photo.
-    public func routineCoverPhoto(_ areas: [RoutineAreaView]) -> ReportPhoto? {
-        if let chosen = routineData.coverPhoto {
-            let all = rooms.flatMap { $0.items.flatMap(\.photos) + $0.loosePhotos } + routineData.areas.flatMap { $0.photos ?? [] }
-            if let p = all.first(where: { $0.id == chosen }) { return p }
+    /// Every photo on the report, in the rooms and the areas.
+    public var allRoutinePhotos: [ReportPhoto] {
+        rooms.flatMap { $0.items.flatMap(\.photos) + $0.loosePhotos } + routineData.areas.flatMap { $0.photos ?? [] }
+    }
+
+    /// The photo on the cover: the one chosen or taken for it, else a photo the AI called the front of
+    /// the property. Never a room inside: nil when there is no front photo, so the inspector is asked.
+    public func routineCoverPhoto(_ areas: [RoutineAreaView] = []) -> ReportPhoto? {
+        let data = routineData
+        if let chosen = data.coverPhoto, let p = allRoutinePhotos.first(where: { $0.id == chosen }) { return p }
+        if let cover = data.cover { return cover }
+        let hidden = Set(data.hiddenPhotos ?? [])
+        return allRoutinePhotos.first { p in
+            !hidden.contains(p.id) && p.seenView.map { PhotoView(label: $0) == .front } == true
+                && p.seenRoom.map { PhotoPlacement.area(forLabel: $0) == .exterior } ?? true
         }
-        for kind in [RoutineAreaKind.exterior, .living] {
-            if let p = areas.first(where: { $0.kind == kind })?.photos.first { return p }
+    }
+
+    /// Written in a tenancy field when the inspector doesn't know it, so it isn't asked for again.
+    public static let notKnown = "Not known"
+
+    /// The tenancy details (and who inspected) still blank. Finalise lists them; "Not known" counts.
+    public var routineTenancyMissing: [String] {
+        let data = routineData
+        var out: [String] = []
+        func blank(_ s: String?) -> Bool { (s ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        if blank(data.tenantNames) { out.append("Tenant/s") }
+        if blank(data.tenancyStart) { out.append("Tenancy start") }
+        if blank(data.tenancyEnd) { out.append("Tenancy end") }
+        if blank(data.rentAmount) { out.append("Lease amount") }
+        if blank(edgeData.inspectedBy) { out.append("Inspected by") }
+        return out
+    }
+
+    /// Puts what the AI said into the report: the room and view of each photo, by photo id, and a note
+    /// per area, by area id. Photos and areas changed since are left alone.
+    public mutating func applyRoutineAI(labels: [UUID: PhotoLabel], notes: [String: String]) {
+        func label(_ p: inout ReportPhoto) {
+            guard let l = labels[p.id] else { return }
+            p.seenRoom = l.room
+            p.seenView = l.view
         }
-        return areas.first { !$0.photos.isEmpty }?.photos.first
+        if !labels.isEmpty {
+            for r in rooms.indices {
+                for k in rooms[r].loosePhotos.indices { label(&rooms[r].loosePhotos[k]) }
+                for i in rooms[r].items.indices {
+                    for k in rooms[r].items[i].photos.indices { label(&rooms[r].items[i].photos[k]) }
+                }
+            }
+        }
+        guard !notes.isEmpty || !labels.isEmpty else { return }
+        var data = routineData
+        for a in data.areas.indices {
+            if let note = notes[data.areas[a].id] { data.areas[a].autoNote = note }
+            if var list = data.areas[a].photos {
+                for k in list.indices { label(&list[k]) }
+                data.areas[a].photos = list
+            }
+        }
+        if !notes.isEmpty || routine != nil { routine = data }
     }
 
     /// Changes one area's stored values.
