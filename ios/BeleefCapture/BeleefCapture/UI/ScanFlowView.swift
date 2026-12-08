@@ -96,7 +96,10 @@ struct ScanFlowView: View {
                 case .processing: processing
                 case .review:
                     // The 3D scan is always shown to be checked before anything is made from it.
-                    ScanReview(session: session, approved: approved, approve: approve, keepScanning: { session.resume() })
+                    ScanReview(session: session, approved: approved, approve: approve, keepScanning: {
+                        // Once approved the camera has gone and its rooms with it: never back to scanning from here.
+                        if !approved { session.resume() }
+                    })
                 case .failed(let message): failure(message)
                 }
             case .address:
@@ -1192,6 +1195,12 @@ private struct ScanReview: View {
     @State private var fixing: Fix?
     /// Questions passed over with Skip.
     @State private var skipped: Set<String> = []
+    /// Drawing problems the user has answered ("Keep it", "Leave it"): not asked again here.
+    @State private var accepted: Set<String> = []
+    /// Next was tapped with a question still open: it is brought forward with "Answer this first".
+    @State private var nudge = false
+    /// "Yes" to a balcony: how to add it, in one line, without leaving this screen.
+    @State private var outdoorHint = false
     /// A scan with hardly any walls can't become a plan: the user is told and kept on the scan.
     private var tooLittle: Bool {
         !approved && !CaptureGuard.enoughToPlan(walls: session.preview.reduce(0) { $0 + $1.walls.count })
@@ -1227,14 +1236,7 @@ private struct ScanReview: View {
     /// Drawing problems that stop "Looks right": walls crossing, a part turned, rooms on top of each
     /// other, furniture far outside the walls.
     private var blockers: [PlanIssue] {
-        session.preview.flatMap { PlanQuality.check($0) }.filter(\.isBlocker)
-    }
-
-    /// The fixes this screen can do: once approved the camera has gone, so no more scanning.
-    private var reviewFixes: Set<PlanIssue.Fix> {
-        var fixes: Set<PlanIssue.Fix> = [.lineUp, .straighten, .remove, .showMe]
-        if !approved { fixes.insert(.keepScanning) }
-        return fixes
+        session.preview.flatMap { PlanQuality.check($0) }.filter { $0.isBlocker && !accepted.contains($0.id) }
     }
 
     private func tidyPreview() {
@@ -1246,23 +1248,6 @@ private struct ScanReview: View {
             beforeTidy = session.preview
             session.preview = floors
             tidiedNotes = notes
-        }
-        lastTidied = session.preview
-    }
-
-    private func applyFix(_ fix: PlanIssue.Fix, to issue: PlanIssue) {
-        guard let i = session.preview.firstIndex(where: { $0.id == issue.floorID }) else { return }
-        view = .plan
-        switch fix {
-        case .lineUp, .straighten:
-            _ = session.preview[i].lineUpForIssue(issue)
-        case .remove:
-            _ = session.preview[i].removeForIssue(issue)
-        case .keepScanning:
-            session.coach = "Walk this part again slowly, pointing at each wall"
-            keepScanning()
-        default:
-            break
         }
         lastTidied = session.preview
     }
@@ -1280,13 +1265,10 @@ private struct ScanReview: View {
         }
         .onChange(of: session.preview) { _, _ in tidyPreview() }
         .sheet(item: $fixing) { fix in
-            FixRoomSheet(session: session, fix: fix, scanRoom: {
-                fixing = nil
-                session.coach = "Scan \(fix.name): point at each wall, floor to ceiling"
-                keepScanning()
-            })
-            .presentationDetents([.medium])
+            FixRoomSheet(session: session, fix: fix)
+                .presentationDetents([.medium])
         }
+        .onChange(of: blockers.map(\.id)) { _, _ in nudge = false }
     }
 
     @ViewBuilder private var reviewHeader: some View {
@@ -1334,8 +1316,7 @@ private struct ScanReview: View {
         var out: [CheckQuestion] = []
         if !tooLittle {
             for issue in blockers {
-                out.append(CheckQuestion.issue(issue, level: levelName(issue.floorID), offered: reviewFixes,
-                                               apply: { i, f in applyFix(f, to: i) }))
+                out.append(blockerQuestion(issue))
             }
         }
         for room in approximate {
@@ -1352,17 +1333,17 @@ private struct ScanReview: View {
 
     private func approximateQuestion(id: UUID, floor: Int, name: String) -> CheckQuestion {
         var answers: [CheckAnswer] = []
+        answers.append(CheckAnswer(title: "Yes, it's right", primary: true, action: {
+            guard session.preview.indices.contains(floor) else { return }
+            session.preview[floor].confirmRoom(id)
+        }))
+        answers.append(CheckAnswer(title: "Type the size", action: { fixing = Fix(id: id, floor: floor, name: name) }))
         if !approved {
-            answers.append(CheckAnswer(title: "Scan again", action: {
+            answers.append(CheckAnswer(title: "Scan it again", small: true, action: {
                 session.coach = "Scan \(name): point at each wall, floor to ceiling"
                 keepScanning()
             }))
         }
-        answers.append(CheckAnswer(title: "Type size", action: { fixing = Fix(id: id, floor: floor, name: name) }))
-        answers.append(CheckAnswer(title: "It's fine", primary: true, action: {
-            guard session.preview.indices.contains(floor) else { return }
-            session.preview[floor].confirmRoom(id)
-        }))
         return CheckQuestion(id: "approx-\(id)", text: "\(name) wasn't fully scanned. Is its size right?",
                              detail: "Its size is the app's estimate, outlined in red on the plan.", answers: answers)
     }
@@ -1372,11 +1353,67 @@ private struct ScanReview: View {
                                      : "Is there a balcony or deck outside these \(outsideDoors) doors?"
         return CheckQuestion(id: "outdoor", text: text, answers: [
             CheckAnswer(title: "No", action: { saidNoOutdoor = true }),
-            CheckAnswer(title: "Yes, add it", primary: true, action: {
-                session.coach = "Go outside, tap More, Outline a balcony or deck, then walk its edge"
-                keepScanning()
+            CheckAnswer(title: "Yes", primary: true, action: {
+                saidNoOutdoor = true
+                outdoorHint = true
             }),
         ])
+    }
+
+    /// A drawing problem as a question with plain answers, each of which settles it in one tap.
+    private func blockerQuestion(_ issue: PlanIssue) -> CheckQuestion {
+        let text = issue.text + (levelName(issue.floorID).map { " · \($0)" } ?? "")
+        let answers = blockerAnswers(issue)
+        return CheckQuestion(id: "issue-" + issue.id, text: text, answers: answers)
+    }
+
+    private func blockerAnswers(_ issue: PlanIssue) -> [CheckAnswer] {
+        let remove = { (f: inout Floor) in _ = f.removeForIssue(issue) }
+        let lineUp = { (f: inout Floor) in _ = f.lineUpForIssue(issue) }
+        let leave = { (_: inout Floor) in }
+        switch issue.kind {
+        case .strayItem:
+            return [CheckAnswer(title: "Remove it", primary: true, action: { settle(issue, remove) }),
+                    CheckAnswer(title: "Keep it", action: { settle(issue) { f in f.pinIcons(issue.iconIDs) } })]
+        case .crossingWalls:
+            return [CheckAnswer(title: "Join them", primary: true, action: { settle(issue, lineUp) }),
+                    CheckAnswer(title: "Remove the short one", action: { settle(issue, remove) })]
+        case .overlappingRooms:
+            return [CheckAnswer(title: "Redraw them", primary: true, action: { settle(issue, lineUp) }),
+                    CheckAnswer(title: "Remove the smaller", action: { settle(issue, remove) })]
+        case .badRoomShape:
+            return [CheckAnswer(title: "Redraw it", primary: true, action: { settle(issue, lineUp) }),
+                    CheckAnswer(title: "Remove it", action: { settle(issue, remove) })]
+        case .oversizedRoom:
+            return [CheckAnswer(title: "Leave it open", primary: true, action: { settle(issue, remove) }),
+                    CheckAnswer(title: "Keep it", action: { settle(issue) { f in f.confirmWalls(issue.wallIDs) } })]
+        case .isolatedPiece, .strayWall, .strayDivider:
+            return [CheckAnswer(title: "Remove it", primary: true, action: { settle(issue, remove) }),
+                    CheckAnswer(title: "Keep it", action: { settle(issue, leave) })]
+        case .turnedPart:
+            return [CheckAnswer(title: "Square it", primary: true, action: { settle(issue, lineUp) }),
+                    CheckAnswer(title: "Leave it", action: { settle(issue, leave) })]
+        default:
+            return [CheckAnswer(title: "Fix it", primary: true, action: { settle(issue, lineUp) }),
+                    CheckAnswer(title: "Leave it", action: { settle(issue, leave) })]
+        }
+    }
+
+    /// Carries out an answer on the issue's level, then counts the question as answered: if the same
+    /// problem is still there afterwards, the user's answer stands and it isn't asked again.
+    private func settle(_ issue: PlanIssue, _ change: (inout Floor) -> Void) {
+        guard let i = session.preview.firstIndex(where: { $0.id == issue.floorID }) else { return }
+        view = .plan
+        change(&session.preview[i])
+        let ids = Set(issue.wallIDs + issue.roomIDs + issue.iconIDs)
+        var answered = accepted
+        answered.insert(issue.id)
+        for left in PlanQuality.check(session.preview[i]) where left.isBlocker && left.kind == issue.kind {
+            if !Set(left.wallIDs + left.roomIDs + left.iconIDs).isDisjoint(with: ids) { answered.insert(left.id) }
+        }
+        accepted = answered
+        lastTidied = session.preview
+        nudge = false
     }
 
     private func keepRow(_ row: PlanChecksBox.Row) {
@@ -1394,17 +1431,25 @@ private struct ScanReview: View {
 
     private var reviewActions: some View {
         VStack(alignment: .leading, spacing: 10) {
-            CheckCard(questions: questions, skipped: $skipped)
+            CheckCard(questions: questions, skipped: $skipped, nudge: nudge ? "Answer this first" : nil)
             if tooLittle {
                 Text(CaptureGuard.tooLittle).font(.footnote).foregroundStyle(Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            HStack(spacing: 10) {
-                if !approved {
-                    Button("Keep scanning") { keepScanning() }.buttonStyle(SecondaryButton())
-                }
-                primaryAction
+            if outdoorHint, !approved {
+                Text("To add the balcony or deck, tap Keep scanning, go outside, then More › Outline a balcony or deck.")
+                    .font(.footnote).foregroundStyle(Theme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            primaryAction
+            if !approved {
+                // The only way back to the camera from here. Every room scanned so far is kept.
+                Button("Keep scanning") { keepScanning() }
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Theme.muted)
+                    .buttonStyle(.plain)
+                    .frame(maxWidth: .infinity)
             }
         }
         .padding(.horizontal, 20)
@@ -1412,18 +1457,25 @@ private struct ScanReview: View {
         .animation(.easeInOut(duration: 0.15), value: skipped)
     }
 
-    /// Next, once nothing jumbled is left. A real drawing problem brings its question back first.
-    @ViewBuilder private var primaryAction: some View {
+    /// Always "Next". With a drawing question still open it brings that question forward with
+    /// "Answer this first" instead of going on.
+    private var primaryAction: some View {
+        Button("Next") { next() }
+            .buttonStyle(PrimaryButton())
+            .disabled(tooLittle)
+            .opacity(tooLittle ? 0.4 : 1)
+    }
+
+    private func next() {
         let stops = tooLittle ? [] : blockers
         if stops.isEmpty {
-            Button("Next") { approve() }.buttonStyle(PrimaryButton())
-                .disabled(tooLittle)
-                .opacity(tooLittle ? 0.4 : 1)
+            approve()
         } else {
-            Button(stops.count == 1 ? "Fix 1 thing first" : "Fix \(stops.count) things first") {
+            withAnimation(.easeInOut(duration: 0.15)) {
                 skipped = skipped.filter { !$0.hasPrefix("issue-") }
+                nudge = true
+                view = .plan
             }
-            .buttonStyle(PrimaryButton())
         }
     }
 
@@ -1440,7 +1492,6 @@ private struct ScanReview: View {
 private struct FixRoomSheet: View {
     @ObservedObject var session: ScanSession
     var fix: ScanReview.Fix
-    var scanRoom: () -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var width = ""
     @State private var depth = ""
@@ -1449,15 +1500,9 @@ private struct FixRoomSheet: View {
     var body: some View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 16) {
-                Text("The scanner couldn't complete this room, so its size is the app's estimate.")
+                Text("The scanner couldn't complete this room, so its size is the app's estimate. Type its real size.")
                     .foregroundStyle(Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)
-                Button("Scan this room") { scanRoom() }.buttonStyle(PrimaryButton())
-                Text("Walk in, or stand at the door, and scan only this room. It joins the rest of the plan.")
-                    .font(.footnote).foregroundStyle(Theme.muted)
-                    .fixedSize(horizontal: false, vertical: true)
-                Divider()
-                Text("Or enter its size").font(.headline)
                 HStack(spacing: 10) {
                     TextField("Width m", text: $width).keyboardType(.decimalPad).fieldStyle()
                     TextField("Depth m", text: $depth).keyboardType(.decimalPad).fieldStyle()

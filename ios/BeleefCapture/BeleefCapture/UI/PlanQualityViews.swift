@@ -372,6 +372,8 @@ struct AddressSheet: View {
 struct CheckAnswer {
     var title: String
     var primary = false
+    /// A quiet third choice, shown as a small link under the two big answers.
+    var small = false
     var action: () -> Void
 }
 
@@ -410,6 +412,8 @@ struct BigChoice: View {
 struct CheckCard: View {
     var questions: [CheckQuestion]
     @Binding var skipped: Set<String>
+    /// One line over the question when Next brought it forward ("Answer this first").
+    var nudge: String? = nil
 
     static func next(_ questions: [CheckQuestion], skipped: Set<String>) -> CheckQuestion? {
         questions.first { !skipped.contains($0.id) }
@@ -439,6 +443,11 @@ struct CheckCard: View {
                     .foregroundStyle(Theme.muted)
                     .buttonStyle(.plain)
             }
+            if let nudge {
+                Text(nudge)
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Color.red)
+            }
             Text(question.text)
                 .font(.system(size: 17, weight: .semibold))
                 .foregroundStyle(Theme.ink)
@@ -457,8 +466,30 @@ struct CheckCard: View {
         .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Theme.line))
     }
 
-    private func answerRow(_ question: CheckQuestion) -> some View {
-        let answers = Array(question.answers.prefix(3))
+    @ViewBuilder private func answerRow(_ question: CheckQuestion) -> some View {
+        bigAnswers(question)
+        smallAnswers(question)
+    }
+
+    @ViewBuilder private func smallAnswers(_ question: CheckQuestion) -> some View {
+        let quiet = question.answers.filter(\.small)
+        if !quiet.isEmpty {
+            HStack(spacing: 16) {
+                ForEach(Array(quiet.enumerated()), id: \.offset) { pair in
+                    Button(pair.element.title) {
+                        withAnimation(.easeInOut(duration: 0.15)) { pair.element.action() }
+                    }
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Theme.muted)
+                    .buttonStyle(.plain)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .center)
+        }
+    }
+
+    private func bigAnswers(_ question: CheckQuestion) -> some View {
+        let answers = Array(question.answers.filter { !$0.small }.prefix(3))
         return HStack(spacing: 8) {
             if answers.isEmpty {
                 BigChoice(title: "OK", primary: true) {

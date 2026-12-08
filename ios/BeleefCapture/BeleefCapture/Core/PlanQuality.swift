@@ -568,6 +568,16 @@ extension Floor {
         return self != before
     }
 
+    /// "Keep it" for an item outside the rooms: it stays where it is and isn't flagged again.
+    public mutating func pinIcons(_ ids: [UUID]) {
+        for i in icons.indices where ids.contains(icons[i].id) { icons[i].pinned = true }
+    }
+
+    /// "Keep it" for a room closed by a guessed wall: the guessed walls count as real.
+    public mutating func confirmWalls(_ ids: [UUID]) {
+        for i in walls.indices where ids.contains(walls[i].id) { walls[i].isAssumed = false }
+    }
+
     /// "Line up this part" / "Straighten": the tidy for this level, then the one wall squared if it
     /// is still crooked. Returns true if anything changed.
     @discardableResult
