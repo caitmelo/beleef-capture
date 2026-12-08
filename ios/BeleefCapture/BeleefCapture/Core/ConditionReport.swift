@@ -349,6 +349,8 @@ public struct ConditionReport: Codable, Equatable, Identifiable, Sendable {
         let key = ConditionReport.normalise(name)
         return rooms.firstIndex { ConditionReport.normalise($0.name) == key }
             ?? rooms.firstIndex { ConditionReport.normalise($0.name).hasPrefix(key) || key.hasPrefix(ConditionReport.normalise($0.name)) }
+            // "Living room" is the report's "Lounge room", "Bed 2" its "Bedroom 2".
+            ?? (key.isEmpty ? nil : matchRoom(named: name))
     }
 
     public func itemIndex(named name: String, inRoom r: Int) -> Int? {

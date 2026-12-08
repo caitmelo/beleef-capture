@@ -67,6 +67,16 @@ extension Floor {
         let stubs = removeSlivers()
         if stubs > 0 { done.append(stubs == 1 ? "Removed 1 tiny wall" : "Removed \(stubs) tiny walls") }
 
+        // 5b. Walls out past the rooms that are joined to none of them: a stray line from the scan.
+        let strays = strayWallGroups()
+        if !strays.isEmpty {
+            let gone = Set(strays.flatMap { $0 })
+            walls.removeAll { gone.contains($0.id) }
+            openings.removeAll { gone.contains($0.wallID) }
+            pruneVertices()
+            done.append(gone.count == 1 ? "Removed 1 stray wall outside the plan" : "Removed \(gone.count) stray walls outside the plan")
+        }
+
         // 6. Rooms with a tangled or broken outline go; rooms are rebuilt from the walls.
         let bad = rooms.filter { r in
             let poly = polygon(of: r)
@@ -307,6 +317,47 @@ extension Floor {
         }
         if count > 0 { collapseTinyWalls() }
         return count
+    }
+
+    /// Groups of joined walls that share no corner with any room and lie wholly outside every room,
+    /// at least 30 cm clear of them: a line the scan left out past the plan. Walls of rooms and of
+    /// outdoor areas (balconies, decks: rooms too) are never in a group. Nothing is stray on a level
+    /// with no rooms, and the level's main run of walls never is.
+    public func strayWallGroups(clearance: Double = 0.3) -> [[UUID]] {
+        let polys = rooms.filter { !$0.isVoid }.map { polygon(of: $0) }.filter { $0.count >= 3 }
+        guard !polys.isEmpty else { return [] }
+        let inRooms = Set(rooms.flatMap(\.vertexIDs))
+        var parent: [UUID: UUID] = [:]
+        func find(_ x: UUID) -> UUID {
+            var r = x
+            while let p = parent[r], p != r { r = p }
+            return r
+        }
+        let solid = walls.filter { !$0.isDivider }
+        for w in solid {
+            parent[w.start] = parent[w.start] ?? w.start
+            parent[w.end] = parent[w.end] ?? w.end
+            let a = find(w.start), b = find(w.end)
+            if a != b { parent[a] = b }
+        }
+        var members: [UUID: [Wall]] = [:]
+        for w in solid { members[find(w.start), default: []].append(w) }
+        func length(_ group: [Wall]) -> Double { group.reduce(0.0) { sum, w in sum + (ends(of: w).map { $0.0.distance(to: $0.1) } ?? 0) } }
+        let biggest = members.values.map(length).max() ?? 0
+        var out: [[UUID]] = []
+        for (_, group) in members {
+            let corners = Set(group.flatMap { [$0.start, $0.end] })
+            guard corners.isDisjoint(with: inRooms), length(group) < biggest * 0.5 else { continue }
+            let clear = group.allSatisfy { w in
+                guard case let (a, b)? = ends(of: w) else { return true }
+                return (0...4).allSatisfy { k in
+                    let p = a + (b - a) * (Double(k) / 4)
+                    return polys.allSatisfy { !Geometry.contains($0, p) && Geometry.distance(from: p, toPolygon: $0) > clearance }
+                }
+            }
+            if clear { out.append(group.map(\.id)) }
+        }
+        return out
     }
 
     /// Furniture and fittings outside the walls, and doubles.

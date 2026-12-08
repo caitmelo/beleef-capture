@@ -6,6 +6,8 @@ public struct PlanIssue: Identifiable, Hashable, Sendable {
         case crossingWalls, overlappingRooms, badRoomShape, crookedWall, turnedPart, oversizedRoom
         case openEnd, tinyWall, duplicateWall, strayItem, itemOnWall, overlappingItems
         case scaleOff, areaMismatch, noWindow, unnamedRoom, noAddress, emptyLevel, northNotSet
+        /// Walls joined to no room, out past the rooms; a long thin strip stuck onto a room.
+        case strayWall, thinStrip
     }
 
     /// A blocker stops the plan being approved or exported. A warning never does.
@@ -297,6 +299,25 @@ public enum PlanQuality {
                                     fixes: [.remove]))
         }
 
+        // Walls out on their own past the rooms, and long thin strips stuck onto a room.
+        for group in floor.strayWallGroups() {
+            let mids = group.compactMap { id -> Point2? in
+                guard let w = floor.wall(id), case let (a, b)? = floor.ends(of: w) else { return nil }
+                return (a + b) / 2
+            }
+            let centre = mids.isEmpty ? Point2.zero : mids.reduce(Point2.zero, +) / Double(mids.count)
+            issues.append(PlanIssue(kind: .strayWall, severity: .warning, floorID: fid, location: centre, wallIDs: group,
+                                    text: "A wall outside the plan isn't joined to any room", fixes: [.remove, .showMe]))
+        }
+        for r in solidRooms {
+            for strip in thinStrips(polys[r.id] ?? []) {
+                let name = r.name.isEmpty ? "A room" : r.name
+                issues.append(PlanIssue(kind: .thinStrip, severity: .warning, floorID: fid, location: strip.centre, roomIDs: [r.id],
+                                        text: "Check \(name): a strip about \(String(format: "%.1f", strip.width)) m wide and \(String(format: "%.1f", strip.length)) m long sticks out of it",
+                                        fixes: [.showMe]))
+            }
+        }
+
         // Fixtures and furniture.
         let roomPolys = floor.rooms.filter { !$0.isHiddenOnPlan }.map { floor.polygon(of: $0) }.filter { $0.count >= 3 }
         for icon in floor.icons where !mayStandAnywhere(icon) {
@@ -328,6 +349,84 @@ public enum PlanQuality {
             }
         }
         return issues
+    }
+
+    /// Long thin parts of a room outline: narrower than `narrow` metres and at least `minLength` long,
+    /// stuck onto a room that is wider elsewhere (a 0.5 m by 4 m corridor out of a kitchen). Found by
+    /// taking away everything a disc of half `narrow` can reach from the room's wide middle.
+    public static func thinStrips(_ poly: [Point2], narrow: Double = 0.7, minLength: Double = 2.0)
+        -> [(centre: Point2, width: Double, length: Double)] {
+        guard poly.count >= 3, !selfIntersects(poly) else { return [] }
+        let box = Box(poly)
+        let total = Geometry.area(poly)
+        guard total > 1 else { return [] }
+        let step = max(0.1, (total / 8000).squareRoot())
+        let r = narrow / 2
+        let cols = Int(((box.maxX - box.minX) / step).rounded(.up)) + 1
+        let rows = Int(((box.maxY - box.minY) / step).rounded(.up)) + 1
+        guard cols > 2, rows > 2, cols * rows < 120_000 else { return [] }
+        var inside = [Bool](repeating: false, count: cols * rows)
+        var core = [Bool](repeating: false, count: cols * rows)
+        func at(_ c: Int, _ rr: Int) -> Point2 { Point2(box.minX + (Double(c) + 0.5) * step, box.minY + (Double(rr) + 0.5) * step) }
+        var anyCore = false
+        for rr in 0..<rows {
+            for c in 0..<cols {
+                let p = at(c, rr)
+                guard Geometry.contains(poly, p) else { continue }
+                inside[rr * cols + c] = true
+                if Geometry.distance(from: p, toPolygon: poly) > r {
+                    core[rr * cols + c] = true
+                    anyCore = true
+                }
+            }
+        }
+        // A room that is narrow all over (a linen cupboard) has no wide middle: nothing sticks out of it.
+        guard anyCore else { return [] }
+        let reach = Int(((r + step * 0.75) / step).rounded(.up))
+        var left = [Bool](repeating: false, count: cols * rows)
+        for rr in 0..<rows {
+            for c in 0..<cols where inside[rr * cols + c] {
+                let p = at(c, rr)
+                var covered = false
+                search: for dy in -reach...reach {
+                    let y = rr + dy
+                    guard y >= 0, y < rows else { continue }
+                    for dx in -reach...reach {
+                        let x = c + dx
+                        guard x >= 0, x < cols, core[y * cols + x] else { continue }
+                        if at(x, y).distance(to: p) <= r + step * 0.75 { covered = true; break search }
+                    }
+                }
+                if !covered { left[rr * cols + c] = true }
+            }
+        }
+        // Joined pieces of what is left. Thin bands along a wall (a corridor a little under the width)
+        // and the corners of rooms are far too narrow to count.
+        var seen = [Bool](repeating: false, count: cols * rows)
+        var out: [(centre: Point2, width: Double, length: Double)] = []
+        for start in left.indices where left[start] && !seen[start] {
+            var stack = [start]
+            seen[start] = true
+            var cells: [Int] = []
+            while let k = stack.popLast() {
+                cells.append(k)
+                let c = k % cols, rr = k / cols
+                for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                    let x = c + dx, y = rr + dy
+                    guard x >= 0, x < cols, y >= 0, y < rows else { continue }
+                    let n = y * cols + x
+                    if left[n] && !seen[n] { seen[n] = true; stack.append(n) }
+                }
+            }
+            let pts = cells.map { at($0 % cols, $0 / cols) }
+            let area = Double(cells.count) * step * step
+            let b = Box(pts)
+            let length = max(b.maxX - b.minX, b.maxY - b.minY) + step
+            let width = area / max(length, 1e-6)
+            guard length >= minLength, width >= 0.25, area < total * 0.5 else { continue }
+            out.append((pts.reduce(Point2.zero, +) / Double(pts.count), width, length))
+        }
+        return out
     }
 
     /// Two walls drawn on top of each other: nearly parallel, under 20 cm apart and overlapping for
@@ -423,6 +522,10 @@ extension Floor {
             walls.removeAll { issue.wallIDs.contains($0.id) }
             openings.removeAll { issue.wallIDs.contains($0.wallID) }
             for i in rooms.indices where issue.roomIDs.contains(rooms[i].id) { rooms[i].approximate = true }
+        case .strayWall:
+            walls.removeAll { issue.wallIDs.contains($0.id) }
+            openings.removeAll { issue.wallIDs.contains($0.wallID) }
+            pruneVertices()
         case .strayItem, .itemOnWall, .overlappingItems:
             if let id = issue.iconIDs.first { icons.removeAll { $0.id == id } }
         default:

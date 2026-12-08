@@ -173,6 +173,11 @@ public enum FindingParser {
             var comment = (row["comment"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
             if let c = comment, c.isEmpty || c.lowercased() == "null" { comment = nil }
             if let c = comment, c.count > 160 { comment = String(c.prefix(160)) }
+            // A row's comment is about its own room: "Bedroom doorway frame" in the hall loses "Bedroom".
+            if let c = comment {
+                let kept = CommentScrub.scrub(c, room: room, items: items)
+                comment = kept.isEmpty ? nil : kept
+            }
             // A comment that says "intact" or "clean" is an answer, even if the boxes came back empty.
             if let c = comment {
                 let read = infer(from: c)
