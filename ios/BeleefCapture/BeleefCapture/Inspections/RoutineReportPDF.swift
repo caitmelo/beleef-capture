@@ -1,3 +1,4 @@
+import ImageIO
 import UIKit
 
 /// The periodic (routine) inspection report, printed the way agencies send it to landlords:
@@ -9,12 +10,20 @@ enum RoutineReportPDF {
     static let page = CGRect(x: 0, y: 0, width: 595.28, height: 841.89)
     static let margin: CGFloat = 40
 
-    static func write(_ report: ConditionReport, previous: ConditionReport?) -> URL? {
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent(report.fileName())
+    /// The file's name says what it is, so the summary and the full report can't be mixed up:
+    /// "6 85 Dora Street Hurstville - Routine inspection report - 2026-12-08.pdf".
+    static func fileName(_ report: ConditionReport) -> String {
+        report.fileName().replacingOccurrences(of: report.kind.reportTitle, with: "Routine inspection report")
+    }
+
+    /// `videoSent`: the walk-through video goes with the report, so the Video row says so.
+    static func write(_ report: ConditionReport, previous: ConditionReport?, videoSent: Bool = false) -> URL? {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(fileName(report))
         let areas = report.routineAreas(previous: previous)
         var pages = 0
         _ = UIGraphicsPDFRenderer(bounds: page).pdfData { ctx in
             var counter = Printer(ctx: ctx, report: report, areas: areas)
+            counter.videoSent = videoSent
             counter.measuring = true
             counter.everything()
             pages = counter.pageNumber
@@ -22,6 +31,7 @@ enum RoutineReportPDF {
         do {
             try UIGraphicsPDFRenderer(bounds: page).writePDF(to: url) { ctx in
                 var printer = Printer(ctx: ctx, report: report, areas: areas)
+                printer.videoSent = videoSent
                 printer.pageTotal = pages
                 printer.everything()
             }
@@ -29,12 +39,44 @@ enum RoutineReportPDF {
         return url
     }
 
-    /// The agency's name as saved in Settings, for when there is no logo.
-    static var agencyName: String {
-        (UserDefaults.standard.string(forKey: "agencyName") ?? "").trimmingCharacters(in: .whitespaces)
+    /// The saved brands, default first.
+    static var brands: [Brand] {
+        guard let data = UserDefaults.standard.data(forKey: "brands"),
+              let list = try? JSONDecoder().decode([Brand].self, from: data) else { return [] }
+        let first = UUID(uuidString: UserDefaults.standard.string(forKey: "defaultBrandID") ?? "")
+        return list.filter { $0.id == first } + list.filter { $0.id != first }
     }
 
-    static var logo: UIImage? { UIImage(contentsOfFile: ProjectStore.logoURL.path) }
+    /// The agency's name as saved in Settings, else the brand's, for beside or instead of the logo.
+    static var agencyName: String {
+        let saved = (UserDefaults.standard.string(forKey: "agencyName") ?? "").trimmingCharacters(in: .whitespaces)
+        if !saved.isEmpty { return saved }
+        for b in brands {
+            let a = b.agencyName.trimmingCharacters(in: .whitespaces)
+            if !a.isEmpty { return a }
+        }
+        return ""
+    }
+
+    /// The agency logo in use, else the first brand's logo.
+    static var logo: UIImage? {
+        if let current = UIImage(contentsOfFile: ProjectStore.logoURL.path) { return current }
+        for b in brands where b.hasLogo {
+            if let image = UIImage(contentsOfFile: ProjectStore.brandLogoURL(b.id).path) { return image }
+        }
+        return nil
+    }
+
+    /// Who inspected: as typed on the report, else the name the inspector gave before.
+    static func inspector(_ report: ConditionReport) -> String {
+        let typed = (report.edgeData.inspectedBy ?? "").trimmingCharacters(in: .whitespaces)
+        return typed.isEmpty ? InspectorProfile.name : typed
+    }
+
+    /// Upright size of a report photo, without loading it. Nil when unreadable.
+    static func size(_ report: ConditionReport, _ p: ReportPhoto) -> CGSize? {
+        ReportPhotoTools.pixelSize(InspectionStore.photoURL(report.id, p.fileName))
+    }
 
     private struct Printer {
         let ctx: UIGraphicsPDFRendererContext
@@ -44,6 +86,7 @@ enum RoutineReportPDF {
         var pageNumber = 0
         var pageTotal = 0
         var measuring = false
+        var videoSent = false
 
         let ink = UIColor.black
         let grey = UIColor(white: 0.45, alpha: 1)
@@ -105,13 +148,16 @@ enum RoutineReportPDF {
             image.draw(in: CGRect(x: frame.midX - size.width / 2, y: frame.midY - size.height / 2, width: size.width, height: size.height))
         }
 
+        /// The photo filling its frame, cropped to it: never letterboxed with grey bars.
         func photo(_ p: ReportPhoto, in frame: CGRect) {
-            fill(frame, shade)
             guard !measuring else { return }
             autoreleasepool {
-                guard let loaded = InspectionStore.image(report.id, p) else { return }
-                let image = edge.blurFaces == true ? ReportPhotoTools.facesBlurred(loaded) : ReportPhotoTools.fitted(loaded)
-                drawFitted(image, in: frame)
+                guard let loaded = InspectionStore.image(report.id, p) else {
+                    fill(frame, shade)
+                    return
+                }
+                let image = edge.blurFaces == true ? ReportPhotoTools.facesBlurred(loaded) : loaded
+                ReportPhotoTools.filled(image, to: frame.size).draw(in: frame)
             }
         }
 
@@ -122,7 +168,7 @@ enum RoutineReportPDF {
             return f.string(from: report.createdAt)
         }
 
-        var inspectedBy: String { (edge.inspectedBy ?? "").trimmingCharacters(in: .whitespaces) }
+        var inspectedBy: String { RoutineReportPDF.inspector(report) }
 
         mutating func footer() {
             let label = pageTotal > 0 ? "\(pageNumber) / \(pageTotal)" : "\(pageNumber)"
@@ -159,8 +205,13 @@ enum RoutineReportPDF {
             } else if !agency.isEmpty {
                 draw(agency.uppercased(), in: CGRect(x: m, y: 44, width: w, height: 22), font: font(16, .semibold), align: .right)
             }
-            let frame = CGRect(x: m + 30, y: 150, width: w - 60, height: 330)
-            if let front = report.routineCoverPhoto(areas) { photo(front, in: frame) }
+            // Only ever the front of the property; a portrait photo gets a portrait frame.
+            if let front = report.routineCoverPhoto(areas) {
+                let size = RoutineReportPDF.size(report, front) ?? CGSize(width: 4, height: 3)
+                let portrait = size.height > size.width * 1.05
+                let fw: CGFloat = portrait ? 260 : w - 60
+                photo(front, in: CGRect(x: m + (w - fw) / 2, y: portrait ? 130 : 150, width: fw, height: portrait ? 350 : 330))
+            }
             var top: CGFloat = 520
             top += draw("Routine Inspection Report", in: CGRect(x: m, y: top, width: w, height: 30), font: font(22, .semibold), align: .center) + 8
             top += draw(report.address.isEmpty ? "Address not entered" : report.address, in: CGRect(x: m, y: top, width: w, height: 40),
@@ -225,7 +276,7 @@ enum RoutineReportPDF {
             }
         }
 
-        mutating func findingRow(_ name: String, _ note: String, _ answers: [(Tri, Bool)]) {
+        mutating func findingRow(_ name: String, _ note: String, _ answers: [(Tri, Bool)], link: URL? = nil) {
             let noteW = colChanged - colNote - 10
             let h = max(26, max(height(note, width: noteW, font: font(8.5)), height(name, width: 104, font: font(9.5, .semibold))) + 12)
             if y + h > bottom {
@@ -233,7 +284,8 @@ enum RoutineReportPDF {
                 tableHeader()
             }
             draw(name, in: CGRect(x: m + 8, y: y + 6, width: 104, height: h), font: font(9.5, .semibold))
-            draw(note, in: CGRect(x: colNote, y: y + 6, width: noteW, height: h), font: font(8.5))
+            draw(note, in: CGRect(x: colNote, y: y + 6, width: noteW, height: h), font: font(8.5), color: link == nil ? nil : UIColor.systemBlue)
+            if let link, !measuring { ctx.setURL(link, for: CGRect(x: colNote, y: y + 4, width: noteW, height: h - 8)) }
             for (i, a) in answers.enumerated() {
                 let shown = answer(a.0, a.1)
                 let x = [colChanged, colNeeds, colBond][i]
@@ -261,7 +313,7 @@ enum RoutineReportPDF {
                     findingRow(a.name, a.note, [(a.changed, true), (a.needsWork, true), (a.bondClaim, true)])
                 }
             }
-            findingRow("Video", videoText, [])
+            findingRow("Video", videoText, [], link: videoURL)
             y += 12
             let disclaimer = "This routine inspection is conducted to view the tenant's general care and maintenance of the property and any major issues that may be present. It is not a detailed condition report; the condition of the property at the end of the tenancy is compared with the ingoing condition report."
             let h = height(disclaimer, width: w, font: font(7.5))
@@ -269,12 +321,20 @@ enum RoutineReportPDF {
             draw(disclaimer, in: CGRect(x: m, y: y, width: w, height: h + 2), font: font(7.5), color: grey)
         }
 
+        var videoURL: URL? {
+            let link = data.videoLink.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !link.isEmpty else { return nil }
+            let full = link.lowercased().hasPrefix("http") ? link : "https://" + link
+            return URL(string: full)
+        }
+
         var videoText: String {
             let link = data.videoLink.trimmingCharacters(in: .whitespacesAndNewlines)
             let seconds = Int(report.videoSeconds.rounded())
             let length = String(format: "%d:%02d", seconds / 60, seconds % 60)
-            if !link.isEmpty { return "Walk-through video: \(link)" + (seconds > 0 ? " (\(length))" : "") }
-            if report.hasVideo { return "Walk-through video recorded (\(length)): \(report.fileName(suffix: "mov")). Available on request." }
+            if !link.isEmpty { return "Walkthrough video: \(link)" + (seconds > 0 ? " (\(length))" : "") }
+            if videoSent { return "Walkthrough video sent with this report" + (seconds > 0 ? " (\(length))." : ".") }
+            if report.hasVideo { return "Walkthrough video recorded (\(length)). Available on request." }
             return "No video was recorded at this inspection."
         }
 
@@ -305,21 +365,18 @@ enum RoutineReportPDF {
                     y += draw(t, in: CGRect(x: m, y: y, width: w, height: 30), font: font(10)) + 8
                 }
             }
-            // One "Inspected by" line, with the agent's signature when there is one.
+            // One "Inspected by" line, with the agent's signature only when one was drawn.
             if y + 130 > bottom { newPage() }
             y += 20
-            let box = CGRect(x: m, y: y, width: 200, height: 60)
-            let c = ctx.cgContext
-            c.setStrokeColor(rule.cgColor)
-            c.setLineWidth(0.8)
-            c.stroke(box)
-            if !measuring, let name = report.startAgent.fileName,
+            if let name = report.startAgent.fileName,
                let image = UIImage(contentsOfFile: InspectionStore.signatureURL(report.id, name).path) {
-                drawFitted(image, in: box.insetBy(dx: 8, dy: 6))
+                let box = CGRect(x: m, y: y, width: 200, height: 60)
+                if !measuring { drawFitted(image, in: box.insetBy(dx: 8, dy: 6)) }
+                line(m, y + 62, m + 200, y + 62, width: 0.6, color: rule)
+                y += 68
             }
-            y += 68
             let who = NSMutableAttributedString(string: "Inspected by ", attributes: [.font: font(9), .foregroundColor: ink])
-            who.append(NSAttributedString(string: inspectedBy.isEmpty ? "________________________" : inspectedBy, attributes: [.font: font(9, .semibold), .foregroundColor: ink]))
+            who.append(NSAttributedString(string: inspectedBy.isEmpty ? "Not recorded" : inspectedBy, attributes: [.font: font(9, .semibold), .foregroundColor: ink]))
             who.draw(with: CGRect(x: m, y: y, width: w, height: 12), options: [.usesLineFragmentOrigin], context: nil)
             y += 14
             draw("Report completed on \(inspectedOn)", in: CGRect(x: m, y: y, width: w, height: 12), font: font(9))
@@ -328,28 +385,42 @@ enum RoutineReportPDF {
 
         // MARK: Photos
 
+        /// Each area's photos under its heading, portrait photos three to a row in portrait cells and
+        /// landscape photos two to a row in landscape cells, each filling its cell.
         mutating func photos() {
             let shown = areas.filter { !$0.notApplicable && !$0.photos.isEmpty }
             guard !shown.isEmpty else { return }
-            let cols = 2
-            let gap: CGFloat = 14
-            let cellW = (w - gap) / CGFloat(cols)
-            let cellH: CGFloat = 185
+            let gap: CGFloat = 10
             newPage()
             for area in shown {
+                var portrait: [ReportPhoto] = []
+                var landscape: [ReportPhoto] = []
+                for p in area.photos {
+                    let size = RoutineReportPDF.size(report, p) ?? CGSize(width: 4, height: 3)
+                    if size.height > size.width * 1.05 { portrait.append(p) } else { landscape.append(p) }
+                }
+                var rows: [(photos: [ReportPhoto], cols: Int, cellH: CGFloat)] = []
+                let tallW = (w - 2 * gap) / 3
+                let wideW = (w - gap) / 2
+                for start in stride(from: 0, to: portrait.count, by: 3) {
+                    rows.append((photos: Array(portrait[start..<min(start + 3, portrait.count)]), cols: 3, cellH: (tallW * 4 / 3).rounded()))
+                }
+                for start in stride(from: 0, to: landscape.count, by: 2) {
+                    rows.append((photos: Array(landscape[start..<min(start + 2, landscape.count)]), cols: 2, cellH: (wideW * 3 / 4).rounded()))
+                }
                 // The heading never sits alone at the bottom of a page.
-                if y + 30 + cellH > bottom { newPage() }
+                if y + 30 + (rows.first?.cellH ?? 0) > bottom { newPage() }
                 draw(area.name, in: CGRect(x: m, y: y, width: w, height: 20), font: font(15, .semibold))
                 y += 28
-                for (n, p) in area.photos.enumerated() {
-                    let col = n % cols
-                    if col == 0, n > 0 { y += cellH + gap }
-                    if y + cellH > bottom {
-                        newPage()
+                for row in rows {
+                    if y + row.cellH > bottom { newPage() }
+                    let cellW = row.cols == 3 ? tallW : wideW
+                    for (n, p) in row.photos.enumerated() {
+                        photo(p, in: CGRect(x: m + CGFloat(n) * (cellW + gap), y: y, width: cellW, height: row.cellH))
                     }
-                    photo(p, in: CGRect(x: m + CGFloat(col) * (cellW + gap), y: y, width: cellW, height: cellH))
+                    y += row.cellH + gap
                 }
-                y += cellH + 26
+                y += 16
             }
         }
     }

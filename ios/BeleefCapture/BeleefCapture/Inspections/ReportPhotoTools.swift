@@ -44,6 +44,32 @@ enum ReportPhotoTools {
         return UIGraphicsImageRenderer(size: size, format: format).image { _ in image.draw(in: CGRect(origin: .zero, size: size)) }
     }
 
+    /// The picture's upright size in pixels, read from the file without decoding it. Nil when unreadable.
+    static func pixelSize(_ url: URL) -> CGSize? {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let w = (props[kCGImagePropertyPixelWidth] as? NSNumber)?.doubleValue,
+              let h = (props[kCGImagePropertyPixelHeight] as? NSNumber)?.doubleValue, w > 0, h > 0 else { return nil }
+        let orientation = (props[kCGImagePropertyOrientation] as? NSNumber)?.intValue ?? 1
+        return orientation >= 5 ? CGSize(width: h, height: w) : CGSize(width: w, height: h)
+    }
+
+    /// The picture cropped to fill `size` (points) with no bars, centred, at `scale` pixels a point,
+    /// as a JPEG-backed image so a PDF keeps it small.
+    static func filled(_ image: UIImage, to size: CGSize, scale: CGFloat = 2, quality: CGFloat = 0.72) -> UIImage {
+        guard image.size.width > 0, image.size.height > 0, size.width > 0, size.height > 0 else { return image }
+        let px = CGSize(width: (size.width * scale).rounded(), height: (size.height * scale).rounded())
+        let s = max(px.width / image.size.width, px.height / image.size.height)
+        let drawn = CGSize(width: image.size.width * s, height: image.size.height * s)
+        let origin = CGPoint(x: (px.width - drawn.width) / 2, y: (px.height - drawn.height) / 2)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        let out = UIGraphicsImageRenderer(size: px, format: format).image { _ in image.draw(in: CGRect(origin: origin, size: drawn)) }
+        guard let data = out.jpegData(compressionQuality: quality), let jpeg = UIImage(data: data) else { return out }
+        return jpeg
+    }
+
     /// The same picture with every face found in it blurred. Returns the picture unchanged when none is found.
     static func facesBlurred(_ image: UIImage) -> UIImage {
         let upright = fitted(image, side: 1600)

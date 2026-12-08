@@ -17,10 +17,15 @@ extension InspectionStore {
 enum LandlordSummaryPDF {
     static let page = CGRect(x: 0, y: 0, width: 595.28, height: 841.89)
 
+    /// "6 85 Dora Street Hurstville - Landlord summary (routine inspection) - 2026-12-08.pdf": never
+    /// mistaken for the full report.
+    static func fileName(_ report: ConditionReport) -> String {
+        let what = report.usesRoutineFormat ? "Landlord summary (routine inspection)" : "Landlord summary (\(report.kind.title.lowercased()) inspection)"
+        return report.fileName().replacingOccurrences(of: report.kind.reportTitle, with: what)
+    }
+
     static func write(_ report: ConditionReport, previous: ConditionReport?) -> URL? {
-        let name = (report.address.isEmpty ? "Landlord summary" : "\(report.address) - Landlord summary")
-            .components(separatedBy: CharacterSet(charactersIn: "/\\:?%*|\"<>")).joined(separator: "-")
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(name).pdf")
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(fileName(report))
         let changes = report.changes(since: previous)
         let data = UIGraphicsPDFRenderer(bounds: page).pdfData { ctx in
             let m: CGFloat = 44, w = page.width - 88
@@ -53,8 +58,77 @@ enum LandlordSummaryPDF {
                 c.strokePath()
                 y += 10
             }
+            func thumb(_ p: ReportPhoto, _ frame: CGRect) {
+                autoreleasepool {
+                    guard let raw = InspectionStore.image(report.id, p) else { return }
+                    let image = report.edgeData.blurFaces == true ? ReportPhotoTools.facesBlurred(raw) : raw
+                    ReportPhotoTools.filled(image, to: frame.size).draw(in: frame)
+                }
+            }
+            /// A periodic visit: each area's note, its three answers and a photo or two, then the
+            /// recommendations, the video and the next inspection. One or two pages.
+            func routinePage() {
+                let areas = report.routineAreas(previous: previous)
+                if let logo = RoutineReportPDF.logo, logo.size.width > 0, logo.size.height > 0 {
+                    let s = min(130 / logo.size.width, 44 / logo.size.height)
+                    logo.draw(in: CGRect(x: m + w - logo.size.width * s, y: 36, width: logo.size.width * s, height: logo.size.height * s))
+                } else if !RoutineReportPDF.agencyName.isEmpty {
+                    NSAttributedString(string: RoutineReportPDF.agencyName.uppercased(), attributes: [.font: font(12, .semibold), .foregroundColor: ink])
+                        .draw(with: CGRect(x: m + w - 220, y: 44, width: 220, height: 16), options: [.usesLineFragmentOrigin], context: nil)
+                }
+                put("Landlord summary", font(22, .semibold), width: w - 150, gap: 4)
+                put("Routine inspection", font(12, .medium), color: grey, width: w - 150, gap: 6)
+                put(report.address.isEmpty ? "Address not entered" : report.address, font(12, .medium))
+                let day = DateFormatter()
+                day.dateFormat = "d MMMM yyyy"
+                let by = RoutineReportPDF.inspector(report)
+                put("Inspected \(day.string(from: report.createdAt))" + (by.isEmpty ? "" : " by \(by)"), font(10), color: grey, gap: 10)
+                rule()
+                put(report.routineHeadline(previous: previous), font(12, .semibold), gap: 10)
+                for a in areas where !a.notApplicable {
+                    let photos = Array(a.photos.prefix(2))
+                    let sizes = photos.map { RoutineReportPDF.size(report, $0) ?? CGSize(width: 4, height: 3) }
+                    let widths: [CGFloat] = sizes.map { $0.height > $0.width * 1.05 ? 54 : 96 }
+                    let photoW = widths.reduce(0, +) + CGFloat(max(0, widths.count - 1)) * 6
+                    let textW = w - (photoW > 0 ? photoW + 12 : 0)
+                    func yn(_ t: Tri) -> String { t == .yes ? "Yes" : "No" }
+                    let answers = "Changed since last inspection: \(yn(a.changed))   Needs work: \(yn(a.needsWork))   Potential bond claim: \(yn(a.bondClaim))"
+                    let note = a.note.isEmpty ? "No notes." : a.note
+                    let textH = textHeight(a.name, font(11, .semibold), textW) + textHeight(answers, font(8.5), textW) + textHeight(note, font(10), textW) + 8
+                    let h = max(photos.isEmpty ? 0 : 72, textH)
+                    room(h + 12)
+                    let top = y
+                    put(a.name, font(11, .semibold), width: textW, gap: 2)
+                    put(answers, font(8.5), color: a.needsWork == .yes || a.bondClaim == .yes ? red : grey, width: textW, gap: 3)
+                    put(note, font(10), width: textW, gap: 0)
+                    var x = m + w - photoW
+                    for (k, p) in photos.enumerated() {
+                        thumb(p, CGRect(x: x, y: top, width: widths[k], height: 72))
+                        x += widths[k] + 6
+                    }
+                    y = max(y, top + h) + 8
+                    rule()
+                }
+                y += 4
+                put("RECOMMENDATIONS", font(9, .bold), color: grey, gap: 6)
+                for line in report.routineRecommendations(areas).components(separatedBy: "\n") where !line.isEmpty {
+                    put(line, font(10.5), gap: 5)
+                }
+                y += 8
+                let link = report.routineData.videoLink.trimmingCharacters(in: .whitespacesAndNewlines)
+                put("WALKTHROUGH VIDEO", font(9, .bold), color: grey, gap: 6)
+                put(!link.isEmpty ? link : report.hasVideo ? "Available on request." : "No video was recorded.", font(10.5), gap: 12)
+                put("NEXT INSPECTION", font(9, .bold), color: grey, gap: 6)
+                put(report.reminderOn.map { day.string(from: $0) } ?? "Not scheduled yet.", font(10.5), gap: 12)
+                put("The full routine inspection report, with every photo, is sent separately.", font(8.5), color: grey, gap: 4)
+                if let stamp = ReportSeal.stamp(report) { put(stamp, font(7.5), color: grey) }
+            }
 
             newPage()
+            if report.usesRoutineFormat {
+                routinePage()
+                return
+            }
             put("Landlord summary", font(22, .semibold), gap: 6)
             put(report.address.isEmpty ? "Address not entered" : report.address, font(12, .medium))
             let day = DateFormatter()

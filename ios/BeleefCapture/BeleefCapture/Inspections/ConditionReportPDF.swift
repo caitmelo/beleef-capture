@@ -9,9 +9,9 @@ enum ConditionReportPDF {
 
     /// `previous` is the last report for the address, which a periodic report's "Changed since last
     /// inspection?" column is worked out from.
-    static func write(_ report: ConditionReport, previous: ConditionReport? = nil) -> URL? {
+    static func write(_ report: ConditionReport, previous: ConditionReport? = nil, videoSent: Bool = false) -> URL? {
         // Every periodic report, old or new, is printed as a routine report.
-        if report.usesRoutineFormat { return RoutineReportPDF.write(report, previous: previous) }
+        if report.usesRoutineFormat { return RoutineReportPDF.write(report, previous: previous, videoSent: videoSent) }
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(report.fileName())
         // A first pass without the pictures counts the pages, so every page can say "3 of 12".
         var pages = 0
