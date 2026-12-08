@@ -217,7 +217,7 @@ struct HomeView: View {
         }) {
             PlanStyleDoor().environmentObject(store)
         }
-        .onAppear { offerRebuildOncePerUpdate() }
+        // No pop-up offering to rebuild: each plan has its own Rebuild plan button (More, or hold the home).
         .alert("Rebuild with the latest fixes?", isPresented: $showRebuildOffer) {
             Button("Rebuild (keeps the old plan)") {
                 var failed = 0

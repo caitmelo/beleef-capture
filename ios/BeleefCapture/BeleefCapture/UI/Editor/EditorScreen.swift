@@ -80,13 +80,7 @@ private struct EditorContent: View {
                 CheckAnswer(title: "Check it", primary: true, action: { sheet = .yard }),
             ]))
         }
-        if !olderSeen, ScanPackage.isOlder(model.project.madeWithBuild), model.store.hasScan(model.project.id) {
-            out.append(CheckQuestion(id: "older", text: "Made with an older version of the app. Rebuild it?",
-                                     detail: "Rebuild makes the plan again from the scan. As a copy keeps this one as it is.", answers: [
-                CheckAnswer(title: "As a copy", action: { olderSeen = true; model.rebuildAsCopy() }),
-                CheckAnswer(title: "Rebuild", primary: true, action: { confirmRebuild = true }),
-            ]))
-        }
+        // No "rebuild?" question: rebuilding is the user's choice, from More › Rebuild plan.
         return out
     }
 
@@ -391,6 +385,9 @@ private struct EditorContent: View {
             Button("Redo", systemImage: "arrow.uturn.forward") { model.redo() }
                 .disabled(!model.canRedo)
             Button("Fit plan to screen", systemImage: "arrow.up.left.and.arrow.down.right") { model.fitRequest += 1 }
+            if model.store.hasScan(model.project.id) {
+                Button("Rebuild plan", systemImage: "arrow.clockwise") { askRebuild() }
+            }
             floorsMenu
             advancedMenu
             filesMenu
@@ -490,10 +487,6 @@ private struct EditorContent: View {
             }
             planDetailsSection
             buildingSection
-            Section {
-                Button("Rebuild plan", systemImage: "arrow.clockwise") { askRebuild() }
-                Button("Rebuild fresh", systemImage: "arrow.counterclockwise") { askRebuild() }
-            }
         } label: {
             Label("Advanced editing", systemImage: "slider.horizontal.3")
         }
