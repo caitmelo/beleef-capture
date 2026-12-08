@@ -217,6 +217,10 @@ private struct ConditionReportContent: View {
     /// The tenant's own app: only filling in, signing and sharing.
     @AppStorage(TenantMode.key) private var tenantMode = false
     @State private var shareAfterSign = false
+    /// The PDF shown before it is sent, with Email, Share and Edit.
+    @State private var preview: ReportPreviewFile?
+    /// A periodic report is a routine report: areas, not rows; never sent to the tenant.
+    private var routine: Bool { model.report.usesRoutineFormat }
     @Environment(\.scenePhase) private var scenePhase
     @ObservedObject private var net = Connectivity.shared
 
@@ -312,6 +316,12 @@ private struct ConditionReportContent: View {
         }
         .onAppear {
             findLastVisit()
+            // Tenancy details and the landlord's email carry over from the last report for this address.
+            if !locked {
+                var r = model.report
+                r.prefillRoutine(from: model.store.reports)
+                if r != model.report { model.setQuietly(r) }
+            }
             if model.report.edgeData.addLocation == true { PhotoLocation.shared.turnOn() }
             model.store.openReports.insert(model.id)
             // A report that was waiting for a connection reads its video as soon as there is one.
@@ -331,6 +341,7 @@ private struct ConditionReportContent: View {
             if tenantHasSigned { DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { export() } }
         }
         .sheet(item: $shareFile) { file in ShareSheet(items: [file.url]) }
+        .fullScreenCover(item: $preview) { file in ReportPreviewSheet(file: file, model: model) }
         .fullScreenCover(isPresented: $reviewing) {
             ReportReviewView(model: model, startRoom: openRoom) { landed in
                 reviewing = false
@@ -588,11 +599,9 @@ private struct ConditionReportContent: View {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { scrollTarget = first.item }
     }
 
-    private var form: some View {
-        ScrollViewReader { proxy in
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 10) {
-                summaryCard
+    /// The Schedule 2 form: checks, filters, rooms, property details and signatures.
+    @ViewBuilder
+    private var rowsForm: some View {
                 if !filtering { ReportChecksCard(model: model).disabled(locked) }
                 filters
                 ForEach($model.report.rooms) { $room in
@@ -633,6 +642,22 @@ private struct ConditionReportContent: View {
                         ReportFinishCard(model: model, makeCopy: makeCopy, jumpToBlank: jumpToBlank)
                     }
                 }
+    }
+
+    private var form: some View {
+        ScrollViewReader { proxy in
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 10) {
+                summaryCard
+                if routine {
+                    RoutineReportForm(model: model, previous: lastVisit, locked: locked)
+                    if !tenantMode {
+                        if !locked { ReportRemindersCard(model: model) }
+                        ReportFinishCard(model: model, makeCopy: makeCopy, jumpToBlank: jumpToBlank)
+                    }
+                } else {
+                    rowsForm
+                }
                 if tenantMode {
                     Button(tenantHasSigned ? "Share the signed report" : "Sign and share") { signAndShare() }
                         .buttonStyle(PrimaryButton()).padding(.top, 6)
@@ -641,7 +666,7 @@ private struct ConditionReportContent: View {
                         Text(exportProblem).font(.footnote.weight(.medium)).foregroundStyle(Color(uiColor: PlanRenderer.gapRed))
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    Button("Export report (PDF)") { export() }.buttonStyle(PrimaryButton()).padding(.top, 6)
+                    Button("Preview and send report (PDF)") { export() }.buttonStyle(PrimaryButton()).padding(.top, 6)
                     Button("Landlord summary (PDF)") { exportSummary() }.buttonStyle(SecondaryButton())
                 }
             }
@@ -678,10 +703,11 @@ private struct ConditionReportContent: View {
             .accessibilityLabel("Undo")
             if !tenantMode {
                 Menu {
-                    Toggle("Show tenant's answers", isOn: $showTenant)
+                    // A routine report is never shown to, signed by or sent to the tenant.
+                    if !routine { Toggle("Show tenant's answers", isOn: $showTenant) }
                     Button("Landlord summary (PDF)", systemImage: "doc.text") { exportSummary() }
                     Button("Damage summary (text for an email)", systemImage: "text.alignleft") { exportDamages() }
-                    if !locked {
+                    if !locked, !routine {
                         Button("Hand to tenant to sign", systemImage: "signature") { model.saveNow(); withTenant = true }
                     }
                 } label: {
@@ -690,7 +716,7 @@ private struct ConditionReportContent: View {
                 .accessibilityLabel("More")
             }
             Button { export() } label: {
-                Text(tenantMode ? "Share PDF" : "Export").font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
+                Text(tenantMode ? "Share PDF" : "Send").font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
                     .padding(.horizontal, 14).frame(height: 34).background(Theme.ink, in: Capsule())
             }
         }
@@ -708,7 +734,7 @@ private struct ConditionReportContent: View {
                 Text(exportProblem).font(.footnote.weight(.medium)).foregroundStyle(Color(uiColor: PlanRenderer.gapRed))
                     .fixedSize(horizontal: false, vertical: true)
             }
-            Text(r.summary).font(.system(size: 20, weight: .bold))
+            Text(routine ? routineSummary : r.summary).font(.system(size: 20, weight: .bold))
             Text(summaryDetail).font(.footnote).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
             // Why the video wasn't read, in the card itself rather than over the form, with a way to read it now.
             if model.analysing {
@@ -735,7 +761,7 @@ private struct ConditionReportContent: View {
             } else if let done = model.analysedNote {
                 Text(done).font(.footnote.weight(.medium)).foregroundStyle(Theme.muted)
             }
-            if !locked, !tenantMode, !model.report.rooms.isEmpty {
+            if !locked, !tenantMode, !routine, !model.report.rooms.isEmpty {
                 // The easy way through: one room at a time, the video's answers already in.
                 let left = r.leftCount
                 Button(left == 0 ? "Review room by room" : "Review room by room · \(left) left") { model.saveNow(); reviewing = true }
@@ -749,8 +775,20 @@ private struct ConditionReportContent: View {
         .cardStyle()
     }
 
+    /// "4 of 5 areas noted" on a routine report.
+    private var routineSummary: String {
+        let areas = model.report.routineAreas(previous: lastVisit)
+        let done = areas.filter(\.isComplete).count
+        return done == areas.count ? "Every area has a note" : "\(done) of \(areas.count) areas noted"
+    }
+
     private var summaryDetail: String {
         let r = model.report
+        if routine {
+            return r.analysis == "server" || r.analysis == "claude"
+                ? "The notes were written from the video. Check each area, then preview and send to the landlord."
+                : "Write a short note for each area, or mark it N/A. Then preview and send to the landlord."
+        }
         if r.analysis == "server" || r.analysis == "claude" {
             return "\(r.checkedCount) of \(r.itemCount) items filled in from the video. Check each one before you sign."
         }
@@ -908,8 +946,8 @@ private struct ConditionReportContent: View {
 
     private func exportSummary() {
         model.saveNow()
-        shareFile = LandlordSummaryPDF.write(model.report, previous: model.store.previous(for: model.report)).map { ShareFile(url: $0) }
-        exportProblem = shareFile == nil ? "The PDF couldn't be made. Free up some space on this iPhone, then tap Export again." : nil
+        preview = LandlordSummaryPDF.write(model.report, previous: model.store.previous(for: model.report)).map { ReportPreviewFile(url: $0, title: "Landlord summary") }
+        exportProblem = preview == nil ? "The PDF couldn't be made. Free up some space on this iPhone, then tap Export again." : nil
     }
 
     /// The damage and cleaning points as a plain text file, to paste into an email.
@@ -920,10 +958,16 @@ private struct ConditionReportContent: View {
         shareFile = ShareFile(url: url)
     }
 
+    /// The agent sees the PDF first, then emails it to the landlord or shares it. The tenant's own app shares straight away.
     private func export() {
         model.saveNow()
-        shareFile = ConditionReportPDF.write(model.report).map { ShareFile(url: $0) }
-        exportProblem = shareFile == nil ? "The PDF couldn't be made. Free up some space on this iPhone, then tap Export again." : nil
+        let url = ConditionReportPDF.write(model.report, previous: lastVisit)
+        if tenantMode {
+            shareFile = url.map { ShareFile(url: $0) }
+        } else {
+            preview = url.map { ReportPreviewFile(url: $0, title: model.report.displayTitle) }
+        }
+        exportProblem = url == nil ? "The PDF couldn't be made. Free up some space on this iPhone, then tap Send again." : nil
     }
 }
 

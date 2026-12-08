@@ -124,7 +124,16 @@ struct ReportFinishCard: View {
                             .font(.footnote.weight(.medium)).foregroundStyle(Color.red).fixedSize(horizontal: false, vertical: true)
                     }
                     let left = model.report.leftCount
-                    if model.report.applicableRooms.isEmpty {
+                    let areasLeft = model.report.usesRoutineFormat ? model.report.routineMissing : []
+                    if model.report.usesRoutineFormat {
+                        // A routine report needs only a note, or N/A, for each area.
+                        if areasLeft.isEmpty {
+                            Button("Finalise report") { confirming = true }.buttonStyle(SecondaryButton())
+                        } else {
+                            Text("Add a short note, or mark N/A: \(areasLeft.joined(separator: ", ")).")
+                                .font(.footnote.weight(.medium)).foregroundStyle(Theme.ink).fixedSize(horizontal: false, vertical: true)
+                        }
+                    } else if model.report.applicableRooms.isEmpty {
                         // Nothing to sign off yet.
                         Text("Add a room before finalising. Use Add a room above the questions.")
                             .font(.footnote.weight(.medium)).foregroundStyle(Theme.ink).fixedSize(horizontal: false, vertical: true)

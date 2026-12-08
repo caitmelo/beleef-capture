@@ -254,6 +254,9 @@ public struct ConditionReport: Codable, Equatable, Identifiable, Sendable {
     /// Everything the form does not have a box for: rooms that don't apply, inventory, keys, more than
     /// one tenant, rows the video filled in, and so on. Optional so older reports still load.
     public var edge: ReportEdgeData?
+    /// The routine report's areas and tenancy details, and the landlord's email for sending.
+    /// Optional so older reports still load. See RoutineReport.swift.
+    public var routine: RoutineData?
 
     public var phase: ReportPhase { kind.phase }
 

@@ -128,13 +128,13 @@ extension ConditionReport {
 
     /// What still has to be filled in on the Checks card before the report can be finalised.
     public var missingChecks: [String] {
+        // A routine visit needs only a note (or N/A) for each area: no smoke alarms or meters.
+        if kind == .periodic { return [] }
         let c = checkList
         var out: [String] = []
         if !c.alarmsNotApplicable, c.alarms.isEmpty || c.alarms.contains(where: { !$0.isDone }) { out.append("Smoke alarms") }
         func blank(_ s: String) -> Bool { s.trimmingCharacters(in: .whitespaces).isEmpty }
         // A meter that could not be reached is dealt with: the report says "no access" and why.
-        // A routine visit doesn't read the meters.
-        if isShortPeriodic { return out }
         if !c.water.notApplicable, blank(waterReading), !meterNoAccess("water") { out.append("Water meter") }
         if !c.electricity.notApplicable, blank(c.electricity.reading), !meterNoAccess("electricity") { out.append("Electricity meter") }
         if !c.gas.notApplicable, blank(c.gas.reading), !meterNoAccess("gas") { out.append("Gas meter") }
@@ -198,7 +198,12 @@ extension ConditionReport {
     /// One sentence for the top of the landlord's summary.
     public func landlordHeadline(changes: [ReportChange], hadPrevious: Bool) -> String {
         let bad = attentionCount
-        let state = bad == 0 ? "No problems were recorded." : "\(bad) item\(bad == 1 ? "" : "s") need\(bad == 1 ? "s" : "") attention."
+        // Each item is named, not only counted.
+        let named = applicableRooms.flatMap { room in
+            room.items.filter { $0.state(phase).needsAttention }.map { $0.name == ConditionReport.periodicRow ? room.name : "\(room.name) \u{00B7} \($0.title)" }
+        }
+        let list = named.prefix(8).joined(separator: ", ") + (named.count > 8 ? " and \(named.count - 8) more" : "")
+        let state = bad == 0 ? "No problems were recorded." : "\(bad) item\(bad == 1 ? "" : "s") need\(bad == 1 ? "s" : "") attention: \(list)."
         guard hadPrevious || hasComparison else { return state + " This is the first report for this address on this iPhone." }
         let worse = changes.filter { $0.kind != .better }.count, better = changes.filter { $0.kind == .better }.count
         if worse == 0 && better == 0 { return state + " Nothing has changed since the last report." }

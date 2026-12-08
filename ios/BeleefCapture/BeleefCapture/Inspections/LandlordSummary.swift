@@ -61,7 +61,19 @@ enum LandlordSummaryPDF {
             day.dateFormat = "d MMMM yyyy"
             put("\(report.kind.title) inspection · \(day.string(from: report.createdAt))", font(10), color: grey, gap: 12)
             rule()
-            put(report.landlordHeadline(changes: changes, hadPrevious: previous != nil), font(12, .semibold), gap: 14)
+            let routine = report.usesRoutineFormat
+            if routine {
+                // A routine visit: each area that needs attention by name, no meters.
+                put(report.routineHeadline(previous: previous), font(12, .semibold), gap: 14)
+                let lines = report.routineAttentionLines(previous: previous)
+                if !lines.isEmpty {
+                    put("WHAT NEEDS ATTENTION", font(9, .bold), color: grey, gap: 8)
+                    for line in lines { put("\u{2022} " + line, font(10.5), color: red, gap: 6) }
+                    y += 8
+                }
+            } else {
+                put(report.landlordHeadline(changes: changes, hadPrevious: previous != nil), font(12, .semibold), gap: 14)
+            }
 
             put("WHAT CHANGED SINCE THE LAST REPORT", font(9, .bold), color: grey, gap: 8)
             if changes.isEmpty {
@@ -94,6 +106,7 @@ enum LandlordSummaryPDF {
                 rule()
             }
 
+            if !routine {
             y += 6
             put("CHECKS", font(9, .bold), color: grey, gap: 8)
             let checks = report.checkList
@@ -113,6 +126,7 @@ enum LandlordSummaryPDF {
             meterLine("Water meter", report.waterReading, checks.water)
             meterLine("Electricity meter", checks.electricity.reading, checks.electricity)
             meterLine("Gas meter", checks.gas.reading, checks.gas)
+            }
 
             y += 12
             put("NEXT INSPECTION", font(9, .bold), color: grey, gap: 8)
