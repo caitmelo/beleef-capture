@@ -186,10 +186,12 @@ enum InspectionAnalysis {
         // garage the report didn't have, so nothing filmed is left out.
         // Every still is read, not only those on Auto: what it shows decides whether it can be a photo,
         // and in which room (a glance into the laundry from the hall is the laundry, or nothing).
-        var seen: [Int: PhotoLabel] = [:]
+        let seen: [Int: PhotoLabel]
         if let key = InspectionAI.key, online, onlyRooms == nil || given.contains(where: { $0.chosen != true }) {
             let analyzer = ClaudeAnalyzer(key: key, model: InspectionAI.model, inspectionID: report.id)
             seen = await analyzer.labelRooms(frames: given, roomNames: report.rooms.map(\.name))
+        } else {
+            seen = [:]
         }
         let autoFrames = Set(given.filter { $0.chosen != true }.map(\.index))
         let labels = seen.filter { autoFrames.contains($0.key) }.mapValues(\.room)
