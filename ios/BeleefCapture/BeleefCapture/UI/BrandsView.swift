@@ -20,17 +20,6 @@ struct BrandsSection: View {
 
     var body: some View {
         Section {
-            if let main = store.defaultBrand {
-                NavigationLink {
-                    PlanStyleHub(brandID: main.id)
-                } label: {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Plan style")
-                        Text(main.hasTemplate ? "Plans are drawn in your own style" : "Plans are drawn in the standard style")
-                            .font(.footnote).foregroundStyle(Theme.muted)
-                    }
-                }
-            }
             ForEach(store.brands) { brand in
                 Button {
                     actions.open = brand
@@ -86,6 +75,70 @@ struct BrandsSection: View {
             Text("A brand is a logo, agency name, colour and disclaimer. New plans use the default brand. Swipe left to delete one; touch and hold to rename it.")
         }
         .onAppear { store.refreshDefaultBrand() }
+    }
+}
+
+/// "Your floor plan template" in Settings: upload one, replace it or remove it. With one, every plan is
+/// drawn in it automatically; without, plans use the standard styles with no branding.
+struct FloorPlanTemplateSection: View {
+    @EnvironmentObject private var store: ProjectStore
+    @State private var confirmRemove = false
+
+    var body: some View {
+        Section {
+            if let brand = store.defaultBrand {
+                if brand.hasTemplate {
+                    templateRow(brand)
+                    NavigationLink("Replace template") {
+                        TemplateMatchScreen(brandID: brand.id, style: Self.firstStyle(brand) ?? .colour)
+                    }
+                    NavigationLink("Black & white and 3D") { PlanStyleHub(brandID: brand.id) }
+                    Button("Remove template", role: .destructive) { confirmRemove = true }
+                } else {
+                    NavigationLink {
+                        TemplateMatchScreen(brandID: brand.id, style: .colour)
+                    } label: {
+                        Label("Upload template", systemImage: "square.and.arrow.up")
+                    }
+                }
+            }
+        } header: {
+            Text("Your floor plan template")
+        } footer: {
+            Text(store.defaultBrand?.hasTemplate == true
+                 ? "Every plan is drawn in your template: colours, lettering, logo and layout."
+                 : "Upload a floor plan you already use and every plan is drawn the same way. Until then plans use the standard styles, with no branding.")
+        }
+        .confirmationDialog("Remove your template?", isPresented: $confirmRemove, titleVisibility: .visible) {
+            Button("Remove template", role: .destructive) {
+                if let id = store.defaultBrand?.id {
+                    for style in PlanTemplate.allCases { store.setTemplate(nil, for: style, brand: id) }
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Plans go back to the standard styles.")
+        }
+    }
+
+    /// The first style the brand has a template for.
+    static func firstStyle(_ brand: Brand) -> PlanTemplate? {
+        PlanTemplate.allCases.first { brand.template(for: $0) != nil }
+    }
+
+    private func templateRow(_ brand: Brand) -> some View {
+        HStack(spacing: 12) {
+            if let logo = store.brandLogo(brand.id) {
+                Image(uiImage: logo).resizable().scaledToFit().frame(width: 44, height: 30)
+            } else {
+                Image(systemName: "doc.richtext").frame(width: 44, height: 30).foregroundStyle(Theme.muted)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(brand.title).foregroundStyle(Theme.ink)
+                Text(PlanTemplate.allCases.filter { brand.template(for: $0) != nil }.map(\.title).joined(separator: ", "))
+                    .font(.footnote).foregroundStyle(Theme.muted)
+            }
+        }
     }
 }
 

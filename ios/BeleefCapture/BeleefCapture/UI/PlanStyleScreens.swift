@@ -103,6 +103,13 @@ struct TemplateMatchScreen: View {
     @State private var fontBusy = false
     @State private var licensed = false
     @State private var fontText = ""
+    /// The logo cut out of the reference, and the brand's logo as it is now.
+    @State private var cutLogo: UIImage?
+    @State private var brandLogo: UIImage?
+    @State private var logoItem: PhotosPickerItem?
+    @State private var logoNote: String?
+    /// The cut-out logo is already the brand's.
+    @State private var cutUsed = false
 
     private var is3D: Bool { style == .iso3D }
 
@@ -111,6 +118,7 @@ struct TemplateMatchScreen: View {
             VStack(alignment: .leading, spacing: 14) {
                 referenceCard
                 previewCard
+                logoCard
                 if !is3D { drawingCard }
                 if is3D { model3DCard }
                 fontCard
@@ -145,8 +153,10 @@ struct TemplateMatchScreen: View {
             loaded = true
             if let saved = store.brands.first(where: { $0.id == brandID })?.template(for: style) { template = saved }
             fontText = template.fontFamily ?? ""
+            brandLogo = store.brandLogo(brandID)
         }
         .onChange(of: photoItem) { _, item in loadPhoto(item) }
+        .onChange(of: logoItem) { _, item in loadLogo(item) }
     }
 
     private var hadTemplate: Bool {
@@ -238,6 +248,7 @@ struct TemplateMatchScreen: View {
                     fontText = found.fontFamily ?? ""
                     message = "Matched. Check the preview and adjust anything below, then Save."
                     resolveFont()
+                    takeLogo(from: image, template: found)
                 case .noAI:
                     message = TemplateMatcher.noAIMessage + "."
                 case .failed(let why):
@@ -247,11 +258,87 @@ struct TemplateMatchScreen: View {
         }
     }
 
+    // MARK: Logo
+
+    /// Cuts the logo out of the reference. A brand with no logo keeps it straight away.
+    private func takeLogo(from image: UIImage, template found: BrandTemplate) {
+        guard let box = found.layout?["logo"], let logo = TemplateMatcher.cutLogo(from: image, box: box) else {
+            cutLogo = nil
+            return
+        }
+        cutLogo = logo
+        cutUsed = false
+        if store.brandLogo(brandID) == nil {
+            store.setBrandLogo(logo, for: brandID)
+            brandLogo = store.brandLogo(brandID)
+            cutUsed = true
+            logoNote = "Logo taken from your plan."
+        } else {
+            logoNote = "This logo was found on your plan."
+        }
+    }
+
+    private func loadLogo(_ item: PhotosPickerItem?) {
+        guard let item else { return }
+        Task {
+            let data = try? await item.loadTransferable(type: Data.self)
+            await MainActor.run {
+                logoItem = nil
+                if let data, let image = UIImage(data: data) {
+                    store.setBrandLogo(image, for: brandID)
+                    brandLogo = store.brandLogo(brandID)
+                    cutLogo = nil
+                    logoNote = "Using your uploaded logo."
+                } else {
+                    logoNote = "That image couldn't be opened."
+                }
+            }
+        }
+    }
+
+    /// The logo the plans will carry: the one cut from the reference, or another uploaded.
+    private var logoCard: some View {
+        card("Logo") {
+            if let shown = (cutUsed ? brandLogo : cutLogo) ?? brandLogo {
+                Image(uiImage: shown).resizable().scaledToFit()
+                    .frame(maxWidth: .infinity, maxHeight: 70)
+                    .padding(8)
+                    .background(Color.white, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            }
+            logoButtons
+            if let logoNote {
+                Text(logoNote).font(.footnote).foregroundStyle(Theme.muted)
+            } else if cutLogo == nil && brandLogo == nil {
+                Text("Upload a plan above and the logo is taken from it, or upload your logo here.")
+                    .font(.footnote).foregroundStyle(Theme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private var logoButtons: some View {
+        HStack(spacing: 10) {
+            if let cutLogo, !cutUsed {
+                Button("Use this logo") {
+                    store.setBrandLogo(cutLogo, for: brandID)
+                    brandLogo = store.brandLogo(brandID)
+                    cutUsed = true
+                    logoNote = "Logo taken from your plan."
+                }
+                .buttonStyle(.bordered).tint(Theme.ink)
+            }
+            PhotosPicker(selection: $logoItem, matching: .images) {
+                Text(cutLogo == nil && brandLogo == nil ? "Upload logo" : "Upload a different logo")
+            }
+            .buttonStyle(.bordered).tint(Theme.ink)
+        }
+    }
+
     // MARK: Preview
 
     private var previewCard: some View {
         card("Preview") {
-            TemplatePreview(style: style, template: template)
+            TemplatePreview(style: style, template: template, logo: (cutUsed ? brandLogo : cutLogo) ?? brandLogo)
                 .frame(maxWidth: .infinity)
                 .frame(height: 230)
                 .background(Color.white)
@@ -532,9 +619,39 @@ struct TemplateMatchScreen: View {
 struct TemplatePreview: View {
     var style: PlanTemplate
     var template: BrandTemplate
+    /// The brand's logo, shown where the template puts it.
+    var logo: UIImage? = nil
     @State private var iso: UIImage?
 
     var body: some View {
+        drawing
+            .overlay { logoOverlay }
+    }
+
+    /// Where the logo sits on the page, as fractions: the reference's own spot, else its corner.
+    private var logoSpot: CGPoint {
+        if let x = template.logoX, let y = template.logoY { return CGPoint(x: x, y: y) }
+        switch template.logoCorner ?? .topRight {
+        case .topLeft: return CGPoint(x: 0.14, y: 0.1)
+        case .topRight: return CGPoint(x: 0.86, y: 0.1)
+        case .bottomLeft: return CGPoint(x: 0.14, y: 0.9)
+        case .bottomRight: return CGPoint(x: 0.86, y: 0.9)
+        }
+    }
+
+    @ViewBuilder private var logoOverlay: some View {
+        if let logo {
+            GeometryReader { geo in
+                let spot = logoSpot
+                Image(uiImage: logo).resizable().scaledToFit()
+                    .frame(width: geo.size.width * CGFloat(template.logoWidth ?? 0.16), height: geo.size.height * 0.16)
+                    .position(x: geo.size.width * spot.x, y: geo.size.height * spot.y)
+            }
+            .allowsHitTesting(false)
+        }
+    }
+
+    @ViewBuilder private var drawing: some View {
         if style == .iso3D {
             ZStack {
                 if let iso {

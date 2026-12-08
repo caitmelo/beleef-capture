@@ -30,6 +30,8 @@ struct ExportScreen: View {
     @State private var sharing: SharePack?
     @State private var landText = ""
     @FocusState private var landFocused: Bool
+    /// The standard styles carry no logo or agency name unless the user asks for them.
+    @AppStorage("standardBranding") private var standardBranding = false
 
     /// Files handed to the share sheet together.
     struct SharePack: Identifiable {
@@ -303,6 +305,7 @@ struct ExportScreen: View {
                         ExportBlockedBox(issues: exportBlockers) { issue, fix in applyFix(fix, to: issue, proxy: proxy) }
                             .id("toFix")
                     }
+                    ownStyleCard
                     Group {
                         if model.store.hasScan(model.project.id) {
                             AccuracyTag(accuracy: model.project.accuracy)
@@ -421,6 +424,13 @@ struct ExportScreen: View {
                         .buttonStyle(.bordered)
                         Toggle("Save this for future scans", isOn: Binding(get: { saveLogoForFuture }, set: { setSaveLogoForFuture($0) }))
                             .font(.subheadline)
+                        if templateBrand == nil {
+                            Toggle("Logo and agency name on standard plans", isOn: Binding(get: { standardBranding }, set: { on in
+                                standardBranding = on
+                                render()
+                            }))
+                            .font(.subheadline)
+                        }
                     }
 
                     card("Disclaimer") {
@@ -561,6 +571,11 @@ struct ExportScreen: View {
             }
             .onAppear {
                 template = model.project.template
+                // With a template of your own, Export opens on it.
+                if model.project.templateOff != true, let b = model.store.brand(for: model.project),
+                   b.template(for: template) == nil, let own = PlanTemplate.allCases.first(where: { b.template(for: $0) != nil }) {
+                    template = own
+                }
                 includeSite = model.project.site.showOnPlan
                 placement = model.project.logo ?? model.store.logoPlacement
                 homeLogo = model.store.homeLogo(model.project.id)
@@ -603,6 +618,8 @@ struct ExportScreen: View {
                 Task {
                     if let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data) {
                         await MainActor.run {
+                            // A logo uploaded here is meant to be on the sheet.
+                            standardBranding = true
                             if saveLogoForFuture {
                                 // Saved to the brand this plan uses, so future plans in that brand get it.
                                 if let brand = otherBrandID {
@@ -671,6 +688,35 @@ struct ExportScreen: View {
                     .font(.caption).foregroundStyle(Theme.muted)
             }
         }
+    }
+
+    /// "Want plans in your own style?": shown while no template is saved, opening the upload.
+    @ViewBuilder private var ownStyleCard: some View {
+        if let brand = model.store.defaultBrand, !model.store.hasAnyTemplate {
+            NavigationLink {
+                TemplateMatchScreen(brandID: brand.id, style: template)
+            } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "paintbrush").foregroundStyle(Theme.muted)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Want plans in your own style?").font(.footnote.weight(.semibold)).foregroundStyle(Theme.ink)
+                        Text("Upload template").font(.footnote).foregroundStyle(Theme.muted)
+                    }
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Theme.muted)
+                }
+                .padding(12)
+                .background(Color.white, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Theme.line))
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    /// Logo and agency name go on the sheet with a template of your own, or on a standard style when
+    /// the user switched them on.
+    private var showsBranding: Bool {
+        (templateBrand != nil && model.project.templateOff != true) || standardBranding
     }
 
     /// The brand whose look this plan is drawn in, when it has one for the chosen style.
@@ -1214,10 +1260,12 @@ struct ExportScreen: View {
         var input = SheetRenderer.Input(project: project, template: template, includeSite: includeSite && model.project.hasSitePanel,
                                         siteImage: model.siteImage)
         input.isoImages = isoImages
-        if withLogo {
+        if withLogo, showsBranding {
             input.logo = logo
             input.logoPlacement = placement
         }
+        // The standard styles carry no branding by default.
+        if !showsBranding { input.project.agencyName = "" }
         return input
     }
 

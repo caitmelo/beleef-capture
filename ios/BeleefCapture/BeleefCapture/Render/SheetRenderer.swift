@@ -66,9 +66,25 @@ enum SheetRenderer {
         return spot == nil ? template == .mono : spot == "bottom"
     }
 
+    /// The reference's own boxes for this sheet in page points, when its template has them and the
+    /// page is turned the same way as the reference. Anything missing or overlapping is left out, so
+    /// that item is placed by the standard rules.
+    static func templateBoxes(_ p: Project, template: PlanTemplate? = nil) -> [String: CGRect] {
+        guard let t = p.brandTemplate(for: template ?? p.template), let layout = t.layout else { return [:] }
+        if let o = t.orientation, o != p.orientation { return [:] }
+        let size = page(p.orientation)
+        var out: [String: CGRect] = [:]
+        for (key, r) in TemplateLayout.boxes(layout, pageWidth: Double(size.width), pageHeight: Double(size.height)) {
+            out[key] = CGRect(x: r.x, y: r.y, width: r.w, height: r.h)
+        }
+        return out
+    }
+
     /// The part of the page the plan and site plan may use: under the address, above the footer.
     /// `p` must have its orientation settled.
     static func freeArea(_ p: Project, template: PlanTemplate) -> SheetFit.Box {
+        // Where the reference drew its plan, when it showed that.
+        if let plan = templateBoxes(p, template: template)["plan"] { return box(plan) }
         let size = page(p.orientation)
         let m: Double = 48
         let top: Double = addressAtBottom(p, template: template) ? 56 : 160
@@ -93,7 +109,9 @@ enum SheetRenderer {
         let size = page(p.orientation)
         let area = freeArea(p, template: template)
         let m = planMetres(p)
-        let fit = SheetFit.blocks(area: area, planW: m.w, planH: m.h, fixedW: m.fixedW, fixedH: m.fixedH, site: showSite)
+        // The reference's site plan box, when it had one: the plan keeps all of its own area.
+        let siteBox = showSite ? templateBoxes(p, template: template)["site"] : nil
+        let fit = SheetFit.blocks(area: area, planW: m.w, planH: m.h, fixedW: m.fixedW, fixedH: m.fixedH, site: showSite && siteBox == nil)
         // Nothing may leave the page, sit on the address, or enter the footer band.
         let regionTop: Double = addressAtBottom(p, template: template) ? 24 : 110
         let region = SheetFit.Box(x: 24, y: regionTop, w: Double(size.width) - 48, h: area.y + area.h - regionTop)
@@ -108,7 +126,7 @@ enum SheetRenderer {
             drawn = drawn.offsetBy(dx: CGFloat(shift.x), dy: CGFloat(shift.y))
         }
 
-        var site: CGRect? = fit.site.map { rect($0) }
+        var site: CGRect? = siteBox ?? fit.site.map { rect($0) }
         if var s = site {
             let k = CGFloat(min(max(p.sheetSiteScale ?? 1, 0.5), 1.8))
             var w = s.width * k, h = s.height * k
@@ -163,6 +181,14 @@ enum SheetRenderer {
         let pageSize = page(p)
         let w = CGFloat(placement.width) * min(pageSize.width, 1190.55)
         let h = w * image.size.height / max(image.size.width, 1)
+        // Where the reference had its logo, while it hasn't been moved by hand: fitted inside that box.
+        if let spot = templateBoxes(p)["logo"],
+           abs(CGFloat(placement.x) * pageSize.width - spot.midX) < pageSize.width * 0.02,
+           abs(CGFloat(placement.y) * pageSize.height - spot.midY) < pageSize.height * 0.02 {
+            let f = TemplateLayout.fit(aspect: Double(image.size.width / max(image.size.height, 1)),
+                                       in: TemplateLayout.Rect(x: Double(spot.minX), y: Double(spot.minY), w: Double(spot.width), h: Double(spot.height)))
+            return CGRect(x: f.x, y: f.y, width: f.w, height: f.h)
+        }
         var r = CGRect(x: CGFloat(placement.x) * pageSize.width - w / 2, y: CGFloat(placement.y) * pageSize.height - h / 2,
                        width: w, height: h)
         r.origin.x = min(max(r.origin.x, 12), pageSize.width - w - 12)
@@ -209,7 +235,7 @@ enum SheetRenderer {
     static func sizeStack(_ p: Project) -> SizeStack {
         let m: CGFloat = 48
         let pageSize = page(p)
-        let right = pageSize.width - m
+        var right = pageSize.width - m
         // Bottom right, just above the disclaimer strip.
         var y = pageSize.height - disclaimerHeight(p) - 12
         var stack = SizeStack()
@@ -217,9 +243,19 @@ enum SheetRenderer {
         let tableShown = p.showAreaTable && (p.isCommercial ? p.areaRows.count >= 2 : p.areaRows.count >= 3)
         if p.showInternalSize && !tableShown {
             let size = NSAttributedString(string: p.internalSizeText, attributes: internalSizeAttributes(.black, family: family(p))).size()
-            y -= size.height
-            stack.internalSize = CGRect(x: right - size.width, y: y, width: size.width, height: size.height)
-            y -= 4
+            if let spot = templateBoxes(p)["size"] {
+                // Where the reference printed its size: lined up with the side of the page it was on.
+                let x = spot.midX > pageSize.width / 2 ? spot.maxX - size.width : spot.minX
+                let r = CGRect(x: min(max(x, 12), pageSize.width - size.width - 12), y: spot.midY - size.height / 2,
+                               width: size.width, height: size.height)
+                stack.internalSize = r
+                right = r.maxX
+                y = r.minY - 4
+            } else {
+                y -= size.height
+                stack.internalSize = CGRect(x: right - size.width, y: y, width: size.width, height: size.height)
+                y -= 4
+            }
         }
         if p.showLandSize, let text = p.landSizeText {
             let size = NSAttributedString(string: text, attributes: internalSizeAttributes(.black, family: family(p))).size()
@@ -276,6 +312,11 @@ enum SheetRenderer {
         guard p.planUpBearing != nil, p.northStyle != .none else { return nil }
         let pageSize = page(p)
         let m: CGFloat = 48, r = northRadius
+        if let spot = templateBoxes(p)["north"] {
+            // Where the reference had its north symbol, as large as fits there (within the usual size).
+            let side = min(max(min(spot.width, spot.height), 48), 2 * r)
+            return CGRect(x: spot.midX - side / 2, y: spot.midY - side / 2, width: side, height: side)
+        }
         var bottom = pageSize.height - disclaimerHeight(p) - 8
         // The 3D sheet carries its north arrow bottom right, as the reference render does.
         let onRight = northOnRight(p)
@@ -289,8 +330,10 @@ enum SheetRenderer {
     static func footerHeight(_ p: Project) -> CGFloat {
         var height: CGFloat = 130
         let B = page(p).height - disclaimerHeight(p)
-        if let stack = sizeStack(p).bounds { height = max(height, B - stack.minY + 10) }
-        if let north = northRect(p) { height = max(height, B - north.minY + 10) }
+        // A size or north symbol placed where the reference had it is kept clear of on its own.
+        let boxed = templateBoxes(p)
+        if boxed["size"] == nil, let stack = sizeStack(p).bounds { height = max(height, B - stack.minY + 10) }
+        if boxed["north"] == nil, let north = northRect(p) { height = max(height, B - north.minY + 10) }
         return height
     }
 
@@ -395,6 +438,9 @@ enum SheetRenderer {
         ctx.fill(CGRect(origin: .zero, size: pageSize))
 
         let logoBox: CGRect? = input.logo.map { logoRect($0, input.logoPlacement, for: p) }
+        // Where the reference put things, when it showed them.
+        let boxed = templateBoxes(p, template: input.template)
+        let addressSpot = boxed["address"]
         // Header.
         if !addressBottom {
             var line1 = p.addressLine1.isEmpty ? "Floor plan" : p.addressLine1 + (p.addressLine2.isEmpty ? "" : ",")
@@ -409,7 +455,7 @@ enum SheetRenderer {
             var w1 = NSAttributedString(string: line1, attributes: [.font: font1]).size().width
             var w2 = line2.isEmpty ? 0 : NSAttributedString(string: line2, attributes: [.font: font2]).size().width
             // A long address is made smaller, never run into the logo or off the page.
-            let roomForAddress = W - 2 * m - ((logoBox != nil || !p.agencyName.isEmpty) ? 360 : 0)
+            let roomForAddress = addressSpot.map { max($0.width, 160) } ?? (W - 2 * m - ((logoBox != nil || !p.agencyName.isEmpty) ? 360 : 0))
             let widest = max(w1, w2)
             if widest > roomForAddress, widest > 0 {
                 let shrink = max(0.5, roomForAddress / widest)
@@ -440,9 +486,23 @@ enum SheetRenderer {
                     x2 = align == "center" ? (W - w2) / 2 : W - m - w2
                 }
             }
-            text(line1, at: CGPoint(x: x1, y: 40), font: font1, color: addressInk)
+            var top: CGFloat = 40
+            if let spot = addressSpot {
+                // The reference's own spot, lined up the way it was.
+                func left(_ w: CGFloat) -> CGFloat {
+                    switch wantedAlign ?? "left" {
+                    case "center": return spot.midX - w / 2
+                    case "right": return spot.maxX - w
+                    default: return spot.minX
+                    }
+                }
+                x1 = min(max(left(w1), 12), W - w1 - 12)
+                x2 = min(max(left(w2), 12), W - w2 - 12)
+                top = max(12, spot.minY)
+            }
+            text(line1, at: CGPoint(x: x1, y: top), font: font1, color: addressInk)
             if !line2.isEmpty {
-                text(line2, at: CGPoint(x: x2, y: 40 + 29 * addressScale), font: font2,
+                text(line2, at: CGPoint(x: x2, y: top + 29 * addressScale), font: font2,
                      color: addressHex == nil ? accent : addressInk)
             }
         }
@@ -498,7 +558,7 @@ enum SheetRenderer {
             var address = [p.addressLine1, p.addressLine2].filter { !$0.isEmpty }.joined(separator: ", ")
             if addressCaps { address = address.uppercased() }
             // Moves right of the north symbol when that sits bottom left.
-            let addressX = (!northOnRight(p) && north != nil) ? m + 2 * northRadius + 16 : m
+            let addressX = addressSpot.map { max(12, $0.minX) } ?? ((!northOnRight(p) && north != nil) ? m + 2 * northRadius + 16 : m)
             // Large and light, as on the reference plan; a brand's own typeface when it has one.
             func bottomAddressFont(_ size: CGFloat) -> UIFont {
                 if family == nil, let light = UIFont(name: "HelveticaNeue-Light", size: size) { return light }
@@ -507,7 +567,7 @@ enum SheetRenderer {
             var addressFont = bottomAddressFont(26 * min(addressScale, 1.2))
             // A long address is made smaller, then cut with an ellipsis, before it can reach the size line.
             let addressRight: CGFloat = (sizeStack(p).internalSize?.minX ?? ((northOnRight(p) && north != nil) ? W - m - 2 * northRadius : W - m)) - 18
-            let addressRoom = max(120, addressRight - addressX)
+            let addressRoom = addressSpot.map { max(120, $0.width) } ?? max(120, addressRight - addressX)
             var addressWidth = NSAttributedString(string: address, attributes: [.font: addressFont]).size().width
             if addressWidth > addressRoom {
                 let shrink = max(0.6, addressRoom / addressWidth)
@@ -520,7 +580,9 @@ enum SheetRenderer {
             }
             // The address and the internal size sit on one baseline.
             var addressY = B - 44
-            if let size = sizeStack(p).internalSize, let sizeFont = internalSizeAttributes(ink, family: family)[.font] as? UIFont {
+            if let spot = addressSpot {
+                addressY = spot.minY
+            } else if let size = sizeStack(p).internalSize, let sizeFont = internalSizeAttributes(ink, family: family)[.font] as? UIFont {
                 addressY = size.minY + sizeFont.ascender - addressFont.ascender
             }
             text(address, at: CGPoint(x: addressX, y: addressY), font: addressFont, color: addressInk)
@@ -565,7 +627,9 @@ enum SheetRenderer {
                 .font: FontLibrary.font(family: family, weight: .regular, size: 10.5), .foregroundColor: UIColor(white: 0.25, alpha: 1),
                 .paragraphStyle: paragraph,
             ])
-            disclaimer.draw(with: CGRect(x: m, y: H - strip + 6, width: W - 2 * m, height: strip - 12),
+            // Across the reference's own disclaimer width, when it showed one.
+            let across = boxed["disclaimer"].map { (x: max(12, $0.minX), w: min($0.width, W - 24)) } ?? (x: m, w: W - 2 * m)
+            disclaimer.draw(with: CGRect(x: across.x, y: H - strip + 6, width: across.w, height: strip - 12),
                             options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], context: nil)
         }
     }

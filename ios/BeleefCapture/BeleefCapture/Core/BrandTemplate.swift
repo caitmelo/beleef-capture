@@ -253,7 +253,10 @@ public enum TemplateParser {
           "internalSize": true if a total internal area is printed,
           "disclaimer": the disclaimer text copied exactly, if there is one and it is readable,
           "layout": {"plan": [x, y, w, h], "address": [...], "logo": [...], "north": [...], "size": [...], "disclaimer": [...], "site": [...]} \
-        where each box is fractions of the page from the top left, only for things that are on the sheet,
+        where each box is fractions of the page from the top left, only for things that are on the sheet. Draw each box tight \
+        around that item's own ink with no margin ("plan" is the floor plan drawing only, without the logo, address, north \
+        symbol or size text; "logo" is the agency logo only; "size" is the internal or total area text). Boxes of different \
+        items must not overlap. Give at least 3 decimal places,
           "wallHeight": for a 3D plan, wall height in metres as drawn (0.3 to 3),
           "wall3D": for a 3D plan, colour of the wall tops and faces,
           "floor3D": for a 3D plan, the floor colour if floors are one flat colour,
@@ -353,5 +356,137 @@ extension Project {
         styleOverrides = wanted
         applyTemplateLayout(currentLogo: currentLogo)
         return true
+    }
+}
+
+/// Cutting the agency logo out of a reference sheet: which pixels to take, the near-white margin
+/// trimmed off, and the white background made see-through.
+public enum LogoCut {
+    /// A pixel rectangle, from the top left.
+    public struct Pixels: Equatable, Sendable {
+        public var x: Int, y: Int, w: Int, h: Int
+        public init(x: Int, y: Int, w: Int, h: Int) {
+            self.x = x
+            self.y = y
+            self.w = w
+            self.h = h
+        }
+    }
+
+    /// The pixels for a layout box ([x, y, w, h] fractions of the page), grown by `pad` of its size on
+    /// each side (the reader's boxes can be a little tight) and kept on the image. Nil when the box is
+    /// too small to hold a logo or isn't a box.
+    public static func pixelRect(box: [Double], width: Int, height: Int, pad: Double = 0.06) -> Pixels? {
+        guard box.count == 4, width > 0, height > 0, box.allSatisfy({ $0.isFinite }) else { return nil }
+        let W = Double(width), H = Double(height)
+        let bw = box[2] * W, bh = box[3] * H
+        let x0 = max(0, (box[0] * W - bw * pad).rounded(.down))
+        let y0 = max(0, (box[1] * H - bh * pad).rounded(.down))
+        let x1 = min(W, (box[0] * W + bw * (1 + pad)).rounded(.up))
+        let y1 = min(H, (box[1] * H + bh * (1 + pad)).rounded(.up))
+        guard x1 - x0 >= 8, y1 - y0 >= 8 else { return nil }
+        return Pixels(x: Int(x0), y: Int(y0), w: Int(x1 - x0), h: Int(y1 - y0))
+    }
+
+    /// True for a pixel that is paper rather than logo: every channel at `threshold` or over.
+    public static func isNearWhite(_ r: UInt8, _ g: UInt8, _ b: UInt8, threshold: UInt8 = 235) -> Bool {
+        r >= threshold && g >= threshold && b >= threshold
+    }
+
+    /// The box around everything that isn't near white (or see-through) in an RGBA buffer, four bytes a
+    /// pixel, rows from the top. Nil when there is nothing but paper.
+    public static func trimmed(rgba: [UInt8], width: Int, height: Int, threshold: UInt8 = 235) -> Pixels? {
+        guard width > 0, height > 0, rgba.count >= width * height * 4 else { return nil }
+        var minX = width, minY = height, maxX = -1, maxY = -1
+        for y in 0..<height {
+            for x in 0..<width {
+                let i = (y * width + x) * 4
+                if rgba[i + 3] < 16 { continue }
+                if isNearWhite(rgba[i], rgba[i + 1], rgba[i + 2], threshold: threshold) { continue }
+                minX = min(minX, x)
+                maxX = max(maxX, x)
+                minY = min(minY, y)
+                maxY = max(maxY, y)
+            }
+        }
+        guard maxX >= minX, maxY >= minY else { return nil }
+        return Pixels(x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1)
+    }
+
+    /// Makes near-white pixels fully see-through (all four bytes zero, as premultiplied images want).
+    /// Returns how many pixels were cleared.
+    @discardableResult
+    public static func clearWhite(_ rgba: inout [UInt8], threshold: UInt8 = 235) -> Int {
+        var cleared = 0
+        var i = 0
+        while i + 3 < rgba.count {
+            if isNearWhite(rgba[i], rgba[i + 1], rgba[i + 2], threshold: threshold) {
+                rgba[i] = 0
+                rgba[i + 1] = 0
+                rgba[i + 2] = 0
+                rgba[i + 3] = 0
+                cleared += 1
+            }
+            i += 4
+        }
+        return cleared
+    }
+}
+
+/// Where the things on a sheet go when the reference showed them: each box read from the reference,
+/// scaled to this page. A box is left out (and that item placed by the standard rules) when it is
+/// missing, too small, off the page, or lies over one that matters more.
+public enum TemplateLayout {
+    /// Most important first: a box lying over an earlier one is not believed.
+    public static let order = ["plan", "address", "logo", "size", "north", "disclaimer", "site"]
+
+    public struct Rect: Equatable, Sendable {
+        public var x: Double, y: Double, w: Double, h: Double
+        public init(x: Double, y: Double, w: Double, h: Double) {
+            self.x = x
+            self.y = y
+            self.w = w
+            self.h = h
+        }
+        public var maxX: Double { x + w }
+        public var maxY: Double { y + h }
+        public var midX: Double { x + w / 2 }
+        public var midY: Double { y + h / 2 }
+
+        /// How much of the smaller of the two lies inside the other, 0 to 1.
+        public func overlapShare(_ o: Rect) -> Double {
+            let iw = min(maxX, o.maxX) - max(x, o.x), ih = min(maxY, o.maxY) - max(y, o.y)
+            guard iw > 0, ih > 0 else { return 0 }
+            let smaller = min(w * h, o.w * o.h)
+            return smaller > 0 ? iw * ih / smaller : 0
+        }
+    }
+
+    /// The boxes to use, in page points, by name.
+    public static func boxes(_ layout: [String: [Double]]?, pageWidth W: Double, pageHeight H: Double,
+                             minSide: Double = 8, maxOverlap: Double = 0.15) -> [String: Rect] {
+        guard let layout, W > 0, H > 0 else { return [:] }
+        var kept: [(key: String, rect: Rect)] = []
+        for key in order {
+            guard let b = layout[key], b.count == 4, b.allSatisfy({ $0.isFinite }) else { continue }
+            let r = Rect(x: b[0] * W, y: b[1] * H, w: b[2] * W, h: b[3] * H)
+            guard r.w >= minSide, r.h >= minSide, r.x >= -1, r.y >= -1, r.maxX <= W + 1, r.maxY <= H + 1 else { continue }
+            if kept.contains(where: { $0.rect.overlapShare(r) > maxOverlap }) { continue }
+            kept.append((key, r))
+        }
+        var out: [String: Rect] = [:]
+        for k in kept { out[k.key] = k.rect }
+        return out
+    }
+
+    /// A logo of `aspect` (width over height) fitted inside a box, centred.
+    public static func fit(aspect: Double, in box: Rect) -> Rect {
+        guard aspect > 0, box.w > 0, box.h > 0 else { return box }
+        var w = box.w, h = box.w / aspect
+        if h > box.h {
+            h = box.h
+            w = h * aspect
+        }
+        return Rect(x: box.midX - w / 2, y: box.midY - h / 2, w: w, h: h)
     }
 }

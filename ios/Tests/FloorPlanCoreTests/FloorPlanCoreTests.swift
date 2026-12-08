@@ -2222,3 +2222,83 @@ final class CommandParserTests: XCTestCase {
         XCTAssertEqual(project.separateBuildings(), 0)
     }
 }
+
+/// Cutting the logo out of a reference sheet, and placing things where the reference had them.
+final class TemplateLayoutTests: XCTestCase {
+    func testLogoBoxBecomesPixelsWithALittleRoom() {
+        let r = LogoCut.pixelRect(box: [0.8, 0.05, 0.1, 0.05], width: 1000, height: 800, pad: 0.1)
+        // 100 x 40 px at (800, 40), grown 10 px and 4 px a side.
+        XCTAssertEqual(r, LogoCut.Pixels(x: 790, y: 36, w: 120, h: 48))
+        // Kept on the image at the edge.
+        let edge = LogoCut.pixelRect(box: [0.95, 0.0, 0.05, 0.05], width: 1000, height: 800, pad: 0.2)
+        XCTAssertEqual(edge?.x, 940)
+        XCTAssertEqual(edge?.y, 0)
+        XCTAssertEqual((edge?.x ?? 0) + (edge?.w ?? 0), 1000)
+        XCTAssertNil(LogoCut.pixelRect(box: [0.5, 0.5, 0.001, 0.001], width: 1000, height: 800))
+        XCTAssertNil(LogoCut.pixelRect(box: [0.5, 0.5], width: 1000, height: 800))
+    }
+
+    /// White paper with a dark block from (x, y), w by h.
+    private func sheet(width: Int, height: Int, block: (x: Int, y: Int, w: Int, h: Int)) -> [UInt8] {
+        var px = [UInt8](repeating: 255, count: width * height * 4)
+        for y in block.y..<(block.y + block.h) {
+            for x in block.x..<(block.x + block.w) {
+                let i = (y * width + x) * 4
+                px[i] = 20; px[i + 1] = 40; px[i + 2] = 120
+            }
+        }
+        return px
+    }
+
+    func testNearWhiteMarginIsTrimmed() {
+        var px = sheet(width: 20, height: 10, block: (x: 4, y: 2, w: 9, h: 5))
+        // A faint grey speck counts as paper.
+        px[(8 * 20 + 18) * 4] = 240; px[(8 * 20 + 18) * 4 + 1] = 240; px[(8 * 20 + 18) * 4 + 2] = 240
+        XCTAssertEqual(LogoCut.trimmed(rgba: px, width: 20, height: 10), LogoCut.Pixels(x: 4, y: 2, w: 9, h: 5))
+        XCTAssertNil(LogoCut.trimmed(rgba: [UInt8](repeating: 255, count: 20 * 10 * 4), width: 20, height: 10))
+    }
+
+    func testPaperBecomesSeeThrough() {
+        var px = sheet(width: 4, height: 1, block: (x: 1, y: 0, w: 2, h: 1))
+        XCTAssertEqual(LogoCut.clearWhite(&px), 2)
+        XCTAssertEqual(Array(px[0..<4]), [0, 0, 0, 0])
+        XCTAssertEqual(Array(px[4..<8]), [20, 40, 120, 255], "the logo itself is untouched")
+    }
+
+    func testLayoutBoxesAreScaledToThePage() {
+        let boxes = TemplateLayout.boxes(["plan": [0.1, 0.2, 0.6, 0.6], "logo": [0.8, 0.05, 0.15, 0.08]], pageWidth: 1000, pageHeight: 500)
+        XCTAssertEqual(boxes["plan"], TemplateLayout.Rect(x: 100, y: 100, w: 600, h: 300))
+        XCTAssertEqual(boxes["logo"]?.x ?? 0, 800, accuracy: 1e-9)
+        XCTAssertNil(boxes["north"], "missing: the standard rule places it")
+    }
+
+    func testOverlappingOrBadBoxesFallBack() {
+        let boxes = TemplateLayout.boxes([
+            "plan": [0.1, 0.1, 0.8, 0.7],
+            // The north symbol drawn inside the plan's box: not believed.
+            "north": [0.5, 0.5, 0.05, 0.05],
+            // Too small to be anything.
+            "size": [0.8, 0.9, 0.001, 0.02],
+            // Off the page.
+            "address": [0.9, 0.9, 0.3, 0.05],
+            "disclaimer": [0.05, 0.92, 0.9, 0.05],
+        ], pageWidth: 1190, pageHeight: 842)
+        XCTAssertNotNil(boxes["plan"])
+        XCTAssertNil(boxes["north"])
+        XCTAssertNil(boxes["size"])
+        XCTAssertNil(boxes["address"])
+        XCTAssertNotNil(boxes["disclaimer"])
+        XCTAssertTrue(TemplateLayout.boxes(nil, pageWidth: 100, pageHeight: 100).isEmpty)
+    }
+
+    func testLogoFitsInsideItsBox() {
+        let wide = TemplateLayout.fit(aspect: 4, in: TemplateLayout.Rect(x: 0, y: 0, w: 100, h: 100))
+        XCTAssertEqual(wide, TemplateLayout.Rect(x: 0, y: 37.5, w: 100, h: 25))
+        let tall = TemplateLayout.fit(aspect: 0.5, in: TemplateLayout.Rect(x: 0, y: 0, w: 100, h: 100))
+        XCTAssertEqual(tall, TemplateLayout.Rect(x: 25, y: 0, w: 50, h: 100))
+    }
+
+    func testPromptAsksForTightBoxes() {
+        XCTAssertTrue(TemplateParser.prompt(style: "2D colour").contains("tight"))
+    }
+}
