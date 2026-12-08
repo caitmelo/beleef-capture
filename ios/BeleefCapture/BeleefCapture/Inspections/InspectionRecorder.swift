@@ -20,6 +20,14 @@ final class InspectionRecorder: NSObject, ObservableObject, AVCaptureVideoDataOu
     @Published var torchOn = false
     @Published var denied = false
     @Published var roomIsManual = false
+    /// The room the picture says this is, while on Auto. Shown on its chip.
+    @Published var autoRoom = ""
+    /// Zoom as the Camera app shows it: 0.5 is the ultra-wide, 1 the main lens.
+    @Published var zoom: CGFloat = 1
+    @Published var hasUltraWide = false
+    @Published var maxZoom: CGFloat = 1
+    /// videoZoomFactor that shows as 1×: above 1 on a camera that includes the ultra-wide.
+    private var zoomBase: CGFloat = 1
 
     let session = AVCaptureSession()
     private let movieOutput = AVCaptureMovieFileOutput()
@@ -101,13 +109,32 @@ final class InspectionRecorder: NSObject, ObservableObject, AVCaptureVideoDataOu
         }
     }
 
+    /// The back camera, with the ultra-wide in it when the phone has one, so 0.5× works.
+    private static func backCamera() -> AVCaptureDevice? {
+        for type in [AVCaptureDevice.DeviceType.builtInTripleCamera, .builtInDualWideCamera] {
+            if let d = AVCaptureDevice.default(type, for: .video, position: .back) { return d }
+        }
+        return AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back)
+    }
+
     private func configureAndRun() {
-        guard let camera = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back),
+        guard let camera = Self.backCamera(),
               let input = try? AVCaptureDeviceInput(device: camera) else {
             DispatchQueue.main.async { self.denied = true }
             return
         }
         device = camera
+        // On a camera with the ultra-wide, zoom factor 1 is the ultra-wide and the main lens starts at the
+        // first switch-over: that is "1×".
+        let switchOver = camera.virtualDeviceSwitchOverVideoZoomFactors.first.map { CGFloat(truncating: $0) } ?? 1
+        let ultra = camera.constituentDevices.contains { $0.deviceType == .builtInUltraWideCamera } && switchOver > 1
+        let base: CGFloat = ultra ? switchOver : 1
+        zoomBase = base
+        let top = min(camera.maxAvailableVideoZoomFactor, base * 10) / base
+        DispatchQueue.main.async {
+            self.hasUltraWide = ultra
+            self.maxZoom = max(1, top)
+        }
         session.beginConfiguration()
         session.sessionPreset = .high
         if session.canAddInput(input) { session.addInput(input) }
@@ -123,6 +150,7 @@ final class InspectionRecorder: NSObject, ObservableObject, AVCaptureVideoDataOu
         }
         session.commitConfiguration()
         session.startRunning()
+        applyZoom(1)
 
         // The first stretch is the video itself. A later one is a clip, joined onto it when filming ends.
         var url = InspectionStore.videoURL(inspectionID)
@@ -246,6 +274,23 @@ final class InspectionRecorder: NSObject, ObservableObject, AVCaptureVideoDataOu
         }
     }
 
+    /// Zooms to `value` as the Camera app counts it (0.5 is the ultra-wide). Both the video and the stills
+    /// are of what is on screen.
+    func setZoom(_ value: CGFloat) {
+        let low: CGFloat = hasUltraWide ? 0.5 : 1
+        let wanted = min(max(value, low), maxZoom)
+        zoom = wanted
+        sessionQueue.async { self.applyZoom(wanted) }
+    }
+
+    /// Called on sessionQueue.
+    private func applyZoom(_ value: CGFloat) {
+        guard let device, (try? device.lockForConfiguration()) != nil else { return }
+        let factor = value * zoomBase
+        device.videoZoomFactor = min(max(factor, device.minAvailableVideoZoomFactor), device.maxAvailableVideoZoomFactor)
+        device.unlockForConfiguration()
+    }
+
     /// Keeps the next frame as a marked still.
     func markThis() {
         frameQueue.async { self.markRequested = true }
@@ -298,7 +343,7 @@ final class InspectionRecorder: NSObject, ObservableObject, AVCaptureVideoDataOu
     /// The agent says which room this is. `nil` goes back to working it out from the picture.
     func setRoom(_ name: String?) {
         roomIsManual = name != nil
-        if let name { room = name }
+        if let name = name { room = name } else { autoRoom = room }
         frameQueue.async {
             self.manualRoom = name
             if let name, name != self.currentRoom {
@@ -332,6 +377,7 @@ final class InspectionRecorder: NSObject, ObservableObject, AVCaptureVideoDataOu
         if manualRoom == nil, Int(t * 2) % 4 == 0, let seen = classifyRoom(buffer), seen != currentRoom {
             currentRoom = seen
             roomSince = t
+            DispatchQueue.main.async { self.autoRoom = seen }
         }
         maybeAskServer(buffer, time: t)
 
@@ -360,7 +406,7 @@ final class InspectionRecorder: NSObject, ObservableObject, AVCaptureVideoDataOu
         guard let space = CGColorSpace(name: CGColorSpace.sRGB),
               let data = ciContext.jpegRepresentation(of: image, colorSpace: space, options: [:]) else { return }
         try? data.write(to: InspectionStore.frameURL(inspectionID, index), options: .atomic)
-        frames.append(KeyFrame(index: index, time: time, room: currentRoom, marked: marked))
+        frames.append(KeyFrame(index: index, time: time, room: currentRoom, marked: marked, chosen: manualRoom != nil))
         // The list of stills is kept beside them as it grows, so a report can still be made if the app closes.
         if marked || frames.count % 5 == 0 {
             PendingAnalysis.save(PendingAnalysis(frames: earlierFrames + frames, positions: [:], homeID: nil), for: inspectionID)
@@ -424,16 +470,17 @@ final class InspectionRecorder: NSObject, ObservableObject, AVCaptureVideoDataOu
         return table.first { $0.1.contains { id.contains($0) } }?.0
     }
 
-    /// The report's room for a kind of space. Stays in the current room if it already fits.
+    /// The report's room for a kind of space, by any of its names ("Formal living" is a lounge).
+    /// Stays in the current room if it already fits.
     private func bestRoom(for kind: String) -> String? {
-        let matches = roomNames.filter { name in
-            let n = name.lowercased()
-            switch kind {
-            case "bath": return n.contains("bath") || n.contains("ensuite")
-            case "entrance": return n.contains("entrance") || n.contains("hall")
-            default: return n.contains(kind)
-            }
+        let families: [String]
+        switch kind {
+        case "bath": families = ["bathroom", "ensuite", "toilet"]
+        case "bed": families = ["bedroom"]
+        case "general": families = ["outside", "garage"]
+        default: families = [kind]
         }
+        let matches = roomNames.filter { families.contains(RoomMatcher.family(of: $0) ?? "") }
         if matches.contains(currentRoom) { return currentRoom }
         return matches.first
     }
@@ -542,6 +589,12 @@ struct InspectionRecordView: View {
     private let guided: Bool
     @State private var guideStep = 0
     @State private var skipped: Set<Int> = []
+    /// The first time: what the app picks up and what to note, before filming starts.
+    @AppStorage(InspectionTips.seenKey) private var tipsSeen = false
+    @State private var showTips = false
+    @State private var showNoteHelp = false
+    @State private var started = false
+    @State private var pinchFrom: CGFloat?
 
     /// Adding to a report that already has a video: nothing already there is replaced or deleted.
     private let continuing: Bool
@@ -571,6 +624,7 @@ struct InspectionRecordView: View {
                 deniedView
             } else {
                 CameraPreview(session: recorder.session).ignoresSafeArea()
+                    .gesture(pinch)
                 GeometryReader { geo in
                     if let box = recorder.damageBox {
                         RoundedRectangle(cornerRadius: 10)
@@ -583,14 +637,25 @@ struct InspectionRecordView: View {
                 .ignoresSafeArea()
                 .allowsHitTesting(false)
                 chrome
+                if showTips {
+                    InspectionTipsView(startTitle: "Start filming") {
+                        tipsSeen = true
+                        showTips = false
+                        begin()
+                    }
+                    .transition(.opacity)
+                }
             }
         }
         .statusBarHidden(!analysing)
         .onAppear {
-            recorder.start()
-            if guided, let first = report.rooms.first { recorder.setRoom(first.name) }
             let filming = recorder
             speech.now = { (filming.elapsed, filming.room) }
+            // The first inspection starts with the tips; filming waits for "Start filming".
+            if !tipsSeen && !continuing { showTips = true } else { begin() }
+        }
+        .sheet(isPresented: $showNoteHelp) {
+            InspectionTipsView(startTitle: "Back to filming") { showNoteHelp = false }
         }
         .onDisappear { speech.stop() }
         .confirmationDialog(continuing ? "Stop filming?" : "Stop this inspection?", isPresented: $confirmCancel, titleVisibility: .visible) {
@@ -607,6 +672,90 @@ struct InspectionRecordView: View {
                 }
             }
             Button("Keep filming", role: .cancel) {}
+        }
+    }
+
+    private func begin() {
+        guard !started else { return }
+        started = true
+        recorder.start()
+        if guided, let first = report.rooms.first { recorder.setRoom(first.name) }
+    }
+
+    /// Pinch the picture to zoom, as in the Camera app.
+    private var pinch: some Gesture {
+        MagnifyGesture()
+            .onChanged { value in
+                let from = pinchFrom ?? recorder.zoom
+                if pinchFrom == nil { pinchFrom = from }
+                recorder.setZoom(from * value.magnification)
+            }
+            .onEnded { _ in pinchFrom = nil }
+    }
+
+    /// 0.5×, 1× and 2×; the one in use shows the zoom exactly.
+    private var zoomButtons: some View {
+        let stops: [CGFloat] = (recorder.hasUltraWide ? [0.5] : []) + [1, 2].filter { $0 <= recorder.maxZoom + 0.01 }
+        let current = stops.last { $0 <= recorder.zoom + 0.01 } ?? stops.first ?? 1
+        return HStack(spacing: 4) {
+            ForEach(stops, id: \.self) { stop in
+                let on = stop == current
+                Button { recorder.setZoom(stop) } label: {
+                    Text(on ? Self.zoomText(recorder.zoom) + "×" : Self.zoomText(stop))
+                        .font(.system(size: on ? 13 : 12, weight: .bold)).monospacedDigit()
+                        .foregroundStyle(.white)
+                        .frame(width: on ? 42 : 34, height: on ? 42 : 34)
+                        .background(Color.black.opacity(on ? 0.75 : 0.45), in: Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Zoom \(Self.zoomText(stop)) times")
+            }
+        }
+        .padding(4)
+        .background(Color.black.opacity(0.25), in: Capsule())
+    }
+
+    static func zoomText(_ z: CGFloat) -> String {
+        if abs(z - z.rounded()) < 0.05 { return String(Int(z.rounded())) }
+        return z < 1 ? String(format: ".%d", Int((z * 10).rounded())) : String(format: "%.1f", z)
+    }
+
+    /// The room names, big enough to hit while walking, with a line saying what they are for.
+    private var roomPicker: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Text(recorder.roomIsManual ? "In the \(recorder.room). Tap the next room as you walk in." : "Tap the room you're in (or leave on Auto)")
+                    .font(.system(size: 14, weight: .semibold)).foregroundStyle(.white)
+                    .lineLimit(2)
+                    .padding(.horizontal, 12).padding(.vertical, 7)
+                    .background(Color.black.opacity(0.6), in: Capsule())
+                Spacer(minLength: 0)
+                Button { showNoteHelp = true } label: {
+                    Text("What to note").font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
+                        .padding(.horizontal, 12).padding(.vertical, 7)
+                        .background(Color.black.opacity(0.6), in: Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.horizontal, 20)
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        roomChip("Auto", selected: !recorder.roomIsManual) { recorder.setRoom(nil) }
+                            .id("auto-chip")
+                        ForEach(report.rooms) { room in
+                            roomChip(room.name, selected: recorder.roomIsManual && recorder.room == room.name,
+                                     guessed: !recorder.roomIsManual && recorder.room == room.name) { recorder.setRoom(room.name) }
+                                .id(room.name)
+                        }
+                    }
+                    .padding(.horizontal, 20)
+                }
+                // On Auto, the chip of the room the picture says this is lights up and comes into view.
+                .onChange(of: recorder.room) { _, name in
+                    withAnimation(.easeInOut(duration: 0.35)) { proxy.scrollTo(name, anchor: .center) }
+                }
+            }
         }
     }
 
@@ -664,7 +813,7 @@ struct InspectionRecordView: View {
                 Spacer()
                 HStack(spacing: 8) {
                     Circle().fill(.white).frame(width: 8, height: 8)
-                    Text("\(timeText) · \(recorder.room)").monospacedDigit().lineLimit(1)
+                    Text("\(timeText) · \(recorder.room)\(recorder.roomIsManual || guided ? "" : " (auto)")").monospacedDigit().lineLimit(1)
                 }
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(.white)
@@ -681,15 +830,7 @@ struct InspectionRecordView: View {
             if guided {
                 guideCard
             } else {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
-                        roomChip("Auto", selected: !recorder.roomIsManual) { recorder.setRoom(nil) }
-                        ForEach(report.rooms) { room in
-                            roomChip(room.name, selected: recorder.roomIsManual && recorder.room == room.name) { recorder.setRoom(room.name) }
-                        }
-                    }
-                    .padding(.horizontal, 20)
-                }
+                roomPicker
             }
 
             Spacer()
@@ -754,6 +895,7 @@ struct InspectionRecordView: View {
                     .padding(.vertical, 12)
                     .background(Color.black.opacity(0.6), in: Capsule())
             }
+            zoomButtons
             HStack(spacing: 10) {
                 Button { recorder.markManual() } label: {
                     Label(recorder.marks == 0 ? "Mark" : "Mark (\(recorder.marks))", systemImage: "camera.fill")
@@ -773,15 +915,22 @@ struct InspectionRecordView: View {
         }
     }
 
-    private func roomChip(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+    /// `guessed`: on Auto, the room the picture says this is. Outlined, with "auto" beside the name.
+    private func roomChip(_ title: String, selected: Bool, guessed: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(title)
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(selected ? Color.black : Color.white)
-                .padding(.horizontal, 12)
-                .frame(height: 32)
-                .background(selected ? Color.white : Color.black.opacity(0.55), in: Capsule())
+            HStack(spacing: 5) {
+                Text(title).font(.system(size: 15, weight: .semibold))
+                if guessed { Text("auto").font(.system(size: 11, weight: .semibold)).opacity(0.8) }
+            }
+            .foregroundStyle(selected ? Color.black : Color.white)
+            .padding(.horizontal, 16)
+            .frame(height: 42)
+            .background(selected ? Color.white : Color.black.opacity(guessed ? 0.75 : 0.55), in: Capsule())
+            .overlay(Capsule().stroke(Color.white, lineWidth: guessed ? 2 : 0))
+            .scaleEffect(guessed ? 1.06 : 1)
+            .animation(.easeInOut(duration: 0.3), value: guessed)
         }
+        .buttonStyle(.plain)
     }
 
     private var timeText: String {
@@ -872,7 +1021,9 @@ struct InspectionRecordView: View {
                     let count = filled.photoCount
                     var timed = damage
                     if let frame { timed.time = frame.time }
-                    filled.applyDamage(timed, room: frame?.room ?? filled.rooms.first?.name ?? "", photo: fresh)
+                    // The room the video was in at that moment, as worked out when it was read.
+                    let room = frame.flatMap { filled.room(at: $0.time) } ?? frame?.room ?? filled.rooms.first?.name ?? ""
+                    filled.applyDamage(timed, room: room, photo: fresh)
                     if let fresh, filled.photoCount == count { try? FileManager.default.removeItem(at: InspectionStore.photoURL(filled.id, fresh.fileName)) }
                 }
                 // A room that was too dark for most of its footage is marked, so blanks there aren't read as "fine".

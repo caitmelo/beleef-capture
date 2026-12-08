@@ -1,4 +1,5 @@
 import Foundation
+import ImageIO
 import UIKit
 
 /// A still kept from the walk-through.
@@ -9,6 +10,9 @@ struct KeyFrame: Codable, Sendable {
     var room: String
     /// The agent tapped "Mark this" here.
     var marked: Bool
+    /// The room was picked by the agent (a room chip, guided filming, or the scan's plan), not guessed.
+    /// Nil on stills saved before this existed.
+    var chosen: Bool? = nil
 }
 
 /// Turns the walk-through into entries on the condition report.
@@ -167,25 +171,48 @@ enum InspectionAnalysis {
     /// Returns the updated report and a note for the agent if the server could not be used.
     /// `positions` gives where the camera stood on the plan for a key frame, when the video came from a scan of `homeID`.
     /// `track` is the camera's path through that scan, so bubbles on the video can be placed in the home.
-    static func run(report: ConditionReport, frames: [KeyFrame], server: String,
+    static func run(report: ConditionReport, frames given: [KeyFrame], server: String,
                     positions: [Int: Point2] = [:], homeID: UUID? = nil, track: WalkTrack? = nil,
                     keepFilled: Bool = false, onlyRooms: [String]? = nil) async -> (ConditionReport, String?) {
         let asGiven = report
         var report = report
-        if report.roomSpans == nil || !keepFilled {
+        // What is needed to read the video later is kept beside it, in case this attempt can't get through.
+        PendingAnalysis.save(PendingAnalysis(frames: given, positions: positions, homeID: homeID), for: report.id)
+        let wantsAI = InspectionAI.key != nil || ServerAnalyzer.endpoint(server) != nil
+        let online = Connectivity.isOnline
+
+        // Which room each still is in: what the agent picked stands; stills filmed on Auto are read by the
+        // AI when it is there. Every still then belongs to a room on the report, adding a study, toilet or
+        // garage the report didn't have, so nothing filmed is left out.
+        var labels: [Int: String] = [:]
+        if let key = InspectionAI.key, online, given.contains(where: { $0.chosen != true }) {
+            let analyzer = ClaudeAnalyzer(key: key, model: InspectionAI.model, inspectionID: report.id)
+            labels = await analyzer.labelRooms(frames: given.filter { $0.chosen != true }, roomNames: report.rooms.map(\.name))
+        }
+        let frames = placeInRooms(given, labels: labels, report: &report)
+        if report.roomSpans == nil || !keepFilled || !labels.isEmpty {
             report.roomSpans = ConditionReport.spans(from: frames.map { (time: $0.time, room: $0.room) })
         }
-        // What is needed to read the video later is kept beside it, in case this attempt can't get through.
-        PendingAnalysis.save(PendingAnalysis(frames: frames, positions: positions, homeID: homeID), for: report.id)
-        let wantsAI = InspectionAI.key != nil || ServerAnalyzer.endpoint(server) != nil
-        if wantsAI, !Connectivity.isOnline {
+
+        // How good each still is: grey, dark and smeared ones are never sent or used as photos.
+        let id = report.id
+        let qualities = await Task.detached(priority: .userInitiated) { FrameMeasure.qualities(frames, report: id) }.value
+        var planner = PhotoPlanner(frames: frames.map {
+            PhotoCandidate(index: $0.index, time: $0.time, room: $0.room, marked: $0.marked, quality: qualities[$0.index])
+        })
+        claimExisting(report, frames: frames, planner: &planner)
+        let readable = frames.filter { f in f.marked || (qualities[f.index]?.isUsable ?? true) }
+
+        if wantsAI, !online {
             report.analysis = keepFilled ? report.analysis : "none"
             report.analysisPending = PendingAnalysis.offlineReason
-            if !keepFilled { addMarked(to: &report, frames: frames, used: [], positions: positions, homeID: homeID, track: track) }
+            if !keepFilled {
+                addMarked(to: &report, frames: frames, planner: &planner, positions: positions, homeID: homeID, track: track)
+                addGallery(to: &report, frames: frames, planner: &planner, positions: positions, homeID: homeID)
+            }
             return (report, nil)
         }
         func frameTime(_ index: Int) -> Double? { frames.first { $0.index == index }?.time }
-        let id = report.id
         let phase = report.phase
         var note: String?
 
@@ -201,38 +228,20 @@ enum InspectionAnalysis {
             return p
         }
 
-        var used = Set<Int>()
+        var findings: [InspectionFinding] = []
         // The user's own key first, then an analysis server, then nothing.
         if let key = InspectionAI.key {
             let analyzer = ClaudeAnalyzer(key: key, model: InspectionAI.model, inspectionID: id)
-            let result = await analyzer.analyseRooms(frames: frames, report: report, only: onlyRooms)
-            let findings = result.findings, problem = result.note
+            let result = await analyzer.analyseRooms(frames: readable, report: report, only: onlyRooms)
+            findings = result.findings
             // Rooms that didn't fit the limit are named on the report, with a way to read them.
             if !result.read.isEmpty || !result.unread.isEmpty { report.noteAnalysed(read: result.read, unread: result.unread) }
-            var cache: [Int: ReportPhoto] = [:]
-            report.apply(findings, keepFilled: keepFilled) { index in
-                if let p = cache[index] { return p }
-                let p = photo(index)
-                cache[index] = p
-                if p != nil { used.insert(index) }
-                return p
-            }
-            report.addPins(for: findings, track: track, time: frameTime)
             if !findings.isEmpty { report.analysis = "claude" } else if !keepFilled { report.analysis = "none" }
-            note = problem
-            report.analysisPending = problem
+            note = result.note
+            report.analysisPending = result.note
         } else if ServerAnalyzer.endpoint(server) != nil {
             do {
-                let findings = try await ServerAnalyzer(server: server, inspectionID: id).analyse(frames: frames, report: report)
-                var cache: [Int: ReportPhoto] = [:]
-                report.apply(findings, keepFilled: keepFilled) { index in
-                    if let p = cache[index] { return p }
-                    let p = photo(index)
-                    cache[index] = p
-                    if p != nil { used.insert(index) }
-                    return p
-                }
-                report.addPins(for: findings, track: track, time: frameTime)
+                findings = try await ServerAnalyzer(server: server, inspectionID: id).analyse(frames: readable, report: report)
                 report.analysis = "server"
                 report.analysisPending = nil
             } catch {
@@ -246,6 +255,18 @@ enum InspectionAnalysis {
             if !keepFilled { report.analysis = "none" }
         }
 
+        if !findings.isEmpty {
+            findings = choosePhotos(for: findings, report: &report, planner: &planner)
+            var cache: [Int: ReportPhoto] = [:]
+            report.apply(findings, keepFilled: keepFilled) { index in
+                if let p = cache[index] { return p }
+                let p = photo(index)
+                cache[index] = p
+                return p
+            }
+            report.addPins(for: findings, track: track, time: frameTime)
+        }
+
         // Rows the video filled in are marked as such until someone confirms them. The video can show
         // damage but not that something works, and a "No" with nothing to back it is only a question.
         report.markAIFilled(since: asGiven)
@@ -253,21 +274,87 @@ enum InspectionAnalysis {
         report.temperAIWorking()
 
         // Marked moments were placed the first time; a later reading only fills in rows.
-        if !keepFilled { addMarked(to: &report, frames: frames, used: used, positions: positions, homeID: homeID, track: track) }
+        if !keepFilled { addMarked(to: &report, frames: frames, planner: &planner, positions: positions, homeID: homeID, track: track) }
+        // Several different photos of every room filmed, spread through the time spent in it.
+        addGallery(to: &report, frames: frames, planner: &planner, positions: positions, homeID: homeID)
         if report.analysisPending == nil, report.unreadRooms.isEmpty { PendingAnalysis.clear(report.id) }
         return (report, note)
     }
 
+    /// Photos a room ends up with, at most, counting the ones on its rows.
+    static let photosPerRoom = 5
+
+    /// Every still in a room on the report. The AI's reading of Auto stills is smoothed so a glance
+    /// through a doorway doesn't start a new room; rooms the report lacks are added.
+    static func placeInRooms(_ frames: [KeyFrame], labels: [Int: String], report: inout ConditionReport) -> [KeyFrame] {
+        guard !frames.isEmpty else { return frames }
+        let sorted = frames.sorted { $0.time < $1.time }
+        var raw = sorted.map { f -> String in
+            if f.chosen == true { return f.room }
+            return labels[f.index] ?? f.room
+        }
+        // Unknown readings take the room before them before smoothing.
+        var last: String?
+        for i in raw.indices {
+            if RoomMatcher.isMeaningless(raw[i]) { raw[i] = last ?? sorted[i].room } else { last = raw[i] }
+        }
+        var smoothed = labels.isEmpty ? raw : RoomSegments.smooth(raw)
+        for i in sorted.indices where sorted[i].chosen == true { smoothed[i] = sorted[i].room }
+        let names = report.resolveFrameRooms(smoothed)
+        var byIndex: [Int: String] = [:]
+        for (i, f) in sorted.enumerated() { byIndex[f.index] = names[i] }
+        return frames.map { f in
+            var g = f
+            g.room = byIndex[f.index] ?? f.room
+            return g
+        }
+    }
+
+    /// Photos already on the report (an earlier reading, or added by hand from the video) are not used again.
+    static func claimExisting(_ report: ConditionReport, frames: [KeyFrame], planner: inout PhotoPlanner) {
+        let times = report.rooms.flatMap { r in r.loosePhotos + r.items.flatMap(\.photos) }.compactMap(\.time)
+        for t in times {
+            if let f = frames.min(by: { abs($0.time - t) < abs($1.time - t) }), abs(f.time - t) < 0.3 { planner.claim(f.index) }
+        }
+    }
+
+    /// Each finding's photo: a good still of its own room, never one already used. Damage first, so it
+    /// gets the still the model pointed at. Findings for rooms the report lacked get a room.
+    static func choosePhotos(for findings: [InspectionFinding], report: inout ConditionReport, planner: inout PhotoPlanner) -> [InspectionFinding] {
+        var out = findings
+        for i in out.indices {
+            if let r = report.resolveRoom(named: out[i].room) { out[i].room = report.rooms[r].name }
+            if !out[i].room.isEmpty, let c = out[i].comment {
+                let items = report.matchRoom(named: out[i].room).map { report.rooms[$0].items.map(\.name) } ?? []
+                let kept = CommentScrub.scrub(c, room: out[i].room, items: items)
+                out[i].comment = kept.isEmpty ? nil : kept
+            }
+        }
+        let order = out.indices.sorted { a, b in
+            func flagged(_ f: InspectionFinding) -> Int { f.clean == false || f.undamaged == false || f.working == false ? 0 : 1 }
+            return flagged(out[a]) < flagged(out[b])
+        }
+        for i in order {
+            guard let asked = out[i].frameIndex else { continue }
+            let chosen = planner.pick(near: asked, room: out[i].room)
+            if chosen != asked { out[i].box = nil }
+            out[i].frameIndex = chosen
+        }
+        return out
+    }
+
     /// Anything the agent marked that didn't end up on a row waits in its room, and is a bubble on the video.
-    private static func addMarked(to report: inout ConditionReport, frames: [KeyFrame], used: Set<Int>,
+    private static func addMarked(to report: inout ConditionReport, frames: [KeyFrame], planner: inout PhotoPlanner,
                                   positions: [Int: Point2], homeID: UUID?, track: WalkTrack?) {
         let id = report.id
         let phase = report.phase
-        for frame in frames where frame.marked && !used.contains(frame.index) {
-            guard let r = report.roomIndex(named: frame.room) ?? report.rooms.indices.first,
-                  let image = UIImage(contentsOfFile: InspectionStore.frameURL(id, frame.index).path),
-                  var p = InspectionStore.addPhoto(image, to: id, time: frame.time, phase: phase) else { continue }
-            if let spot = positions[frame.index] {
+        for frame in frames where frame.marked {
+            // The marked still, or the nearest good one a moment either side; nothing if it is already on the report.
+            guard let index = planner.pick(near: frame.index, room: frame.room, reach: 2),
+                  let r = report.roomIndex(named: frame.room) ?? report.rooms.indices.first,
+                  let image = UIImage(contentsOfFile: InspectionStore.frameURL(id, index).path),
+                  var p = InspectionStore.addPhoto(image, to: id, time: frames.first { $0.index == index }?.time ?? frame.time, phase: phase) else { continue }
+            if let spot = positions[index] {
                 p.planX = spot.x
                 p.planY = spot.y
                 p.homeID = homeID
@@ -279,6 +366,61 @@ enum InspectionAnalysis {
             guard !report.pinList.contains(where: { abs($0.time - frame.time) < 0.5 }) else { continue }
             report.addPin(room: room, itemKey: nil, time: frame.time, screen: Point2(0.5, 0.5), track: track)
         }
+    }
+
+    /// Up to `photosPerRoom` different, good photos of each room filmed, spread through the time spent in it.
+    private static func addGallery(to report: inout ConditionReport, frames: [KeyFrame], planner: inout PhotoPlanner,
+                                   positions: [Int: Point2], homeID: UUID?) {
+        let id = report.id
+        let phase = report.phase
+        for r in report.rooms.indices {
+            let room = report.rooms[r]
+            guard !report.isNotApplicable(room), frames.contains(where: { $0.room == room.name }) else { continue }
+            let have = Set((room.loosePhotos + room.items.flatMap(\.photos)).filter { $0.phase == phase && $0.time != nil }.map(\.fileName)).count
+            let want = photosPerRoom - have
+            guard want > 0 else { continue }
+            for index in planner.gallery(room: room.name, want: want) {
+                guard let frame = frames.first(where: { $0.index == index }),
+                      let image = UIImage(contentsOfFile: InspectionStore.frameURL(id, index).path),
+                      var p = InspectionStore.addPhoto(image, to: id, time: frame.time, phase: phase) else { continue }
+                if let spot = positions[index] {
+                    p.planX = spot.x
+                    p.planY = spot.y
+                    p.homeID = homeID
+                }
+                report.rooms[r].loosePhotos.append(p)
+            }
+        }
+    }
+}
+
+/// Reads how good each saved still is, from a small grey copy.
+enum FrameMeasure {
+    static func qualities(_ frames: [KeyFrame], report id: UUID) -> [Int: FrameQuality] {
+        var out: [Int: FrameQuality] = [:]
+        for f in frames {
+            if let q = quality(InspectionStore.frameURL(id, f.index)) { out[f.index] = q }
+        }
+        return out
+    }
+
+    static func quality(_ url: URL) -> FrameQuality? {
+        let options = [kCGImageSourceCreateThumbnailFromImageAlways: true,
+                       kCGImageSourceCreateThumbnailWithTransform: true,
+                       kCGImageSourceThumbnailMaxPixelSize: 160] as CFDictionary
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, options), cg.width > 0, cg.height > 0 else { return nil }
+        let w = 128
+        let h = max(48, min(256, w * cg.height / cg.width))
+        var pixels = [UInt8](repeating: 0, count: w * h)
+        let drawn = pixels.withUnsafeMutableBytes { buffer -> Bool in
+            guard let context = CGContext(data: buffer.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w,
+                                          space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return false }
+            context.interpolationQuality = .medium
+            context.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+            return true
+        }
+        return drawn ? FrameQuality.measure(gray: pixels, width: w, height: h) : nil
     }
 }
 

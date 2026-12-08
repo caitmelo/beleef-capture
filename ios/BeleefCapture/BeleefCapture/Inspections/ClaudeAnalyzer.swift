@@ -150,6 +150,7 @@ struct ClaudeAnalyzer: InspectionAnalyzer {
         - "uncertain": true only when the item is hidden, out of frame for the most part, or too dark or blurred to judge at all. Then leave clean and undamaged null and say why in the comment. Otherwise false. Never return a comment with clean and undamaged both null unless uncertain is true.
         - In a kitchen, look for each appliance and answer its row when you can see it: oven, griller, cooktop or stove, range hood or exhaust fan, dishwasher, sink and taps. Say in the comment which one you saw, for example "Oven and cooktop, stainless steel, clean".
         - "comment": at most 12 words, what and where, for example "Carpet stain near window". Use "" when there is nothing to note.
+        - This is the \(room) only. Describe only what is in this room, and never name another room in a comment: write "Doorway frame clean", not "Bedroom doorway frame clean"; "Ceiling clean", not "Living area ceiling clean". Ignore anything seen through a doorway into another room.
         - "frameIndex": the number of the photo that shows it best. "box": where the mark or damage is in that photo, as fractions of its width and height from the top left, or null.
         """
     }
@@ -163,7 +164,7 @@ struct ClaudeAnalyzer: InspectionAnalyzer {
     /// Everything that could be read, and a note if some rooms failed. A wrong key stops at once.
     /// At most this many stills are sent for one report in one go. Rooms that don't fit are left for
     /// "Analyse the rest" rather than being read from too few pictures.
-    static let stillBudget = 150
+    static let stillBudget = 180
 
     func analysePartial(frames: [KeyFrame], report: ConditionReport) async -> ([InspectionFinding], String?) {
         let result = await analyseRooms(frames: frames, report: report, only: nil)
@@ -181,12 +182,15 @@ struct ClaudeAnalyzer: InspectionAnalyzer {
             if let only, !only.contains(room.name) { continue }
             counts.append((room.name, frames.filter { $0.room == room.name }.count))
         }
-        let plan = ConditionReport.roomsWithinBudget(counts, perRoom: framesPerRoom, budget: Self.stillBudget)
+        // Fewer stills a room when there are many rooms, so every room filmed is read in one go.
+        let filmed = max(1, counts.filter { $0.stills > 0 }.count)
+        let perRoom = max(6, min(framesPerRoom, Self.stillBudget / filmed))
+        let plan = ConditionReport.roomsWithinBudget(counts, perRoom: perRoom, budget: Self.stillBudget)
         var readRooms: [String] = []
         var failed: [String] = []
         for room in report.rooms {
             guard plan.read.contains(room.name) else { continue }
-            let mine = Self.pick(frames.filter { $0.room == room.name }, limit: framesPerRoom)
+            let mine = Self.pick(frames.filter { $0.room == room.name }, limit: perRoom)
             guard !mine.isEmpty else { continue }
             var parts: [ClaudeAPI.Part] = []
             var indexes: [Int] = []
@@ -214,6 +218,51 @@ struct ClaudeAnalyzer: InspectionAnalyzer {
         }
         if let n = note, !all.isEmpty { note = "Some rooms couldn't be read: " + n }
         return (all, note, readRooms, plan.unread)
+    }
+
+    /// Which room each still is in, for stills filmed on Auto. Small copies go a batch at a time; the
+    /// model answers with the report's room names, or a plain name for a room the report lacks.
+    /// Returns still index → room name. Empty when nothing could be read.
+    func labelRooms(frames: [KeyFrame], roomNames: [String]) async -> [Int: String] {
+        var out: [Int: String] = [:]
+        let batch = 16
+        var before: String?
+        var start = 0
+        while start < frames.count {
+            if Task.isCancelled { break }
+            let slice = Array(frames[start..<min(start + batch, frames.count)])
+            start += batch
+            var parts: [ClaudeAPI.Part] = []
+            var indexes: [Int] = []
+            for f in slice {
+                guard let jpeg = ServerAnalyzer.smallJPEG(InspectionStore.frameURL(inspectionID, f.index), maxSide: 384, quality: 0.45) else { continue }
+                indexes.append(f.index)
+                parts.append(.text("Photo \(indexes.count)"))
+                parts.append(.jpeg(jpeg))
+            }
+            guard !indexes.isEmpty else { continue }
+            parts.append(.text(Self.roomPrompt(rooms: roomNames, count: indexes.count, before: before)))
+            guard let text = try? await ClaudeAPI.send(key: key, model: ClaudeAPI.liveModel, system: nil, parts: parts,
+                                                       maxTokens: 900, timeout: 60) else { continue }
+            let labels = FindingParser.roomLabels(from: text)
+            for (k, index) in indexes.enumerated() {
+                if let room = labels[k + 1] { out[index] = room }
+            }
+            if let last = indexes.last, let room = out[last], !RoomMatcher.isMeaningless(room) { before = room }
+        }
+        return out
+    }
+
+    static func roomPrompt(rooms: [String], count: Int, before: String?) -> String {
+        let earlier = before.map { " The photo just before Photo 1 was in the \($0)." } ?? ""
+        return """
+        These are Photo 1 to Photo \(count) from a video walk-through of a property, in the order filmed.\(earlier)
+        The rooms on the report are: \(rooms.joined(separator: ", ")).
+
+        For each photo, say which room the camera is in. Use the report's name when the room is one of these, even if you would call it something else (a living, family or formal living room is the report's lounge room; "Bed 2" is Bedroom 2). If the photo shows a room that is not on the list, such as a study, a study nook, a toilet, a garage or a walk-in robe, give its plain name. Say "Unknown" for a doorway, a blur, or a close-up of a floor or wall that could be anywhere.
+
+        Reply with JSON only: [{"photo": 1, "room": "..."}]
+        """
     }
 
     /// Every marked still, then the rest spread evenly through the room.

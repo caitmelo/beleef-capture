@@ -194,7 +194,7 @@ enum ScanInspection {
                 out.positions[index] = spot
                 if let hit = RoomLocator.planRoom(at: spot, floors: home.floors), let name = roomNames[hit.room.id] { lastRoom = name }
             }
-            out.frames.append(KeyFrame(index: index, time: time, room: lastRoom, marked: marked))
+            out.frames.append(KeyFrame(index: index, time: time, room: lastRoom, marked: marked, chosen: true))
         }
         return out
     }
