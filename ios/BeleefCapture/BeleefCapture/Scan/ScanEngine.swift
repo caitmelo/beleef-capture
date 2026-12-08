@@ -923,6 +923,14 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
     private func cutForRoom(_ why: StretchWatch.Cut) {
         guard running, !roomResting, !completing, CACurrentMediaTime() - stretchBegan > 2 else { return }
         roomCuts.append(["t": Int(scanStartedAt.map { Date().timeIntervalSince($0) } ?? 0), "why": "\(why)"])
+        // One quiet tick per real room (walked out through a door). A capture saved because it ran long
+        // or wide is the same room carrying on: nothing is shown.
+        if why == .leftThroughDoor {
+            roomsLeft += 1
+            pendingTick = "Room \(roomsLeft) saved"
+        } else {
+            pendingTick = nil
+        }
         quietRestart = true
         keepSafetyCopy = true
         restartAfterEnd = true
@@ -932,14 +940,26 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         stopRoom(pauseAR: false)
     }
     private var roomCuts: [[String: Any]] = []
+    /// Keeps automatic cuts at least a minute apart and never twice in one room.
+    private var cutGate = CutGate()
+    /// The one quiet line to show when the room that was just cut has been saved, if any.
+    private var pendingTick: String?
+    /// Rooms walked out of through a door: what the "Room 4 saved" tick counts.
+    private var roomsLeft = 0
+    private var lastErrorTick: CFTimeInterval = -1000
 
     /// Whether this room's capture should end now (out through a door, long, big, or the phone warm).
     private func watchStretch(_ frame: ARFrame, now: CFTimeInterval) {
         guard !completing, !session.betweenFloors, !session.climbing, session.outdoorMode == nil, session.labelling == nil else { return }
         let c = frame.camera.transform.columns.3
         let seconds = now - stretchBegan
-        let cut = stretchWatch.check(camera: Point2(Double(c.x), Double(c.z)), doors: doorCentres, room: roomBox, seconds: seconds)
-        if cut != .keepGoing { cutForRoom(cut) }
+        let camera = Point2(Double(c.x), Double(c.z))
+        let cut = stretchWatch.check(camera: camera, doors: doorCentres, room: roomBox, seconds: seconds)
+        guard cut != .keepGoing else { return }
+        // Never within a minute of the last cut, and never twice in the same room.
+        guard cutGate.allows(now: now, room: roomBox, camera: camera) else { return }
+        cutGate.record(now: now, room: roomBox)
+        cutForRoom(cut)
     }
 
     /// "Room 4 saved", briefly.
@@ -1611,7 +1631,15 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
     /// room scanner has of this room so far.
     nonisolated static func stretchFacts(_ room: CapturedRoom, frame: ARFrame?) -> StretchFacts {
         func top(_ t: simd_float4x4) -> Point2 { Point2(Double(t.columns.3.x), Double(t.columns.3.z)) }
-        let doors = (room.doors + room.openings).map { top($0.transform) }
+        // Doorways only: a window (or an opening the scanner made of one) never counts, so standing by
+        // the glass can't end the room.
+        let bottoms = room.walls.map { Double($0.transform.columns.3.y - $0.dimensions.y / 2) }
+        let floor = bottoms.min()
+        let found = (room.doors + room.openings).map { d in
+            DoorwayCandidate(centre: top(d.transform), bottom: Double(d.transform.columns.3.y - d.dimensions.y / 2),
+                             height: Double(d.dimensions.y))
+        }
+        let doors = StretchWatch.doorways(found, windows: room.windows.map { top($0.transform) }, floor: floor)
         var box: (min: Point2, max: Point2)?
         for w in segments(of: room.walls) {
             for p in [w.a, w.b] {
@@ -1800,7 +1828,8 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
             }
             if again {
                 await MainActor.run {
-                    if self.quietRestart { self.showSavedTick("Room \(max(1, self.rooms.count)) saved") }
+                    if self.quietRestart, let tick = self.pendingTick { self.showSavedTick(tick) }
+                    self.pendingTick = nil
                     self.errorRestarts = 0
                     self.resume()
                 }
@@ -2111,7 +2140,13 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         session.video.pause()
         if verdict.carryOn, errorRestarts < 3 {
             errorRestarts += 1
-            showSavedTick(verdict.line)
+            // Said at most once a minute: a warm phone can stop the scanner several times in a row.
+            let now = CACurrentMediaTime()
+            if now - lastErrorTick >= 60 {
+                lastErrorTick = now
+                showSavedTick(verdict.line)
+            }
+            pendingTick = nil
             quietRestart = true
             keepSafetyCopy = true
             resume()

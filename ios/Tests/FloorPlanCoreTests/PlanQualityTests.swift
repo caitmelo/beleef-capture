@@ -348,4 +348,104 @@ final class PlanQualityTests: XCTestCase {
         p.planUpBearing = nil
         XCTAssertEqual(p.qualityIssues.first { $0.kind == .northNotSet }?.severity, .warning)
     }
+
+    // MARK: Jumbled levels
+
+    private func turned(_ pts: [Point2], about c: Point2, degrees: Double) -> [Point2] {
+        let t = degrees * .pi / 180
+        return pts.map { p in
+            let d = p - c
+            return c + Point2(d.x * cos(t) - d.y * sin(t), d.x * sin(t) + d.y * cos(t))
+        }
+    }
+
+    func testPieceTurnedThirtyDegreesIsSquared() {
+        var f = Floor(name: "Ground Floor")
+        box(&f, x: 0, y: 0, w: 10, h: 8)
+        _ = f.addRoom(at: Point2(5, 4), kind: .living)
+        // A 4 x 3 room beside it, turned 30° as a whole: a piece the scan joined at an angle.
+        let c = Point2(14.5, 2)
+        ring(&f, turned([Point2(12.5, 0.5), Point2(16.5, 0.5), Point2(16.5, 3.5), Point2(12.5, 3.5)], about: c, degrees: 30))
+        _ = f.addRoom(at: c, kind: .bedroom)
+
+        XCTAssertEqual(PlanQuality.turnedPieces(f).count, 1)
+        XCTAssertTrue(PlanQuality.check(f).contains { $0.kind == .turnedPart && $0.isBlocker })
+
+        let done = f.tidyForQuality()
+        XCTAssertTrue(done.contains { $0.hasPrefix("Squared a part") }, "\(done)")
+        XCTAssertFalse(kinds(PlanQuality.check(f)).contains(.turnedPart))
+        for w in f.walls {
+            guard case let (a, b)? = f.ends(of: w) else { continue }
+            let d = b - a
+            XCTAssertLessThan(min(abs(d.x), abs(d.y)), 0.01, "every wall square after tidying")
+        }
+        XCTAssertEqual(f.rooms.count, 2, "both rooms kept")
+    }
+
+    func testRealAngledWingIsLeftAlone() {
+        var f = Floor(name: "Ground Floor")
+        box(&f, x: 0, y: 0, w: 10, h: 8)
+        // Turned 40°: past what a scanning mistake looks like.
+        let c = Point2(14, 2)
+        ring(&f, turned([Point2(12, 0.5), Point2(16, 0.5), Point2(16, 3.5), Point2(12, 3.5)], about: c, degrees: 40))
+        XCTAssertTrue(PlanQuality.turnedPieces(f).isEmpty)
+    }
+
+    func testDividerRunningPastTheOutlineIsClipped() {
+        var f = Floor(name: "Ground Floor")
+        box(&f, x: 0, y: 0, w: 6, h: 4)
+        _ = f.addRoom(at: Point2(2, 2), kind: .living)
+        // A dashed line from inside the room running 3 m out past it.
+        let a = Vertex(position: Point2(3, 1)), b = Vertex(position: Point2(3, 7))
+        f.vertices += [a, b]
+        var line = Wall(start: a.id, end: b.id)
+        line.isDivider = true
+        f.walls.append(line)
+
+        XCTAssertTrue(PlanQuality.check(f).contains { $0.kind == .strayDivider })
+        var g = f
+        XCTAssertEqual(g.clipDashedLines(), 1)
+        let kept = g.wall(line.id).flatMap { g.ends(of: $0) }
+        XCTAssertNotNil(kept, "the part inside the room is kept")
+        XCTAssertLessThan(max(kept?.0.y ?? 9, kept?.1.y ?? 9), 4.3)
+        f.tidyForQuality()
+        XCTAssertFalse(PlanQuality.check(f).contains { $0.kind == .strayDivider })
+        XCTAssertFalse(f.vertices.contains { $0.position.y > 4.3 }, "nothing runs past the room")
+    }
+
+    func testAssumedWallAllOutsideIsRemoved() {
+        var f = Floor(name: "Ground Floor")
+        box(&f, x: 0, y: 0, w: 6, h: 4)
+        _ = f.addRoom(at: Point2(2, 2), kind: .living)
+        let a = Vertex(position: Point2(8, 0)), b = Vertex(position: Point2(8, 4))
+        f.vertices += [a, b]
+        f.walls.append(Wall(start: a.id, end: b.id, isAssumed: true))
+        var g = f
+        XCTAssertEqual(g.clipDashedLines(), 1)
+        XCTAssertEqual(g.walls.count, 4)
+    }
+
+    func testSmallSquareAwayFromThePlanIsRemoved() {
+        var f = Floor(name: "First Floor")
+        box(&f, x: 0, y: 0, w: 6, h: 4)
+        _ = f.addRoom(at: Point2(3, 2), kind: .living)
+        // A 1.2 m square floating 2 m above the plan.
+        box(&f, x: 2, y: -3.2, w: 1.2, h: 1.2)
+        _ = f.addRoom(at: Point2(2.6, -2.6), kind: .other)
+
+        XCTAssertEqual(f.tinyIsolatedPieces().count, 1)
+        XCTAssertTrue(PlanQuality.check(f).contains { $0.kind == .isolatedPiece })
+        f.tidyForQuality()
+        XCTAssertFalse(f.vertices.contains { $0.position.y < -0.5 }, "the stray square is gone")
+        XCTAssertEqual(f.walls.count, 4)
+        XCTAssertEqual(f.rooms.count, 1)
+    }
+
+    func testSmallRoomJoinedToThePlanIsKept() {
+        var f = Floor(name: "Ground Floor")
+        box(&f, x: 0, y: 0, w: 6, h: 4)
+        // A WC against the house shares its wall line: not loose.
+        box(&f, x: 6, y: 0, w: 1.2, h: 1.2)
+        XCTAssertTrue(f.tinyIsolatedPieces().isEmpty)
+    }
 }

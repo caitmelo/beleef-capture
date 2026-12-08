@@ -26,6 +26,10 @@ extension Floor {
         let anchors = openingCentres()
         let savedOpenings = openings
 
+        // 0. Whole pieces turned 15–35° against the level (rooms the scan joined at an angle): squared
+        // and slid onto the walls they share with the rest. Nothing is left at an odd angle.
+        done += tidyJumbledPieces()
+
         // 1. Parts turned a few degrees against the rest: turn them back, then slide them so they meet
         // the rest where they joined it.
         for group in PlanQuality.turnedGroups(self) where group.walls.count >= 2 && group.length >= 3 {
@@ -76,6 +80,9 @@ extension Floor {
             pruneVertices()
             done.append(gone.count == 1 ? "Removed 1 stray wall outside the plan" : "Removed \(gone.count) stray walls outside the plan")
         }
+
+        // 5c. Dashed lines running out past the rooms are cut back; small loose pieces away from the plan go.
+        done += tidyLooseLines()
 
         // 6. Rooms with a tangled or broken outline go; rooms are rebuilt from the walls.
         let bad = rooms.filter { r in
@@ -411,5 +418,368 @@ extension Project {
         var all: [String] = []
         for i in floors.indices { all += floors[i].tidyForQuality(atBuild: atBuild) }
         return all
+    }
+}
+
+// MARK: Pieces turned far, dashed lines past the rooms, small loose pieces
+
+extension PlanQuality {
+    /// The furthest a piece of a level may be turned against the rest and still be taken for a
+    /// scanning mistake (a group of rooms joined at an angle). Past this it is a real angled wing.
+    public static let pieceSnapDegrees = 35.0
+    /// A piece of joined walls smaller than this, on its own away from the rest of the level, is a scrap.
+    public static let tinyPieceArea = 2.0
+
+    /// The level's main direction in degrees (0 up to 90): where most wall length runs, so a piece
+    /// turned against the rest doesn't pull it off the way an average would.
+    static func mainDirection(_ floor: Floor) -> Double? {
+        var bins = [Double](repeating: 0, count: 90)
+        var lines: [(f: Double, len: Double)] = []
+        for w in floor.walls where !w.isDivider {
+            guard case let (a, b)? = floor.ends(of: w) else { continue }
+            let len = a.distance(to: b)
+            guard len >= 0.3 else { continue }
+            let f = folded(b - a)
+            bins[Int(f.rounded()) % 90] += len
+            lines.append((f, len))
+        }
+        guard !lines.isEmpty else { return nil }
+        var peak = 0
+        var peakScore = -1.0
+        for i in 0..<90 {
+            var s = 0.0
+            for k in -2...2 { s += bins[(i + k + 90) % 90] }
+            if s > peakScore {
+                peakScore = s
+                peak = i
+            }
+        }
+        var sum = 0.0, weight = 0.0
+        for line in lines {
+            let t = turn(line.f, from: Double(peak))
+            if abs(t) <= 3 {
+                sum += t * line.len
+                weight += line.len
+            }
+        }
+        var d = Double(peak) + (weight > 0 ? sum / weight : 0)
+        d = d.truncatingRemainder(dividingBy: 90)
+        if d < 0 { d += 90 }
+        return d
+    }
+
+    /// Pieces of a level turned between `deliberateDegrees` and `pieceSnapDegrees` against the level:
+    /// at least three joined walls, 3 m or more of them, square among themselves (two of them at right
+    /// angles), all turned the same way. A lone angled wall or a 45° bay is not a piece.
+    public static func turnedPieces(_ floor: Floor) -> [(walls: [UUID], degrees: Double, length: Double)] {
+        guard let main = mainDirection(floor) else { return [] }
+        var lines: [(id: UUID, start: UUID, end: UUID, a: Point2, b: Point2, turn: Double, len: Double)] = []
+        for w in floor.walls where !w.isDivider {
+            guard case let (a, b)? = floor.ends(of: w) else { continue }
+            let len = a.distance(to: b)
+            guard len >= 0.3 else { continue }
+            let t = turn(folded(b - a), from: main)
+            if abs(t) > deliberateDegrees, abs(t) <= pieceSnapDegrees {
+                lines.append((w.id, w.start, w.end, a, b, t, len))
+            }
+        }
+        guard lines.count >= 3 else { return [] }
+        var parent = Array(lines.indices)
+        func find(_ i: Int) -> Int {
+            var r = i
+            while parent[r] != r { r = parent[r] }
+            parent[i] = r
+            return r
+        }
+        for i in lines.indices {
+            for j in lines.indices where j > i {
+                let p = lines[i], q = lines[j]
+                guard abs(turn(p.turn, from: q.turn)) <= 3 else { continue }
+                let shared = p.start == q.start || p.start == q.end || p.end == q.start || p.end == q.end
+                let near = [(p.a, q.a, q.b), (p.b, q.a, q.b), (q.a, p.a, p.b), (q.b, p.a, p.b)]
+                    .contains { Geometry.distance(from: $0.0, toSegment: $0.1, $0.2) < 0.3 }
+                if shared || near {
+                    let ri = find(i), rj = find(j)
+                    if ri != rj { parent[ri] = rj }
+                }
+            }
+        }
+        var groups: [Int: [Int]] = [:]
+        for i in lines.indices { groups[find(i), default: []].append(i) }
+        var out: [(walls: [UUID], degrees: Double, length: Double)] = []
+        for members in groups.values where members.count >= 3 {
+            let total = members.reduce(0.0) { $0 + lines[$1].len }
+            guard total >= 3 else { continue }
+            let dirs = members.map { (lines[$0].b - lines[$0].a).normalized }
+            var square = false
+            for i in dirs.indices where !square {
+                for j in dirs.indices where j > i && abs(dirs[i].dot(dirs[j])) < 0.1 { square = true; break }
+            }
+            guard square else { continue }
+            let mean = members.reduce(0.0) { $0 + lines[$1].turn * lines[$1].len } / total
+            out.append((members.map { lines[$0].id }, mean, total))
+        }
+        return out
+    }
+}
+
+extension Floor {
+    /// Squares a piece turned 15–35° back onto the level's directions about its own middle, then slides
+    /// it so its walls lie along the walls of the rest where the two meet.
+    @discardableResult
+    mutating func squareTurnedPiece(walls ids: [UUID], degrees: Double) -> Bool {
+        guard squareUpPart(walls: ids, degrees: degrees) else { return false }
+        let shift = refitShift(of: Set(ids))
+        if shift.length > 0.01 { shiftPart(walls: ids, by: shift) }
+        return true
+    }
+
+    /// How far to slide a part (already square) so the most wall length lies along the rest's walls:
+    /// each way worked out on its own, at most a metre, and only when at least 80 cm matches.
+    func refitShift(of ids: Set<UUID>) -> Point2 {
+        let theta = dominantAngle
+        let u = Point2(cos(theta), sin(theta)), v = Point2(-sin(theta), cos(theta))
+        var partVerts = Set<UUID>()
+        for w in walls where ids.contains(w.id) {
+            partVerts.insert(w.start)
+            partVerts.insert(w.end)
+        }
+        var mine: [(Point2, Point2)] = []
+        var others: [(Point2, Point2)] = []
+        for w in walls where !w.isDivider {
+            guard case let (a, b)? = ends(of: w), a.distance(to: b) >= 0.3 else { continue }
+            if ids.contains(w.id) {
+                mine.append((a, b))
+            } else if !partVerts.contains(w.start), !partVerts.contains(w.end) {
+                others.append((a, b))
+            }
+        }
+        func bestOffset(along axis: Point2, across: Point2) -> Double {
+            func runs(_ s: (Point2, Point2)) -> Bool { abs((s.1 - s.0).normalized.dot(axis)) > 0.995 }
+            let pm = mine.filter(runs), po = others.filter(runs)
+            func overlap(_ p: (Point2, Point2), _ o: (Point2, Point2)) -> Double {
+                let p0 = min(p.0.dot(axis), p.1.dot(axis)), p1 = max(p.0.dot(axis), p.1.dot(axis))
+                let o0 = min(o.0.dot(axis), o.1.dot(axis)), o1 = max(o.0.dot(axis), o.1.dot(axis))
+                return min(p1, o1) - max(p0, o0)
+            }
+            var offers: [Double] = []
+            for p in pm {
+                for o in po where overlap(p, o) > 0.3 {
+                    let off = o.0.dot(across) - p.0.dot(across)
+                    if abs(off) <= 1.0 { offers.append(off) }
+                }
+            }
+            var best = 0.0, bestScore = 0.0
+            for offer in offers {
+                var score = 0.0
+                for p in pm {
+                    for o in po where abs(o.0.dot(across) - p.0.dot(across) - offer) < 0.12 {
+                        score += max(0, overlap(p, o))
+                    }
+                }
+                if score > bestScore + 1e-9 || (abs(score - bestScore) <= 1e-9 && abs(offer) < abs(best)) {
+                    bestScore = score
+                    best = offer
+                }
+            }
+            return bestScore >= 0.8 ? best : 0
+        }
+        return v * bestOffset(along: u, across: v) + u * bestOffset(along: v, across: u)
+    }
+
+    /// Moves a part (its walls' corners, and the rooms, items and labels wholly inside it) by `d`.
+    mutating func shiftPart(walls ids: [UUID], by d: Point2) {
+        let set = Set(ids)
+        var verts = Set<UUID>()
+        for w in walls where set.contains(w.id) {
+            verts.insert(w.start)
+            verts.insert(w.end)
+        }
+        let before = self
+        let carried = rooms.filter { r in !r.vertexIDs.isEmpty && r.vertexIDs.allSatisfy { verts.contains($0) } }.map { polygon(of: $0) }
+        for i in vertices.indices where verts.contains(vertices[i].id) {
+            vertices[i].position = vertices[i].position + d
+        }
+        for i in icons.indices where carried.contains(where: { Geometry.contains($0, icons[i].position) }) {
+            icons[i].position = icons[i].position + d
+        }
+        for i in labels.indices where carried.contains(where: { Geometry.contains($0, labels[i].position) }) {
+            labels[i].position = labels[i].position + d
+        }
+        reproject(openingsFrom: before, moving: { p in carried.contains { Geometry.contains($0, p) } ? p + d : p })
+    }
+
+    /// For a dashed line (a divider or a wall the app filled in): the part of it to keep, as fractions
+    /// from its start, when it runs more than 30 cm out past every room. (0, 0) means none of it.
+    /// Nil when it stays with the rooms.
+    func dashedOverrun(_ w: Wall, rooms polys: [[Point2]]) -> (from: Double, to: Double)? {
+        guard w.isDivider || w.isAssumed, !polys.isEmpty, case let (a, b)? = ends(of: w) else { return nil }
+        let len = a.distance(to: b)
+        guard len > 0.3 else { return nil }
+        let steps = max(8, Int(len / 0.1))
+        var inside: [Bool] = []
+        for k in 0...steps {
+            let p = a + (b - a) * (Double(k) / Double(steps))
+            inside.append(polys.contains { Geometry.contains($0, p) || Geometry.distance(from: p, toPolygon: $0) < 0.15 })
+        }
+        if !inside.contains(false) { return nil }
+        var bestStart = -1, bestEnd = -1, runStart = -1
+        for k in 0...steps {
+            if inside[k] {
+                if runStart < 0 { runStart = k }
+                if bestStart < 0 || k - runStart > bestEnd - bestStart {
+                    bestStart = runStart
+                    bestEnd = k
+                }
+            } else {
+                runStart = -1
+            }
+        }
+        let kept = bestStart < 0 ? 0 : Double(bestEnd - bestStart) / Double(steps) * len
+        guard len - kept > 0.3 else { return nil }
+        if kept < 0.5 { return (0, 0) }
+        return (Double(bestStart) / Double(steps), Double(bestEnd) / Double(steps))
+    }
+
+    /// The rooms a dashed line may run inside.
+    var dashedLineRooms: [[Point2]] {
+        rooms.filter { !$0.isHiddenOnPlan }.map { polygon(of: $0) }.filter { $0.count >= 3 }
+    }
+
+    /// Dashed lines (dividers, walls the app filled in) that run out past the rooms.
+    public func dashedLinesPastRooms() -> [UUID] {
+        let polys = dashedLineRooms
+        return walls.filter { dashedOverrun($0, rooms: polys) != nil }.map(\.id)
+    }
+
+    /// Cuts dashed lines back to the rooms they belong to; a line with almost nothing inside a room
+    /// goes. Returns how many lines changed.
+    @discardableResult
+    mutating func clipDashedLines() -> Int {
+        let polys = dashedLineRooms
+        guard !polys.isEmpty else { return 0 }
+        let anchors = openingCentres()
+        var count = 0
+        for w in walls {
+            guard let keep = dashedOverrun(w, rooms: polys), case let (a, b)? = ends(of: w),
+                  let wi = walls.firstIndex(where: { $0.id == w.id }) else { continue }
+            count += 1
+            if keep.to <= keep.from {
+                walls.remove(at: wi)
+                openings.removeAll { $0.wallID == w.id }
+                continue
+            }
+            if keep.from > 0 {
+                let v = Vertex(position: a + (b - a) * keep.from)
+                vertices.append(v)
+                walls[wi].start = v.id
+            }
+            if keep.to < 1 {
+                let v = Vertex(position: a + (b - a) * keep.to)
+                vertices.append(v)
+                walls[wi].end = v.id
+            }
+            // Doors and windows on it stay where they were, or go if that part was cut off.
+            if case let (na, nb)? = ends(of: walls[wi]) {
+                let len = na.distance(to: nb)
+                for i in openings.indices.reversed() where openings[i].wallID == w.id {
+                    guard let c = anchors[openings[i].id] else { continue }
+                    let t = Geometry.projectedOffset(of: c, onto: na, nb)
+                    if t < 0 || t > len { openings.remove(at: i) } else { openings[i].offset = t }
+                }
+            }
+        }
+        if count > 0 { pruneVertices() }
+        return count
+    }
+
+    /// Small pieces on their own: joined walls covering under 2 m² that share no wall with the rest
+    /// of the level and sit more than 30 cm from it. A scrap the scanner left, drawn as a small square
+    /// away from the plan. The level's biggest piece is never one.
+    public func tinyIsolatedPieces() -> [[UUID]] {
+        var parent: [UUID: UUID] = [:]
+        func find(_ x: UUID) -> UUID {
+            var r = x
+            while let p = parent[r], p != r { r = p }
+            return r
+        }
+        for w in walls {
+            parent[w.start] = parent[w.start] ?? w.start
+            parent[w.end] = parent[w.end] ?? w.end
+            let a = find(w.start), b = find(w.end)
+            if a != b { parent[a] = b }
+        }
+        var groups: [UUID: [(id: UUID, a: Point2, b: Point2)]] = [:]
+        for w in walls {
+            guard case let (a, b)? = ends(of: w) else { continue }
+            groups[find(w.start), default: []].append((w.id, a, b))
+        }
+        guard groups.count >= 2 else { return [] }
+        func length(_ g: [(id: UUID, a: Point2, b: Point2)]) -> Double { g.reduce(0.0) { $0 + $1.a.distance(to: $1.b) } }
+        let list = Array(groups.values)
+        guard let biggest = list.indices.max(by: { length(list[$0]) < length(list[$1]) }) else { return [] }
+        var out: [[UUID]] = []
+        for (i, g) in list.enumerated() where i != biggest {
+            let pts = g.flatMap { [$0.a, $0.b] }
+            let box = PlanQuality.Box(pts)
+            guard (box.maxX - box.minX) * (box.maxY - box.minY) < PlanQuality.tinyPieceArea,
+                  max(box.maxX - box.minX, box.maxY - box.minY) < 2.5 else { continue }
+            var apart = true
+            for (j, other) in list.enumerated() where j != i && apart {
+                for s in g where apart {
+                    for o in other {
+                        let d = min(Geometry.distance(from: s.a, toSegment: o.a, o.b), Geometry.distance(from: s.b, toSegment: o.a, o.b),
+                                    Geometry.distance(from: o.a, toSegment: s.a, s.b), Geometry.distance(from: o.b, toSegment: s.a, s.b))
+                        if d <= 0.3 || PlanQuality.crossing(s.a, s.b, o.a, o.b) != nil { apart = false; break }
+                    }
+                }
+            }
+            if apart { out.append(g.map(\.id)) }
+        }
+        return out
+    }
+
+    /// Takes a small loose piece away: its walls, the rooms made only of its corners, and what stands in it.
+    mutating func removePiece(walls ids: [UUID]) {
+        let set = Set(ids)
+        var verts = Set<UUID>()
+        var pts: [Point2] = []
+        for w in walls where set.contains(w.id) {
+            verts.insert(w.start)
+            verts.insert(w.end)
+            if case let (a, b)? = ends(of: w) { pts += [a, b] }
+        }
+        guard !pts.isEmpty else { return }
+        let box = PlanQuality.Box(pts)
+        func within(_ p: Point2) -> Bool { p.x >= box.minX - 0.1 && p.x <= box.maxX + 0.1 && p.y >= box.minY - 0.1 && p.y <= box.maxY + 0.1 }
+        let others = rooms.filter { r in !r.vertexIDs.allSatisfy { verts.contains($0) } }.map { polygon(of: $0) }.filter { $0.count >= 3 }
+        walls.removeAll { set.contains($0.id) }
+        openings.removeAll { set.contains($0.wallID) }
+        rooms.removeAll { r in !r.vertexIDs.isEmpty && r.vertexIDs.allSatisfy { verts.contains($0) } }
+        icons.removeAll { icon in within(icon.position) && !others.contains { Geometry.contains($0, icon.position) } }
+        labels.removeAll { label in within(label.position) && !others.contains { Geometry.contains($0, label.position) } }
+        pruneVertices()
+    }
+
+    /// Squares far-turned pieces, cuts dashed lines back to the rooms and takes away small loose
+    /// pieces. The lines say what was done.
+    mutating func tidyJumbledPieces() -> [String] {
+        var done: [String] = []
+        for piece in PlanQuality.turnedPieces(self) where piece.walls.allSatisfy({ wall($0) != nil }) {
+            if squareTurnedPiece(walls: piece.walls, degrees: piece.degrees) {
+                done.append("Squared a part turned \(Int(abs(piece.degrees).rounded()))°")
+            }
+        }
+        return done
+    }
+
+    mutating func tidyLooseLines() -> [String] {
+        var done: [String] = []
+        let clipped = clipDashedLines()
+        if clipped > 0 { done.append(clipped == 1 ? "Cut back 1 dashed line running past the rooms" : "Cut back \(clipped) dashed lines running past the rooms") }
+        let tiny = tinyIsolatedPieces()
+        for piece in tiny { removePiece(walls: piece) }
+        if !tiny.isEmpty { done.append(tiny.count == 1 ? "Removed 1 small piece away from the plan" : "Removed \(tiny.count) small pieces away from the plan") }
+        return done
     }
 }

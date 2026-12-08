@@ -8,6 +8,8 @@ public struct PlanIssue: Identifiable, Hashable, Sendable {
         case scaleOff, areaMismatch, noWindow, unnamedRoom, noAddress, emptyLevel, northNotSet
         /// Walls joined to no room, out past the rooms; a long thin strip stuck onto a room.
         case strayWall, thinStrip
+        /// A dashed line (divider or filled-in wall) running out past the rooms; a small piece on its own.
+        case strayDivider, isolatedPiece
     }
 
     /// A blocker stops the plan being approved or exported. A warning never does.
@@ -241,6 +243,34 @@ public enum PlanQuality {
                                         wallIDs: group.walls, text: "A wall is slightly crooked",
                                         fixes: [.straighten, .showMe]))
             }
+        }
+
+        // Whole pieces turned 15–35°: rooms the scan joined at an angle.
+        for piece in turnedPieces(floor) {
+            let mids = piece.walls.compactMap { id -> Point2? in
+                guard let w = floor.wall(id), case let (a, b)? = floor.ends(of: w) else { return nil }
+                return (a + b) / 2
+            }
+            let centre = mids.isEmpty ? Point2.zero : mids.reduce(Point2.zero, +) / Double(mids.count)
+            issues.append(PlanIssue(kind: .turnedPart, severity: .blocker, floorID: fid, location: centre,
+                                    wallIDs: piece.walls,
+                                    text: "Part of this level is turned \(Int(abs(piece.degrees).rounded()))° from the rest",
+                                    fixes: [.lineUp, .showMe]))
+        }
+        // Dashed lines running off the plan, and small pieces away from it.
+        for id in floor.dashedLinesPastRooms() {
+            guard let w = floor.wall(id), case let (a, b)? = floor.ends(of: w) else { continue }
+            issues.append(PlanIssue(kind: .strayDivider, severity: .warning, floorID: fid, location: (a + b) / 2,
+                                    wallIDs: [id], text: "A dashed line runs out past the rooms", fixes: [.remove, .showMe]))
+        }
+        for piece in floor.tinyIsolatedPieces() {
+            let pts = piece.compactMap { id -> Point2? in
+                guard let w = floor.wall(id), case let (a, b)? = floor.ends(of: w) else { return nil }
+                return (a + b) / 2
+            }
+            let centre = pts.isEmpty ? Point2.zero : pts.reduce(Point2.zero, +) / Double(pts.count)
+            issues.append(PlanIssue(kind: .isolatedPiece, severity: .blocker, floorID: fid, location: centre,
+                                    wallIDs: piece, text: "A small piece sits away from the rest of the plan", fixes: [.remove, .showMe]))
         }
 
         // Rooms: shape, overlap, and big rooms closed by a guess.
@@ -528,6 +558,10 @@ extension Floor {
             pruneVertices()
         case .strayItem, .itemOnWall, .overlappingItems:
             if let id = issue.iconIDs.first { icons.removeAll { $0.id == id } }
+        case .strayDivider:
+            clipDashedLines()
+        case .isolatedPiece:
+            removePiece(walls: issue.wallIDs)
         default:
             break
         }

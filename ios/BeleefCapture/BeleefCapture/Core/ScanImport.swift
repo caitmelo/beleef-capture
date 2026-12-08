@@ -315,6 +315,8 @@ public enum PlanBuilder {
         let confirmed = scan.levelsConfirmed
         for (number, original) in pieces.enumerated() {
             var piece = original
+            // Set when the piece shares the plan's axes but came out turned against it.
+            var sameAxesTurned: Double?
             piece.levelsConfirmed = confirmed
             if piece.trackedLevel != nil {
                 settleLevels(&piece)
@@ -339,6 +341,7 @@ public enum PlanBuilder {
                     continue
                 }
                 notes.append(String(format: "Part in the same axes turned %.0f° against the plan: fitted, not merged", turned))
+                sameAxesTurned = turned
             }
             if let mine = piece.axes, let known = fits[mine] {
                 StretchAligner.apply(known, to: &piece)
@@ -375,6 +378,11 @@ public enum PlanBuilder {
                 merge(piece)
                 fitted += 1
                 notes.append(String(format: "Piece fitted: turned %.0f°, %.1f m of wall matched", fit.angle * 180 / Double.pi, fit.matched))
+            } else if let turned = sameAxesTurned, turned <= PlanQuality.pieceSnapDegrees {
+                // In the plan's own axes it is nearly in place: squared where it stands, never left at an angle.
+                squareInPlace(&piece, onto: base)
+                merge(piece)
+                notes.append(String(format: "Part turned %.0f° squared where it was scanned", turned))
             } else {
                 loose.append(piece)
                 notes.append("Piece left loose: too little shared wall to place it")
@@ -525,6 +533,20 @@ public enum PlanBuilder {
             top.centerY = nil
             scan.objects.append(top)
         }
+    }
+
+    /// Turns a piece about the middle of its walls so its walls run square with `base`'s.
+    static func squareInPlace(_ piece: inout ScanData, onto base: [ScanSurface]) {
+        let mine = piece.surfaces.filter { $0.kind == .wall }
+        let theirs = base.filter { $0.kind == .wall }
+        guard !mine.isEmpty, !theirs.isEmpty else { return }
+        let quarter = Double.pi / 2
+        var d = (dominantAngle(theirs) - dominantAngle(mine)).truncatingRemainder(dividingBy: quarter)
+        if d > quarter / 2 { d -= quarter }
+        if d < -quarter / 2 { d += quarter }
+        let c = mine.map(\.center).reduce(.zero, +) / Double(mine.count)
+        let fit = StretchAligner.Fit(angle: d, shift: c - StretchAligner.turn(c, d), matched: 0)
+        StretchAligner.apply(fit, to: &piece)
     }
 
     /// Degrees (0–45) by which a piece's walls are turned against the plan's walls on the same levels,

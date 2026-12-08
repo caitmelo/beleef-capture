@@ -49,12 +49,83 @@ public struct StretchWatch: Equatable, Sendable {
         if seconds >= Self.maxSeconds { return .long }
         if span >= Self.maxSpan { return .big }
         // Through the door and clear of the room: past the door by a metre, and outside the room's walls.
-        if let door = doorway, door.distance(to: camera) > 1.2, let room {
+        // A room is only left once enough of it is known: a box under 1.5 m a side is a scrap of wall.
+        if let door = doorway, door.distance(to: camera) > 1.2, let room,
+           room.max.x - room.min.x >= 1.5, room.max.y - room.min.y >= 1.5 {
             let inside = camera.x > room.min.x + 0.3 && camera.x < room.max.x - 0.3
                 && camera.y > room.min.y + 0.3 && camera.y < room.max.y - 0.3
             if !inside { return .leftThroughDoor }
         }
         return .keepGoing
+    }
+}
+
+/// A door or opening the room scanner found: where it is seen from above, the height of its bottom
+/// edge and how tall it is.
+public struct DoorwayCandidate: Equatable, Sendable {
+    public var centre: Point2
+    public var bottom: Double
+    public var height: Double
+
+    public init(centre: Point2, bottom: Double, height: Double) {
+        self.centre = centre
+        self.bottom = bottom
+        self.height = height
+    }
+}
+
+extension StretchWatch {
+    /// The doorways a person can walk through, from what the room scanner calls doors and openings.
+    /// A window is never one: anything starting more than 35 cm above the floor, shorter than 1.7 m,
+    /// or within half a metre of a window the scanner found is left out. `floor` is the height of the
+    /// room's floor (the lowest wall bottom), when known.
+    public static func doorways(_ found: [DoorwayCandidate], windows: [Point2], floor: Double?) -> [Point2] {
+        found.filter { d in
+            if d.height < 1.7 { return false }
+            if let floor, d.bottom - floor > 0.35 { return false }
+            return !windows.contains { $0.distance(to: d.centre) < 0.5 }
+        }.map(\.centre)
+    }
+}
+
+/// Whether an automatic room cut may happen: never within a minute of the last one, and never twice
+/// in the same room (the room being captured is the one the last cut ended in, or the phone is still
+/// standing in it). Keeps "Room saved" from firing again and again while the user stays put.
+public struct CutGate: Equatable, Sendable {
+    /// Seconds after one automatic cut before another may happen.
+    public static let minGap: Double = 60
+
+    private var lastAt: Double?
+    private var lastBox: [Double]?
+    public private(set) var cuts = 0
+
+    public init() {}
+
+    static func inside(_ p: Point2, _ box: [Double], margin: Double) -> Bool {
+        p.x > box[0] + margin && p.x < box[2] - margin && p.y > box[1] + margin && p.y < box[3] - margin
+    }
+
+    /// How much of the smaller of two boxes lies in the other, 0 to 1.
+    static func overlap(_ a: [Double], _ b: [Double]) -> Double {
+        let w = min(a[2], b[2]) - max(a[0], b[0]), h = min(a[3], b[3]) - max(a[1], b[1])
+        guard w > 0, h > 0 else { return 0 }
+        let smaller = min((a[2] - a[0]) * (a[3] - a[1]), (b[2] - b[0]) * (b[3] - b[1]))
+        return smaller > 0 ? w * h / smaller : 0
+    }
+
+    /// `room` is the box around the walls of the room being captured; `camera` where the phone is.
+    public func allows(now: Double, room: (min: Point2, max: Point2)?, camera: Point2) -> Bool {
+        if let lastAt, now - lastAt < Self.minGap { return false }
+        guard let last = lastBox else { return true }
+        if Self.inside(camera, last, margin: 0.3) { return false }
+        if let room, Self.overlap([room.min.x, room.min.y, room.max.x, room.max.y], last) > 0.6 { return false }
+        return true
+    }
+
+    public mutating func record(now: Double, room: (min: Point2, max: Point2)?) {
+        lastAt = now
+        lastBox = room.map { [$0.min.x, $0.min.y, $0.max.x, $0.max.y] }
+        cuts += 1
     }
 }
 
