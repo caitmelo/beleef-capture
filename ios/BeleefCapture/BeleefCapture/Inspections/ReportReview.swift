@@ -133,17 +133,13 @@ struct ReportReviewView: View {
                     }
                 }
             }
-            TextField("Add a comment", text: Binding(get: { state.wrappedValue.comment }, set: { v in var s = state.wrappedValue; s.comment = v; state.wrappedValue = s }), axis: .vertical)
-                .font(.system(size: 13))
-                .lineLimit(1...4)
-                .padding(.horizontal, 10).padding(.vertical, 8)
-                .background(Theme.paper, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            CommentBox(text: Binding(get: { state.wrappedValue.comment }, set: { v in var s = state.wrappedValue; s.comment = v; state.wrappedValue = s }))
             ItemEdgeBar(model: model, roomID: model.report.rooms[ri].id, item: item, showTenant: false, locked: false)
         }
         .padding(12)
         .background(Color.white, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
-            .stroke(complete ? Theme.line : Color.orange, lineWidth: complete ? 1 : 1.5))
+            .stroke(complete ? Theme.line : Theme.ink.opacity(0.55), style: StrokeStyle(lineWidth: complete ? 1 : 1.5, dash: complete ? [] : [5, 4])))
     }
 
     private var footer: some View {

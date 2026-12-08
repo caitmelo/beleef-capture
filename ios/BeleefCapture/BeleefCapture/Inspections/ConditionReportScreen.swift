@@ -208,6 +208,8 @@ private struct ConditionReportContent: View {
     /// The report "last visit" is read from, and how its rooms pair with this one's.
     @State private var lastVisit: ConditionReport?
     @State private var lastPairs: [UUID: UUID] = [:]
+    /// The shareable walk-through video is being made.
+    @State private var makingVideo = false
     /// Filming more for this report: a second go, added to the same video.
     @State private var filmingMore = false
     /// The photo being drawn on.
@@ -384,9 +386,9 @@ private struct ConditionReportContent: View {
             TextField("Bedroom 4, Study…", text: $newName)
             Button("Save") {
                 let name = newName.trimmingCharacters(in: .whitespaces)
-                if let id = renaming, !name.isEmpty, let i = model.report.rooms.firstIndex(where: { $0.id == id }) {
-                    model.report.renamePins(from: model.report.rooms[i].name, to: name)
-                    model.report.rooms[i].name = name
+                if let id = renaming, !name.isEmpty {
+                    // The room's bubbles, video stretches and notes go with it.
+                    model.report.renameRoom(id, to: name)
                 }
                 renaming = nil
             }
@@ -707,6 +709,11 @@ private struct ConditionReportContent: View {
                     if !routine { Toggle("Show tenant's answers", isOn: $showTenant) }
                     Button("Landlord summary (PDF)", systemImage: "doc.text") { exportSummary() }
                     Button("Damage summary (text for an email)", systemImage: "text.alignleft") { exportDamages() }
+                    if model.report.hasVideo {
+                        // The walk-through with its room names and bubbles drawn in: plays anywhere, can't be edited.
+                        Button(makingVideo ? "Making the video…" : "Share walkthrough video", systemImage: "film") { shareVideo() }
+                            .disabled(makingVideo)
+                    }
                     if !locked, !routine {
                         Button("Hand to tenant to sign", systemImage: "signature") { model.saveNow(); withTenant = true }
                     }
@@ -799,9 +806,9 @@ private struct ConditionReportContent: View {
 
     private func roomHeader(_ room: ReportRoom) -> some View {
         let bad = room.attentionCount(model.phase)
-        let unchecked = room.items.filter { !$0.state(model.phase).isChecked }.count
         let notApplicable = model.report.isNotApplicable(room)
-        let usual = bad > 0 ? "\(bad) to check" : unchecked == room.items.count ? "Not checked" : unchecked > 0 ? "\(unchecked) left" : "All good"
+        // A room the video went into says "Filmed", one it never went into "Not filmed".
+        let usual = model.report.roomStatus(room)
         let status = notApplicable ? "Not applicable" : model.report.isNotVisible(room) ? "Not clearly visible" : usual
         return Button {
             withAnimation(.snappy(duration: 0.2)) { openRoom = openRoom == room.id ? nil : room.id }
@@ -839,7 +846,7 @@ private struct ConditionReportContent: View {
     /// Stills the agent marked in this room that aren't on an item yet.
     private func looseRow(_ room: Binding<ReportRoom>) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Marked in this room. Hold one to put it on an item.").font(.caption).foregroundStyle(Theme.muted)
+            Text("Photos of this room from the video. Hold one to put it on a row.").font(.caption).foregroundStyle(Theme.muted)
             // Wraps onto new lines: nothing on this screen scrolls sideways.
             FlowLayout(spacing: 8) {
                 ForEach(room.wrappedValue.loosePhotos) { photo in
@@ -948,6 +955,24 @@ private struct ConditionReportContent: View {
         model.saveNow()
         preview = LandlordSummaryPDF.write(model.report, previous: model.store.previous(for: model.report)).map { ReportPreviewFile(url: $0, title: "Landlord summary") }
         exportProblem = preview == nil ? "The PDF couldn't be made. Free up some space on this iPhone, then tap Export again." : nil
+    }
+
+    /// The walk-through as an MP4 with the room names and bubbles burned in, to share.
+    private func shareVideo() {
+        guard !makingVideo else { return }
+        model.saveNow()
+        makingVideo = true
+        model.show("Making the walkthrough video…")
+        let report = model.report
+        Task { @MainActor in
+            let url = await WalkthroughShare.export(report)
+            makingVideo = false
+            if let url = url {
+                shareFile = ShareFile(url: url)
+            } else {
+                model.show("The video couldn't be made. Free up some space on this iPhone, then try again.")
+            }
+        }
     }
 
     /// The damage and cleaning points as a plain text file, to paste into an email.
@@ -1131,16 +1156,12 @@ private struct ItemRow: View {
                         .buttonStyle(.plain)
                 }
             }
-            HStack(spacing: 8) {
+            // The comment has the full width and grows as it fills; the photos sit on their own line.
+            CommentBox(text: state.comment)
+            FlowLayout(spacing: 8) {
                 ForEach(item.photos.filter { $0.phase == phase }) { photo in
                     Button { view(photo) } label: { PhotoThumb(reportID: reportID, photo: photo) }.buttonStyle(.plain)
                 }
-                TextField("Add a comment", text: state.comment, axis: .vertical)
-                    .font(.system(size: 13))
-                    .lineLimit(1...4)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 8)
-                    .background(Theme.paper, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
                 Menu {
                     Button("From the video", systemImage: "film") { add(.video) }
                     Button("Take a photo", systemImage: "camera") { add(.camera) }
@@ -1353,7 +1374,7 @@ private struct PhotoViewer: View {
         ZStack {
             Color.black.ignoresSafeArea()
             if let image = InspectionStore.image(reportID, photo) {
-                Image(uiImage: image).resizable().scaledToFit()
+                Image(uiImage: image).resizable().scaledToFit().pinchToZoom()
             }
             VStack {
                 HStack {

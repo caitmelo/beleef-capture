@@ -143,6 +143,9 @@ struct ReportWalkthrough: View {
     @State private var dragFrom: Point2?
     @State private var dragTo: Point2?
     @State private var selectedArea: UUID?
+    /// The room being renamed from its tab, and the name being typed.
+    @State private var renamingRoom: String?
+    @State private var newRoomName = ""
 
     private var locked: Bool { model.report.isLocked }
 
@@ -186,6 +189,13 @@ struct ReportWalkthrough: View {
         .onAppear { focusTypeBar() }
         .onChange(of: selected) { _, _ in focusTypeBar() }
         .onChange(of: currentRoom) { _, _ in focusTypeBar() }
+        .alert("Rename room", isPresented: Binding(get: { renamingRoom != nil }, set: { if !$0 { renamingRoom = nil } })) {
+            TextField("Room name", text: $newRoomName)
+            Button("Save") { renameRoom() }
+            Button("Cancel", role: .cancel) { renamingRoom = nil }
+        } message: {
+            Text("The room is renamed on the report too.")
+        }
         .sheet(item: $marking) { pin in
             PinMarkupSheet(reportID: model.id, time: pin.time, label: model.report.label(of: pin)) { image in
                 savePhoto(image, for: pin.id)
@@ -216,6 +226,8 @@ struct ReportWalkthrough: View {
                         pinLayer(geo.size)
                     }
                 }
+                // Pinch to look closer; the bubbles stay on what they point at.
+                .pinchToZoom(max: 4, doubleTap: false, enabled: !boxing)
                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
         .frame(maxWidth: .infinity)
@@ -325,6 +337,18 @@ struct ReportWalkthrough: View {
     private var roomChips: some View {
         let rooms = model.report.filmedRooms
         return FlowLayout(spacing: 6) {
+            if !locked, let current = currentRoom {
+                // Rename the room playing now; or hold any room's tab.
+                Button { startRename(current) } label: {
+                    Label("Rename", systemImage: "pencil").font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                        .foregroundStyle(Theme.ink)
+                        .padding(.horizontal, 11).frame(height: 30)
+                        .background(Theme.paper, in: Capsule())
+                        .overlay(Capsule().stroke(Color(white: 0.87)))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Rename \(current)")
+            }
             ForEach(rooms, id: \.self) { name in
                 let on = currentRoom == name
                 Button {
@@ -339,8 +363,27 @@ struct ReportWalkthrough: View {
                         .overlay(Capsule().stroke(Color(white: 0.87)))
                 }
                 .buttonStyle(.plain)
+                .contextMenu {
+                    if !locked { Button("Rename", systemImage: "pencil") { startRename(name) } }
+                }
             }
         }
+    }
+
+    private func startRename(_ name: String) {
+        walk.pause()
+        newRoomName = name
+        renamingRoom = name
+    }
+
+    /// Renames the report room everywhere: the form, the tabs, the bubbles and the notes.
+    private func renameRoom() {
+        defer { renamingRoom = nil }
+        let name = newRoomName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let old = renamingRoom, !name.isEmpty, name != old,
+              let r = model.report.roomIndex(named: old) else { return }
+        let id = model.report.rooms[r].id
+        model.change("Renamed \(old) to \(name)") { $0.renameRoom(id, to: name) }
     }
 
     // MARK: Panel under the video
@@ -462,10 +505,7 @@ struct ReportWalkthrough: View {
                         TriPill(value: state.working, yes: "Working", no: "Not working", unset: "Working?", fills: true)
                     }
                 }
-                TextField("Add a comment", text: state.comment, axis: .vertical)
-                    .font(.system(size: 14)).lineLimit(1...4)
-                    .padding(.horizontal, 10).padding(.vertical, 9)
-                    .background(Theme.paper, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                CommentBox(text: state.comment)
             } else {
                 sectionTitle("What is this?")
                 itemChips(room: pin.room) { chosen in

@@ -33,13 +33,21 @@ struct ReportTypeBar: View {
             } else if let toast = model.toast {
                 line(toast, undo: model.undo != nil)
             }
-            HStack(spacing: 8) {
-                TextField("Type a note or a change", text: $text)
-                    .font(.system(size: 15))
+            HStack(alignment: .bottom, spacing: 8) {
+                // Several lines, growing as it fills; Return still adds it.
+                TextField("Type a note or a change", text: $text, axis: .vertical)
+                    .font(.system(size: 16))
+                    .lineLimit(focused ? 3...5 : 1...5)
                     .foregroundStyle(Theme.ink)
                     .focused($focused)
                     .submitLabel(.done)
-                    .onSubmit(run)
+                    .plainTextEntry()
+                    .padding(.vertical, 8)
+                    .onChange(of: text) { _, now in
+                        guard now.contains("\n") else { return }
+                        text = now.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces)
+                        run()
+                    }
                     .accessibilityLabel("Type a note or a change to the report")
                 Button(action: run) {
                     Image(systemName: "arrow.up")
@@ -53,9 +61,10 @@ struct ReportTypeBar: View {
             }
             .padding(.leading, 18)
             .padding(.trailing, 6)
-            .frame(height: 52)
-            .background(Color.white, in: Capsule())
-            .overlay(Capsule().stroke(Color(white: 0.84)))
+            .padding(.vertical, 5)
+            .frame(minHeight: 52)
+            .background(Color.white, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).stroke(Color(white: 0.84)))
             .shadow(color: .black.opacity(0.08), radius: 12, y: 4)
         }
         .padding(.horizontal, 14)

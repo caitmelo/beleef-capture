@@ -60,6 +60,8 @@ struct PinchZoom: ViewModifier {
     var maxScale: CGFloat = 5
     /// Double-tap to go back to the whole picture. Off where a tap means something else.
     var doubleTap = true
+    /// Off while something else needs the drag (drawing a box on the video).
+    var enabled = true
     @State private var scale: CGFloat = 1
     @State private var lastScale: CGFloat = 1
     @State private var offset: CGSize = .zero
@@ -71,8 +73,8 @@ struct PinchZoom: ViewModifier {
         content
             .scaleEffect(scale)
             .offset(offset)
-            .simultaneousGesture(magnify)
-            .simultaneousGesture(pan, including: zoomed ? .all : .subviews)
+            .simultaneousGesture(magnify, including: enabled ? .all : .subviews)
+            .simultaneousGesture(pan, including: zoomed && enabled ? .all : .subviews)
             .simultaneousGesture(TapGesture(count: 2).onEnded { reset() }, including: doubleTap ? .all : .subviews)
             .clipped()
     }
@@ -108,7 +110,9 @@ struct PinchZoom: ViewModifier {
 }
 
 extension View {
-    func pinchToZoom(max: CGFloat = 5, doubleTap: Bool = true) -> some View { modifier(PinchZoom(maxScale: max, doubleTap: doubleTap)) }
+    func pinchToZoom(max: CGFloat = 5, doubleTap: Bool = true, enabled: Bool = true) -> some View {
+        modifier(PinchZoom(maxScale: max, doubleTap: doubleTap, enabled: enabled))
+    }
 
     /// No Writing Tools button on a comment box: it showed as a coloured mark on the room cards.
     @ViewBuilder func plainTextEntry() -> some View {
@@ -117,5 +121,26 @@ extension View {
         } else {
             self
         }
+    }
+}
+
+/// A comment box with room to write: a larger font, several lines, growing as it fills, and
+/// taller still while typing.
+struct CommentBox: View {
+    var placeholder = "Add a comment"
+    @Binding var text: String
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        TextField(placeholder, text: $text, axis: .vertical)
+            .font(.system(size: 16))
+            .lineLimit(focused ? 3...6 : (text.isEmpty ? 1...6 : 2...6))
+            .focused($focused)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .frame(minHeight: 44)
+            .background(Theme.paper, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .plainTextEntry()
+            .animation(.easeOut(duration: 0.15), value: focused)
     }
 }
