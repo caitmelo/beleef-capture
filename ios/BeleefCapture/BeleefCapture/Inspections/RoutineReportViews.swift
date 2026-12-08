@@ -1,5 +1,6 @@
 import MessageUI
 import PDFKit
+import PhotosUI
 import SwiftUI
 import UIKit
 
@@ -19,7 +20,10 @@ struct RoutineReportForm: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            sectionTitle("Inspection findings").padding(.top, 4)
+            // Asked first: the front photo for the cover and the tenancy details for page 2.
+            RoutineCoverCard(model: model).disabled(locked)
+            RoutineTenancyCard(model: model).disabled(locked)
+            sectionTitle("Inspection findings").padding(.top, 10)
             Text("A short note for each area. The notes come from the video where it was read: check and change them as needed.")
                 .font(.caption).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
             ForEach(areas) { area in
@@ -34,7 +38,6 @@ struct RoutineReportForm: View {
                 }
                 .cardStyle()
             }
-            RoutineTenancyCard(model: model).disabled(locked)
             RoutineRecommendationsCard(model: model, areas: areas).disabled(locked)
             RoutineSignCard(model: model).disabled(locked)
         }
@@ -256,28 +259,129 @@ private struct RoutineTenancyCard: View {
                 set: { value in model.report.editEdge { $0.inspectedOn = value.isEmpty ? nil : value } })
     }
 
+    private var missing: [String] { model.report.routineTenancyMissing }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             sectionTitle("Tenancy details").padding(.top, 10)
             VStack(spacing: 10) {
-                LabeledField(title: "Tenant names", text: field(\.tenantNames), placeholder: "Names on the lease", plain: true, lines: 2)
-                HStack(spacing: 10) {
-                    LabeledField(title: "Tenancy start", text: field(\.tenancyStart), placeholder: "dd/mm/yyyy", plain: true)
-                    LabeledField(title: "Tenancy end", text: field(\.tenancyEnd), placeholder: "dd/mm/yyyy", plain: true)
+                if !missing.isEmpty {
+                    Text("Printed on page 2. Fill these in, or tap Not known.")
+                        .font(.caption.weight(.medium)).foregroundStyle(Color.orange).frame(maxWidth: .infinity, alignment: .leading)
                 }
-                LabeledField(title: "Rent / lease amount", text: field(\.rentAmount), placeholder: "$650 per week", plain: true)
-                LabeledField(title: "Landlord's email (the report is sent here)", text: field(\.landlordEmail), placeholder: "name@example.com", plain: true)
+                KnownField(title: "Tenant/s", text: field(\.tenantNames), placeholder: "Names on the lease")
+                KnownField(title: "Tenancy start", text: field(\.tenancyStart), placeholder: "dd/mm/yyyy")
+                KnownField(title: "Tenancy end", text: field(\.tenancyEnd), placeholder: "dd/mm/yyyy")
+                KnownField(title: "Lease amount (rent per week)", text: field(\.rentAmount), placeholder: "$650 per week")
                 HStack(spacing: 10) {
-                    LabeledField(title: "Inspected by", text: inspectedBy, placeholder: "Name", plain: true)
+                    LabeledField(title: "Inspected by", text: inspectedBy, placeholder: "Your name", plain: true)
                     LabeledField(title: "Inspected on", text: inspectedOn, placeholder: "dd/mm/yyyy", plain: true)
                 }
-                LabeledField(title: "Walk-through video link (optional)", text: field(\.videoLink), placeholder: "https://…", plain: true)
+                LabeledField(title: "Landlord's email (the report is sent here)", text: field(\.landlordEmail), placeholder: "name@example.com", plain: true)
+                LabeledField(title: "Video link (optional: paste a Google Drive or Dropbox link)", text: field(\.videoLink), placeholder: "https://…", plain: true)
                 Text("Kept for this address: the next report here starts with these filled in.")
                     .font(.caption).foregroundStyle(Theme.muted).frame(maxWidth: .infinity, alignment: .leading)
             }
             .padding(14)
             .cardStyle()
         }
+    }
+}
+
+/// A tenancy field that can be answered "Not known", so nothing has to be made up.
+private struct KnownField: View {
+    var title: String
+    @Binding var text: String
+    var placeholder: String
+
+    var body: some View {
+        HStack(alignment: .bottom, spacing: 6) {
+            LabeledField(title: title, text: $text, placeholder: placeholder, plain: true)
+            if text.trimmingCharacters(in: .whitespaces).isEmpty {
+                Button("Not known") { text = ConditionReport.notKnown }
+                    .font(.system(size: 12, weight: .semibold))
+                    .padding(.horizontal, 10).frame(height: 38)
+                    .background(Theme.paper, in: Capsule())
+                    .buttonStyle(.plain)
+            }
+        }
+    }
+}
+
+/// The photo on the cover: the front of the property, found in the video or taken now. Never a
+/// room inside.
+private struct RoutineCoverCard: View {
+    @ObservedObject var model: ReportModel
+    @State private var taking = false
+    @State private var picked: PhotosPickerItem?
+
+    private var cover: ReportPhoto? { model.report.routineCoverPhoto() }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            sectionTitle("Cover photo").padding(.top, 4)
+            HStack(alignment: .top, spacing: 12) {
+                thumb
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(cover == nil ? "No front photo yet. Take one of the front of the property for the cover."
+                                      : "The front of the property, on the cover.")
+                        .font(.footnote).foregroundStyle(cover == nil ? Color.orange : Theme.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                    buttons
+                }
+            }
+            .padding(14)
+            .cardStyle()
+        }
+        .sheet(isPresented: $taking) {
+            CameraPicker { image in use(image) }.ignoresSafeArea()
+        }
+        .onChange(of: picked) { _, item in load(item) }
+    }
+
+    @ViewBuilder
+    private var thumb: some View {
+        if let cover, let image = InspectionStore.image(model.id, cover) {
+            Image(uiImage: image).resizable().scaledToFill().frame(width: 84, height: 84)
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        } else {
+            Image(systemName: "house").font(.system(size: 26)).foregroundStyle(Theme.muted)
+                .frame(width: 84, height: 84)
+                .background(Theme.paper, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        }
+    }
+
+    private var buttons: some View {
+        HStack(spacing: 8) {
+            Button(cover == nil ? "Take a front photo" : "Retake") { taking = true }
+                .font(.system(size: 13, weight: .semibold))
+                .padding(.horizontal, 12).frame(height: 32)
+                .background(Theme.ink, in: Capsule()).foregroundStyle(.white)
+                .buttonStyle(.plain)
+            PhotosPicker(selection: $picked, matching: .images) {
+                Text("Choose a photo").font(.system(size: 13, weight: .semibold))
+                    .padding(.horizontal, 12).frame(height: 32)
+                    .background(Theme.paper, in: Capsule())
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    private func load(_ item: PhotosPickerItem?) {
+        guard let item else { return }
+        Task { @MainActor in
+            if let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data) { use(image) }
+            picked = nil
+        }
+    }
+
+    private func use(_ image: UIImage) {
+        guard var photo = InspectionStore.addPhoto(image, to: model.id, time: nil, phase: model.phase) else { return }
+        photo.seenView = PhotoView.front.rawValue
+        var data = model.report.routineData
+        data.cover = photo
+        data.coverPhoto = nil
+        model.report.routine = data
     }
 }
 
@@ -362,21 +466,41 @@ private struct RoutineSignCard: View {
 
 // MARK: - Preview before sending
 
+/// Which file goes to the landlord from a routine report. Named plainly so the wrong one isn't sent.
+enum ReportDocument: String, CaseIterable, Identifiable {
+    case full, summary
+    var id: String { rawValue }
+
+    var label: String { self == .full ? "Full routine report (PDF)" : "Landlord summary (PDF)" }
+    var title: String { self == .full ? "Routine inspection report" : "Landlord summary" }
+}
+
 /// A report ready to send, shown first so it can be checked. Email opens Mail with the landlord's
 /// address already in To (without one, Mail's send arrow stays grey); Share offers everything else.
 struct ReportPreviewFile: Identifiable {
     var url: URL
     var title: String
+    /// Set on a routine report's files, which can be swapped for each other before sending.
+    var document: ReportDocument? = nil
     var id: String { url.absoluteString }
 }
 
 struct ReportPreviewSheet: View {
     var file: ReportPreviewFile
     @ObservedObject var model: ReportModel
+    /// Makes a routine report's full report or landlord summary; `true` when the video goes with it.
+    /// Nil for other reports.
+    var make: ((ReportDocument, Bool) -> ReportPreviewFile?)? = nil
     @Environment(\.dismiss) private var dismiss
     @State private var mailing = false
     @State private var sharing = false
     @State private var noMail = false
+    @State private var shown: ReportPreviewFile?
+    @State private var withVideo = false
+    @State private var video: URL?
+    @State private var makingVideo = false
+
+    private var current: ReportPreviewFile { shown ?? file }
 
     private var email: Binding<String> {
         Binding(get: { model.report.routineData.landlordEmail },
@@ -390,13 +514,20 @@ struct ReportPreviewSheet: View {
 
     private var hasEmail: Bool { ReportMail.isEmail(model.report.routineData.landlordEmail) }
 
+    /// The PDF, and the video when it goes too.
+    private var attachments: [URL] {
+        var out = [current.url]
+        if withVideo, let video { out.append(video) }
+        return out
+    }
+
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                PDFPreview(url: file.url)
+                PDFPreview(url: current.url)
                 sendBar
             }
-            .navigationTitle(file.title)
+            .navigationTitle(current.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Edit") { dismiss() } }
@@ -407,15 +538,18 @@ struct ReportPreviewSheet: View {
             }
         }
         .sheet(isPresented: $mailing) {
-            MailComposer(to: hasEmail ? [model.report.routineData.landlordEmail] : [], subject: ReportMail.subject(model.report, title: file.title),
-                         body: ReportMail.body(model.report), attachment: file.url) { mailing = false }
+            MailComposer(to: hasEmail ? [model.report.routineData.landlordEmail] : [], subject: ReportMail.subject(model.report, title: current.title),
+                         body: ReportMail.body(model.report, document: current.document, video: withVideo && video != nil),
+                         attachment: current.url, extra: withVideo ? [video].compactMap { $0 } : []) { mailing = false }
                 .ignoresSafeArea()
         }
-        .sheet(isPresented: $sharing) { ShareSheet(items: [file.url]) }
+        .sheet(isPresented: $sharing) { ShareSheet(items: attachments) }
     }
 
     private var sendBar: some View {
         VStack(alignment: .leading, spacing: 8) {
+            if make != nil { documentChoice }
+            Text(current.url.lastPathComponent).font(.caption).foregroundStyle(Theme.muted).lineLimit(2)
             if model.report.kind == .periodic {
                 Text("Routine reports go to the landlord, not the tenant.").font(.caption).foregroundStyle(Theme.muted)
             }
@@ -431,21 +565,85 @@ struct ReportPreviewSheet: View {
                 Text("Add the landlord's email so Mail can send it. Without a recipient the send arrow in Mail stays grey: type one in To there instead.")
                     .font(.caption).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
             }
+            if model.report.hasVideo { videoToggle }
             if noMail {
                 Text("Mail isn't set up on this iPhone. Use Share to send it another way.")
                     .font(.caption.weight(.medium)).foregroundStyle(Color.red).fixedSize(horizontal: false, vertical: true)
             }
             HStack(spacing: 10) {
-                Button("Email") {
+                Button(current.document == .summary ? "Email summary" : "Email") {
                     if MFMailComposeViewController.canSendMail() { mailing = true } else { noMail = true; sharing = true }
                 }
                 .buttonStyle(PrimaryButton())
-                Button("Share") { sharing = true }.buttonStyle(SecondaryButton())
+                .disabled(makingVideo)
+                Button("Share") { sharing = true }.buttonStyle(SecondaryButton()).disabled(makingVideo)
             }
         }
         .padding(14)
         .background(Color.white)
         .overlay(alignment: .top) { Divider() }
+    }
+
+    /// The two files a routine report can send, side by side, the one shown marked.
+    private var documentChoice: some View {
+        HStack(spacing: 8) {
+            ForEach(ReportDocument.allCases) { d in
+                let on = (current.document ?? .full) == d
+                Button { pick(d) } label: {
+                    Text(d.label).font(.system(size: 13, weight: .semibold)).multilineTextAlignment(.center)
+                        .lineLimit(2).minimumScaleFactor(0.8)
+                        .foregroundStyle(on ? Color.white : Theme.ink)
+                        .frame(maxWidth: .infinity, minHeight: 40)
+                        .background(on ? Theme.ink : Theme.paper, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private var videoToggle: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Toggle("Send the walkthrough video too", isOn: Binding(get: { withVideo }, set: { on in setVideo(on) }))
+                .font(.system(size: 14, weight: .medium)).tint(Theme.ink)
+            if makingVideo {
+                HStack(spacing: 6) {
+                    ProgressView()
+                    Text("Making the video…").font(.caption)
+                }
+            } else if withVideo {
+                Text("The video is attached with the PDF. Large videos go by Mail Drop.").font(.caption).foregroundStyle(Theme.muted)
+            }
+        }
+    }
+
+    private func pick(_ d: ReportDocument) {
+        guard d != (current.document ?? .full), let made = make?(d, withVideo && video != nil) else { return }
+        shown = made
+    }
+
+    private func setVideo(_ on: Bool) {
+        withVideo = on
+        guard on else {
+            if current.document == .full, let made = make?(.full, false) { shown = made }
+            return
+        }
+        guard video == nil else {
+            if current.document == .full, let made = make?(.full, true) { shown = made }
+            return
+        }
+        makingVideo = true
+        let report = model.report
+        Task { @MainActor in
+            let url = await WalkthroughShare.export(report)
+            makingVideo = false
+            video = url
+            if url == nil {
+                withVideo = false
+                model.show("The video couldn't be made. Free up some space on this iPhone, then try again.")
+            } else if current.document == .full, let made = make?(.full, true) {
+                shown = made
+            }
+        }
     }
 }
 
@@ -461,11 +659,23 @@ enum ReportMail {
         report.address.isEmpty ? title : "\(title): \(report.address)"
     }
 
-    static func body(_ report: ConditionReport) -> String {
-        let what = report.kind == .periodic ? "the routine inspection report" : "the \(report.displayTitle.lowercased())"
+    static func body(_ report: ConditionReport, document: ReportDocument? = nil, video: Bool = false) -> String {
+        let what: String
+        if document == .summary {
+            what = "a summary of the routine inspection"
+        } else {
+            what = report.kind == .periodic ? "the routine inspection report" : "the \(report.displayTitle.lowercased())"
+        }
         let place = report.address.isEmpty ? "" : " for \(report.address)"
-        let by = (report.edgeData.inspectedBy ?? "").trimmingCharacters(in: .whitespaces)
-        return "Hello,\n\nPlease find attached \(what)\(place).\n\nKind regards,\n\(by)"
+        let link = report.routineData.videoLink.trimmingCharacters(in: .whitespacesAndNewlines)
+        var extra = ""
+        if video {
+            extra = " The walkthrough video is attached too."
+        } else if !link.isEmpty, report.kind == .periodic {
+            extra = "\n\nWalkthrough video: \(link)"
+        }
+        let by = RoutineReportPDF.inspector(report)
+        return "Hello,\n\nPlease find attached \(what)\(place).\(extra)\n\nKind regards,\n\(by)"
     }
 }
 
@@ -492,6 +702,8 @@ struct MailComposer: UIViewControllerRepresentable {
     var subject: String
     var body: String
     var attachment: URL
+    /// More files after the PDF, such as the walkthrough video.
+    var extra: [URL] = []
     var finished: () -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(finished: finished) }
@@ -502,9 +714,10 @@ struct MailComposer: UIViewControllerRepresentable {
         mail.setToRecipients(to)
         mail.setSubject(subject)
         mail.setMessageBody(body, isHTML: false)
-        if let data = try? Data(contentsOf: attachment) {
-            let type = attachment.pathExtension.lowercased() == "pdf" ? "application/pdf" : "text/plain"
-            mail.addAttachmentData(data, mimeType: type, fileName: attachment.lastPathComponent)
+        for file in [attachment] + extra {
+            guard let data = try? Data(contentsOf: file, options: .mappedIfSafe) else { continue }
+            let types = ["pdf": "application/pdf", "mp4": "video/mp4", "mov": "video/quicktime", "txt": "text/plain"]
+            mail.addAttachmentData(data, mimeType: types[file.pathExtension.lowercased()] ?? "application/octet-stream", fileName: file.lastPathComponent)
         }
         return mail
     }

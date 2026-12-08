@@ -632,6 +632,23 @@ extension ConditionReport {
             $0.analysedRooms = read.analysedRooms
             $0.totalRooms = read.totalRooms
         }
+        // Photos the reading added to a room (taken off since: not put back).
+        for r in out.rooms.indices {
+            guard let fr = filled.rooms.first(where: { $0.id == out.rooms[r].id }) else { continue }
+            let had = Set((before.rooms.first { $0.id == fr.id }?.loosePhotos ?? []).map(\.fileName))
+            let have = Set(out.rooms[r].loosePhotos.map(\.fileName))
+            out.rooms[r].loosePhotos += fr.loosePhotos.filter { !had.contains($0.fileName) && !have.contains($0.fileName) }
+        }
+        // A routine report: the notes the AI wrote for its areas, and the front photo for the cover.
+        if let fresh = filled.routine {
+            var data = out.routineData
+            for a in data.areas.indices {
+                guard let f = fresh.areas.first(where: { $0.id == data.areas[a].id }), f.autoNote != nil else { continue }
+                data.areas[a].autoNote = f.autoNote
+            }
+            if data.cover == nil { data.cover = fresh.cover }
+            if data != out.routineData { out.routine = data }
+        }
         return out
     }
 }

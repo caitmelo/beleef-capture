@@ -126,10 +126,17 @@ struct ReportFinishCard: View {
                     let left = model.report.leftCount
                     let areasLeft = model.report.usesRoutineFormat ? model.report.routineMissing : []
                     if model.report.usesRoutineFormat {
-                        // A routine report needs only a note, or N/A, for each area.
-                        if areasLeft.isEmpty {
+                        // A routine report needs a note, or N/A, for each area, and the tenancy details
+                        // (any of which can be "Not known").
+                        let tenancyLeft = model.report.routineTenancyMissing
+                        if areasLeft.isEmpty, tenancyLeft.isEmpty {
                             Button("Finalise report") { confirming = true }.buttonStyle(SecondaryButton())
-                        } else {
+                        }
+                        if !tenancyLeft.isEmpty {
+                            Text("Missing tenancy details (fill in or tap Not known, at the top): \(tenancyLeft.joined(separator: ", ")).")
+                                .font(.footnote.weight(.medium)).foregroundStyle(Theme.ink).fixedSize(horizontal: false, vertical: true)
+                        }
+                        if !areasLeft.isEmpty {
                             Text("Add a short note, or mark N/A: \(areasLeft.joined(separator: ", ")).")
                                 .font(.footnote.weight(.medium)).foregroundStyle(Theme.ink).fixedSize(horizontal: false, vertical: true)
                         }

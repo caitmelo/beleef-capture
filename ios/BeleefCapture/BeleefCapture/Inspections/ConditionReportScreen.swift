@@ -390,7 +390,9 @@ private struct ConditionReportContent: View {
             if tenantHasSigned { DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { export() } }
         }
         .sheet(item: $shareFile) { file in ShareSheet(items: [file.url]) }
-        .fullScreenCover(item: $preview) { file in ReportPreviewSheet(file: file, model: model) }
+        .fullScreenCover(item: $preview) { file in
+            ReportPreviewSheet(file: file, model: model, make: routine ? documentMaker : nil)
+        }
         .fullScreenCover(isPresented: $reviewing) {
             ReportReviewView(model: model, startRoom: openRoom) { landed in
                 reviewing = false
@@ -715,8 +717,10 @@ private struct ConditionReportContent: View {
                         Text(exportProblem).font(.footnote.weight(.medium)).foregroundStyle(Color(uiColor: PlanRenderer.gapRed))
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    Button("Preview and send report (PDF)") { export() }.buttonStyle(PrimaryButton()).padding(.top, 6)
-                    Button("Landlord summary (PDF)") { exportSummary() }.buttonStyle(SecondaryButton())
+                    Button(routine ? "Preview and send: Full routine report (PDF)" : "Preview and send report (PDF)") { export() }
+                        .buttonStyle(PrimaryButton()).padding(.top, 6)
+                    Button(routine ? "Preview and send: Landlord summary (PDF)" : "Landlord summary (PDF)") { exportSummary() }
+                        .buttonStyle(SecondaryButton())
                 }
             }
             .padding(14)
@@ -998,9 +1002,29 @@ private struct ConditionReportContent: View {
         model.report.rooms[r].items[i].photos.removeAll { $0.id == ref.photo.id }
     }
 
+    private var documentMaker: (ReportDocument, Bool) -> ReportPreviewFile? {
+        { d, video in makeDocument(d, videoSent: video) }
+    }
+
+    /// A routine report's full report or landlord summary, named so the two can't be confused.
+    private func makeDocument(_ d: ReportDocument, videoSent: Bool) -> ReportPreviewFile? {
+        switch d {
+        case .full:
+            return ConditionReportPDF.write(model.report, previous: lastVisit, videoSent: videoSent)
+                .map { ReportPreviewFile(url: $0, title: d.title, document: .full) }
+        case .summary:
+            return LandlordSummaryPDF.write(model.report, previous: lastVisit ?? model.store.previous(for: model.report))
+                .map { ReportPreviewFile(url: $0, title: d.title, document: .summary) }
+        }
+    }
+
     private func exportSummary() {
         model.saveNow()
-        preview = LandlordSummaryPDF.write(model.report, previous: model.store.previous(for: model.report)).map { ReportPreviewFile(url: $0, title: "Landlord summary") }
+        if routine {
+            preview = makeDocument(.summary, videoSent: false)
+        } else {
+            preview = LandlordSummaryPDF.write(model.report, previous: model.store.previous(for: model.report)).map { ReportPreviewFile(url: $0, title: "Landlord summary") }
+        }
         exportProblem = preview == nil ? "The PDF couldn't be made. Free up some space on this iPhone, then tap Export again." : nil
     }
 
@@ -1033,6 +1057,11 @@ private struct ConditionReportContent: View {
     /// The agent sees the PDF first, then emails it to the landlord or shares it. The tenant's own app shares straight away.
     private func export() {
         model.saveNow()
+        if routine, !tenantMode {
+            preview = makeDocument(.full, videoSent: false)
+            exportProblem = preview == nil ? "The PDF couldn't be made. Free up some space on this iPhone, then tap Send again." : nil
+            return
+        }
         let url = ConditionReportPDF.write(model.report, previous: lastVisit)
         if tenantMode {
             shareFile = url.map { ShareFile(url: $0) }
