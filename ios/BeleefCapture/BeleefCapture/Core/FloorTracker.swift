@@ -388,6 +388,60 @@ public struct FloorTracker: Sendable {
         return level
     }
 
+    // MARK: Kept through an app restart
+
+    /// What the tracker knows, written with the scan's safety copy so a scan carried on after the
+    /// app closed keeps its floors: which floor the phone was on, each floor's height and name, and
+    /// the floors that were undone (so they are not started again).
+    public struct Saved: Codable, Equatable, Sendable {
+        public var current: Int
+        public var heights: [Int: Double]
+        public var names: [Int: String]
+        public var undoneHeights: [Double]
+        public var undoneInto: [Int]
+
+        public init(current: Int, heights: [Int: Double], names: [Int: String], undoneHeights: [Double] = [], undoneInto: [Int] = []) {
+            self.current = current
+            self.heights = heights
+            self.names = names
+            self.undoneHeights = undoneHeights
+            self.undoneInto = undoneInto
+        }
+    }
+
+    public var saved: Saved {
+        Saved(current: current, heights: heights, names: customNames,
+              undoneHeights: merged.map(\.height), undoneInto: merged.map(\.level))
+    }
+
+    /// A tracker carrying on from what was saved. Readings start afresh; floors, names and undone
+    /// floors are as they were.
+    public init(restoring saved: Saved) {
+        heights = saved.heights
+        current = saved.heights[saved.current] != nil ? saved.current : (saved.heights.keys.min() ?? 0)
+        customNames = saved.names
+        for (h, level) in zip(saved.undoneHeights, saved.undoneInto) { merged.append((h, level)) }
+        nearSince = nil
+    }
+
+    /// The scan carried on in new axes (the camera couldn't find its old place): every floor height
+    /// moves by the same amount so the floor the phone is on stands at `height`. Floors keep their
+    /// order and spacing.
+    public mutating func rebase(currentFloorAt height: Double) {
+        guard let was = heights[current] else {
+            heights[current] = height
+            return
+        }
+        let shift = height - was
+        for key in Array(heights.keys) { heights[key] = (heights[key] ?? 0) + shift }
+        for i in merged.indices { merged[i].height += shift }
+        samples.removeAll()
+        onStairs = false
+        episodeBase = nil
+        steadySince = nil
+        awaySince = nil
+    }
+
     /// Treats one floor as part of another (the tracker guessed a floor that isn't one).
     public mutating func merge(_ level: Int, into other: Int) {
         guard level != other, let was = heights[level], heights[other] != nil else { return }

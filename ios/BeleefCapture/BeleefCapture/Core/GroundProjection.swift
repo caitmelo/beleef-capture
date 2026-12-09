@@ -337,6 +337,14 @@ public struct FloorStarts: Sendable {
         return Self.flat(start, here) > Self.awayMetres
     }
 
+    /// Puts back the pins saved before the app closed. Each counts as walked away from already.
+    public mutating func restore(_ saved: [Int: Vec3]) {
+        for (level, start) in saved {
+            starts[level] = start
+            farthest[level] = max(farthest[level] ?? 0, 10)
+        }
+    }
+
     /// Metres across the floor from this floor's start (its pin on the map), or nil before it has one.
     public func distance(level: Int, here: Vec3) -> Double? {
         starts[level].map { Self.flat($0, here) }
@@ -413,11 +421,36 @@ public struct FloorLoop: Equatable, Sendable {
         return nil
     }
 
+    /// Floors whose loop was closed before the app closed: not said again.
+    public mutating func restore(closed levels: [Int], at time: Double) {
+        for level in levels {
+            closed.insert(level)
+            if began[level] == nil { began[level] = time }
+        }
+    }
+
     /// The floor was undone (it wasn't a floor after all): it starts again from nothing.
     public mutating func forget(level: Int) {
         began[level] = nil
         saved[level] = nil
         closed.remove(level)
         warned.remove(level)
+    }
+}
+
+/// Everything about floors a scan needs to carry on after the app closed: the tracker, each floor's
+/// pin and floor height, and which floors were already finished at their pin.
+public struct ScanFloorsSaved: Codable, Equatable, Sendable {
+    public var tracker: FloorTracker.Saved
+    public var pins: [Int: Vec3]
+    /// Floor height of each level in the scan's axes, for the map.
+    public var floorYs: [Int: Double]
+    public var finished: [Int]
+
+    public init(tracker: FloorTracker.Saved, pins: [Int: Vec3] = [:], floorYs: [Int: Double] = [:], finished: [Int] = []) {
+        self.tracker = tracker
+        self.pins = pins
+        self.floorYs = floorYs
+        self.finished = finished
     }
 }

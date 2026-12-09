@@ -627,8 +627,39 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
             list.append(live)
             parts.append(part)
         }
-        Self.saveCheckpoint(list, parts: parts, levels: partLevels, axes: partAxes, heat: thermalLog, pose: lastGoodPose)
+        Self.saveCheckpoint(list, parts: parts, levels: partLevels, axes: partAxes, heat: thermalLog, pose: lastGoodPose,
+                            floors: floorsSaved())
     }
+
+    /// The floors as they stand, for the safety copy: the tracker, each floor's pin and height, and
+    /// the floors already finished at their pin.
+    private func floorsSaved() -> ScanFloorsSaved {
+        ScanFloorsSaved(tracker: tracker.saved, pins: floorStarts.starts, floorYs: levelFloors.mapValues { Double($0) },
+                        finished: Array(floorLoop.closed))
+    }
+
+    /// Puts the floors back as they were when the app closed. With the camera's saved map the scan
+    /// carries on in the same axes, so pins and floor heights come back as they were; without it the
+    /// floor heights are moved to the phone's first reading, keeping their order and spacing.
+    private func restoreFloors(_ saved: ScanFloorsSaved, sameAxes: Bool) {
+        tracker = FloorTracker(restoring: saved.tracker)
+        floorLoop.restore(closed: saved.finished, at: CACurrentMediaTime())
+        if sameAxes {
+            floorStarts.restore(saved.pins)
+            for (level, y) in saved.floorYs { levelFloors[level] = Float(y) }
+        } else {
+            rebaseFloors = true
+        }
+        session.level = tracker.current
+        session.mapLevel = tracker.current
+        session.map.floorY = levelFloors[tracker.current].map { CGFloat($0) }
+        publishLevels()
+        session.levelName = tracker.name(tracker.current)
+        levelLog.append("carried on after the app closed: on \(tracker.name(tracker.current)), \(tracker.levels.count) floor\(tracker.levels.count == 1 ? "" : "s")")
+    }
+
+    /// The scan carried on in new axes: the floor heights follow the phone's first reading.
+    private var rebaseFloors = false
 
     /// Carries on the scan saved when the app closed: every saved room comes back, on the small map
     /// too, and the camera starts with its saved map so it can find where it was. If it can't within
@@ -660,12 +691,13 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         if let map = Self.savedWorldMapFromDisk() {
             savedWorldMap = map
             arWasStopped = true
-        } else if lastGoodPose != nil {
-            // No camera map: carry on as a new part straight away, with the old walls carried onto the map.
+        }
+        if let floors = side?.floors { restoreFloors(floors, sameAxes: savedWorldMap != nil) }
+        if savedWorldMap == nil {
+            // No camera map: carry on as a new part straight away, with the old walls carried onto the
+            // map when it is known where the phone stopped.
             breakOnNextStart = true
-            carryOnNextStart = true
-        } else {
-            breakOnNextStart = true
+            carryOnNextStart = lastGoodPose != nil
         }
         logHeat(session.heatLevel.name, "carried on a saved scan: \(saved.count) rooms kept" + (savedWorldMap == nil ? ", no camera map" : ""))
         showSavedTick(saved.count == 1 ? "1 room kept" : "\(saved.count) rooms kept")
@@ -968,6 +1000,8 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
             session.mapLevel = level
             publishLevels()
             session.levelName = tracker.name(level)
+            // Only this floor's walls on the map: the others are kept, just not shown.
+            if levelFloors[level] == nil, let h = tracker.heights[level] { levelFloors[level] = Float(h) }
             session.map.floorY = levelFloors[level].map { CGFloat($0) }
         case .stairs:
             break
@@ -1022,6 +1056,9 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
             fusion.assumed = tracker.heights[level]
             session.level = level
             session.mapLevel = level
+            // Its floor height on the map is taken from the camera at the first steady reading.
+            levelFloors[level] = nil
+            session.map.floorY = nil
             publishLevels()
             session.levelName = tracker.name(level)
         }
@@ -1031,8 +1068,15 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         session.backAtFloorStart = false
         session.awayFromFloorStart = false
         roomResting = false
-        // The camera was carried with nothing to scan by: its axes are not relied on.
-        breakOnNextStart = true
+        // The camera kept running while the phone was carried up: same session, same axes, every
+        // earlier floor kept (the map shows only this floor). Only a camera that lost its place starts
+        // new axes, and its walls are carried onto the map.
+        if session.trackingLost {
+            breakOnNextStart = true
+            carryOnNextStart = lastGoodPose != nil
+        } else {
+            levelCutOnNextStart = true
+        }
         running = false
         stopDisplayLink()
         keepSafetyCopy = true
@@ -1623,6 +1667,10 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
             lastGoodPose = nil
             earlierSegments.removeAll()
             levelFloors.removeAll()
+            // Pins in the old axes would land in the wrong place: each floor's pin is dropped afresh.
+            floorStarts = FloorStarts()
+            // No height carried across yet (the app has just reopened): the floors follow the first reading.
+            if fusion.height == nil { rebaseFloors = true }
             levelBaro.removeAll()
             session.map.floorY = nil
             session.map.walls = []
@@ -2540,12 +2588,20 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
                 lastMapPhoneAt = now
                 session.map.phoneY = CGFloat(here.y)
             }
-            if levelFloors[session.level] == nil, !session.climbing, trackingNormal { levelFloors[session.level] = here.y - 1.4 }
+            if levelFloors[session.level] == nil, !session.climbing, trackingNormal {
+                levelFloors[session.level] = here.y - 1.4
+                if session.mapLevel == session.level { session.map.floorY = CGFloat(here.y - 1.4) }
+            }
             if levelBaro[session.level] == nil, !session.climbing, trackingNormal, let b = baro { levelBaro[session.level] = b }
             // The floor is followed from the phone's height, carried across lost places by the barometer.
             let fresh = axesJustReset && trackingNormal
             if fresh { axesJustReset = false }
             _ = fusion.feed(ar: Double(here.y) - 1.4, tracking: trackingNormal, baro: baro, time: now, newAxes: fresh)
+            if rebaseFloors, trackingNormal, let fused = fusion.height {
+                // Carried on in new axes after the app closed: the floor the phone is on is where it stands now.
+                rebaseFloors = false
+                tracker.rebase(currentFloorAt: fused)
+            }
             if trackingNormal, !roomResting, session.outdoorMode == nil, let fused = fusion.height {
                 for event in tracker.feed(floorHeight: fused, time: now) { followFloor(event, at: here) }
             }
@@ -2693,6 +2749,8 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         var axes: [Int]?
         var heat: [HeatLogEntry]?
         var pose: ScanPose?
+        /// The floors (tracker, pins, heights), so a scan carried on keeps its floor names.
+        var floors: ScanFloorsSaved?
     }
 
     nonisolated static func checkpointSide() -> CheckpointParts? {
@@ -2766,13 +2824,13 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
     }
 
     nonisolated static func saveCheckpoint(_ rooms: [CapturedRoom], parts: [Int] = [], levels: [Int] = [], axes: [Int]? = nil,
-                                           heat: [HeatLogEntry]? = nil, pose: ScanPose? = nil) {
+                                           heat: [HeatLogEntry]? = nil, pose: ScanPose? = nil, floors: ScanFloorsSaved? = nil) {
         guard !rooms.isEmpty else { return }
         scanCheckpointQueue.async {
             forgetDiscarded()
             guard let data = try? JSONEncoder().encode(rooms) else { return }
             try? data.write(to: checkpointURL, options: .atomic)
-            if let side = try? JSONEncoder().encode(CheckpointParts(parts: parts, levels: levels, axes: axes, heat: heat, pose: pose)) {
+            if let side = try? JSONEncoder().encode(CheckpointParts(parts: parts, levels: levels, axes: axes, heat: heat, pose: pose, floors: floors)) {
                 try? side.write(to: checkpointPartsURL, options: .atomic)
             }
             try? FileManager.default.removeItem(at: usedMark)
