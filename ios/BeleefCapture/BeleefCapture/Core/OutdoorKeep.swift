@@ -7,8 +7,6 @@ import Foundation
 extension PlanCheck {
     /// "Balcony's size is estimated / couldn't be measured": answered with Remove or Type size.
     public static let outdoorSize = "outdoorSize"
-    /// Something seen in the video and put on the plan (`roomID` is the item): kept unless removed.
-    public static let feature = "feature"
 }
 
 extension Floor {
@@ -43,11 +41,6 @@ extension Floor {
         addCheck(PlanCheck(kind: PlanCheck.outdoorSize,
                            text: "\(name): size estimated from the video, not measured. Type its size, or outline it on a rescan (More › Outline a balcony or deck).",
                            roomID: id))
-    }
-
-    /// A built-in put on the plan from the video: noted, so it can be traced and removed in one tap.
-    public mutating func noteVideoBuiltIn(_ iconID: UUID, text: String) {
-        addCheck(PlanCheck(kind: PlanCheck.feature, text: text, roomID: iconID))
     }
 
     /// Every outdoor area prints its size, like a room. One that can't be measured (too thin, no

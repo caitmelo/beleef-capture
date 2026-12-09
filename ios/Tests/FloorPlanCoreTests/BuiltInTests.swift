@@ -82,7 +82,6 @@ final class BuiltInTests: XCTestCase {
         project.applyAIFixes([.addCupboard(room: room.id, side: .top, width: 2.4, symbol: "robe.builtin")])
         XCTAssertEqual(builtIns(project.floors.first).count, 1)
         XCTAssertEqual(builtIns(project.floors.first).first?.source, "video")
-        XCTAssertTrue((project.floors[0].checks ?? []).contains { $0.kind == PlanCheck.feature }, "noted as seen in the video")
         // The video saying so again, or as a robe, adds nothing more.
         project.applyAIFixes([.addRobe(room: room.id, side: .top, width: 2.4)])
         XCTAssertEqual(builtIns(project.floors.first).count, 1)

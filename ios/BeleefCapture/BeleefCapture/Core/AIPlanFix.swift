@@ -579,8 +579,7 @@ extension Project {
             case .addRobe(let id, let side, let width):
                 guard let fi = floors.firstIndex(where: { $0.rooms.contains { $0.id == id } }) else { continue }
                 let name = roomName(floors[fi], id)
-                if floors[fi].addAIRobe(room: id, side: side, width: width), let icon = floors[fi].icons.last {
-                    floors[fi].noteVideoBuiltIn(icon.id, text: "Robe in \(name), seen in the video")
+                if floors[fi].addAIRobe(room: id, side: side, width: width) {
                     done.append("Added a built-in robe in \(name) (seen in the video)")
                 }
             case .addCupboard(let id, let side, let width, let symbol):
@@ -592,8 +591,8 @@ extension Project {
                     floors[fi].icons[i].symbol = symbol
                     if symbol != "robe.builtin" { floors[fi].icons[i].depth = min(floors[fi].icons[i].depth, 0.6) }
                     let word = (FixtureSymbols.builtInLabel(symbol) ?? "cupboard").lowercased()
-                    floors[fi].noteVideoBuiltIn(floors[fi].icons[i].id, text: "\(word.capitalized) in \(name), seen in the video")
-                    done.append("Added the \(word) cupboard seen in the video in \(name)")
+                    done.append(symbol == "robe.builtin" ? "Added a built-in robe in \(name) (seen in the video)"
+                                                         : "Added the \(word) cupboard seen in the video in \(name)")
                 }
             case .resolveEnd(let vertex, let action):
                 guard let fi = floors.firstIndex(where: { $0.vertices.contains { $0.id == vertex } }) else { continue }
