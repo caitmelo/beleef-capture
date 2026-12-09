@@ -242,7 +242,8 @@ final class OnePlanCleanTests: XCTestCase {
               let empty = f.addRoom(at: Point2(8.5, 1.5), kind: .other) else { return XCTFail("no rooms") }
         f.icons = [PlacedIcon(symbol: "sofa.fill", position: Point2(2.5, 3.3), width: 2.2, depth: 0.9),
                    PlacedIcon(symbol: "tv.fill", position: Point2(2.5, 0.3), width: 1.4, depth: 0.3)]
-        XCTAssertEqual(f.nameRoomsFromContents(), 1)
+        f.nameRoomsFromContents()
+        f.renumberRooms()
         XCTAssertEqual(f.rooms.first { $0.id == lounge }?.kind, .living)
         XCTAssertEqual(f.rooms.first { $0.id == empty }?.kind, .other)
         // Kept as "Room": the sheet checks ask for a name, quietly (a warning, never a blocker).

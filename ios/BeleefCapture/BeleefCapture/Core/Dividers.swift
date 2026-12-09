@@ -466,28 +466,7 @@ extension Floor {
         guard !commercial else { return [] }
         let first = splitOpenPlan()
         let second = nameKitchens()
-        nameRoomsFromContents()
         return first.isEmpty ? second : first
-    }
-
-    /// A room the scan could only call "Room" is named from what stands in it: a sofa or TV makes it
-    /// the living room, a bed a bedroom, a table the dining room. With nothing to go by it stays
-    /// "Room", and the sheet checks quietly ask for a name. Returns how many were named.
-    @discardableResult
-    public mutating func nameRoomsFromContents() -> Int {
-        var named = 0
-        for room in rooms where room.kind == .other && !room.isSection && !room.isVoid {
-            guard room.name.isEmpty || PlanNames.isAutomatic(room.name), !Floor.namedOutdoor(room.name) else { continue }
-            let poly = polygon(of: room)
-            guard poly.count >= 3 else { continue }
-            var kind = guessedKind(inside: poly)
-            if kind == nil, icons.contains(where: { $0.symbol == "bed.double.fill" && Geometry.contains(poly, $0.position) }) { kind = .bedroom }
-            guard let k = kind else { continue }
-            setKind(k, of: room.id)
-            named += 1
-        }
-        if named > 0 { renumberRooms() }
-        return named
     }
 }
 
