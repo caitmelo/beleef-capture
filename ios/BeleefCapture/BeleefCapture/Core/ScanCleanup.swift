@@ -37,6 +37,8 @@ public struct ScanCaptureNotes: Sendable {
     public var relocalised: Int?
     /// The floor tracker's decisions during the scan, in order.
     public var levelEvents: [String]?
+    /// Parts made again from the raw stretches because the joined structure was turned or moved against them.
+    public var rejoined: [String]?
     public init() {}
 }
 

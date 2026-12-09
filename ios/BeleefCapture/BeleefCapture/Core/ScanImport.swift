@@ -149,6 +149,11 @@ public enum ScanParser {
             }
             if piece.surfaces.contains(where: { $0.kind == .wall }) { scan.pieces.append(piece) }
         }
+        // A joined structure that disagrees with the raw stretches it came from is made again from them (8 Short St).
+        if let meta = root["beleef"] as? [String: Any], let raw = meta["rawStretches"] as? [[String: Any]] {
+            let notes = RawStretches.rejoin(&scan, raw: raw)
+            if !notes.isEmpty { scan.capture.rejoined = notes }
+        }
         // What the user corrected during the scan (tapped labels, answered questions): applied before anything is built.
         if let meta = root["beleef"] as? [String: Any] {
             ScanCorrections.applyAll(ScanCorrections.list(fromNotes: meta), to: &scan)
@@ -490,6 +495,7 @@ public enum PlanBuilder {
         diag.levels = result.floors.count
         diag.rooms = result.floors.reduce(0) { $0 + $1.rooms.count }
         diag.outdoorAreas = scan.outdoor.count
+        notes += scan.capture.rejoined ?? []
         if let events = scan.capture.levelEvents, !events.isEmpty {
             notes.append("Floor tracker: " + events.suffix(40).joined(separator: "; "))
         } else if scan.capture.stretches != nil {
@@ -1566,5 +1572,117 @@ public enum FixtureSymbols {
         case "landing": return "landing.stair"
         default: return nil
         }
+    }
+}
+
+// MARK: - Raw stretches
+
+/// Each stretch of the walk as RoomPlan gave it (`beleef.rawStretches`: {room, level, part}), in the camera's own
+/// world coordinates. Apple's StructureBuilder joins the stretches of a part into one structure, and on 8 Short St
+/// it turned one stretch of the first floor 35° and moved it up to 7.7 m while the walk itself never drifted
+/// (relocalised 0, every raw stretch square to the others). So a joined structure is checked against the raw
+/// stretches it came from, wall by wall (same RoomPlan identifiers), and where it disagrees it is made again
+/// from the raw stretches, which never turn. Scraps (a stretch of a wall or two at the top of the stairs) are left out.
+public enum RawStretches {
+    public struct Stretch {
+        public var data: ScanData
+        public var level: Int?
+        public var part: Int?
+        public var ids: Set<UUID>
+        public var wallLength: Double
+    }
+
+    /// A stretch too small to join: under 2 m of wall, or two walls or fewer under 3 m.
+    public static func isScrap(_ s: Stretch) -> Bool {
+        let walls = s.data.surfaces.filter { $0.kind == .wall }
+        return s.wallLength < 2 || (walls.count <= 2 && s.wallLength < 3)
+    }
+
+    public static func read(_ raw: [[String: Any]]) -> [Stretch] {
+        raw.compactMap { item -> Stretch? in
+            guard let room = item["room"] as? [String: Any] else { return nil }
+            var data = ScanData()
+            ScanParser.read(room, into: &data)
+            let walls = data.surfaces.filter { $0.kind == .wall }
+            return Stretch(data: data, level: (item["level"] as? NSNumber)?.intValue, part: (item["part"] as? NSNumber)?.intValue,
+                           ids: Set(walls.compactMap(\.identifier)), wallLength: walls.reduce(0.0) { $0 + $1.width })
+        }
+    }
+
+    /// How far `built` sits from `raw` on the walls they share (same identifier): the middle turn in degrees
+    /// (walls are lines, so 0–90) and the middle shift in metres. Nil when they share no wall.
+    public static func disagreement(_ built: [ScanSurface], _ raw: [ScanSurface]) -> (degrees: Double, metres: Double, shared: Int)? {
+        var byID: [UUID: ScanSurface] = [:]
+        for s in raw where s.kind == .wall { if let id = s.identifier { byID[id] = s } }
+        var turns: [Double] = [], shifts: [Double] = []
+        for b in built where b.kind == .wall {
+            guard let id = b.identifier, let r = byID[id] else { continue }
+            var d = abs(atan2(b.axis.cross(r.axis), b.axis.dot(r.axis))) * 180 / Double.pi
+            if d > 90 { d = 180 - d }
+            turns.append(d)
+            shifts.append(b.center.distance(to: r.center))
+        }
+        guard !turns.isEmpty else { return nil }
+        turns.sort()
+        shifts.sort()
+        return (turns[turns.count / 2], shifts[shifts.count / 2], turns.count)
+    }
+
+    /// Makes `target` again from the raw stretches it came from when it disagrees with any of them by more than
+    /// 5° or half a metre. Walls of glass the user marked and rooms the user named stay. Returns a note, or nil.
+    static func rejoin(_ target: inout ScanData, stretches: [Stretch], claimed: inout Set<Int>, name: String) -> String? {
+        let mine = Set(target.surfaces.compactMap(\.identifier))
+        let matched = stretches.indices.filter { !claimed.contains($0) && !stretches[$0].ids.isDisjoint(with: mine) }
+        guard !matched.isEmpty else { return nil }
+        var worst = 0.0
+        for i in matched {
+            guard let d = disagreement(target.surfaces, stretches[i].data.surfaces) else { continue }
+            if d.degrees > 5 || d.metres > 0.5 { worst = max(worst, d.degrees) }
+            if d.metres > 0.5 { worst = max(worst, 5.01) }
+        }
+        for i in matched { claimed.insert(i) }
+        guard worst > 0 else { return nil }
+        // The same part's other stretches (not joined by Apple at all) come too, unless they are scraps.
+        let parts = Set(matched.compactMap { stretches[$0].part })
+        var use = matched
+        for i in stretches.indices where !claimed.contains(i) && !use.contains(i) {
+            if let p = stretches[i].part, parts.contains(p) { use.append(i) }
+        }
+        let kept = use.filter { !isScrap(stretches[$0]) }
+        guard !kept.isEmpty else { return nil }
+        for i in use { claimed.insert(i) }
+        var surfaces = target.surfaces.filter { $0.glass && $0.identifier == nil }
+        var objects: [ScanObject] = []
+        var sections = target.sections.filter { $0.userName != nil }
+        for i in kept {
+            surfaces += stretches[i].data.surfaces
+            objects += stretches[i].data.objects
+            sections += stretches[i].data.sections
+        }
+        target.surfaces = surfaces
+        target.objects = objects
+        target.sections = sections
+        let dropped = use.count - kept.count
+        let count = "\(kept.count) raw stretch" + (kept.count == 1 ? "" : "es")
+        let scraps = dropped > 0 ? ", \(dropped) scrap stretch" + (dropped == 1 ? "" : "es") + " left out" : ""
+        return "\(name) made again from \(count) (the joined one was turned \(Int(worst.rounded()))°)" + scraps
+    }
+
+    /// Checks the main structure and every piece against the raw stretches. Returns a note for each one made again.
+    @discardableResult
+    public static func rejoin(_ scan: inout ScanData, raw: [[String: Any]]) -> [String] {
+        let stretches = read(raw)
+        guard !stretches.isEmpty else { return [] }
+        var claimed = Set<Int>()
+        var notes: [String] = []
+        if let note = rejoin(&scan, stretches: stretches, claimed: &claimed, name: "Main part") { notes.append(note) }
+        for k in scan.pieces.indices {
+            var piece = scan.pieces[k]
+            if let note = rejoin(&piece, stretches: stretches, claimed: &claimed, name: "Part \(k + 1)") {
+                scan.pieces[k] = piece
+                notes.append(note)
+            }
+        }
+        return notes
     }
 }

@@ -523,6 +523,23 @@ extension Floor {
                 break
             }
         }
+        // 4. A bedroom door that opens onto nothing scanned, right beside a bathroom (8 Short St: the ensuite door
+        // off Bed 1, next to the bathroom, with the ensuite itself never walked into).
+        let baths = rooms.filter { wetRooms.contains($0.kind) }.map { polygon(of: $0) }.filter { $0.count >= 3 }
+        for room in rooms where !room.isSection && room.kind == .bedroom && !baths.isEmpty {
+            guard let inside = Floor.insidePoint(polygon(of: room)) else { continue }
+            let mine = walls(of: room).filter { !$0.isDivider }
+            for door in openings where door.kind != .window && door.kind != .opening {
+                guard let w = mine.first(where: { $0.id == door.wallID }), rooms(besideWall: w.id).count == 1,
+                      case let (a, b)? = ends(of: w), let c = center(of: door) else { continue }
+                var n = (b - a).normalized.perpendicular
+                if (inside - a).dot(n) > 0 { n = -n }
+                let probe = c + n * 1.0
+                guard baths.contains(where: { Geometry.distance(from: probe, toPolygon: $0) <= 2.0 }) else { continue }
+                let name = room.name.isEmpty ? room.kind.planLabel : room.name
+                ask(w.id, "\(name) has a door to a space that wasn't scanned, beside the bathroom. Is it an ensuite?")
+            }
+        }
         if list.count != (checks ?? []).count {
             done.append("Asked about a possible ensuite")
             checks = list

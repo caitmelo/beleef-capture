@@ -337,3 +337,64 @@ final class ShortStRepairTests: XCTestCase {
         XCTAssertFalse(PlacedIcon(symbol: "toilet.fill", position: .zero, width: 1, depth: 1).isShown(fixtures: false, furniture: true))
     }
 }
+
+/// The real 8 Short St scan (trimmed: walls, doors, objects and the raw stretches; no video or mesh). Apple's
+/// StructureBuilder turned one first-floor stretch 35° and moved it metres while the walk never drifted: the
+/// first floor is made again from the raw stretches, and comes out square.
+final class ShortStScanTests: XCTestCase {
+    private func fixture() throws -> Data {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Fixtures/ShortStFirstFloor.json")
+        return try Data(contentsOf: url)
+    }
+
+    func testTheJoinedFirstFloorWasTurnedAgainstItsOwnRawStretches() throws {
+        let root = try JSONSerialization.jsonObject(with: fixture()) as? [String: Any] ?? [:]
+        let meta = root["beleef"] as? [String: Any] ?? [:]
+        let stretches = RawStretches.read(meta["rawStretches"] as? [[String: Any]] ?? [])
+        XCTAssertEqual(stretches.count, 4)
+        // Stretch 2 is two walls (1.3 m) at the top of the stairs: a scrap, never joined.
+        XCTAssertTrue(RawStretches.isScrap(stretches[1]))
+        XCTAssertFalse(RawStretches.isScrap(stretches[2]))
+        var joined = ScanData()
+        let piece = (root["pieces"] as? [[String: Any]])?.first?["structure"] as? [String: Any] ?? [:]
+        ScanParser.read(piece, into: &joined)
+        let off = RawStretches.disagreement(joined.surfaces, stretches[2].data.surfaces)
+        XCTAssertGreaterThan(off?.degrees ?? 0, 30, "the joined structure turned stretch 3")
+        XCTAssertLessThan(RawStretches.disagreement(joined.surfaces, stretches[3].data.surfaces)?.degrees ?? 99, 1)
+    }
+
+    func testTheFirstFloorIsMadeFromTheRawStretchesAndComesOutSquare() throws {
+        guard let scan = ScanParser.parse(try fixture()) else { return XCTFail("no scan") }
+        XCTAssertNotNil(scan.capture.rejoined)
+        XCTAssertEqual(scan.pieces.count, 1)
+        // Every wall of the first floor runs square with the ground floor's.
+        let main = PlanBuilder.dominantAngle(scan.surfaces.filter { $0.kind == .wall })
+        for w in scan.pieces[0].surfaces where w.kind == .wall && w.width >= 0.5 {
+            var d = (atan2(w.axis.y, w.axis.x) - main).remainder(dividingBy: Double.pi / 2)
+            d = abs(d) * 180 / Double.pi
+            XCTAssertLessThan(d, 8, "wall \(w.width) m turned \(d)°")
+        }
+        let built = PlanBuilder.build(scan)
+        guard var first = built.floors.first(where: { $0.level == 1 }) else { return XCTFail("no first floor") }
+        first.completePlan()
+        first.repairScan()
+        let score = first.scanScore
+        print("8 Short St first floor after rebuild: " + first.rooms.map { r -> String in
+            let size = first.size(of: r).map { String(format: "%.1f x %.1f", $0.length, $0.width) } ?? "?"
+            return "\(r.name.isEmpty ? r.kind.planLabel : r.name) \(size)\(r.isApproximate ? " approx" : "")"
+        }.joined(separator: "; ") + " | score \(score.points) \(score.reasons) | checks \((first.checks ?? []).map(\.text))"
+            + " | icons \(first.icons.map(\.symbol))")
+        XCTAssertEqual(score.angledWalls, 0)
+        XCTAssertFalse(first.rooms.contains { first.isFakeShape($0) })
+        // Bed 1 was 9.1 x 3.6 m: no room on this floor is anywhere near that.
+        XCTAssertFalse(first.rooms.contains { first.area(of: $0) > 25 })
+        XCTAssertTrue(first.rooms.contains { $0.kind == .bedroom })
+        XCTAssertTrue(first.rooms.contains { $0.kind == .bathroom || $0.kind == .ensuite })
+        if let ground = built.floors.first(where: { $0.level == 0 }) {
+            print("8 Short St ground floor: " + ground.rooms.map { r -> String in
+                let size = ground.size(of: r).map { String(format: "%.1f x %.1f", $0.length, $0.width) } ?? "?"
+                return "\(r.name.isEmpty ? r.kind.planLabel : r.name) \(size)"
+            }.joined(separator: "; ") + " | icons \(ground.icons.map(\.symbol))")
+        }
+    }
+}
