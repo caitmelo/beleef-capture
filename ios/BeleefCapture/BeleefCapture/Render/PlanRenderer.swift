@@ -468,6 +468,7 @@ enum PlanRenderer {
     // MARK: Icons, labels, dimensions
 
     static func drawIcons(_ floor: Floor, ctx: CGContext, vp: PlanViewport, style: PlanStyle, options: PlanDrawOptions) {
+        let words = builtInWords(floor, vp: vp, style: style, options: options)
         for icon in floor.icons {
             guard icon.isShown(fixtures: options.showFixtures, furniture: options.showFurniture) else { continue }
             let c = vp.screen(icon.position)
@@ -494,34 +495,64 @@ enum PlanRenderer {
                 ctx.stroke(rect.insetBy(dx: -4, dy: -4))
             }
             ctx.restoreGState()
-            // A built-in's name: upright and readable, inside its box and clear of the grips at its ends.
-            // A narrow box standing up the page has it run up its long side, bottom to top, like the
-            // benchmark plans' robes. Rotate label on the item's panel turns only the words (0 or 90°).
-            if options.showText, let word = FixtureSymbols.builtInLabel(icon.symbol) {
-                let long = max(w, h), short = min(w, h)
-                // The angle the box's long side makes with the page, read bottom to top when it stands up.
-                var along = CGFloat(icon.rotation) + (w >= h ? 0 : .pi / 2)
-                while along >= .pi / 2 - 0.01 { along -= .pi }
-                while along < -.pi / 2 - 0.01 { along += .pi }
-                let colour = selected ? style.accent : style.fixture
-                func width(_ size: CGFloat) -> CGFloat {
-                    NSAttributedString(string: word, attributes: [.font: style.sizeFont(size)]).size().width
-                }
-                let turn = CGFloat(icon.nameTurn ?? Double(Self.autoLabelTurn(along: along, long: long, short: short,
-                                                                              fitsUpright: { width($0) })))
-                // Does the text run along the long side, or across it?
-                var diff = abs(turn - along).truncatingRemainder(dividingBy: .pi)
-                if diff > .pi / 2 { diff = .pi - diff }
-                let runs = diff < .pi / 4
-                let room = runs ? long * 0.74 : short * 0.9
-                let cross = runs ? short : long
-                var size = min(cross * 0.42, 0.17 * vp.scale)
-                while size > 3, width(size) > room { size -= 0.25 }
-                if size >= 3, width(size) <= room {
-                    drawLines([(word, style.sizeFont(size), colour)], centeredAt: c, rotation: turn)
-                }
+            // A built-in's name, where `builtInWords` placed it: never over another word or anything drawn.
+            if let text = words[icon.id] {
+                drawLines([(text.word, style.sizeFont(text.size), selected ? style.accent : style.fixture)], centeredAt: c, rotation: text.turn)
             }
         }
+    }
+
+    struct BuiltInWord {
+        var word: String
+        var size: CGFloat
+        var turn: CGFloat
+    }
+
+    /// The names printed on built-ins: upright and readable, inside their box and clear of the grips
+    /// at its ends. A narrow box standing up the page has it run up its long side, bottom to top,
+    /// like the benchmark plans' robes. Rotate label on the item's panel turns only the words (0 or
+    /// 90°). Kitchen joinery has none, and a word that would sit on another word, or on a fitting or
+    /// piece of furniture, is left off (the less important one goes).
+    static func builtInWords(_ floor: Floor, vp: PlanViewport, style: PlanStyle, options: PlanDrawOptions) -> [UUID: BuiltInWord] {
+        guard options.showText else { return [:] }
+        var found: [UUID: BuiltInWord] = [:]
+        var boxes: [BuiltInLabels.Box] = []
+        var obstacles: [BuiltInLabels.Box] = []
+        func box(_ id: UUID, _ r: CGRect, _ priority: Double = 0) -> BuiltInLabels.Box {
+            BuiltInLabels.Box(id: id, minX: Double(r.minX), minY: Double(r.minY), maxX: Double(r.maxX), maxY: Double(r.maxY), priority: priority)
+        }
+        for icon in floor.icons where icon.isShown(fixtures: options.showFixtures, furniture: options.showFurniture) {
+            let c = vp.screen(icon.position)
+            let w = CGFloat(icon.width) * vp.scale, h = CGFloat(icon.depth) * vp.scale
+            let outline = LayoutGeometry.rotatedBounds(center: c, size: CGSize(width: w, height: h), angle: CGFloat(icon.rotation))
+            obstacles.append(box(icon.id, outline.insetBy(dx: 1, dy: 1)))
+            guard let word = BuiltInLabels.word(for: icon, in: floor) else { continue }
+            let long = max(w, h), short = min(w, h)
+            // The angle the box's long side makes with the page, read bottom to top when it stands up.
+            var along = CGFloat(icon.rotation) + (w >= h ? 0 : .pi / 2)
+            while along >= .pi / 2 - 0.01 { along -= .pi }
+            while along < -.pi / 2 - 0.01 { along += .pi }
+            func width(_ size: CGFloat) -> CGFloat {
+                NSAttributedString(string: word, attributes: [.font: style.sizeFont(size)]).size().width
+            }
+            let turn = CGFloat(icon.nameTurn ?? Double(Self.autoLabelTurn(along: along, long: long, short: short,
+                                                                          fitsUpright: { width($0) })))
+            // Does the text run along the long side, or across it?
+            var diff = abs(turn - along).truncatingRemainder(dividingBy: .pi)
+            if diff > .pi / 2 { diff = .pi - diff }
+            let runs = diff < .pi / 4
+            let room = runs ? long * 0.74 : short * 0.9
+            let cross = runs ? short : long
+            var size = min(cross * 0.42, 0.17 * vp.scale)
+            while size > 3, width(size) > room { size -= 0.25 }
+            guard size >= 3, width(size) <= room else { continue }
+            let text = NSAttributedString(string: word, attributes: [.font: style.sizeFont(size)]).size()
+            let r = LayoutGeometry.rotatedBounds(center: c, size: text, angle: turn)
+            found[icon.id] = BuiltInWord(word: word, size: size, turn: turn)
+            boxes.append(box(icon.id, r, BuiltInLabels.priority(icon)))
+        }
+        let keep = BuiltInLabels.clear(boxes, of: obstacles)
+        return found.filter { keep.contains($0.key) }
     }
 
     /// The turn a built-in's name takes by itself: along the box when it lies across the page; upright when

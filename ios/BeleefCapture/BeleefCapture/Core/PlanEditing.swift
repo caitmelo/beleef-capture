@@ -37,16 +37,52 @@ extension Floor {
 
     /// A hand-drawn section counts only when it is a real indoor room kind: a void or an unnamed
     /// section never adds to the internal size.
+    ///
+    /// The floor covered by the counted rooms, each place once: two open-plan rooms drawn over each
+    /// other (a kitchen and a dining room scanned as overlapping boxes) are not counted twice.
+    /// Checked against the level's outer outline: when the walls close round every counted room,
+    /// the internal size is never more than the area the outer walls enclose.
     public var internalArea: Double {
-        rooms.filter { countsTowardInternal($0) }.reduce(0) { $0 + area(of: $1) }
+        let counted = rooms.filter { countsTowardInternal($0) }
+        let covered = Geometry.unionArea(counted.map { insidePolygon(of: $0) })
+        guard covered > 1, !counted.contains(where: { $0.isSection }), let check = outline(closing: counted) else { return covered }
+        return check.closed ? min(covered, check.area) : covered
+    }
+
+    /// The area the walls close in, walls included: the level's outer outline. Nil without walls.
+    public var outlineArea: Double? { outline(closing: []).map { $0.area } }
+
+    /// The outer outline's area, and whether the walls close round each of the given rooms (a room
+    /// left open to the outside by a missing wall reads as outside the outline).
+    func outline(closing these: [Room]) -> (area: Double, closed: Bool)? {
+        guard let grid = InsideGrid(self) else { return nil }
+        var n = 0
+        for r in 0..<grid.rows {
+            for c in 0..<grid.cols where grid.isInterior(c, r) || grid.isWall(at: grid.point(c, r)) { n += 1 }
+        }
+        let closed = these.allSatisfy { room in
+            guard let p = Floor.insidePoint(insidePolygon(of: room)) else { return false }
+            return grid.isInterior(at: p)
+        }
+        return (Double(n) * grid.step * grid.step, closed)
     }
 
     /// Whether a room adds to the internal size. A void or a hidden section never does; a hand-added
-    /// room follows the user's switch when they have set it, and otherwise its kind.
+    /// room follows the user's switch when they have set it, and otherwise its kind. An outdoor area
+    /// (a front yard, garden, porch or driveway, whatever kind it was given) never does.
     public func countsTowardInternal(_ room: Room) -> Bool {
         if room.isVoid || room.isHiddenOnPlan { return false }
         if let chosen = room.countInInternal { return chosen }
+        if room.isOutdoorArea || Floor.namedOutdoor(room.name) { return false }
         return !room.kind.isExternal && !(room.isSection && room.kind == .other)
+    }
+
+    /// A name that says the area is outside: Front Yard, Garden, Porch, Driveway. A pool house or
+    /// another indoor room borrowing an outdoor word is not one.
+    public static func namedOutdoor(_ name: String) -> Bool {
+        guard soundsOutdoor(name) else { return false }
+        if let extra = HomeRooms.extra(forName: name) { return extra.kind.isExternal }
+        return true
     }
     /// Outdoor living: alfresco, patio, deck, balcony. The garage is counted on its own.
     public var externalArea: Double { rooms.filter { $0.kind.isExternal && $0.kind != .garage && !$0.isHiddenOnPlan && !$0.isVoid && $0.countInInternal != true }.reduce(0) { $0 + area(of: $1) } }
@@ -481,18 +517,19 @@ extension Floor {
 
     /// Cleans up after rooms are added or retyped: Bed 1, Bed 2, and so on.
     public mutating func renumberRooms() {
+        // Only rooms that are on the plan count: a hidden section or a void is not a second laundry.
         var counts: [RoomKind: Int] = [:]
-        for r in rooms { counts[r.kind, default: 0] += 1 }
+        for r in rooms where !r.isHiddenOnPlan && !r.isVoid && r.commercialKind == nil { counts[r.kind, default: 0] += 1 }
         var seen: [RoomKind: Int] = [:]
         // Number bedrooms biggest first, as listings do.
         let order = rooms.indices.sorted { area(of: rooms[$0]) > area(of: rooms[$1]) }
         for i in order {
             let kind = rooms[i].kind
             // Commercial rooms are named by their own kinds, below.
-            guard rooms[i].commercialKind == nil else { continue }
+            guard rooms[i].commercialKind == nil, !rooms[i].isHiddenOnPlan, !rooms[i].isVoid else { continue }
             guard rooms[i].name.isEmpty || PlanNames.isAutomatic(rooms[i].name) else { continue }
             seen[kind, default: 0] += 1
-            rooms[i].name = PlanNames.name(for: kind, index: seen[kind]!, of: counts[kind]!)
+            rooms[i].name = PlanNames.name(for: kind, index: seen[kind] ?? 1, of: counts[kind] ?? 1)
         }
         if rooms.contains(where: { $0.commercialKind != nil }) { renumberCommercialRooms() }
     }
@@ -552,9 +589,15 @@ public enum PlanNames {
                                       "WIR", "Study", "Hall", "Entry", "Stairs", "Storage", "Garage", "Alfresco",
                                       "Patio", "Deck", "Balcony", "Room", "Master Bed"]
 
+    /// The kinds' own titles, as the scanner or the room's kind would print them ("Bedroom 3",
+    /// "Bathroom"): app names too, so every room of a kind follows one scheme (Bed 1, Bed 2, Bed 3, Bed 4).
+    static let kindTitles: [String] = ["Bedroom", "Bathroom", "Ensuite", "Hallway", "Walk-in robe", "Cupboards"]
+
     public static func isAutomatic(_ name: String) -> Bool {
         let base = name.trimmingCharacters(in: .decimalDigits.union(.whitespaces))
-        return automatic.contains(base)
+        if automatic.contains(base) { return true }
+        return kindTitles.contains { $0.caseInsensitiveCompare(base) == .orderedSame }
+            || automatic.contains { $0.caseInsensitiveCompare(base) == .orderedSame }
     }
 
     public static func name(for kind: RoomKind, index: Int, of count: Int) -> String {

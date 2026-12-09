@@ -20,14 +20,21 @@ public enum LevelSteps {
         max(1, min(8, Int((depth / treadDepth).rounded())))
     }
 
+    /// The smallest change in floor height drawn as a step: one real riser. Anything less is the
+    /// scanner's noise (a skirting, a mat, a wall bottom read a little low).
+    public static let smallestStep = 0.12
+
     /// A room's floor against the level's main floor, to the centimetre. Nil when it is level
-    /// (within 8 cm), so ordinary scan noise never reads as a step.
+    /// (within `smallestStep`), when only one wall says so, or when the room's own walls disagree
+    /// (most of them must stand within 5 cm of each other), so scan noise never reads as a step.
     public static func offset(bases: [Double], main: Double) -> Double? {
-        guard !bases.isEmpty else { return nil }
+        guard bases.count >= 2 else { return nil }
         let sorted = bases.sorted()
         let median = sorted[sorted.count / 2]
+        let agree = sorted.filter { abs($0 - median) <= 0.05 }.count
+        guard agree >= 2, Double(agree) >= Double(sorted.count) * 0.6 else { return nil }
         let off = ((median - main) * 100).rounded() / 100
-        return abs(off) < 0.08 ? nil : off
+        return abs(off) < smallestStep ? nil : off
     }
 
     /// The two floor heights a set of wall bases shows, when it clearly shows two (a sunken part
@@ -108,7 +115,7 @@ extension Floor {
             guard beside.count == 2 else { continue }
             let h0 = beside[0].floorOffset ?? 0, h1 = beside[1].floorOffset ?? 0
             let drop = abs(h0 - h1)
-            guard drop >= 0.12 else { continue }
+            guard drop >= LevelSteps.smallestStep - 1e-9 else { continue }
             let lower = h0 < h1 ? beside[0] : beside[1]
             let along = (b - a).normalized
             var normal = Point2(-along.y, along.x)

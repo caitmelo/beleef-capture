@@ -74,6 +74,73 @@ public enum Geometry {
     /// Area in square metres.
     public static func area(_ poly: [Point2]) -> Double { abs(signedArea(poly)) }
 
+    /// Area covered by any of the shapes, counting a place covered twice (two open-plan rooms drawn
+    /// over each other) once. Exact: the plane is cut into upright strips at every corner and every
+    /// crossing of two edges; inside a strip the covered height changes linearly, so its middle
+    /// gives the strip's area.
+    public static func unionArea(_ polys: [[Point2]]) -> Double {
+        let shapes = polys.filter { $0.count >= 3 }
+        if shapes.isEmpty { return 0 }
+        if shapes.count == 1 { return area(shapes[0]) }
+        var edges: [(Point2, Point2)] = []
+        for p in shapes {
+            for i in p.indices { edges.append((p[i], p[(i + 1) % p.count])) }
+        }
+        var xs: [Double] = []
+        for e in edges { xs.append(e.0.x); xs.append(e.1.x) }
+        for i in edges.indices {
+            let (a, b) = edges[i]
+            for j in (i + 1)..<edges.count {
+                let (c, d) = edges[j]
+                let r = b - a, s = d - c
+                let den = r.cross(s)
+                guard abs(den) > 1e-12 else { continue }
+                let t = (c - a).cross(s) / den, u = (c - a).cross(r) / den
+                if t > 0, t < 1, u > 0, u < 1 { xs.append(a.x + r.x * t) }
+            }
+        }
+        xs.sort()
+        var cuts: [Double] = []
+        for x in xs {
+            if let last = cuts.last, x - last <= 1e-9 { continue }
+            cuts.append(x)
+        }
+        guard cuts.count >= 2 else { return 0 }
+        var total = 0.0
+        for k in 0..<(cuts.count - 1) {
+            let x0 = cuts[k], x1 = cuts[k + 1]
+            let xm = (x0 + x1) / 2
+            var spans: [(Double, Double)] = []
+            for p in shapes {
+                var ys: [Double] = []
+                for i in p.indices {
+                    let a = p[i], b = p[(i + 1) % p.count]
+                    if (a.x <= xm) != (b.x <= xm) { ys.append(a.y + (xm - a.x) * (b.y - a.y) / (b.x - a.x)) }
+                }
+                ys.sort()
+                var i = 0
+                while i + 1 < ys.count {
+                    spans.append((ys[i], ys[i + 1]))
+                    i += 2
+                }
+            }
+            spans.sort { $0.0 < $1.0 }
+            var covered = 0.0
+            var run: (Double, Double)?
+            for sp in spans {
+                if let r = run, sp.0 <= r.1 {
+                    run = (r.0, max(r.1, sp.1))
+                } else {
+                    if let r = run { covered += r.1 - r.0 }
+                    run = sp
+                }
+            }
+            if let r = run { covered += r.1 - r.0 }
+            total += covered * (x1 - x0)
+        }
+        return total
+    }
+
     public static func perimeter(_ poly: [Point2]) -> Double {
         guard poly.count >= 2 else { return 0 }
         var s = 0.0

@@ -37,11 +37,25 @@ public enum SpaceUse: String, Sendable, CaseIterable {
 extension Floor {
     public var dividers: [Wall] { walls.filter(\.isDivider) }
 
+    /// What one item says its part of an open-plan space is used for. A table in front of a sofa
+    /// with no chairs round it is the coffee table: part of the living area, not a dining table.
+    public func openPlanUse(of icon: PlacedIcon) -> SpaceUse? {
+        if icon.symbol == "table.furniture.fill", isCoffeeTable(icon) { return .living }
+        return SpaceUse.openPlanUse(ofSymbol: icon.symbol)
+    }
+
+    func isCoffeeTable(_ table: PlacedIcon) -> Bool {
+        let bySofa = icons.contains { $0.symbol == "sofa.fill" && $0.position.distance(to: table.position) < 1.8 }
+        let chairs = icons.contains { $0.symbol == "chair.fill" && $0.position.distance(to: table.position) < max(1.0, max(table.width, table.depth) / 2 + 0.6) }
+        return bySofa && !chairs
+    }
+
     /// The room kind the fixtures inside a shape suggest, if they suggest one.
     public func guessedKind(inside poly: [Point2]) -> RoomKind? {
         var votes: [SpaceUse: Int] = [:]
         for icon in icons where Geometry.contains(poly, icon.position) {
-            if let use = SpaceUse.use(ofSymbol: icon.symbol) { votes[use, default: 0] += 1 }
+            let said: SpaceUse? = icon.symbol == "table.furniture.fill" && isCoffeeTable(icon) ? .living : SpaceUse.use(ofSymbol: icon.symbol)
+            if let u = said { votes[u, default: 0] += 1 }
         }
         // A cooktop or fridge decides it: tables turn up in kitchens, ovens don't turn up in lounges.
         if (votes[.kitchen] ?? 0) > 0 { return .kitchen }
@@ -327,7 +341,7 @@ extension Floor {
             let poly = polygon(of: room)
             var groups: [SpaceUse: [Point2]] = [:]
             for icon in icons where Geometry.contains(poly, icon.position) {
-                if let use = SpaceUse.openPlanUse(ofSymbol: icon.symbol) { groups[use, default: []].append(icon.position) }
+                if let use = openPlanUse(of: icon) { groups[use, default: []].append(icon.position) }
             }
             guard groups.count >= 2 else { continue }
             // Read the room left to right (or top to bottom), whichever way its corners wind, so the
@@ -452,7 +466,28 @@ extension Floor {
         guard !commercial else { return [] }
         let first = splitOpenPlan()
         let second = nameKitchens()
+        nameRoomsFromContents()
         return first.isEmpty ? second : first
+    }
+
+    /// A room the scan could only call "Room" is named from what stands in it: a sofa or TV makes it
+    /// the living room, a bed a bedroom, a table the dining room. With nothing to go by it stays
+    /// "Room", and the sheet checks quietly ask for a name. Returns how many were named.
+    @discardableResult
+    public mutating func nameRoomsFromContents() -> Int {
+        var named = 0
+        for room in rooms where room.kind == .other && !room.isSection && !room.isVoid {
+            guard room.name.isEmpty || PlanNames.isAutomatic(room.name), !Floor.namedOutdoor(room.name) else { continue }
+            let poly = polygon(of: room)
+            guard poly.count >= 3 else { continue }
+            var kind = guessedKind(inside: poly)
+            if kind == nil, icons.contains(where: { $0.symbol == "bed.double.fill" && Geometry.contains(poly, $0.position) }) { kind = .bedroom }
+            guard let k = kind else { continue }
+            setKind(k, of: room.id)
+            named += 1
+        }
+        if named > 0 { renumberRooms() }
+        return named
     }
 }
 

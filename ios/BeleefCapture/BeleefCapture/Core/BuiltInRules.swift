@@ -432,3 +432,60 @@ public enum PlanItemGroups {
     public static let fixedShort = "Fixed items"
     public static let movableShort = "Movable furniture"
 }
+
+// MARK: - Words on built-ins
+
+/// The words printed on built-ins, the way the reference plans do it: a robe, pantry or linen
+/// cupboard is named; kitchen joinery is drawn as bench outlines with no words (the fridge, the
+/// dishwasher and the pantry carry their own short marks); and no two words ever sit on each other.
+public enum BuiltInLabels {
+    /// Kitchen fittings: cupboards near them are kitchen joinery.
+    public static let kitchenFittings: Set<String> = ["sink.kitchen", "stove.fill", "oven.fill", "refrigerator.fill",
+                                                      "dishwasher.fill", "bench.island", "bench.builtin"]
+
+    /// The word printed on a built-in, or nil for none.
+    public static func word(for icon: PlacedIcon, in floor: Floor) -> String? {
+        guard let word = FixtureSymbols.builtInLabel(icon.symbol) else { return nil }
+        guard icon.symbol == "cabinet.fill" else { return word }
+        // Cupboards in a kitchen, or in the open-plan space round one, are kitchen joinery.
+        if let kind = floor.room(containing: icon.position)?.kind, kind == .kitchen || kind == .dining { return nil }
+        let nearKitchen = floor.icons.contains { $0.id != icon.id && kitchenFittings.contains($0.symbol) && $0.position.distance(to: icon.position) < 2.5 }
+        return nearKitchen ? nil : word
+    }
+
+    /// Which word comes first when two would meet: a robe or pantry before a plain cupboard, then the bigger.
+    public static func priority(_ icon: PlacedIcon) -> Double {
+        let rank: Double
+        switch icon.symbol {
+        case "robe.builtin", "pantry.builtin", "linen.builtin": rank = 100
+        case "store.builtin": rank = 50
+        default: rank = 0
+        }
+        return rank + icon.width * icon.depth
+    }
+
+    /// A word's box on the page (or anything a word must stay off), with its owner.
+    public struct Box: Sendable {
+        public var id: UUID
+        public var minX: Double, minY: Double, maxX: Double, maxY: Double
+        public var priority: Double
+        public init(id: UUID, minX: Double, minY: Double, maxX: Double, maxY: Double, priority: Double = 0) {
+            self.id = id
+            self.minX = minX; self.minY = minY; self.maxX = maxX; self.maxY = maxY
+            self.priority = priority
+        }
+        func overlaps(_ o: Box) -> Bool { minX < o.maxX && o.minX < maxX && minY < o.maxY && o.minY < maxY }
+    }
+
+    /// The words that are drawn: the most important first, each only where it meets no word already
+    /// kept and nothing else drawn (an obstacle with the word's own id is its own box and is ignored).
+    public static func clear(_ words: [Box], of obstacles: [Box]) -> Set<UUID> {
+        var kept: [Box] = []
+        for w in words.sorted(by: { $0.priority > $1.priority }) {
+            if kept.contains(where: { $0.overlaps(w) }) { continue }
+            if obstacles.contains(where: { $0.id != w.id && $0.overlaps(w) }) { continue }
+            kept.append(w)
+        }
+        return Set(kept.map(\.id))
+    }
+}

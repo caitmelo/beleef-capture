@@ -634,6 +634,8 @@ extension Floor {
         done += settleOutdoorPieces()
         let spurs = removeOutsideSpurs()
         if spurs > 0 { done.append(spurs == 1 ? "Removed 1 line running off into the yard" : "Removed \(spurs) lines running off into the yard") }
+        let doubled = mergeDoubleWalls()
+        if doubled > 0 { done.append(doubled == 1 ? "Joined 1 wall drawn twice" : "Joined \(doubled) walls drawn twice") }
         if fitRoomsReachingOutside() { done.append("Redrew rooms reaching outside the walls") }
         let closed = autoJoinNearEnds(joinWithin: PlanQuality.shortGap, runOn: PlanQuality.shortGap)
         if closed > 0 { done.append(closed == 1 ? "Closed 1 short gap in the walls" : "Closed \(closed) short gaps in the walls") }
@@ -680,6 +682,8 @@ extension Floor {
             self = before
             return []
         }
+        // Rooms joined or dropped above leave numbers behind ("Laundry 1" with one laundry left).
+        if !done.isEmpty { renumberRooms() }
         return done
     }
 }

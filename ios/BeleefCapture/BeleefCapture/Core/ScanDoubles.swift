@@ -461,3 +461,105 @@ extension Floor {
         return true
     }
 }
+
+// MARK: Double walls
+
+extension Floor {
+    /// Two parallel walls closer than this with nothing between them are one wall drawn twice.
+    public static let doubleWallGap = 0.45
+
+    /// Rooms of the house for the double-wall rule: everything with a floor inside, outdoor areas left out.
+    private var indoorRoomPolygons: (ids: Set<UUID>, polys: [[Point2]]) {
+        let indoor = rooms.filter { r in
+            !r.isVoid && !r.isHiddenOnPlan && !r.isOutdoorArea && !(r.kind.isExternal && r.kind != .garage) && !Floor.namedOutdoor(r.name)
+        }
+        return (Set(indoor.map(\.id)), indoor.map { polygon(of: $0) }.filter { $0.count >= 3 })
+    }
+
+    /// An outside wall seen twice (from inside and again from the yard) comes out as two thick walls
+    /// 20–40 cm apart with nothing between them. A wall that bounds no room of the house, running
+    /// alongside other walls within `doubleWallGap` for most (60%) of its length, with no room in
+    /// the strip between, goes; its doors and windows move onto the wall beside it. Two walls with a
+    /// room between them (a real passage or cupboard) always stay. Returns how many walls went.
+    @discardableResult
+    public mutating func mergeDoubleWalls() -> Int {
+        let house = indoorRoomPolygons
+        guard !house.polys.isEmpty else { return 0 }
+        var removed = 0
+        var changed = true
+        while changed {
+            changed = false
+            for w in walls where !w.isDivider {
+                guard rooms(besideWall: w.id).allSatisfy({ !house.ids.contains($0.id) }),
+                      case let (a, b)? = ends(of: w) else { continue }
+                let len = a.distance(to: b)
+                guard len >= 0.3 else { continue }
+                let u = (b - a) / len, n = u.perpendicular
+                var spans: [(Double, Double)] = []
+                var partners: [(id: UUID, from: Point2, along: Point2, length: Double)] = []
+                var roomBetween = false
+                for v in walls where v.id != w.id && !v.isDivider {
+                    guard case let (p, q)? = ends(of: v) else { continue }
+                    let lv = p.distance(to: q)
+                    guard lv >= 0.1 else { continue }
+                    let uv = (q - p) / lv
+                    guard abs(uv.cross(u)) < 0.1 else { continue }
+                    let dp = (p - a).dot(n), dq = (q - a).dot(n)
+                    let gap = (dp + dq) / 2
+                    guard abs(gap) > 0.02, abs(gap) <= Floor.doubleWallGap, abs(dp - dq) < 0.1 else { continue }
+                    let tp = (p - a).dot(u), tq = (q - a).dot(u)
+                    let t0 = max(0, min(tp, tq)), t1 = min(len, max(tp, tq))
+                    guard t1 - t0 > 0.05 else { continue }
+                    // Anything with a floor in the strip between the two makes them two real walls.
+                    let steps = max(2, Int((t1 - t0) / 0.25))
+                    for s in 0...steps {
+                        let t = t0 + (t1 - t0) * Double(s) / Double(steps)
+                        let mid = a + u * t + n * (gap / 2)
+                        if house.polys.contains(where: { Geometry.contains($0, mid) }) { roomBetween = true }
+                    }
+                    if roomBetween { break }
+                    spans.append((t0, t1))
+                    partners.append((v.id, p, uv, lv))
+                }
+                guard !roomBetween, !partners.isEmpty else { continue }
+                spans.sort { $0.0 < $1.0 }
+                var covered = 0.0
+                var run: (Double, Double)?
+                for sp in spans {
+                    if let r = run, sp.0 <= r.1 { run = (r.0, max(r.1, sp.1)) } else {
+                        if let r = run { covered += r.1 - r.0 }
+                        run = sp
+                    }
+                }
+                if let r = run { covered += r.1 - r.0 }
+                guard covered >= 0.6 * len else { continue }
+                // Its doors and windows go onto the wall beside it, unless that wall already has one there.
+                for o in openings where o.wallID == w.id {
+                    let c = a + u * o.offset
+                    for pt in partners {
+                        let t = (c - pt.from).dot(pt.along)
+                        guard t >= o.width / 2 - 0.05, t <= pt.length - o.width / 2 + 0.05 else { continue }
+                        let taken = openings.contains { x in
+                            x.wallID == pt.id && abs(x.offset - t) < (x.width + o.width) / 2
+                        }
+                        if !taken {
+                            var moved = o
+                            moved.id = UUID()
+                            moved.wallID = pt.id
+                            moved.offset = min(max(t, o.width / 2), max(o.width / 2, pt.length - o.width / 2))
+                            openings.append(moved)
+                        }
+                        break
+                    }
+                }
+                walls.removeAll { $0.id == w.id }
+                openings.removeAll { $0.wallID == w.id }
+                removed += 1
+                changed = true
+                break
+            }
+        }
+        if removed > 0 { pruneVertices() }
+        return removed
+    }
+}
