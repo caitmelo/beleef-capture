@@ -16,6 +16,11 @@ struct KeyFrame: Codable, Sendable {
     /// The room is the one the phone stood in (from the scan's camera position inside that room's
     /// outline), so it goes first and the AI's label only cross-checks it. Nil on camera-only filming.
     var placed: Bool? = nil
+    /// The area the picture itself looked like (the on-device guess), kept to measure how often the
+    /// guess agrees with the area picked. Nil when no guess was made.
+    var guess: String? = nil
+    /// Where the camera pointed: "floor", "walls" or "ceiling", from the phone's tilt.
+    var aim: String? = nil
 }
 
 /// Turns the walk-through into entries on the condition report.

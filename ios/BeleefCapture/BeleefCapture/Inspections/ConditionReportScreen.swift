@@ -644,6 +644,30 @@ private struct ConditionReportContent: View {
         .cardStyle()
     }
 
+    /// A report built from a layout: one more area of a kind, numbered and with the reference rows.
+    private var addAreaMenu: some View {
+        Menu {
+            ForEach(AreaType.allCases.filter { $0 != .other }) { type in
+                Button(type.baseName) {
+                    let name = model.report.addArea(type)
+                    openRoom = model.report.rooms.first { $0.name == name }?.id
+                }
+            }
+            Button("Other area…") {
+                let name = model.report.addArea(.other, named: "New area")
+                if let room = model.report.rooms.first(where: { $0.name == name }) {
+                    openRoom = room.id
+                    newName = ""
+                    renaming = room.id
+                }
+            }
+        } label: {
+            Label("Add an area", systemImage: "plus").font(.system(size: 15, weight: .semibold))
+                .frame(maxWidth: .infinity, minHeight: 46)
+        }
+        .cardStyle()
+    }
+
     /// The first row still blank: its room opened, "Needs attention" on, and the form scrolled to it.
     private func jumpToBlank() {
         guard let first = model.report.firstIncomplete else { return }
@@ -693,7 +717,7 @@ private struct ConditionReportContent: View {
                         .frame(maxWidth: .infinity).padding(.vertical, 14)
                 }
                 if !filtering {
-                    if !locked { addRoomButton }
+                    if !locked { if model.report.usesLayout { addAreaMenu } else { addRoomButton } }
                     // Questions, keys, inventory, pets, people: one fold, so the rooms and Finalise stay in reach.
                     Button {
                         withAnimation(.easeInOut(duration: 0.2)) { detailsOpen.toggle() }

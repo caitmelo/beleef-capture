@@ -91,8 +91,17 @@ public enum RoomLocator {
             let n = Int(digits) ?? 1
             return ("Bedroom \(max(1, n))", "Bedroom 1")
         case .wir: return ("Bedroom 1", "Bedroom 1")
-        case .ensuite: return ("Ensuite", "Ensuite")
-        case .bathroom, .wc: return ("Bathroom", "Bathroom")
+        case .ensuite:
+            let n = Int(digits) ?? 1
+            return (n > 1 ? "Ensuite \(n)" : "Ensuite", "Ensuite")
+        case .bathroom:
+            // A second bathroom is a room of its own, not more of the first.
+            let n = Int(digits) ?? 1
+            return (n > 1 ? "Bathroom \(n)" : "Bathroom", "Bathroom")
+        case .wc:
+            let n = Int(digits) ?? 1
+            return (n > 1 ? "Toilet \(n)" : "Toilet", "Toilet")
+        case .garage: return ("Garage", "Garage")
         case .laundry: return ("Laundry", "Laundry")
         case .hallway, .entry, .stairs: return ("Entrance / hall", "Entrance / hall")
         case .study: return ("Study", "Lounge room")
@@ -106,14 +115,28 @@ extension ConditionReport {
     public mutating func ensureRoom(named name: String, like: String) {
         let key = ConditionReport.normalise(name)
         if rooms.contains(where: { ConditionReport.normalise($0.name) == key }) { return }
+        // Built from a layout: "Bedroom 1" is the layout's "Bedroom", "Entrance / hall" its "Entrance Hall".
+        if usesLayout, !isShortPeriodic, rooms.contains(where: { $0.stableKey == ReportRoom.key(forName: name) }) { return }
         if isShortPeriodic {
             let room = ReportRoom(name: name, items: [ReportItem(name: ConditionReport.periodicRow)])
             let before = rooms.firstIndex { ConditionReport.normalise($0.name) == "outside" } ?? rooms.count
             rooms.insert(room, at: before)
             return
         }
+        if usesLayout {
+            // Built from a layout: the reference rows, with their keys.
+            var room = ReportRoom(name: name, items: ReferenceAreas.items(forName: name).map { row in
+                var item = ReportItem(name: row.name)
+                item.key = row.key
+                return item
+            })
+            room.areaKey = ReportRoom.key(forName: name)
+            let at = rooms.firstIndex { ConditionReport.normalise($0.name).hasPrefix("security") } ?? rooms.count
+            rooms.insert(room, at: at)
+            return
+        }
         let rows = ConditionReport.templateRooms.first { ConditionReport.normalise($0.0) == ConditionReport.normalise(like) }?.1
-            ?? ConditionReport.templateRooms.first { $0.0 == "Lounge room" }?.1 ?? ["other"]
+            ?? RoomMatcher.rows(forNew: name)
         let room = ReportRoom(name: name, items: rows.map { ReportItem(name: $0) })
         // Keep it with the other rooms, ahead of the Security and General sections.
         let before = rooms.firstIndex { ConditionReport.normalise($0.name).hasPrefix("security") } ?? rooms.count

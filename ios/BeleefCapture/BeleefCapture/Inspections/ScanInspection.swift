@@ -29,6 +29,16 @@ enum ScanInspection {
         }
         // The permission to film was given before the scan this report is made from.
         report.consent = project.filmingConsent
+        // A new residential report gets the property's layout: the one remembered for the address, or
+        // the plan's own rooms, with the reference report's area names and rows.
+        if ingoing == nil, !report.isCommercial {
+            let kinds = project.floors.flatMap { $0.rooms.map(\.kind) }
+            let layout = LayoutMemory.remembered(for: address) ?? PropertyLayout.from(roomKinds: kinds)
+            if !layout.areas.isEmpty {
+                report.applyLayout(layout)
+                LayoutMemory.remember(layout, for: address)
+            }
+        }
 
         // The report's rooms follow the plan's rooms: Bedroom 4 or a Study get their own section.
         var names: [UUID: String] = [:]

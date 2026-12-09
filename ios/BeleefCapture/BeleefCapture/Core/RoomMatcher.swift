@@ -71,7 +71,10 @@ public enum RoomMatcher {
                 if fam == "bedroom" {
                     if let wanted = wanted {
                         if let i = same.first(where: { number(in: names[$0]) == wanted }) { return i }
+                        // "Bedroom 1" is the report's plain "Bedroom" (the reference numbers from the second).
+                        if wanted == 1, let i = same.first(where: { number(in: names[$0]) == nil }) { return i }
                         // "Bedroom 4" on a report with three bedrooms is a room of its own.
+                        if wanted > 1, same.contains(where: { number(in: names[$0]) == nil }) { return nil }
                         if same.contains(where: { number(in: names[$0]) != nil }) { return nil }
                     }
                     return same.first
@@ -137,8 +140,19 @@ extension ConditionReport {
         if RoomMatcher.isMeaningless(name) { return nil }
         if let i = matchRoom(named: name) { return i }
         let tidy = RoomMatcher.tidyName(name)
-        let rows = isShortPeriodic ? [ConditionReport.periodicRow] : RoomMatcher.rows(forNew: tidy)
-        let room = ReportRoom(name: tidy, items: rows.map { ReportItem(name: $0) })
+        var room: ReportRoom
+        if usesLayout, !isShortPeriodic {
+            // A report built from a layout gets the reference rows, with their keys.
+            room = ReportRoom(name: tidy, items: ReferenceAreas.items(forName: tidy).map { row in
+                var item = ReportItem(name: row.name)
+                item.key = row.key
+                return item
+            })
+            room.areaKey = ReportRoom.key(forName: tidy)
+        } else {
+            let rows = isShortPeriodic ? [ConditionReport.periodicRow] : RoomMatcher.rows(forNew: tidy)
+            room = ReportRoom(name: tidy, items: rows.map { ReportItem(name: $0) })
+        }
         // With the other rooms, ahead of Security, General and Outside.
         let tail: Set<String> = ["security", "outside"]
         let before = rooms.firstIndex { tail.contains(RoomMatcher.family(of: $0.name) ?? "") } ?? rooms.count

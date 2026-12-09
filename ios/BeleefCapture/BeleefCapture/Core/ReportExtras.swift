@@ -217,7 +217,7 @@ extension ConditionReport {
 // MARK: - Which rows can "work"
 
 extension ConditionReport {
-    static let workingWords = ["light", "switch", "power point", "fan", "heater", "heating", "air con", "door", "window", "lock",
+    static let workingWords = ["light", "switch", "power point", "powerpoint", "fan", "heater", "heating", "air con", "door", "window", "lock",
                                "blind", "curtain", "tap", "sink", "basin", "shower", "toilet", "cistern", "bath", "stove", "cooktop",
                                "oven", "griller", "range hood", "exhaust", "dishwasher", "fridge", "refrigerator", "washing", "dryer",
                                "alarm", "intercom", "remote", "tv", "antenna", "phone", "hot water", "pump", "pool", "garage",

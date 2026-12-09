@@ -46,6 +46,9 @@
 		CC0E000200000000000000B1 /* CommercialReport.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0E000200000000000000A1 /* CommercialReport.swift */; };
 		CC0E000100000000000000B1 /* Commercial.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0E000100000000000000A1 /* Commercial.swift */; };
 		CC0F0001000000000000B0D1 /* LevelSteps.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0F0001000000000000A0D1 /* LevelSteps.swift */; };
+		DEAE9A692E89550AB8363FBF /* LayoutSetupSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDAE9A692E89550AB8363FBF /* LayoutSetupSheet.swift */; };
+		DE0978CFF47A5E032406C847 /* CaptureGuidance.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD0978CFF47A5E032406C847 /* CaptureGuidance.swift */; };
+		DE14434AB5445114AEB7DEC2 /* InspectionLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD14434AB5445114AEB7DEC2 /* InspectionLayout.swift */; };
 		DE97607E5B5E51C2567EAF06 /* ScanDoubles.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD97607E5B5E51C2567EAF06 /* ScanDoubles.swift */; };
 		DED0F50A812D1DDDEA2F1616 /* InspectionFill.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDD0F50A812D1DDDEA2F1616 /* InspectionFill.swift */; };
 		DE8FC464310624009B018F08 /* WalkthroughShare.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD8FC464310624009B018F08 /* WalkthroughShare.swift */; };
@@ -235,6 +238,9 @@
 		CC0E000200000000000000A1 /* CommercialReport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "CommercialReport.swift"; path = "Core/CommercialReport.swift"; sourceTree = "<group>"; };
 		CC0E000100000000000000A1 /* Commercial.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "Commercial.swift"; path = "Core/Commercial.swift"; sourceTree = "<group>"; };
 		CC0F0001000000000000A0D1 /* LevelSteps.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "LevelSteps.swift"; path = "Core/LevelSteps.swift"; sourceTree = "<group>"; };
+		DDAE9A692E89550AB8363FBF /* LayoutSetupSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "LayoutSetupSheet.swift"; path = "Inspections/LayoutSetupSheet.swift"; sourceTree = "<group>"; };
+		DD0978CFF47A5E032406C847 /* CaptureGuidance.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "CaptureGuidance.swift"; path = "Core/CaptureGuidance.swift"; sourceTree = "<group>"; };
+		DD14434AB5445114AEB7DEC2 /* InspectionLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "InspectionLayout.swift"; path = "Core/InspectionLayout.swift"; sourceTree = "<group>"; };
 		DD97607E5B5E51C2567EAF06 /* ScanDoubles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ScanDoubles.swift"; path = "Core/ScanDoubles.swift"; sourceTree = "<group>"; };
 		DDD0F50A812D1DDDEA2F1616 /* InspectionFill.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "InspectionFill.swift"; path = "Core/InspectionFill.swift"; sourceTree = "<group>"; };
 		DD8FC464310624009B018F08 /* WalkthroughShare.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "WalkthroughShare.swift"; path = "Inspections/WalkthroughShare.swift"; sourceTree = "<group>"; };
@@ -445,6 +451,9 @@
 				CC0E000200000000000000A1 /* CommercialReport.swift */,
 				CC0E000100000000000000A1 /* Commercial.swift */,
 				CC0F0001000000000000A0D1 /* LevelSteps.swift */,
+				DDAE9A692E89550AB8363FBF /* LayoutSetupSheet.swift */,
+				DD0978CFF47A5E032406C847 /* CaptureGuidance.swift */,
+				DD14434AB5445114AEB7DEC2 /* InspectionLayout.swift */,
 				DD97607E5B5E51C2567EAF06 /* ScanDoubles.swift */,
 				DDD0F50A812D1DDDEA2F1616 /* InspectionFill.swift */,
 				DD8FC464310624009B018F08 /* WalkthroughShare.swift */,
@@ -728,6 +737,9 @@
 				CC0E000200000000000000B1 /* CommercialReport.swift in Sources */,
 				CC0E000100000000000000B1 /* Commercial.swift in Sources */,
 				CC0F0001000000000000B0D1 /* LevelSteps.swift in Sources */,
+				DEAE9A692E89550AB8363FBF /* LayoutSetupSheet.swift in Sources */,
+				DE0978CFF47A5E032406C847 /* CaptureGuidance.swift in Sources */,
+				DE14434AB5445114AEB7DEC2 /* InspectionLayout.swift in Sources */,
 				DE97607E5B5E51C2567EAF06 /* ScanDoubles.swift in Sources */,
 				DED0F50A812D1DDDEA2F1616 /* InspectionFill.swift in Sources */,
 				DE8FC464310624009B018F08 /* WalkthroughShare.swift in Sources */,

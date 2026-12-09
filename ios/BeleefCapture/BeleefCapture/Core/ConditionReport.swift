@@ -125,6 +125,8 @@ public struct ReportItem: Codable, Equatable, Identifiable, Sendable {
     public var start: ItemState
     public var end: ItemState
     public var photos: [ReportPhoto]
+    /// The row's stable key ("walls", "toilet"), the same at every inspection of the property. See InspectionLayout.swift.
+    public var key: String?
 
     public init(id: UUID = UUID(), name: String, start: ItemState = ItemState(), end: ItemState = ItemState(), photos: [ReportPhoto] = []) {
         self.id = id
@@ -149,6 +151,8 @@ public struct ReportRoom: Codable, Equatable, Identifiable, Sendable {
     public var items: [ReportItem]
     /// Moments the agent marked in this room that are not yet attached to an item.
     public var loosePhotos: [ReportPhoto]
+    /// The area's stable key ("bedroom-2"), the same at every inspection of the property. See InspectionLayout.swift.
+    public var areaKey: String?
 
     public init(id: UUID = UUID(), name: String, items: [ReportItem], loosePhotos: [ReportPhoto] = []) {
         self.id = id
@@ -266,6 +270,8 @@ public struct ConditionReport: Codable, Equatable, Identifiable, Sendable {
     /// The routine report's areas and tenancy details, and the landlord's email for sending.
     /// Optional so older reports still load. See RoutineReport.swift.
     public var routine: RoutineData?
+    /// The layout the areas came from and how each area was filmed. See CaptureGuidance.swift.
+    public var capture: CaptureRecord?
 
     public var phase: ReportPhase { kind.phase }
 
@@ -344,6 +350,7 @@ public struct ConditionReport: Codable, Equatable, Identifiable, Sendable {
         r.endAgent = ReportSignature()
         r.endTenant = ReportSignature()
         r.edge = ingoing.edgeCarriedToOutgoing
+        r.capture = ingoing.captureCarriedOver
         for i in r.rooms.indices {
             r.rooms[i].loosePhotos = r.rooms[i].loosePhotos.filter { $0.phase == .start }
             for j in r.rooms[i].items.indices {
@@ -357,7 +364,7 @@ public struct ConditionReport: Codable, Equatable, Identifiable, Sendable {
     public func roomIndex(named name: String) -> Int? {
         let key = ConditionReport.normalise(name)
         return rooms.firstIndex { ConditionReport.normalise($0.name) == key }
-            ?? rooms.firstIndex { ConditionReport.normalise($0.name).hasPrefix(key) || key.hasPrefix(ConditionReport.normalise($0.name)) }
+            ?? rooms.firstIndex { ConditionReport.prefixMatch(ConditionReport.normalise($0.name), key) }
             // "Living room" is the report's "Lounge room", "Bed 2" its "Bedroom 2".
             ?? (key.isEmpty ? nil : matchRoom(named: name))
     }
@@ -531,6 +538,12 @@ public struct InspectionFinding: Codable, Equatable, Sendable {
     public var box: [Double]?
     /// True when the item was visible but its condition wasn't clear.
     public var uncertain: Bool?
+    /// The kinds of defect the AI named for the item (scratch, stain, ...), empty for "none visible".
+    public var defects: [String]?
+    /// Every still that shows the item, as key-frame indexes, best first.
+    public var frames: [Int]?
+    /// The AI said it was not confident: the row is flagged "check" for the inspector.
+    public var lowConfidence: Bool?
 
     public init(room: String, item: String, clean: Bool? = nil, undamaged: Bool? = nil, working: Bool? = nil,
                 comment: String? = nil, frameIndex: Int? = nil, box: [Double]? = nil, uncertain: Bool? = nil) {

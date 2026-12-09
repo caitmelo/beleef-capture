@@ -39,7 +39,8 @@ final class InspectionRecorder: NSObject, ObservableObject, AVCaptureVideoDataOu
     private var device: AVCaptureDevice?
 
     private let inspectionID: UUID
-    private let roomNames: [String]
+    /// The report's areas. Touched on frameQueue; areas can be added or removed while filming.
+    private var roomNames: [String]
     private let live: InspectionAI.LiveCheck?
     private let liveEvery: Double
     private var liveTask: Task<Void, Never>?
@@ -57,11 +58,32 @@ final class InspectionRecorder: NSObject, ObservableObject, AVCaptureVideoDataOu
     private var roomSince: Double = 0
     private var manualRoom: String?
     private var markRequested = false
+    private var lastAim: String?
     private var damageUntil: Double = -10
     private var liveBusy = false
 
     private let lock = NSLock()
     private var rotationRate: Double = 0
+    /// Gravity along the axis out of the screen: which way the camera points (floor, wall, ceiling).
+    private var gravityZ: Double = 0
+
+    // Guidance and what is kept about each area. Touched only on frameQueue.
+    private var coach = CaptureCoach()
+    private var tracker = AreaStatsTracker()
+    /// The latest on-device guess of the area, and how many checks in a row it has differed from the area picked.
+    private var lastGuess: String?
+    private var guessStreak = 0
+    private var suggestOn = false
+    private var pausedFQ = false
+    /// Parts of the area (windows, doors) the classifier saw since the last reading.
+    private var pendingLabels = Set<CoveragePart>()
+    /// "Move closer" or "Hold still". Shown under the cues; never stops filming.
+    @Published var coachPrompt: CoachPrompt = .none
+    /// Auto as a suggestion only: "Looks like Kitchen — confirm?". Off until the agent turns it on.
+    @Published var suggestionsOn = false
+    @Published var suggestion = ""
+    /// When Pause was pressed, for "Paused 1:23".
+    @Published var pausedAt: Date?
     private var finish: (([KeyFrame], Double) -> Void)?
 
     /// Filming picks up where an earlier stretch ended: this many seconds in, after this many stills.
@@ -101,8 +123,12 @@ final class InspectionRecorder: NSObject, ObservableObject, AVCaptureVideoDataOu
         self.live = checker?.check
         self.liveEvery = checker?.every ?? 3
         self.currentRoom = roomNames.first ?? "General"
+        // The agent picks the area: the first one on the list is picked to start with. The picture's
+        // own guess is only ever a suggestion to confirm.
+        self.manualRoom = roomNames.first
         super.init()
         self.room = currentRoom
+        self.roomIsManual = !roomNames.isEmpty
     }
 
     // MARK: Start and stop
@@ -179,8 +205,10 @@ final class InspectionRecorder: NSObject, ObservableObject, AVCaptureVideoDataOu
             motion.startDeviceMotionUpdates(to: OperationQueue()) { [weak self] data, _ in
                 guard let self, let r = data?.rotationRate else { return }
                 let magnitude = (r.x * r.x + r.y * r.y + r.z * r.z).squareRoot()
+                let z = data?.gravity.z ?? 0
                 self.lock.lock()
                 self.rotationRate = magnitude
+                self.gravityZ = z
                 self.lock.unlock()
             }
         }
@@ -235,9 +263,20 @@ final class InspectionRecorder: NSObject, ObservableObject, AVCaptureVideoDataOu
     func pause() {
         guard !paused else { return }
         paused = true
+        pausedAt = Date()
         cue = .none
+        coachPrompt = .none
+        suggestion = ""
         damageBox = nil
-        frameQueue.async { self.damageUntil = -10 }
+        // Nothing is read while paused: the frame in flight to the AI is dropped and no new one is sent.
+        frameQueue.async {
+            self.damageUntil = -10
+            self.pausedFQ = true
+            self.liveTask?.cancel()
+            self.liveBusy = false
+            self.markRequested = false
+            self.coach.reset()
+        }
         sessionQueue.async {
             self.pauseRequested = true
             if self.movieOutput.isRecording {
@@ -253,6 +292,11 @@ final class InspectionRecorder: NSObject, ObservableObject, AVCaptureVideoDataOu
     func resume() {
         guard paused else { return }
         paused = false
+        pausedAt = nil
+        frameQueue.async {
+            self.pausedFQ = false
+            self.lastLive = self.lastReading
+        }
         sessionQueue.async {
             self.pauseRequested = false
             // Still closing the last clip: the next one starts as soon as it has closed.
@@ -403,14 +447,71 @@ final class InspectionRecorder: NSObject, ObservableObject, AVCaptureVideoDataOu
     /// The agent says which room this is. `nil` goes back to working it out from the picture.
     func setRoom(_ name: String?) {
         roomIsManual = name != nil
+        let changed = name != nil && name != room
         if let name = name { room = name } else { autoRoom = room }
+        suggestion = ""
+        if changed { showAreaTip() }
         frameQueue.async {
             self.manualRoom = name
+            self.guessStreak = 0
             if let name, name != self.currentRoom {
+                // Leaving an area: what of it was seen, said once and never in the way.
+                let note = AreaCoverage.leavingText(self.tracker.stats(for: self.currentRoom))
                 self.currentRoom = name
                 self.roomSince = self.lastReading
+                self.coach.reset()
+                if let note { DispatchQueue.main.async { self.showLeaving(note) } }
             }
         }
+    }
+
+    /// "Move closer to walls, floors and ceilings and hold for a moment", for a few seconds as an area starts.
+    @Published var areaTip = false
+    /// What was seen of the area just left ("Kitchen: floor, walls and ceiling seen. Not seen yet: doors.").
+    @Published var leavingNote = ""
+
+    /// Areas the camera has been in, so one that was filmed can't be taken off the list.
+    @Published private(set) var filmedAreas = Set<String>()
+
+    func areaWasFilmed(_ name: String) -> Bool { filmedAreas.contains(name) }
+
+    func showAreaTip() {
+        areaTip = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in self?.areaTip = false }
+    }
+
+    private func showLeaving(_ text: String) {
+        leavingNote = text
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
+            if self?.leavingNote == text { self?.leavingNote = "" }
+        }
+    }
+
+    /// Areas added or taken off while filming.
+    func updateRooms(_ names: [String]) {
+        frameQueue.async { self.roomNames = names }
+    }
+
+    /// Turns the "Looks like Kitchen — confirm?" suggestions on or off.
+    func setSuggestions(_ on: Bool) {
+        suggestionsOn = on
+        if !on { suggestion = "" }
+        frameQueue.async {
+            self.suggestOn = on
+            self.guessStreak = 0
+        }
+    }
+
+    /// "Confirm" on the suggestion: that area is picked.
+    func acceptSuggestion() {
+        let name = suggestion
+        guard !name.isEmpty else { return }
+        setRoom(name)
+    }
+
+    /// How each area was filmed. Read after filming has stopped.
+    func areaStats() -> [AreaCaptureStats] {
+        frameQueue.sync { tracker.stats }
     }
 
     // MARK: Frames
@@ -418,7 +519,7 @@ final class InspectionRecorder: NSObject, ObservableObject, AVCaptureVideoDataOu
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
         guard let buffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
         let stamp = CMSampleBufferGetPresentationTimeStamp(sampleBuffer).seconds
-        guard recordingLive else { return }
+        guard recordingLive, !pausedFQ else { return }
         let t = clock.time(forStamp: stamp)
 
         let wantsMark = markRequested
@@ -433,16 +534,35 @@ final class InspectionRecorder: NSObject, ObservableObject, AVCaptureVideoDataOu
         guard let stats = Self.measure(buffer, previous: lastGrid) else { return }
         lastGrid = stats.grid
 
-        if manualRoom == nil, Int(t * 2) % 4 == 0, let seen = classifyRoom(buffer), seen != currentRoom {
-            currentRoom = seen
-            roomSince = t
-            DispatchQueue.main.async { self.autoRoom = seen }
+        // The picture's own guess of the area, every two seconds: it moves the area only on the old
+        // Auto; otherwise it is kept beside each still and, when asked for, offered as a suggestion.
+        if Int(t * 2) % 4 == 0 {
+            let seen = classifyRoom(buffer)
+            lastGuess = seen.room
+            pendingLabels.formUnion(CoveragePart.parts(fromLabels: seen.labels))
+            if manualRoom == nil, let guess = seen.room, guess != currentRoom {
+                currentRoom = guess
+                roomSince = t
+                DispatchQueue.main.async { self.autoRoom = guess }
+            } else if manualRoom != nil {
+                if let guess = seen.room, guess != currentRoom { guessStreak += 1 } else { guessStreak = 0 }
+                let offer = suggestOn && guessStreak >= 2 ? (seen.room ?? "") : ""
+                DispatchQueue.main.async { if self.suggestion != offer, !self.paused { self.suggestion = offer } }
+            }
         }
         maybeAskServer(buffer, time: t)
 
         lock.lock()
         let rotation = rotationRate
+        let gz = gravityZ
         lock.unlock()
+        let lens = device.map { Double($0.lensPosition) }
+        let sample = CaptureSample(rotation: rotation, change: stats.change, sharpness: stats.sharpness, lensPosition: lens,
+                                   aim: CoveragePart.aim(gravityZ: gz), labels: pendingLabels)
+        pendingLabels = []
+        tracker.add(sample, area: currentRoom, seconds: 0.5)
+        lastAim = sample.aim?.rawValue
+        let prompt = coach.update(sample, time: t)
         let reading = FrameReading(brightness: stats.brightness, sharpness: stats.sharpness, contrast: stats.contrast,
                                    rotation: rotation, change: stats.change, possibleDamage: t < damageUntil,
                                    room: currentRoom, secondsInRoom: t - roomSince)
@@ -453,7 +573,9 @@ final class InspectionRecorder: NSObject, ObservableObject, AVCaptureVideoDataOu
         let showBox = t < damageUntil
         DispatchQueue.main.async {
             self.elapsed = t
+            if !self.filmedAreas.contains(roomNow) { self.filmedAreas.insert(roomNow) }
             if self.cue != next { self.cue = next }
+            if self.coachPrompt != prompt { self.coachPrompt = prompt }
             if !self.roomIsManual, self.room != roomNow { self.room = roomNow }
             if !showBox, self.damageBox != nil { self.damageBox = nil }
         }
@@ -465,7 +587,8 @@ final class InspectionRecorder: NSObject, ObservableObject, AVCaptureVideoDataOu
         guard let space = CGColorSpace(name: CGColorSpace.sRGB),
               let data = ciContext.jpegRepresentation(of: image, colorSpace: space, options: [:]) else { return }
         try? data.write(to: InspectionStore.frameURL(inspectionID, index), options: .atomic)
-        frames.append(KeyFrame(index: index, time: time, room: currentRoom, marked: marked, chosen: manualRoom != nil))
+        frames.append(KeyFrame(index: index, time: time, room: currentRoom, marked: marked, chosen: manualRoom != nil,
+                               guess: lastGuess, aim: lastAim))
         // The list of stills is kept beside them as it grows, so a report can still be made if the app closes.
         if marked || frames.count % 5 == 0 {
             PendingAnalysis.save(PendingAnalysis(frames: earlierFrames + frames, positions: [:], homeID: nil), for: inspectionID)
@@ -484,7 +607,7 @@ final class InspectionRecorder: NSObject, ObservableObject, AVCaptureVideoDataOu
             guard let self, !Task.isCancelled else { return }
             self.frameQueue.async {
                 self.liveBusy = false
-                guard let reply, reply.damage else { return }
+                guard !self.pausedFQ, let reply, reply.damage else { return }
                 // Long enough to move closer and tap Mark.
                 self.damageUntil = self.lastReading + 10
                 self.markRequested = true
@@ -504,14 +627,16 @@ final class InspectionRecorder: NSObject, ObservableObject, AVCaptureVideoDataOu
 
     // MARK: Which room
 
-    private func classifyRoom(_ buffer: CVPixelBuffer) -> String? {
+    /// The area the picture looks like, and the classifier's labels (for windows and doors seen).
+    private func classifyRoom(_ buffer: CVPixelBuffer) -> (room: String?, labels: [String]) {
         let request = VNClassifyImageRequest()
         guard (try? VNImageRequestHandler(cvPixelBuffer: buffer, options: [:]).perform([request])) != nil,
-              let results = request.results else { return nil }
+              let results = request.results else { return (nil, []) }
+        let labels = results.prefix(20).filter { $0.confidence > 0.2 }.map(\.identifier)
         for result in results.prefix(8) where result.confidence > 0.25 {
-            if let kind = Self.roomKind(result.identifier), let name = bestRoom(for: kind) { return name }
+            if let kind = Self.roomKind(result.identifier), let name = bestRoom(for: kind) { return (name, labels) }
         }
-        return nil
+        return (nil, labels)
     }
 
     static func roomKind(_ identifier: String) -> String? {
@@ -656,6 +781,9 @@ struct InspectionRecordView: View {
     @State private var pinchFrom: CGFloat?
     /// Spoken notes were on when filming was paused: they come back on at Resume.
     @State private var speechWasOn = false
+    /// The report as filming goes: areas can be added or taken off on the way round.
+    @State private var draft: ConditionReport
+    @State private var addingArea = false
 
     /// Adding to a report that already has a video: nothing already there is replaced or deleted.
     private let continuing: Bool
@@ -665,6 +793,7 @@ struct InspectionRecordView: View {
     init(report: ConditionReport, server: String, guided: Bool = false, continuing: Bool = false, done: @escaping (ConditionReport?) -> Void) {
         self.report = report
         self.done = done
+        _draft = State(initialValue: report)
         self.guided = guided && !report.rooms.isEmpty
         let adding = continuing && report.hasVideo
         self.continuing = adding
@@ -740,7 +869,8 @@ struct InspectionRecordView: View {
         guard !started else { return }
         started = true
         recorder.start()
-        if guided, let first = report.rooms.first { recorder.setRoom(first.name) }
+        if let first = report.rooms.first { recorder.setRoom(first.name) }
+        recorder.showAreaTip()
     }
 
     /// Pinch the picture to zoom, as in the Camera app.
@@ -785,7 +915,7 @@ struct InspectionRecordView: View {
     private var roomPicker: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
-                Text(recorder.roomIsManual ? "In the \(recorder.room). Tap the next room as you walk in." : "Tap the room you're in (or leave on Auto)")
+                Text(recorder.roomIsManual ? "In the \(recorder.room). Tap the next area as you walk in." : "Tap the area you're in")
                     .font(.system(size: 14, weight: .semibold)).foregroundStyle(.white)
                     .lineLimit(2)
                     .padding(.horizontal, 12).padding(.vertical, 7)
@@ -802,13 +932,17 @@ struct InspectionRecordView: View {
             ScrollViewReader { proxy in
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
-                        roomChip("Auto", selected: !recorder.roomIsManual) { recorder.setRoom(nil) }
-                            .id("auto-chip")
-                        ForEach(report.rooms) { room in
+                        if let next = nextArea {
+                            nextChip(next).id("next-chip")
+                        }
+                        ForEach(draft.rooms) { room in
                             roomChip(room.name, selected: recorder.roomIsManual && recorder.room == room.name,
                                      guessed: !recorder.roomIsManual && recorder.room == room.name) { recorder.setRoom(room.name) }
                                 .id(room.name)
+                                .contextMenu { removeAreaButton(room) }
                         }
+                        addAreaChip
+                        suggestChip
                     }
                     .padding(.horizontal, 20)
                 }
@@ -820,9 +954,128 @@ struct InspectionRecordView: View {
         }
     }
 
+    /// The area after the one being filmed, for "Next area". Nil at the end of the list.
+    private var nextArea: String? {
+        ConditionReport.name(after: recorder.room, in: draft.rooms.map(\.name))
+    }
+
+    /// "Next: Bedroom 2 ›": one tap to start the next area on the list.
+    private func nextChip(_ name: String) -> some View {
+        Button { recorder.setRoom(name) } label: {
+            HStack(spacing: 4) {
+                Text("Next: \(name)").font(.system(size: 15, weight: .bold))
+                Image(systemName: "chevron.right").font(.system(size: 12, weight: .bold))
+            }
+            .foregroundStyle(.black)
+            .padding(.horizontal, 16)
+            .frame(height: 42)
+            .background(Color.yellow, in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Next area, \(name)")
+    }
+
+    /// "+ Area": one more bedroom, bathroom, toilet or any other area, added to the list while filming.
+    private var addAreaChip: some View {
+        Menu {
+            ForEach(AreaType.allCases.filter { $0 != .other }) { type in
+                Button(type.baseName) { addArea(type) }
+            }
+        } label: {
+            Label("Area", systemImage: "plus")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 14)
+                .frame(height: 42)
+                .background(Color.black.opacity(0.55), in: Capsule())
+        }
+        .accessibilityLabel("Add an area")
+    }
+
+    /// Auto is only ever a suggestion to confirm, and only when turned on here.
+    private var suggestChip: some View {
+        Button { recorder.setSuggestions(!recorder.suggestionsOn) } label: {
+            Label(recorder.suggestionsOn ? "Suggest on" : "Suggest", systemImage: "sparkles")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(recorder.suggestionsOn ? Color.black : Color.white)
+                .padding(.horizontal, 12)
+                .frame(height: 42)
+                .background(recorder.suggestionsOn ? Color.white : Color.black.opacity(0.45), in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(recorder.suggestionsOn ? "Stop suggesting the area" : "Suggest the area from the picture")
+    }
+
+    @ViewBuilder
+    private func removeAreaButton(_ room: ReportRoom) -> some View {
+        let filmed = recorder.room == room.name || recorder.areaWasFilmed(room.name)
+        if !filmed, !ConditionReport.hasContent(room) {
+            Button("Remove \(room.name)", systemImage: "trash", role: .destructive) { removeArea(room.name) }
+        }
+    }
+
+    private func addArea(_ type: AreaType) {
+        let name = draft.addArea(type)
+        areasChanged()
+        recorder.setRoom(name)
+    }
+
+    private func removeArea(_ name: String) {
+        guard draft.removeArea(named: name) else { return }
+        areasChanged()
+    }
+
+    /// The new list goes to the recorder and is saved, so it is there if the app closes.
+    private func areasChanged() {
+        recorder.updateRooms(draft.rooms.map(\.name))
+        if let layout = draft.capture?.layout { LayoutMemory.remember(layout, for: draft.address) }
+        store.save(draft)
+    }
+
+    /// "Looks like Kitchen — confirm?", when suggestions are on and the picture says another area.
+    private var suggestionCard: some View {
+        HStack(spacing: 10) {
+            Text("Looks like \(recorder.suggestion). Confirm?")
+                .font(.system(size: 15, weight: .semibold)).foregroundStyle(.black)
+                .lineLimit(2)
+            Spacer(minLength: 4)
+            Button("Not now") { recorder.suggestion = "" }
+                .font(.system(size: 14, weight: .semibold)).foregroundStyle(.black)
+            Button("Confirm") { recorder.acceptSuggestion() }
+                .font(.system(size: 14, weight: .bold)).foregroundStyle(.white)
+                .padding(.horizontal, 14).frame(height: 36)
+                .background(.black, in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .padding(12)
+        .background(.white, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .padding(.horizontal, 20)
+    }
+
+    /// A tip as each area starts, and what was seen of the one just left. Neither stops anything.
+    @ViewBuilder
+    private var areaNotes: some View {
+        if recorder.areaTip {
+            infoCapsule(CaptureCoach.areaTip, symbol: "viewfinder")
+        }
+        if !recorder.leavingNote.isEmpty {
+            infoCapsule(recorder.leavingNote, symbol: "checklist")
+        }
+    }
+
+    private func infoCapsule(_ text: String, symbol: String) -> some View {
+        Label(text, systemImage: symbol)
+            .font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 14).padding(.vertical, 8)
+            .background(Color.black.opacity(0.65), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .padding(.horizontal, 20)
+            .transition(.opacity)
+    }
+
     /// "Now film the kitchen: benches, oven, sink", with the way on to the next room.
     private var guideCard: some View {
-        let steps = report.guidedSteps
+        let steps = draft.guidedSteps
         let finished = guideStep >= steps.count
         return VStack(alignment: .leading, spacing: 10) {
             ProgressView(value: Double(min(guideStep, steps.count)), total: Double(max(steps.count, 1)))
@@ -862,7 +1115,7 @@ struct InspectionRecordView: View {
 
     /// Frames filmed from now on belong to that room.
     private func goTo(_ step: Int) {
-        let rooms = report.rooms
+        let rooms = draft.rooms
         guideStep = max(0, min(step, rooms.count))
         if rooms.indices.contains(guideStep) { recorder.setRoom(rooms[guideStep].name) }
     }
@@ -896,6 +1149,10 @@ struct InspectionRecordView: View {
                 guideCard
             } else {
                 roomPicker
+            }
+            if !recorder.paused {
+                areaNotes
+                if !recorder.suggestion.isEmpty { suggestionCard }
             }
 
             Spacer()
@@ -953,6 +1210,14 @@ struct InspectionRecordView: View {
                 .padding(14)
                 .background(.white, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                 .padding(.horizontal, 20)
+            } else if recorder.cue == .none, recorder.coachPrompt != .none, !recorder.paused {
+                // "Move closer" or "Hold still": a nudge, never a stop.
+                Text(recorder.coachPrompt.text)
+                    .font(.system(size: 17, weight: .bold))
+                    .foregroundStyle(Color.black)
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 12)
+                    .background(Color.yellow, in: Capsule())
             } else if recorder.cue != .none {
                 Text(recorder.cue.text)
                     .font(.system(size: 16, weight: .semibold))
@@ -999,19 +1264,41 @@ struct InspectionRecordView: View {
         .padding(.bottom, 12)
     }
 
-    /// While paused: nothing is filmed, and the room can be changed before carrying on.
+    /// While paused: nothing is filmed or read, and the room can be changed before carrying on.
     private var pausedBanner: some View {
-        VStack(spacing: 4) {
-            Text("Paused. Nothing is being filmed.").font(.system(size: 16, weight: .semibold))
-            Text("Walk to the next room, tap its name, then Resume. Going back to a room adds to it.")
+        VStack(spacing: 8) {
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                Text("Paused \(pausedText(at: context.date)). Nothing is being filmed.").font(.system(size: 16, weight: .semibold))
+                    .monospacedDigit()
+            }
+            Text("Walk to the next area, then Resume, or tap Next area. Going back to an area adds to it.")
                 .font(.system(size: 13)).opacity(0.85)
                 .fixedSize(horizontal: false, vertical: true)
+            if let next = nextArea {
+                Button { nextAreaFromPause(next) } label: {
+                    Text("Next area: \(next)").font(.system(size: 15, weight: .bold)).foregroundStyle(.black)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .background(Color.yellow, in: Capsule())
+                }
+                .buttonStyle(.plain)
+            }
         }
         .foregroundStyle(.white)
         .multilineTextAlignment(.center)
         .padding(.horizontal, 16).padding(.vertical, 10)
         .background(Color.black.opacity(0.75), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .padding(.horizontal, 20)
+    }
+
+    private func pausedText(at now: Date) -> String {
+        let s = max(0, Int(now.timeIntervalSince(recorder.pausedAt ?? now)))
+        return String(format: "%d:%02d", s / 60, s % 60)
+    }
+
+    /// "Next area" on the paused card: that area is picked and filming carries on in it.
+    private func nextAreaFromPause(_ name: String) {
+        recorder.setRoom(name)
+        togglePause()
     }
 
     private func togglePause() {
@@ -1087,7 +1374,8 @@ struct InspectionRecordView: View {
         let server = store.analysisServer
         if store.analysisOn { step = "Checking walls, floors and fittings…" }
         analysing = true
-        let base = report
+        let base = draft
+        let filmedAreas = recorder.areaStats()
         let store = self.store
         let done = self.done
         speech.stop()
@@ -1109,6 +1397,8 @@ struct InspectionRecordView: View {
                     started.spokenNotes = said.isEmpty ? nil : said
                 }
                 started.hasVideo = true
+                // How each area was filmed, and how the picture's own guess compared with the area picked.
+                started.recordCapture(areas: filmedAreas, picks: frames.filter { $0.chosen == true }.map { (chosen: $0.room, guess: $0.guess) })
                 started.addClip(endingAt: seconds)
                 started.videoSeconds = max(seconds, base.videoSeconds)
                 var read = started

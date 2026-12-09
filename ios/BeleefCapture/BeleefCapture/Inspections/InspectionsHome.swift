@@ -57,6 +57,9 @@ struct InspectionsHome: View {
     @State private var askConsent = false
     @State private var compareWith: ConditionReport?
     @State private var consented: ConditionReport?
+    /// The new report waiting for its layout (bedrooms, bathrooms, ...) before filming, and the one laid out.
+    @State private var layoutFor: ConditionReport?
+    @State private var laidOut: ConditionReport?
     /// The agent being called, while the call screen is up.
     @State private var calling: CallTarget?
     @EnvironmentObject private var projects: ProjectStore
@@ -150,7 +153,9 @@ struct InspectionsHome: View {
         .sheet(isPresented: $askConsent, onDismiss: {
             if let report = consented {
                 consented = nil
-                recording = report
+                // An outgoing report started from the ingoing keeps the ingoing's areas exactly, so
+                // the two compare area by area; everything else is laid out first.
+                if compareWith == nil, !report.isCommercial { layoutFor = report } else { recording = report }
             }
         }) {
             BeforeFilmingSheet(purpose: "inspection", showGuide: false, name: projects.consentName) { record in
@@ -159,6 +164,26 @@ struct InspectionsHome: View {
                 store.save(report)
                 consented = report
             }
+        }
+        .sheet(item: $layoutFor, onDismiss: {
+            if let report = laidOut {
+                laidOut = nil
+                recording = report
+            }
+        }) { report in
+            let start = LayoutStart.initial(address: report.address, projects: projects.projects)
+            LayoutSetupSheet(address: report.address, initial: start.layout, source: start.source) { layout in
+                var r = report
+                r.applyLayout(layout)
+                LayoutMemory.remember(layout, for: r.address)
+                store.save(r)
+                laidOut = r
+                layoutFor = nil
+            } cancel: {
+                store.delete(report.id)
+                layoutFor = nil
+            }
+            .interactiveDismissDisabled()
         }
         .sheet(isPresented: $pickScan) {
             PreviousScanPicker { home in
