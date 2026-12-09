@@ -343,10 +343,10 @@ struct HomeView: View {
             Image(systemName: "viewfinder")
                 .font(.system(size: 28, weight: .medium))
                 .foregroundStyle(Theme.muted)
-            Text("Scan a home").font(Theme.title(22)).foregroundStyle(Theme.muted)
-            Text("Floor plan scanning needs an iPhone Pro or Pro Max (iPhone 12 Pro or newer). Inspections work on this iPhone: tap Inspections below.")
-                .foregroundStyle(Theme.muted)
-                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 4) {
+                Text("Scan a home").font(Theme.title(22)).foregroundStyle(Theme.muted)
+                HelpDot(text: "Floor plan scanning needs an iPhone Pro or Pro Max (iPhone 12 Pro or newer). Inspections work on this iPhone: tap Inspections below.")
+            }
             Text("Needs iPhone Pro")
                 .font(.system(size: 17, weight: .semibold))
                 .foregroundStyle(Theme.muted)
@@ -363,10 +363,10 @@ struct HomeView: View {
             Image(systemName: "viewfinder")
                 .font(.system(size: 28, weight: .medium))
                 .foregroundStyle(Theme.ink)
-            Text("Scan a home").font(Theme.title(22)).foregroundStyle(Theme.ink)
-            Text("Walk the whole home in one go, room to room and up the stairs. Check the 3D scan, then the plan is ready, labelled and measured.")
-                .foregroundStyle(Theme.muted)
-                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 4) {
+                Text("Scan a home").font(Theme.title(22)).foregroundStyle(Theme.ink)
+                HelpDot(text: "Walk the whole home in one go, room to room and up the stairs. Check the 3D scan, then the plan is ready, labelled and measured.")
+            }
             Button("Start scanning") {
                 quick = nil
                 beginScan()

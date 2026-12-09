@@ -464,12 +464,11 @@ struct ScanFlowView: View {
     /// After "Finish this floor": the scanner rests while the phone is carried to the next one.
     private var betweenFloorsCard: some View {
         VStack(spacing: 10) {
-            Text("This floor is saved").font(.headline)
-            Text("Go to the next floor, then tap Start next floor.")
-                .font(.subheadline).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 2) {
+                Text("Floor saved").font(.headline)
+                HelpDot(text: "Go to the next floor, then tap Start next floor. Floors are kept separate and lined up for you.")
+            }
             Button("Start next floor") { session.startNextFloor() }.buttonStyle(PrimaryButton())
-            Text("Floors are kept separate and lined up for you.")
-                .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
         }
         .padding(16)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
@@ -886,15 +885,13 @@ struct ScanFlowView: View {
                     .opacity(0.55).clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                     .accessibilityLabel("What the camera saw before the pause")
             }
-            Text("Point at where you stopped")
-                .font(.headline).multilineTextAlignment(.center)
-            Text("The app is finding its place so new rooms join the old ones. Every room so far is kept.")
-                .font(.footnote).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 2) {
+                Text(CoachCopy.relocalize).font(.headline)
+                HelpDot(text: "The app is finding its place so new rooms join the old ones. Every room so far is kept."
+                        + (session.placeLost ? "\n\nOr wait: after 20 seconds it carries on by itself. What you scan next is fitted to the rest when the plan is built." : ""))
+            }
             if session.placeLost {
                 Button("Continue from here") { session.startNewPart() }.buttonStyle(SecondaryButton())
-                Text("Or wait: after 20 seconds it carries on by itself. What you scan next is fitted to the rest when the plan is built.")
-                    .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(16)

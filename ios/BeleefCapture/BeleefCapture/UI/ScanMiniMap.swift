@@ -162,12 +162,12 @@ struct FloorDoneCard: View {
 
     var body: some View {
         VStack(spacing: 10) {
-            Text(upper ? "Floor done ✓" : "Floor done ✓ — now go upstairs").font(.headline)
-                .multilineTextAlignment(.center)
-            Text(upper ? "Tap Finish scan, or go up if there's another floor."
-                       : "The app starts the next floor by itself. No upstairs? Tap Finish scan.")
-                .font(.subheadline).multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 2) {
+                Text(upper ? "Floor done ✓" : "Floor done ✓ — now go upstairs").font(.headline)
+                    .multilineTextAlignment(.center)
+                HelpDot(text: upper ? "Tap Finish scan, or go up if there's another floor."
+                                    : "The app starts the next floor by itself. No upstairs? Tap Finish scan.")
+            }
             HStack(spacing: 10) {
                 Button("Keep scanning", action: dismiss).buttonStyle(SecondaryButton())
                 Button("Finish scan", action: finish).buttonStyle(PrimaryButton())
