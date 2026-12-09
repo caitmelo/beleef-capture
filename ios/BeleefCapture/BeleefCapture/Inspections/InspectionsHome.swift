@@ -9,6 +9,8 @@ struct RootTabView: View {
     /// A tenant doing their own inspection sees only that.
     @AppStorage("tenantMode") private var tenantMode = false
     @State private var tab = Device.canScan ? 0 : 1
+    /// The one Start button, on both tabs.
+    @ObservedObject private var starter = StartCenter.shared
 
     var body: some View {
         Group {
@@ -27,6 +29,13 @@ struct RootTabView: View {
             }
         }
         .environmentObject(inspections)
+        .sheet(isPresented: $starter.asking) {
+            StartSheet { choice in
+                // The tab that runs the job picks the choice up: scanning on Floor plans, filming on Inspections.
+                starter.pending = choice
+                tab = choice.job.scans ? 0 : 1
+            }
+        }
         // Reports filmed with no connection read their video once there is one, while the app is open.
         .onAppear {
             inspections.analysePending()
@@ -35,6 +44,10 @@ struct RootTabView: View {
         .onChange(of: net.cameBack) { _, _ in
             inspections.analysePending()
             store.fillMissingAddresses()
+        }
+        // The Start sheet reads the addresses on the phone: link everything first.
+        .onChange(of: starter.asking) { _, on in
+            if on { PropertyStore.shared.sync(reports: inspections.reports, plans: store.projects) }
         }
     }
 }
@@ -65,6 +78,12 @@ struct InspectionsHome: View {
     @EnvironmentObject private var projects: ProjectStore
     /// The property whose profile is open.
     @State private var openProperty: PropertyRoute?
+    /// An inspection asked for with Start, waiting for this tab.
+    @ObservedObject private var starter = StartCenter.shared
+    /// Ask the layout even when one is remembered for the address.
+    @State private var changeLayout = false
+    /// Filming finished: the report made, checked and ready to send.
+    @State private var ready: ReadyTarget?
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -74,6 +93,7 @@ struct InspectionsHome: View {
                         Text("Inspections").font(Theme.title(34))
                         Text(subtitle).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
                     }
+                    StartButton()
                     newCard
                     // Hidden until real calling replaces the demo.
                     if !CallAgent.isDemo { CallAgentCard { target in calling = target } }
@@ -130,10 +150,21 @@ struct InspectionsHome: View {
         .fullScreenCover(item: $recording) { report in
             InspectionRecordView(report: report, server: store.analysisServer, guided: guided) { saved in
                 recording = nil
-                if let saved { path = [saved.id] }
+                // Everything is made at once; the report form is one tap away with Fix something.
+                if let saved { ready = ReadyTarget(reportID: saved.id) }
             }
             .environmentObject(store)
         }
+        .fullScreenCover(item: $ready) { target in
+            ReadyScreen(target: target, fix: { what in
+                ready = nil
+                if case .report(let id) = what { path = [id] }
+            }, close: { ready = nil })
+            .environmentObject(store)
+            .environmentObject(projects)
+        }
+        .onAppear { runPending() }
+        .onChange(of: starter.pending) { _, _ in runPending() }
         .fullScreenCover(item: $openProperty) { route in
             NavigationStack { PropertyScreen(propertyID: route.id) }
                 .environmentObject(store)
@@ -167,12 +198,15 @@ struct InspectionsHome: View {
                 consented = nil
                 // An outgoing report started from the ingoing keeps the ingoing's areas exactly, so
                 // the two compare area by area; everything else is laid out first.
-                if compareWith == nil, !report.isCommercial { layoutFor = report } else { recording = report }
+                // A remembered layout was applied already ("Same layout as last time").
+                if compareWith == nil, !report.isCommercial, !report.usesLayout || changeLayout { layoutFor = report } else { recording = report }
             }
         }) {
             BeforeFilmingSheet(purpose: "inspection", showGuide: false, name: projects.consentName) { record in
                 var report = store.newReport(kind: kind, address: address.trimmingCharacters(in: .whitespaces), comparing: compareWith)
                 report.consent = record
+                // A repeat visit starts with what is known about the address.
+                report.applyPrefill(prefill(for: report))
                 store.save(report)
                 consented = report
             }
@@ -231,6 +265,7 @@ struct InspectionsHome: View {
                 kindButton(.periodic, "Routine visit during a tenancy. A stand-alone record of the home's condition.")
             }
             LabeledField(title: "Address", text: $address, placeholder: "Street address", plain: true)
+            if LayoutMemory.remembered(for: address) != nil { sameLayoutLine }
             Toggle("Guide me room by room", isOn: $guided)
                 .font(.system(size: 15)).foregroundStyle(Theme.ink).tint(Theme.ink)
             if store.analysisOn {
@@ -239,7 +274,7 @@ struct InspectionsHome: View {
             Button("Start video walk-through") {
                 if kind == .outgoing, store.ingoing(for: address, exactOnly: false) != nil { askCompare = true } else { start(comparing: nil) }
             }
-            .buttonStyle(PrimaryButton())
+            .buttonStyle(SecondaryButton())
             .disabled(address.trimmingCharacters(in: .whitespaces).isEmpty)
             .opacity(address.trimmingCharacters(in: .whitespaces).isEmpty ? 0.4 : 1)
             if making {
@@ -289,6 +324,42 @@ struct InspectionsHome: View {
         }
         .padding(14)
         .cardStyle()
+    }
+
+    /// "Same layout as last time · Change": the layout sheet is skipped unless Change is tapped.
+    private var sameLayoutLine: some View {
+        HStack(spacing: 4) {
+            Text(changeLayout ? "Layout will be asked" : "Same layout as last time")
+            Text("·").foregroundStyle(Theme.muted)
+            Button(changeLayout ? "Keep" : "Change") { changeLayout.toggle() }.font(.footnote.weight(.semibold))
+            Spacer(minLength: 0)
+        }
+        .font(.footnote)
+        .foregroundStyle(Theme.ink)
+        .lineLimit(1)
+        .minimumScaleFactor(0.8)
+    }
+
+    /// What a new report at this address starts with: tenancy, landlord, who inspects, and the
+    /// remembered layout (not for an outgoing report made from the ingoing, which keeps its areas).
+    private func prefill(for report: ConditionReport) -> VisitPrefill {
+        var fill = RepeatVisit.prefill(address: report.address, kind: report.kind,
+                                       property: PropertyStore.shared.property(forAddress: report.address),
+                                       reports: store.reports, rememberedLayout: LayoutMemory.remembered(for: report.address),
+                                       inspector: InspectorProfile.name)
+        if compareWith != nil || changeLayout { fill.layout = nil }
+        return fill
+    }
+
+    /// An inspection asked for with Start: the kind and address are set, then the usual permission
+    /// tick, and filming. An outgoing report is made from the ingoing one when there is one.
+    private func runPending() {
+        guard let choice = starter.take(scans: false) else { return }
+        kind = choice.kind
+        address = choice.address
+        changeLayout = choice.changeLayout
+        path = []
+        start(comparing: choice.kind == .outgoing ? store.ingoing(for: choice.address, exactOnly: false) : nil)
     }
 
     /// The report is only made once the user has ticked that they may film here.

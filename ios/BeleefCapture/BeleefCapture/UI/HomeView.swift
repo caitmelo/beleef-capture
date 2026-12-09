@@ -44,12 +44,18 @@ struct HomeView: View {
     @AppStorage("tenantMode") private var tenantMode = false
     /// The "I'm a tenant" row goes once either answer is known: it was tapped, or a scan was started.
     @AppStorage("tenantAsked") private var tenantAsked = false
+    /// A scan asked for with Start: its address and job, until the scan is made.
+    @ObservedObject private var starter = StartCenter.shared
+    @State private var quick: StartChoice?
+    /// The scan is finished and its files are made: the one screen left before sending.
+    @State private var ready: ReadyTarget?
 
     var body: some View {
         NavigationStack(path: $path) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     header
+                    StartButton()
                     scanCard
                     if wantsReport && handoff.preparing { preparingCard }
                     if reportFailed {
@@ -170,7 +176,7 @@ struct HomeView: View {
             canRecover = ScanViewController.hasUnsavedPartial
             openReportIfReady()
         }) {
-            ScanFlowView(consent: consent, closed: { project in
+            ScanFlowView(consent: consent, quick: quick, closed: { project in
                 // Done on the finished plan: back to the list, then on to the inspection report if one was asked for.
                 startReport(for: project)
                 if handoff.homeID == project.id { wantsReport = true }
@@ -179,10 +185,15 @@ struct HomeView: View {
                 startReport(for: project)
             }) { project in
                 scanning = false
+                quick = nil
                 guard let project else { return }
-                // "Make the floor plan": the editor first, then Next to Export and on to the report.
                 startReport(for: project)
-                path = [project.id]
+                // Nothing to answer: straight to Ready. Otherwise the editor, which asks one question at a time.
+                if project.exportBlockers.isEmpty {
+                    ready = ReadyTarget(planID: project.id)
+                } else {
+                    path = [project.id]
+                }
             }
             .environmentObject(store)
             .environmentObject(inspections)
@@ -193,6 +204,13 @@ struct HomeView: View {
                 openReportIfReady()
             }
         }
+        .fullScreenCover(item: $ready) { target in
+            ReadyScreen(target: target, fix: { what in fixFromReady(what, target: target) }, close: { closeReady(target) })
+                .environmentObject(store)
+                .environmentObject(inspections)
+        }
+        .onAppear { runPending() }
+        .onChange(of: starter.pending) { _, _ in runPending() }
         .fullScreenCover(item: $openReport) { ref in
             NavigationStack { ConditionReportScreen(reportID: ref.id) }
                 .environmentObject(inspections)
@@ -330,26 +348,62 @@ struct HomeView: View {
                 .foregroundStyle(Theme.muted)
                 .fixedSize(horizontal: false, vertical: true)
             Button("Start scanning") {
-                tenantAsked = true
-                let camera = AVCaptureDevice.authorizationStatus(for: .video)
-                if Device.canScan, camera == .denied || camera == .restricted {
-                    cameraOff = true
-                } else if Device.canScan {
-                    consent = nil
-                    if !styleAsked && !store.hasAnyTemplate {
-                        askStyle = true
-                    } else {
-                        beforeFilming = true
-                    }
-                } else {
-                    showNoLidar = true
-                }
+                quick = nil
+                beginScan()
             }
-            .buttonStyle(PrimaryButton())
+            .buttonStyle(SecondaryButton())
             styleLine
         }
         .padding(20)
         .cardStyle()
+    }
+
+    private func beginScan() {
+        tenantAsked = true
+        let camera = AVCaptureDevice.authorizationStatus(for: .video)
+        if Device.canScan, camera == .denied || camera == .restricted {
+            cameraOff = true
+        } else if Device.canScan {
+            consent = nil
+            if !styleAsked && !store.hasAnyTemplate {
+                askStyle = true
+            } else {
+                beforeFilming = true
+            }
+        } else {
+            showNoLidar = true
+        }
+    }
+
+    /// A floor plan (and the inspection from the same walk, for Both) asked for with Start.
+    private func runPending() {
+        guard let choice = starter.take(scans: true) else { return }
+        inspectKindRaw = choice.job.inspects ? choice.kind.rawValue : ""
+        quick = choice
+        path = []
+        beginScan()
+    }
+
+    /// "Fix something" on Ready: the plan's editor, or the report's form.
+    private func fixFromReady(_ what: ReadyFix, target: ReadyTarget) {
+        ready = nil
+        switch what {
+        case .plan(let id):
+            path = [id]
+        case .report(let id):
+            let ref = ReportHandoff.Ref(id: id, homeID: target.planID ?? id)
+            // One cover can only open once the other has gone.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { openReport = ref }
+        }
+    }
+
+    /// Closing Ready while the report from the same walk is still being made: it opens when it is ready.
+    private func closeReady(_ target: ReadyTarget) {
+        ready = nil
+        if let id = target.planID, handoff.homeID == id {
+            wantsReport = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { openReportIfReady() }
+        }
     }
 
     /// One line saying how the plan will be drawn, and the way to a template of your own.
@@ -408,7 +462,19 @@ struct HomeView: View {
         Task { @MainActor in
             // The plan as it stands now, with any rooms renamed since.
             let latest = store.projects.first { $0.id == home } ?? project
-            let report = await ScanInspection.make(from: latest, kind: kind, inspections: inspections)
+            var report = await ScanInspection.make(from: latest, kind: kind, inspections: inspections)
+            // A repeat visit: tenancy, landlord and who inspects carry over (the layout came from the scan).
+            if var made = report {
+                var fill = RepeatVisit.prefill(address: made.address, kind: made.kind,
+                                               property: PropertyStore.shared.property(forAddress: made.address),
+                                               reports: inspections.reports, rememberedLayout: nil, inspector: InspectorProfile.name)
+                fill.layout = nil
+                made.applyPrefill(fill)
+                if made != report {
+                    inspections.save(made)
+                    report = made
+                }
+            }
             guard handoff.homeID == home else { return }
             handoff.preparing = false
             if let report {
@@ -425,7 +491,7 @@ struct HomeView: View {
 
     /// Opens the report when the floor plan is finished with, the report is made and nothing else is on screen.
     private func openReportIfReady() {
-        guard wantsReport, !scanning, path.isEmpty, let ref = handoff.ready else { return }
+        guard wantsReport, !scanning, ready == nil, path.isEmpty, let ref = handoff.ready else { return }
         handoff.clear()
         wantsReport = false
         openReport = ref

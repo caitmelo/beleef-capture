@@ -23,6 +23,10 @@ public struct PropertyRecord: Codable, Equatable, Identifiable, Sendable {
     public var inspections: [InspectionEntry]
     /// Floor plans (ProjectStore homes) of this address.
     public var floorPlanIDs: [UUID]
+    /// Who reports are sent to, remembered from the last send. Nil until known.
+    public var landlordName: String?
+    public var landlordEmail: String?
+    public var tenantEmail: String?
     public var createdAt: Date
     public var updatedAt: Date
 

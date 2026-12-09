@@ -8,6 +8,8 @@ import SwiftUI
 struct ScanFlowView: View {
     /// The filming-permission tick made before the camera opened.
     var consent: FilmingConsent? = nil
+    /// Started with Start: the address is known, so the steps after the scan use last time's choices.
+    var quick: StartChoice? = nil
     /// The plan was finished and closed without opening the editor.
     var closed: (Project) -> Void = { _ in }
     /// The plan has just been made: anything that follows the scan (an inspection report) can start now.
@@ -129,6 +131,11 @@ struct ScanFlowView: View {
             // No live AI while scanning (heat): the inspection's checks run after Finish. The walk is
             // still filmed at 24 fps for the report.
             if alsoInspect { session.video.setInspection(true) }
+            if let quick {
+                let lines = quick.lines
+                line1 = lines.0
+                line2 = lines.1
+            }
             session.place.onPlace = { a, b, where_ in
                 if line1.isEmpty { line1 = a }
                 if line2.isEmpty { line2 = b }
@@ -958,6 +965,37 @@ struct ScanFlowView: View {
             approved = true
         }
         step = .address
+        if quick != nil, editor == nil { quickFinish() }
+    }
+
+    /// Start knew the address: the plan is made at once with last time's site plan and choices,
+    /// and the plan style of the last plan of this address. The site step is shown only when its
+    /// plan needs lining up, or the choices have never been made.
+    private func quickFinish() {
+        saveAddress()
+        guard let editor, !saveFailed else { return }
+        matchEarlierPlan(editor)
+        let wanted = store.rememberedSiteSource
+        sitePick = siteSources.contains(where: { $0.source == wanted }) ? wanted : SiteSource.none
+        sitePickSet = true
+        guard store.hasRememberedChoices, sitePick == SiteSource.none || sitePick == SiteSource.walk else { return }
+        continueFromSite()
+        finishChoices(editor)
+    }
+
+    /// A repeat visit: the plan is drawn in the style and brand of the last plan of this address.
+    private func matchEarlierPlan(_ editor: EditorModel) {
+        let key = ConditionReport.addressKey(PropertyStore.address(of: editor.project))
+        guard !key.isEmpty else { return }
+        let earlier = store.projects.filter { p in
+            p.id != editor.project.id && !p.isSample && ConditionReport.addressKey(PropertyStore.address(of: p)) == key
+        }
+        guard let prior = earlier.max(by: { $0.updatedAt < $1.updatedAt }) else { return }
+        editor.editProject { p in
+            p.template = prior.template
+            p.brandID = prior.brandID
+            p.styleOverrides = prior.styleOverrides
+        }
     }
 
     // MARK: Address

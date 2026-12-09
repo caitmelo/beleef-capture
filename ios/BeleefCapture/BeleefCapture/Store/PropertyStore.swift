@@ -84,6 +84,29 @@ final class PropertyStore: ObservableObject {
         save()
     }
 
+    func property(forAddress address: String) -> PropertyRecord? {
+        let key = ConditionReport.addressKey(address)
+        guard !key.isEmpty else { return nil }
+        return properties.first { $0.addressKey == key }
+    }
+
+    /// Who the reports for this address were last sent to, kept for the next send. Blank values are ignored.
+    func rememberContacts(address: String, landlordName: String? = nil, landlordEmail: String? = nil, tenantEmail: String? = nil) {
+        let key = ConditionReport.addressKey(address)
+        guard !key.isEmpty else { return }
+        var p = properties.first { $0.addressKey == key } ?? PropertyRecord(address: address)
+        func keep(_ v: String?) -> String? {
+            let t = (v ?? "").trimmingCharacters(in: .whitespaces)
+            return t.isEmpty ? nil : t
+        }
+        if let v = keep(landlordName) { p.landlordName = v }
+        if let v = keep(landlordEmail) { p.landlordEmail = v }
+        if let v = keep(tenantEmail) { p.tenantEmail = v }
+        p.updatedAt = Date()
+        if let i = properties.firstIndex(where: { $0.id == p.id }) { properties[i] = p } else { properties.append(p) }
+        save()
+    }
+
     func setVerdicts(_ found: [String: ChangeVerdict]) {
         guard !found.isEmpty else { return }
         verdicts.merge(found) { _, new in new }

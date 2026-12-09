@@ -46,6 +46,9 @@
 		CC0E000200000000000000B1 /* CommercialReport.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0E000200000000000000A1 /* CommercialReport.swift */; };
 		CC0E000100000000000000B1 /* Commercial.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0E000100000000000000A1 /* Commercial.swift */; };
 		CC0F0001000000000000B0D1 /* LevelSteps.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0F0001000000000000A0D1 /* LevelSteps.swift */; };
+		DE636824A4FC7D339A9B31E7 /* StartSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD636824A4FC7D339A9B31E7 /* StartSheet.swift */; };
+		DE64E09A6BC5BF2255067F26 /* ReadyScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD64E09A6BC5BF2255067F26 /* ReadyScreen.swift */; };
+		DE7F434BC9CD81C9AD85DF30 /* QuickStart.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD7F434BC9CD81C9AD85DF30 /* QuickStart.swift */; };
 		DEBBADF67E09789045ACC8BE /* AddMenu.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDBBADF67E09789045ACC8BE /* AddMenu.swift */; };
 		DEAF3AB77C3E0C65AE2A1E12 /* WatchVideo.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDAF3AB77C3E0C65AE2A1E12 /* WatchVideo.swift */; };
 		DE36841D9B0B09C583B2233D /* ElementWatch.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD36841D9B0B09C583B2233D /* ElementWatch.swift */; };
@@ -261,6 +264,9 @@
 		CC0E000200000000000000A1 /* CommercialReport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "CommercialReport.swift"; path = "Core/CommercialReport.swift"; sourceTree = "<group>"; };
 		CC0E000100000000000000A1 /* Commercial.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "Commercial.swift"; path = "Core/Commercial.swift"; sourceTree = "<group>"; };
 		CC0F0001000000000000A0D1 /* LevelSteps.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "LevelSteps.swift"; path = "Core/LevelSteps.swift"; sourceTree = "<group>"; };
+		DD636824A4FC7D339A9B31E7 /* StartSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "StartSheet.swift"; path = "UI/StartSheet.swift"; sourceTree = "<group>"; };
+		DD64E09A6BC5BF2255067F26 /* ReadyScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ReadyScreen.swift"; path = "UI/ReadyScreen.swift"; sourceTree = "<group>"; };
+		DD7F434BC9CD81C9AD85DF30 /* QuickStart.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "QuickStart.swift"; path = "Core/QuickStart.swift"; sourceTree = "<group>"; };
 		DDBBADF67E09789045ACC8BE /* AddMenu.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "AddMenu.swift"; path = "UI/Editor/AddMenu.swift"; sourceTree = "<group>"; };
 		DDAF3AB77C3E0C65AE2A1E12 /* WatchVideo.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "WatchVideo.swift"; path = "UI/Editor/WatchVideo.swift"; sourceTree = "<group>"; };
 		DD36841D9B0B09C583B2233D /* ElementWatch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ElementWatch.swift"; path = "Core/ElementWatch.swift"; sourceTree = "<group>"; };
@@ -497,6 +503,9 @@
 				CC0E000200000000000000A1 /* CommercialReport.swift */,
 				CC0E000100000000000000A1 /* Commercial.swift */,
 				CC0F0001000000000000A0D1 /* LevelSteps.swift */,
+				DD636824A4FC7D339A9B31E7 /* StartSheet.swift */,
+				DD64E09A6BC5BF2255067F26 /* ReadyScreen.swift */,
+				DD7F434BC9CD81C9AD85DF30 /* QuickStart.swift */,
 				DDBBADF67E09789045ACC8BE /* AddMenu.swift */,
 				DDAF3AB77C3E0C65AE2A1E12 /* WatchVideo.swift */,
 				DD36841D9B0B09C583B2233D /* ElementWatch.swift */,
@@ -807,6 +816,9 @@
 				CC0E000200000000000000B1 /* CommercialReport.swift in Sources */,
 				CC0E000100000000000000B1 /* Commercial.swift in Sources */,
 				CC0F0001000000000000B0D1 /* LevelSteps.swift in Sources */,
+				DE636824A4FC7D339A9B31E7 /* StartSheet.swift in Sources */,
+				DE64E09A6BC5BF2255067F26 /* ReadyScreen.swift in Sources */,
+				DE7F434BC9CD81C9AD85DF30 /* QuickStart.swift in Sources */,
 				DEBBADF67E09789045ACC8BE /* AddMenu.swift in Sources */,
 				DEAF3AB77C3E0C65AE2A1E12 /* WatchVideo.swift in Sources */,
 				DE36841D9B0B09C583B2233D /* ElementWatch.swift in Sources */,
