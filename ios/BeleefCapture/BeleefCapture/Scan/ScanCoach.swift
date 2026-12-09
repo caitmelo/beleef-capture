@@ -10,10 +10,10 @@ enum CoachCopy {
     static let missed = "You missed this wall"
     static let stairs = "Walk up the stairs, then scan the landing"
     static let slower = "Move slower"
-    static let relocalize = "Point at an area you already scanned"
+    static let relocalize = "Point at where you stopped"
     static let dark = "It's quite dark. Turn on a light."
     static let battery = "Battery is low. Plug in if you can."
-    static let hot = "The iPhone is hot. Pause for a moment."
+    static let hot = "The iPhone is very hot. Your scan is saved: resume when it cools."
     static let onStairs = "On the stairs: point the phone up the stairs, keep the steps in view, go slowly."
     static let plain = "Plain dark walls are hard to track. Keep the floor and furniture in view."
 }

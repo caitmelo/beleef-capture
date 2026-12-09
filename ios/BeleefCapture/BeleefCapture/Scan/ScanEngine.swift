@@ -1681,6 +1681,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
             yard.save()
             if session.meshData == nil, let mesh = MeshArchive.capture(from: arSession) ?? MeshArchive.encode(cachedTriangles) { session.meshData = mesh }
             clearMesh()
+            restAR()
             UIApplication.shared.isIdleTimerDisabled = false; ScreenCare.restore()
             completing = true
             Task { @MainActor in self.session.phase = .processing }
@@ -1710,8 +1711,10 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         clearMesh()
         UIApplication.shared.isIdleTimerDisabled = false; ScreenCare.restore()
         Task { @MainActor in self.session.phase = .processing }
-        // didEndWith arrives next, then the export runs.
+        // didEndWith arrives next, then the export runs. The camera keeps its place, lightly, while the
+        // review is open, so "Keep scanning" carries on where it stopped without heating the phone.
         stopRoom(pauseAR: false)
+        restAR()
     }
 
     private func resume() {
@@ -1877,10 +1880,11 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
     }
 
     private func pauseForBackground() {
-        if !running, !completing, !cancelled, case .paused = session.phase {
-            // Already paused: iOS stops the camera now, so the resume finds its place against its map.
+        if !running, !cancelled {
+            // Already paused (or on the review): iOS stops the camera now, so a resume finds its place
+            // against its map.
             arWasStopped = true
-            logHeat(session.heatLevel.name, "app in the background while paused")
+            if case .paused = session.phase { logHeat(session.heatLevel.name, "app in the background while paused") }
             return
         }
         guard running, !completing else { return }
