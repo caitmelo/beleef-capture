@@ -77,6 +77,28 @@ final class ScanVideoRecorder {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("pending-scan-video.json")
     }
 
+    /// This walk is also an inspection: video is kept at 24 fps instead of 15. No live AI check runs
+    /// while scanning; the inspection's checks run after Finish.
+    func setInspection(_ on: Bool) {
+        queue.async { self.forInspection = on }
+    }
+
+    /// The video of a scan carried on after the app closed is kept beside the new one, not deleted.
+    static var earlierVideoURL: URL {
+        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("pending-scan-video-earlier.mov")
+    }
+
+    static var earlierSidecarURL: URL {
+        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("pending-scan-video-earlier.json")
+    }
+
+    /// Called before a scan carried on after the app closed starts: the earlier video is moved aside, not deleted.
+    func keepEarlierVideo() {
+        queue.async { self.keepsEarlierVideo = true }
+    }
+
+    private var keepsEarlierVideo = false
+
     /// Turns on the damage check for this scan.
     func setLive(_ checker: (check: InspectionAI.LiveCheck, every: Double)?) {
         queue.async {
@@ -101,22 +123,35 @@ final class ScanVideoRecorder {
     /// True when live damage checks are on, so this walk is also an inspection.
     var isForInspection: Bool { queue.sync { forInspection } }
 
-    /// Frames a second to record at, from the heat ladder; 0 pauses the video until the phone cools.
+    /// Frames a second to record at, from the heat ladder: 15 (24 for an inspection) while cool, one or
+    /// two stills a second while hot, 0 pauses the video until the phone cools.
     func setFrameRate(_ fps: Int) {
         queue.async {
             self.maxFPS = fps
             self.pausedForHeat = fps <= 0
-            self.lowPower = fps < 24
-            if fps < 15 { self.live = nil }  // serious or hotter: no live damage checks
+            self.lowPower = fps < ThermalPolicy.planVideoFPS
+            if fps < ThermalPolicy.planVideoFPS { self.live = nil }
         }
     }
+
+    /// What the video is doing now, for the heat log.
+    var mode: String {
+        queue.sync {
+            if failed { return "video failed" }
+            if pausedForHeat || maxFPS <= 0 { return "video paused" }
+            let size = writerSize.map { "\($0.width)x\($0.height)" } ?? "\(ThermalPolicy.videoShortSide)p"
+            return maxFPS <= 2 ? "stills \(maxFPS)/s \(size)" : "video \(size) \(maxFPS) fps H.264"
+        }
+    }
+
+    private var writerSize: (width: Int, height: Int)?
 
     private var lowPower = false
     private var pausedForHeat = false
     /// Set when live damage checks are on: the scan is for an inspection, so video is kept even when warm.
     private var forInspection = false
-    /// Video is written at no more than this many frames a second (24 when cool).
-    private var maxFPS = 24
+    /// Video is written at no more than this many frames a second (15, or 24 for an inspection, when cool).
+    private var maxFPS = ThermalPolicy.planVideoFPS
     private var lastWritten: Double?
     private var skipNext = false
 
@@ -126,11 +161,21 @@ final class ScanVideoRecorder {
             guard !self.failed, !self.finished, self.timer == nil else { return }
             self.session = session
             if self.writer == nil {
-                try? FileManager.default.removeItem(at: Self.pendingVideoURL)
-                try? FileManager.default.removeItem(at: Self.pendingSidecarURL)
+                let fm = FileManager.default
+                if self.keepsEarlierVideo, fm.fileExists(atPath: Self.pendingVideoURL.path) {
+                    // Carrying on after the app closed: what was filmed before is kept, not overwritten.
+                    try? fm.removeItem(at: Self.earlierVideoURL)
+                    try? fm.removeItem(at: Self.earlierSidecarURL)
+                    try? fm.moveItem(at: Self.pendingVideoURL, to: Self.earlierVideoURL)
+                    try? fm.moveItem(at: Self.pendingSidecarURL, to: Self.earlierSidecarURL)
+                }
+                self.keepsEarlierVideo = false
+                try? fm.removeItem(at: Self.pendingVideoURL)
+                try? fm.removeItem(at: Self.pendingSidecarURL)
             }
             let timer = DispatchSource.makeTimerSource(queue: self.queue)
-            timer.schedule(deadline: .now(), repeating: .milliseconds(66), leeway: .milliseconds(10))
+            // Polled a little faster than the video's frame rate: 15 fps for a floor plan, 24 for an inspection.
+            timer.schedule(deadline: .now(), repeating: .milliseconds(self.forInspection ? 40 : 66), leeway: .milliseconds(10))
             timer.setEventHandler { [weak self] in self?.tick() }
             timer.resume()
             self.timer = timer
@@ -210,9 +255,11 @@ final class ScanVideoRecorder {
         guard !failed, !finished, let frame = session?.currentFrame else { return }
         if pausedForHeat { return }
         let stamp = frame.timestamp
-        if let last = lastWritten, stamp > last, stamp - last < 1.0 / Double(max(1, maxFPS) + 1) { return }
-        lastWritten = stamp
         guard stamp != lastStamp else { return }
+        // A frame goes into the video only when one is due; the camera's position is still sampled every tick.
+        var due = true
+        if let last = lastWritten, stamp > last, stamp - last < 0.9 / Double(max(1, maxFPS)) { due = false }
+        if due { lastWritten = stamp }
         if let last = lastStamp, stamp - last > 1 {
             // The scan was paused. Close the gap.
             offset += stamp - last - 1.0 / 15
@@ -240,8 +287,9 @@ final class ScanVideoRecorder {
             timer = nil
             return
         }
-        // If the encoder is busy, this frame is skipped rather than held.
-        if input.isReadyForMoreMediaData, t > videoTime || videoTime == 0 {
+        // If the encoder is busy, this frame is skipped rather than held. The camera's own buffer goes
+        // straight to the hardware encoder, which scales it to 720p: no copy is made here.
+        if due, input.isReadyForMoreMediaData, t > videoTime || videoTime == 0 {
             if adaptor.append(buffer, withPresentationTime: CMTime(seconds: t, preferredTimescale: 600)) {
                 videoTime = t
             }
@@ -285,10 +333,10 @@ final class ScanVideoRecorder {
 
     private func startWriter(_ buffer: CVPixelBuffer) -> Bool {
         let sourceWidth = CVPixelBufferGetWidth(buffer), sourceHeight = CVPixelBufferGetHeight(buffer)
-        // Recorded at 1280 across at most, in H.264: far less work for the phone than the camera's
-        // full picture, and plenty for room-by-room playback. The aspect is kept, so positions on the
-        // picture (pins, marks) still line up.
-        let shrink = min(1.0, 1280.0 / Double(max(sourceWidth, sourceHeight)))
+        // Recorded at 720p (720 on the short side) in H.264 on the hardware encoder: far less work for
+        // the phone than the camera's full picture, and plenty for room-by-room playback. The aspect is
+        // kept, so positions on the picture (pins, marks) still line up.
+        let shrink = min(1.0, Double(ThermalPolicy.videoShortSide) / Double(max(1, min(sourceWidth, sourceHeight))))
         let width = Int((Double(sourceWidth) * shrink / 2).rounded()) * 2
         let height = Int((Double(sourceHeight) * shrink / 2).rounded()) * 2
         guard width > 0, height > 0, let writer = try? AVAssetWriter(outputURL: Self.pendingVideoURL, fileType: .mov) else { return false }
@@ -297,9 +345,9 @@ final class ScanVideoRecorder {
             AVVideoWidthKey: width,
             AVVideoHeightKey: height,
             AVVideoScalingModeKey: AVVideoScalingModeResizeAspect,
-            AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: 3_000_000,
-                                              AVVideoExpectedSourceFrameRateKey: 24,
-                                              AVVideoMaxKeyFrameIntervalKey: 48],
+            AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: forInspection ? 2_500_000 : 1_600_000,
+                                              AVVideoExpectedSourceFrameRateKey: max(1, maxFPS),
+                                              AVVideoMaxKeyFrameIntervalKey: max(2, maxFPS) * 2],
         ]
         let input = AVAssetWriterInput(mediaType: .video, outputSettings: settings)
         input.expectsMediaDataInRealTime = true
@@ -315,6 +363,7 @@ final class ScanVideoRecorder {
         self.writer = writer
         self.input = input
         self.adaptor = adaptor
+        self.writerSize = (width, height)
         return true
     }
 

@@ -166,7 +166,10 @@ struct HomeView: View {
             .toolbar(.hidden, for: .navigationBar)
         }
         // The report opens only once the scan cover has gone: two covers can't change places in one step.
-        .fullScreenCover(isPresented: $scanning, onDismiss: { openReportIfReady() }) {
+        .fullScreenCover(isPresented: $scanning, onDismiss: {
+            canRecover = ScanViewController.hasUnsavedPartial
+            openReportIfReady()
+        }) {
             ScanFlowView(consent: consent, closed: { project in
                 // Done on the finished plan: back to the list, then on to the inspection report if one was asked for.
                 startReport(for: project)
@@ -197,7 +200,9 @@ struct HomeView: View {
         }
         .sheet(isPresented: $showSettings) { SettingsView().environmentObject(store) }
         // The camera opens only once this sheet has gone, and only if the box was ticked.
-        .sheet(isPresented: $beforeFilming, onDismiss: { if consent != nil { scanning = true } }) {
+        .sheet(isPresented: $beforeFilming, onDismiss: {
+            if consent != nil { scanning = true } else { ScanViewController.resumeSavedScanNext = false }
+        }) {
             BeforeFilmingSheet(purpose: "scan", showGuide: !guideSeen, name: store.consentName,
                                inspectionKind: $inspectKindRaw) { record in
                 guideSeen = true
@@ -450,22 +455,50 @@ struct HomeView: View {
     }
 
     private var recoverCard: some View {
-        HStack(spacing: 14) {
-            Image(systemName: "arrow.counterclockwise.circle.fill").font(.title2).foregroundStyle(Theme.accent)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Recover your last scan").font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.ink)
-                Text("The app closed before it was saved. What was scanned is still on this iPhone.").font(.footnote).foregroundStyle(Theme.muted)
-                    .fixedSize(horizontal: false, vertical: true)
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 14) {
+                Image(systemName: "arrow.counterclockwise.circle.fill").font(.title2).foregroundStyle(Theme.accent)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(canCarryOn ? "Resume scan" : "Recover your last scan")
+                        .font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.ink)
+                    Text(canCarryOn ? "The app closed mid-scan. Every room so far is kept: carry on scanning, or make the plan from what you have."
+                                    : "The app closed before it was saved. What was scanned is still on this iPhone.")
+                        .font(.footnote).foregroundStyle(Theme.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer()
+                if recovering {
+                    ProgressView()
+                } else if !canCarryOn {
+                    Button("Open") { recover() }.font(.system(size: 15, weight: .semibold))
+                }
             }
-            Spacer()
-            if recovering {
-                ProgressView()
-            } else {
-                Button("Open") { recover() }.font(.system(size: 15, weight: .semibold))
-            }
+            if canCarryOn, !recovering { recoverButtons }
         }
         .padding(16)
         .cardStyle()
+    }
+
+    /// The scan was cut short mid-walk (not after Finish): it can be carried on, not only made into a plan.
+    private var canCarryOn: Bool { Device.canScan && ScanViewController.canCarryOnSavedScan }
+
+    private var recoverButtons: some View {
+        HStack(spacing: 10) {
+            Button("Resume scan") { resumeSavedScan() }.buttonStyle(PrimaryButton())
+            Button("Make plan") { recover() }.buttonStyle(SecondaryButton())
+        }
+    }
+
+    /// Opens the scan screen on the saved rooms; the camera finds where it was from its saved map.
+    private func resumeSavedScan() {
+        let camera = AVCaptureDevice.authorizationStatus(for: .video)
+        if camera == .denied || camera == .restricted {
+            cameraOff = true
+            return
+        }
+        ScanViewController.resumeSavedScanNext = true
+        consent = nil
+        beforeFilming = true
     }
 
     private var emptyState: some View {

@@ -53,22 +53,15 @@ final class ScanSession: ObservableObject {
     /// What the scanner has recognised within a few metres of the phone (RoomPlan's names: "bed",
     /// "oven", "toilet"…), so reminders can fit the room the user is in.
     @Published var nearby: Set<String> = []
-    /// How warm the phone is. At `hot` the scan pauses itself and saves.
+    /// How warm the phone is. Only `hot` (critical) shows anything: the scan pauses itself and saves.
     enum Heat: Equatable { case fine, warm, hot }
     @Published var heat = Heat.fine
     /// The phone's own thermal step, for the heat ladder.
     @Published var heatLevel = HeatLevel.nominal
-    /// The ladder's line for the scan screen ("Phone is warm — video paused…"), or nil.
+    /// The ladder's line for the scan screen, or nil. Only critical has one.
     @Published var heatLine: String?
-    /// A pause to let the phone cool runs until this time.
-    @Published var coolUntil: Date?
-    /// Scanning has run on for a long stretch: suggest finishing this floor or a break.
-    @Published var longScan = false
-    /// Pauses the scan for a set time to let the phone cool; Resume is offered when the time is up.
-    func pauseToCool(seconds: Int, message: String = "Paused to let the phone cool. Your scan is saved.") {
-        coolUntil = Date().addingTimeInterval(TimeInterval(seconds))
-        onPause(message)
-    }
+    /// The scan paused itself because the phone got critical. Resume is offered as soon as it is below critical.
+    @Published var heatPaused = false
     /// The camera is trying to find its place again after a pause.
     @Published var findingPlace = false
     /// It has been trying for a while: offer to carry on as a separate part.
@@ -451,15 +444,30 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
     private var outdoorPath: [SIMD3<Float>] = []
     private var outdoorAreas: [(points: [SIMD3<Float>], level: Int, kind: String, walked: Bool, part: Int)] = []
     private var lowPower = false
-    /// Seconds between wireframe redraws; longer when the phone is warm.
-    private var wireEvery: Double = 0.45
+    /// Seconds between wireframe redraws: once a second, every 3 s when the phone is hot.
+    private var wireEvery: Double = ThermalPolicy.coolRedraw
     /// Seconds between mesh-grid updates from the heat ladder; nil is off.
     private var meshEvery: Double? = 2
-    private var thermalLog: [[String: Any]] = []
+    /// The heat log: every 10 s while scanning, with what was running. Saved in the scan file and the checkpoint.
+    private var thermalLog: [HeatLogEntry] = []
+    private var heatTimer: Timer?
     private var scanStartedAt: Date?
     /// When this continuous stretch of scanning began (reset by every pause).
     private var scanningSince: CFTimeInterval?
-    private var longNudged = false
+    /// Paused (by the user, heat, a call or the battery) with the camera kept running lightly: the screen
+    /// stays on and dimmed so it can't lock and stop the camera.
+    private var pausedAwake = false
+    /// Where the phone last stood while the camera knew where it was, in the current axes.
+    private var lastGoodPose: ScanPose?
+    /// The next start is a new part because the camera could not find its old place: the walls on the
+    /// small map are carried into the new axes from where the phone stopped.
+    private var carryOnNextStart = false
+    private var carrying: (walls: [ScanMap.Wall], from: ScanPose)?
+    /// The camera format asked for this stretch (once per stretch, as RoomPlan sets its own when it starts).
+    private var formatAsked = false
+    private var lastMapPhoneAt: CFTimeInterval = 0
+    /// Set before the scan screen opens to carry on the scan saved when the app closed.
+    static var resumeSavedScanNext = false
     private var running = false
     private var cancelled = false
     private var lastGapCheck: CFTimeInterval = 0
@@ -586,7 +594,79 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         observers.append(center.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { [weak self] _ in
             self?.saveNow()
         })
+        if Self.resumeSavedScanNext {
+            Self.resumeSavedScanNext = false
+            restoreSavedScan()
+        }
         noteHeat()
+        // The heat log and the autosave run on their own clock, so they keep going whatever RoomPlan does.
+        heatTimer = Timer.scheduledTimer(withTimeInterval: ThermalPolicy.heatLogEvery, repeats: true) { [weak self] _ in
+            self?.heatTick()
+        }
+    }
+
+    /// Every 10 s: a line in the heat log, and the rooms and the camera's map to disk if 20 s have passed.
+    private func heatTick() {
+        guard !cancelled, scanStartedAt != nil, !completing, running || pausedAwake else { return }
+        logHeat(session.heatLevel.name, "")
+        if running, !completing, CACurrentMediaTime() - lastCheckpoint >= ThermalPolicy.autosaveEvery {
+            lastCheckpoint = CACurrentMediaTime()
+            checkpoint()
+            keepWorldMap()
+        }
+    }
+
+    /// Writes every room so far (and the one being scanned, if given), with the parts, the heat log
+    /// and where the phone is, so a scan can be carried on after the app closes.
+    private func checkpoint(adding live: CapturedRoom? = nil) {
+        var list = rooms
+        var parts = roomParts
+        if let live {
+            list.append(live)
+            parts.append(part)
+        }
+        Self.saveCheckpoint(list, parts: parts, levels: partLevels, axes: partAxes, heat: thermalLog, pose: lastGoodPose)
+    }
+
+    /// Carries on the scan saved when the app closed: every saved room comes back, on the small map
+    /// too, and the camera starts with its saved map so it can find where it was. If it can't within
+    /// 20 s, what follows is a new part, fitted to the rest when the plan is built.
+    private func restoreSavedScan() {
+        guard let data = try? Data(contentsOf: Self.checkpointURL),
+              let saved = try? JSONDecoder().decode([CapturedRoom].self, from: data), !saved.isEmpty else { return }
+        let side = Self.checkpointSide()
+        let state = ScanResume.restore(rooms: saved.count, parts: side?.parts ?? [], levels: side?.levels ?? [], axes: side?.axes)
+        rooms = saved
+        roomParts = state.roomParts
+        partLevels = state.partLevels
+        partAxes = state.partAxes
+        part = state.part
+        axes = state.axes
+        var walls: [ScanMap.Wall] = []
+        for i in state.onMap {
+            walls.append(contentsOf: Self.segments(of: saved[i].walls))
+            earlierSpots.append(contentsOf: Self.stretchFacts(saved[i], frame: nil).objects)
+        }
+        earlierSegments = walls
+        session.map.walls = walls
+        session.map.loose = Self.loosePoints(in: walls)
+        thermalLog = side?.heat ?? []
+        lastGoodPose = side?.pose
+        // Nothing saved is cleared when this scan starts writing.
+        keepSafetyCopy = true
+        session.video.keepEarlierVideo()
+        if let map = Self.savedWorldMapFromDisk() {
+            savedWorldMap = map
+            arWasStopped = true
+        } else if lastGoodPose != nil {
+            // No camera map: carry on as a new part straight away, with the old walls carried onto the map.
+            breakOnNextStart = true
+            carryOnNextStart = true
+        } else {
+            breakOnNextStart = true
+        }
+        logHeat(session.heatLevel.name, "carried on a saved scan: \(saved.count) rooms kept" + (savedWorldMap == nil ? ", no camera map" : ""))
+        showSavedTick(saved.count == 1 ? "1 room kept" : "\(saved.count) rooms kept")
     }
 
     // MARK: ARSessionDelegate
@@ -605,44 +685,45 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
     /// Low on memory: every room so far goes to disk now.
     private func saveNow() {
         guard running, !cancelled else { return }
-        Self.saveCheckpoint(rooms, parts: roomParts, levels: partLevels, axes: partAxes)
+        checkpoint()
         keepWorldMap()
     }
 
     // MARK: Heat
 
-    /// Warming: no live 3D preview, a dimmer screen, slower video. Hot: key stills only. Too hot: pause and save.
-    /// (Older note:) Warm: do less (no wireframe, slower video, no live damage checks). Hot: pause and save.
+    /// The heat ladder. Nominal and fair: nothing changes. Serious: quietly does less (stills, the
+    /// wireframe every 3 s, a dimmer screen). Critical only: pause and save, keeping the camera's place,
+    /// and offer Resume as soon as the phone is below critical.
     private func noteHeat() {
         let level = Self.heatLevel(ProcessInfo.processInfo.thermalState)
         let changed = level != session.heatLevel || thermalLog.isEmpty
+        let cooled = session.heatPaused && level < .critical && session.heatLevel >= .critical
         session.heatLevel = level
-        session.heat = level == .critical ? .hot : (level == .serious ? .warm : .fine)
+        session.heat = level == .critical ? .hot : .fine
         let rules = ThermalPolicy.settings(level, inspection: session.video.isForInspection)
         session.heatLine = rules.line
         meshEvery = rules.meshEvery
+        wireEvery = rules.wireEvery
         session.video.setFrameRate(rules.videoFPS)
-        // Warming: the screen is turned down, which cools the phone as much as anything else.
-        ScreenCare.dim(rules.dimScreen && running && !completing)
+        ScreenCare.dim((rules.dimScreen && running && !completing) || pausedAwake)
         let low = !rules.wireframe
         if low != lowPower {
             lowPower = low
             if low { clearMesh() }
         }
-        wireEvery = rules.wireEvery
-        var action = "video \(rules.videoFPS) fps, mesh grid " + (rules.meshEvery.map { "every \(Int($0)) s" } ?? "off")
+        var action = ""
         if rules.autoPause, running, !completing {
             thermalPauses += 1
-            action = "paused and saved; cooling down"
-            session.coolUntil = Date().addingTimeInterval(TimeInterval(ThermalPolicy.criticalCoolSeconds))
-            pauseByUser(rules.line ?? "The iPhone got too hot, so the scan paused itself. Everything so far is saved.")
+            action = "paused and saved"
+            session.heatPaused = true
+            pauseByUser(rules.line ?? ThermalPolicy.criticalLine)
         }
-        // Heat no longer cuts the room early: restarting the capture is where the scan lost its place.
-        // A safety copy is written instead, which costs nothing to tracking.
-        if changed, level >= .fair, running, !completing {
-            action += "; saved a safety copy"
-            saveNow()
+        if cooled {
+            action = "below critical: resume offered"
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
         }
+        // Heat never cuts the room or restarts the camera; a safety copy is written instead.
+        if changed, level >= .fair, running, !completing { saveNow() }
         if changed { logHeat(level.name, action) }
     }
 
@@ -656,28 +737,50 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         }
     }
 
-    /// Every heat change and what was done about it, for the scan file.
+    /// A line in the heat log: the phone's thermal state, what the scan is running, and what was done.
     private func logHeat(_ state: String, _ action: String) {
         let t = scanStartedAt.map { Date().timeIntervalSince($0) } ?? 0
-        thermalLog.append(["t": Int(t), "state": state, "action": action])
+        let entry = HeatLogEntry(t: Int(t), state: state, running: workloadNow(), action: action.isEmpty ? nil : action)
+        HeatLogEntry.append(entry, to: &thermalLog)
     }
 
-    /// After a long continuous stretch, suggest finishing this floor or a break.
-    private func checkLongScan(_ now: CFTimeInterval) {
-        guard let since = scanningSince, !longNudged,
-              ThermalPolicy.suggestBreak(scanningSeconds: now - since) else { return }
-        longNudged = true
-        session.longScan = true
-        logHeat(session.heatLevel.name, "suggested a break after 20 minutes")
+    /// What is running now, in one line: the camera format, video, wireframe and mesh grid.
+    private func workloadNow() -> String {
+        guard running || completing else { return "paused: camera tracking only, nothing drawn or recorded; " + cameraFormatName }
+        if roomResting { return "room scanner resting (finding place or between floors); " + cameraFormatName }
+        let rules = ThermalPolicy.settings(session.heatLevel, inspection: session.video.isForInspection)
+        return ThermalPolicy.workload(rules, cameraFormat: cameraFormatName) + "; recorder: " + session.video.mode
+    }
+
+    private var cameraFormatName: String {
+        guard let f = arSession.configuration?.videoFormat else { return "camera off" }
+        return "\(Int(f.imageResolution.width))x\(Int(f.imageResolution.height))@\(f.framesPerSecond)"
+    }
+
+    /// The camera format for the floor-plan scan: the smallest 30 fps picture RoomPlan can use. Nil
+    /// keeps ARKit's default.
+    nonisolated static let scanVideoFormat: ARConfiguration.VideoFormat? = {
+        let all = ARWorldTrackingConfiguration.supportedVideoFormats.filter {
+            $0.captureDevicePosition == .back && $0.captureDeviceType == .builtInWideAngleCamera
+        }
+        func plain(_ f: ARConfiguration.VideoFormat) -> CameraFormat {
+            CameraFormat(width: Int(f.imageResolution.width), height: Int(f.imageResolution.height), fps: f.framesPerSecond)
+        }
+        let base = ARWorldTrackingConfiguration().videoFormat
+        guard let i = CameraFormat.scanPick(all.map(plain), defaultFormat: plain(base)) else { return nil }
+        return all[i]
+    }()
+
+    nonisolated static func sameFormat(_ a: ARConfiguration.VideoFormat, _ b: ARConfiguration.VideoFormat) -> Bool {
+        a.imageResolution == b.imageResolution && a.framesPerSecond == b.framesPerSecond
     }
 
     /// Stops the camera and RoomPlan and keeps everything scanned so far. Resuming carries on in the
     /// same place once the camera recognises somewhere it has already seen.
     private func pauseByUser(_ message: String) {
         guard running, !completing else { return }
-        if ProcessInfo.processInfo.thermalState == .serious { thermalPauses += 1 }
         scanningSince = nil
-        if session.heatLevel >= .serious { logHeat(session.heatLevel.name, "scan paused, everything saved") }
+        if !session.heatPaused { logHeat(session.heatLevel.name, "paused: " + message) }
         interrupted = false
         running = false
         stopDisplayLink()
@@ -687,6 +790,8 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         // What the camera sees now, and its map, before anything stops.
         noteLastView()
         keepWorldMap()
+        // Everything so far to disk now; the stretch being ended follows in didEndWith.
+        checkpoint()
         if roomResting {
             roomResting = false
             session.betweenFloors = false
@@ -695,10 +800,15 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         } else {
             // didEndWith follows and writes this stretch, with every earlier one, to disk. The camera
             // keeps tracking (lightly) so a resume carries on in the same place without searching.
+            // The camera is never stopped or reset here.
             stopRoom(pauseAR: false)
             restAR()
         }
-        UIApplication.shared.isIdleTimerDisabled = false; ScreenCare.restore()
+        // The screen stays on (dimmed) while paused: a locked screen would stop the camera and lose its place.
+        // (Not when the battery is nearly flat: then the screen may sleep, and the resume finds its place.)
+        pausedAwake = true
+        UIApplication.shared.isIdleTimerDisabled = !lowBatteryPaused
+        ScreenCare.dim(true)
         Task { @MainActor in
             self.session.phase = .paused(message)
             self.session.coach = CoachCopy.relocalize
@@ -710,13 +820,17 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
     private func restAR() {
         let light = ARWorldTrackingConfiguration()
         light.planeDetection = []
+        if let format = Self.scanVideoFormat { light.videoFormat = format }
         arSession.run(light, options: [])
     }
 
     /// Keeps the camera's map of the place, whatever its state: a partial map is better than none.
+    /// Kept in memory and written to disk beside the rooms, so a scan carried on after the app closed
+    /// can find its place too.
     private func keepWorldMap() {
         arSession.getCurrentWorldMap { [weak self] map, _ in
             guard let map else { return }
+            Self.saveWorldMap(map)
             DispatchQueue.main.async { self?.savedWorldMap = map }
         }
     }
@@ -736,6 +850,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
     /// back by the walls it shares with the rest, or keeps it apart for the user to line up.
     private func startNewPart() {
         breakOnNextStart = true
+        carryOnNextStart = true
         session.findingPlace = false
         session.placeLost = false
         findingSince = nil
@@ -878,6 +993,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
     private func continueFromHere() {
         guard roomResting else { return }
         clearLost()
+        carryOnNextStart = true
         restartRoom(newAxes: true)
     }
 
@@ -887,7 +1003,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         if !roomResting { restRoom() }
         clearLost()
         session.betweenFloors = true
-        Self.saveCheckpoint(rooms, parts: roomParts, levels: partLevels, axes: partAxes)
+        checkpoint()
     }
 
     /// "Start next floor": a new part on a new floor. The barometer says whether that is up or down
@@ -1388,7 +1504,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
             "stretches": stretches,
             "frameBreaks": frameBreaks,
             "thermalPauses": thermalPauses,
-            "thermalLog": thermalLog,
+            "thermalLog": thermalLog.map(\.json),
             "roomCuts": roomCuts,
             "relocalised": relocalised,
             "levelEvents": levelLog,
@@ -1422,6 +1538,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
 
     deinit {
         displayLink?.invalidate()
+        heatTimer?.invalidate()
         observers.forEach { NotificationCenter.default.removeObserver($0) }
         UIApplication.shared.isIdleTimerDisabled = false; ScreenCare.restore()
     }
@@ -1446,10 +1563,10 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         quietRestart = false
         if !quiet {
             scanningSince = nil
-            longNudged = false
-            session.longScan = false
-            session.coolUntil = nil
+            session.heatPaused = false
         }
+        pausedAwake = false
+        formatAsked = false
         stretchWatch.reset()
         cueBudget.newRoom()
         doorCentres = []
@@ -1471,10 +1588,12 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         }
         lastCheckpoint = CACurrentMediaTime()
         UIApplication.shared.isIdleTimerDisabled = true
-        ScreenCare.dim(session.heatLevel >= .fair)
+        ScreenCare.dim(ThermalPolicy.settings(session.heatLevel, inspection: false).dimScreen)
         UIDevice.current.isBatteryMonitoringEnabled = true
         let world = ARWorldTrackingConfiguration()
         world.planeDetection = [.horizontal, .vertical]
+        // The smallest 30 fps camera picture RoomPlan can use: the biggest single cut in heat.
+        if let format = Self.scanVideoFormat { world.videoFormat = format }
         // With labels where the phone can give them: floor, ceiling, window and door are how the
         // app tells a balcony from a bedroom and finds glass.
         if ARWorldTrackingConfiguration.supportsSceneReconstruction(.meshWithClassification) {
@@ -1492,6 +1611,14 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
             frameBreaks += 1
             partLevels.append(session.level)
             partAxes.append(axes)
+            // The camera couldn't find its old place: the walls on the small map are carried into the
+            // new axes from where the phone stopped, so every earlier room stays in view.
+            if carryOnNextStart, let from = lastGoodPose, !session.map.walls.isEmpty {
+                carrying = (session.map.walls, from)
+                logHeat(session.heatLevel.name, "new part after the camera couldn't find its place; earlier rooms kept")
+            }
+            carryOnNextStart = false
+            lastGoodPose = nil
             earlierSegments.removeAll()
             levelFloors.removeAll()
             levelBaro.removeAll()
@@ -1534,6 +1661,8 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         roomSession.run(configuration: config)
         session.video.onDamage = { [weak self] in self?.showDamageCue() }
         session.video.onDamageSeen = { [weak self] what, box in self?.promptDamage(what, box: box) }
+        // 15 fps for a floor plan, 24 when the walk is also an inspection (known only once the screen is up).
+        session.video.setFrameRate(ThermalPolicy.settings(session.heatLevel, inspection: session.video.isForInspection).videoFPS)
         session.video.start(session: arSession)
         startDisplayLink()
         Task { @MainActor in self.session.phase = .scanning }
@@ -1560,6 +1689,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
             }
             return
         }
+        pausedAwake = false
         guard running else {
             // Already stopped (for example after an interruption): build from what we have.
             if session.meshData == nil, let mesh = MeshArchive.encode(cachedTriangles) { session.meshData = mesh }
@@ -1725,6 +1855,9 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
     private func cancel() {
         cancelled = true
         running = false
+        pausedAwake = false
+        heatTimer?.invalidate()
+        heatTimer = nil
         stopDisplayLink()
         // The video is finished or discarded by whoever asked for the cancel.
         session.video.pause()
@@ -1742,6 +1875,12 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
     }
 
     private func pauseForBackground() {
+        if !running, !completing, !cancelled, case .paused = session.phase {
+            // Already paused: iOS stops the camera now, so the resume finds its place against its map.
+            arWasStopped = true
+            logHeat(session.heatLevel.name, "app in the background while paused")
+            return
+        }
         guard running, !completing else { return }
         scanningSince = nil
         interrupted = true
@@ -1749,15 +1888,19 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         stopDisplayLink()
         session.video.pause()
         noteLastView()
-        // iOS stops the camera in the background; the map kept every 20 s lets the resume find its place.
+        // iOS stops the camera in the background; the map saved now (and every 20 s) lets the resume
+        // find its place. Every room so far goes to disk too, in case the app is closed from here.
         arWasStopped = true
+        keepWorldMap()
+        checkpoint()
+        logHeat(session.heatLevel.name, "app in the background: paused and saved")
         if roomResting {
             roomResting = false
             session.betweenFloors = false
             clearLost()
-            arSession.pause()
         } else {
-            stopRoom(pauseAR: true)
+            // The camera itself is never paused or reset by the app; iOS suspends it in the background.
+            stopRoom(pauseAR: false)
         }
         Task { @MainActor in
             self.session.phase = .paused("The screen locked. Your scan is still here.")
@@ -1795,9 +1938,9 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
             }
             stretch = Self.stretchFacts(room, frame: frame)
         }
-        // The small map is redrawn at most twice a second.
+        // The small map is redrawn at most once a second.
         var live: [ScanMap.Wall]?
-        if now - lastMapAt >= 0.5 {
+        if now - lastMapAt >= ThermalPolicy.coolRedraw {
             lastMapAt = now
             live = Self.segments(of: room.walls)
         }
@@ -1820,10 +1963,11 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
                 self.session.map.walls = all
                 self.session.map.loose = Self.loosePoints(in: all)
             }
-            // Every 20 seconds what has been scanned so far goes to disk, so closing the app loses very little.
-            if self.running, now - self.lastCheckpoint >= 20 {
+            // Every 20 seconds what has been scanned so far, and the camera's map, go to disk, so closing
+            // the app loses very little. (The heat clock does the same if RoomPlan goes quiet.)
+            if self.running, now - self.lastCheckpoint >= ThermalPolicy.autosaveEvery {
                 self.lastCheckpoint = now
-                Self.saveCheckpoint(self.rooms + [room], parts: self.roomParts + [self.part], levels: self.partLevels, axes: self.partAxes)
+                self.checkpoint(adding: room)
                 self.keepWorldMap()
             }
             if let frame {
@@ -1855,7 +1999,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
                     self.earlierSegments.append(contentsOf: segs)
                     self.earlierSpots.append(contentsOf: Self.stretchFacts(room, frame: nil).objects)
                     // Every stretch so far, not only the last one, is safe on disk (also when the app goes to the background).
-                    if !self.cancelled { Self.saveCheckpoint(self.rooms, parts: self.roomParts, levels: self.partLevels, axes: self.partAxes) }
+                    if !self.cancelled { self.checkpoint() }
                 }
             }
             let again = await MainActor.run { () -> Bool in
@@ -2156,8 +2300,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
             lowBatteryPaused = true
             pauseByUser("Battery is under 10%, so the scan paused and saved. Plug in, then carry on.")
         }
-        let thermal = ProcessInfo.processInfo.thermalState
-        if thermal == .serious || thermal == .critical { notes.append(CoachCopy.hot) }
+        // Heat says nothing here: serious is handled quietly, critical pauses with its own card.
         // Free space is looked at every ten seconds: a warning first, then a pause that saves the scan.
         if Date().timeIntervalSince(storageCheckedAt) > 10 {
             storageCheckedAt = Date()
@@ -2229,7 +2372,13 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
             keepSafetyCopy = true
             resume()
         } else {
-            UIApplication.shared.isIdleTimerDisabled = false; ScreenCare.restore()
+            // Paused with the camera still running: the screen stays on, dimmed, so it keeps its place.
+            pausedAwake = true
+            if session.heatLevel >= .critical { session.heatPaused = true }
+            checkpoint()
+            keepWorldMap()
+            UIApplication.shared.isIdleTimerDisabled = true
+            ScreenCare.dim(true)
             session.phase = .paused(verdict.carryOn ? verdict.line + " Your scan is saved." : verdict.line)
             session.coach = CoachCopy.relocalize
         }
@@ -2305,7 +2454,6 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
             }
         }
         if scanningSince == nil { scanningSince = now }
-        checkLongScan(now)
         watchStretch(frame, now: now)
         guard running else { return }
         // Outside needs the camera to have been steady for a while, and is never guessed on the stairs.
@@ -2335,7 +2483,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
                 if !descriptors.isEmpty { present(descriptors, material: wireMaterial, into: &wireEntities) }
             }
         }
-        if now - lastWashAt > 0.22 {
+        if now - lastWashAt > wireEvery {
             lastWashAt = now
             presentWash(frame)
         }
@@ -2349,6 +2497,12 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
             if findingSince == nil { findingSince = now }
             if !session.findingPlace { session.findingPlace = true }
             if let since = findingSince, now - since > 10, !session.placeLost { session.placeLost = true }
+            if let since = findingSince, now - since > ThermalPolicy.relocaliseSeconds {
+                // Couldn't find the old place: carry on as a new part. Nothing earlier is dropped; the
+                // parts are fitted together when the plan is built.
+                logHeat(session.heatLevel.name, "couldn't find the old place in 20 s: new part")
+                startNewPart()
+            }
         } else if session.findingPlace {
             if case .normal = frame.camera.trackingState {
                 findingSince = nil
@@ -2365,7 +2519,21 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
             let t = frame.camera.transform
             let here = SIMD3<Float>(t.columns.3.x, t.columns.3.y, t.columns.3.z)
             lastHere = here
-            session.map.phoneY = CGFloat(here.y)
+            let facing = atan2(-Double(t.columns.2.z), -Double(t.columns.2.x))
+            if trackingNormal {
+                let pose = ScanPose(x: Double(here.x), z: Double(here.z), y: Double(here.y), facing: facing)
+                if let carry = carrying {
+                    carrying = nil
+                    carryWalls(carry.walls, from: carry.from, to: pose)
+                }
+                lastGoodPose = pose
+            }
+            // The small map's own redraw is kept to once a second.
+            let mapDue = now - lastMapPhoneAt >= ThermalPolicy.coolRedraw
+            if mapDue {
+                lastMapPhoneAt = now
+                session.map.phoneY = CGFloat(here.y)
+            }
             if levelFloors[session.level] == nil, !session.climbing, trackingNormal { levelFloors[session.level] = here.y - 1.4 }
             if levelBaro[session.level] == nil, !session.climbing, trackingNormal, let b = baro { levelBaro[session.level] = b }
             // The floor is followed from the phone's height, carried across lost places by the barometer.
@@ -2383,14 +2551,40 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
             }
             // The camera looks along −Z of its own axes.
             let fx = -Double(t.columns.2.x), fz = -Double(t.columns.2.z)
-            session.map.phone = CGPoint(x: CGFloat(t.columns.3.x), y: CGFloat(t.columns.3.z))
-            if fx * fx + fz * fz > 0.04 { session.map.facing = atan2(fz, fx) }
+            if mapDue {
+                session.map.phone = CGPoint(x: CGFloat(t.columns.3.x), y: CGFloat(t.columns.3.z))
+                if fx * fx + fz * fz > 0.04 { session.map.facing = atan2(fz, fx) }
+            }
         }
+    }
+
+    /// Puts the walls scanned before the camera started afresh back on the small map, turned and moved
+    /// so the spot where the phone stopped is where it stands now. Only the map: the plan fits the parts
+    /// together from their shared walls after Finish.
+    private func carryWalls(_ walls: [ScanMap.Wall], from old: ScanPose, to new: ScanPose) {
+        let moved = walls.map { w -> ScanMap.Wall in
+            let a = ResumeCarry.carry((Double(w.a.x), Double(w.a.y)), height: Double(w.foot), from: old, to: new)
+            let b = ResumeCarry.carry((Double(w.b.x), Double(w.b.y)), height: Double(w.foot), from: old, to: new)
+            return ScanMap.Wall(a: CGPoint(x: a.x, y: a.z), b: CGPoint(x: b.x, y: b.z), foot: CGFloat(a.height))
+        }
+        earlierSegments = moved + earlierSegments
+        session.map.walls = earlierSegments
+        session.map.loose = Self.loosePoints(in: earlierSegments)
     }
 
     /// If RoomPlan hasn't turned on the LiDAR mesh, add it to the same session's configuration.
     private func enableMeshIfNeeded() {
         guard let config = arSession.configuration as? ARWorldTrackingConfiguration else { return }
+        // RoomPlan sets up the camera itself when each room starts. Once per room, the small 30 fps
+        // format is asked for again if RoomPlan chose another (folded into the labelled-mesh request).
+        var wantFormat = false
+        if !formatAsked, let format = Self.scanVideoFormat {
+            formatAsked = true
+            if !Self.sameFormat(config.videoFormat, format) {
+                config.videoFormat = format
+                wantFormat = true
+            }
+        }
         // RoomPlan's own mesh has no labels. Ask once for the labelled one.
         if !askedForLabels, config.sceneReconstruction.contains(.mesh),
            !config.sceneReconstruction.contains(.meshWithClassification),
@@ -2398,6 +2592,11 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
             askedForLabels = true
             config.sceneReconstruction.insert(.meshWithClassification)
             arSession.run(config, options: [])
+            return
+        }
+        if wantFormat {
+            arSession.run(config, options: [])
+            logHeat(session.heatLevel.name, "camera format set to " + cameraFormatName)
             return
         }
         if config.sceneReconstruction.contains(.mesh) || !cachedTriangles.isEmpty {
@@ -2466,11 +2665,11 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("partial-scan.room")
     }
 
-    nonisolated private static var usedMark: URL {
+    nonisolated static var usedMark: URL {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("partial-scan.recovered")
     }
 
-    nonisolated private static var checkpointURL: URL {
+    nonisolated static var checkpointURL: URL {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("scan-checkpoint.json")
     }
 
@@ -2480,10 +2679,42 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
     }
 
     /// Which part of the walk each saved stretch belongs to, and the level each part started on.
-    private struct CheckpointParts: Codable {
+    /// Also the heat log so far and where the phone last stood, so a scan carried on after the app
+    /// closed keeps its log and can line its old walls up on the small map.
+    struct CheckpointParts: Codable {
         var parts: [Int]
         var levels: [Int]
         var axes: [Int]?
+        var heat: [HeatLogEntry]?
+        var pose: ScanPose?
+    }
+
+    nonisolated static func checkpointSide() -> CheckpointParts? {
+        (try? Data(contentsOf: checkpointPartsURL)).flatMap { try? JSONDecoder().decode(CheckpointParts.self, from: $0) }
+    }
+
+    /// The camera's map of the place, written beside the rooms.
+    nonisolated private static var worldMapURL: URL {
+        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("scan-checkpoint-worldmap.arexperience")
+    }
+
+    nonisolated static func saveWorldMap(_ map: ARWorldMap) {
+        scanCheckpointQueue.async {
+            guard let data = try? NSKeyedArchiver.archivedData(withRootObject: map, requiringSecureCoding: true) else { return }
+            try? data.write(to: worldMapURL, options: .atomic)
+        }
+    }
+
+    nonisolated static func savedWorldMapFromDisk() -> ARWorldMap? {
+        guard let data = try? Data(contentsOf: worldMapURL) else { return nil }
+        return try? NSKeyedUnarchiver.unarchivedObject(ofClass: ARWorldMap.self, from: data)
+    }
+
+    /// True when a scan was cut short by the app closing and its rooms can be scanned on from.
+    nonisolated static var canCarryOnSavedScan: Bool {
+        let fm = FileManager.default
+        return fm.fileExists(atPath: checkpointURL.path) && !fm.fileExists(atPath: pendingJSON.path)
+            && !fm.fileExists(atPath: usedMark.path)
     }
 
     /// Set when the user taps Discard. The scan's files stay for 7 days so a discard by mistake can be undone.
@@ -2521,20 +2752,21 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         let fm = FileManager.default
         guard fm.fileExists(atPath: discardedMark.path) else { return }
         let docs = fm.urls(for: .documentDirectory, in: .userDomainMask)[0]
-        for url in [partialURL, checkpointURL, checkpointPartsURL,
+        for url in [partialURL, checkpointURL, checkpointPartsURL, worldMapURL,
                     docs.appendingPathComponent("pending-scan.json"), docs.appendingPathComponent("pending-scan.usdz")] {
             try? fm.removeItem(at: url)
         }
         try? fm.removeItem(at: discardedMark)
     }
 
-    nonisolated static func saveCheckpoint(_ rooms: [CapturedRoom], parts: [Int] = [], levels: [Int] = [], axes: [Int]? = nil) {
+    nonisolated static func saveCheckpoint(_ rooms: [CapturedRoom], parts: [Int] = [], levels: [Int] = [], axes: [Int]? = nil,
+                                           heat: [HeatLogEntry]? = nil, pose: ScanPose? = nil) {
         guard !rooms.isEmpty else { return }
         scanCheckpointQueue.async {
             forgetDiscarded()
             guard let data = try? JSONEncoder().encode(rooms) else { return }
             try? data.write(to: checkpointURL, options: .atomic)
-            if let side = try? JSONEncoder().encode(CheckpointParts(parts: parts, levels: levels, axes: axes)) {
+            if let side = try? JSONEncoder().encode(CheckpointParts(parts: parts, levels: levels, axes: axes, heat: heat, pose: pose)) {
                 try? side.write(to: checkpointPartsURL, options: .atomic)
             }
             try? FileManager.default.removeItem(at: usedMark)
@@ -2545,6 +2777,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         scanCheckpointQueue.async {
             try? FileManager.default.removeItem(at: checkpointURL)
             try? FileManager.default.removeItem(at: checkpointPartsURL)
+            try? FileManager.default.removeItem(at: worldMapURL)
         }
     }
 
@@ -2555,7 +2788,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         try? FileManager.default.removeItem(at: usedMark)
     }
 
-    nonisolated private static var pendingJSON: URL {
+    nonisolated static var pendingJSON: URL {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("pending-scan.json")
     }
 
@@ -2628,7 +2861,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
     /// own axes, and a part that lost its place stays a piece of its own, fitted when the plan is built.
     nonisolated private static func joinParts(_ rooms: [CapturedRoom]) async
         -> (structure: CapturedStructure, pieces: [(structure: CapturedStructure, level: Int, extras: [String: Any])], notes: [String: Any])? {
-        let side = (try? Data(contentsOf: checkpointPartsURL)).flatMap { try? JSONDecoder().decode(CheckpointParts.self, from: $0) }
+        let side = checkpointSide()
         let parts = side?.parts ?? []
         let levels = side?.levels ?? []
         var groups: [Int: [CapturedRoom]] = [:]
@@ -2665,6 +2898,8 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
             notes["trackedLevel"] = main < levels.count ? levels[main] : 0
             notes["levelsConfirmed"] = true
         }
+        // The heat log travels with a recovered scan too.
+        if let heat = side?.heat, !heat.isEmpty { notes["thermalLog"] = heat.map(\.json) }
         return (structure, pieces, notes)
     }
 
@@ -2691,7 +2926,8 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         // The joiner refused everything: the rooms as scanned still make a plan.
         if let saved = try? Data(contentsOf: checkpointURL),
            let rooms = try? JSONDecoder().decode([CapturedRoom].self, from: saved), !rooms.isEmpty,
-           let json = try? ScanSession.wrapRooms(rooms, heading: nil, notes: ["joinedRaw": true]) {
+           let json = try? ScanSession.wrapRooms(rooms, heading: nil,
+                                                 notes: ["joinedRaw": true, "thermalLog": (checkpointSide()?.heat ?? []).map(\.json)]) {
             markPartialUsed()
             return (json, nil)
         }
