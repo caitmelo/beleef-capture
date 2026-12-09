@@ -383,6 +383,57 @@ struct CheckQuestion: Identifiable {
     var text: String
     var detail: String? = nil
     var answers: [CheckAnswer]
+    /// The part of the plan the question is about, shown as a small picture over it.
+    var spot: CheckSpot? = nil
+}
+
+/// Where on which level a question is about.
+struct CheckSpot {
+    var floor: Floor
+    var at: Point2
+}
+
+/// A small crop of the plan around a spot, with the spot ringed in red.
+struct PlanSpotPicture: View {
+    var spot: CheckSpot
+    /// Metres of plan across the picture.
+    var span: Double = 7
+
+    var body: some View {
+        Canvas { context, size in draw(&context, size: size) }
+            .frame(height: 110)
+            .frame(maxWidth: .infinity)
+            .background(Theme.paper, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .accessibilityLabel("The part of the plan this is about, ringed in red")
+    }
+
+    private func draw(_ context: inout GraphicsContext, size: CGSize) {
+        let floor = spot.floor
+        let scale = min(size.width, size.height * 1.6) / CGFloat(span)
+        func at(_ p: Point2) -> CGPoint {
+            CGPoint(x: size.width / 2 + CGFloat(p.x - spot.at.x) * scale, y: size.height / 2 + CGFloat(p.y - spot.at.y) * scale)
+        }
+        for room in floor.rooms {
+            let poly = floor.polygon(of: room)
+            guard poly.count >= 3 else { continue }
+            var path = Path()
+            path.move(to: at(poly[0]))
+            for p in poly.dropFirst() { path.addLine(to: at(p)) }
+            path.closeSubpath()
+            context.fill(path, with: .color(Color.white))
+        }
+        var walls = Path()
+        for wall in floor.walls where !wall.isDivider {
+            guard case let (a, b)? = floor.ends(of: wall) else { continue }
+            walls.move(to: at(a))
+            walls.addLine(to: at(b))
+        }
+        context.stroke(walls, with: .color(Theme.ink), style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+        let c = at(spot.at), r = max(CGFloat(0.7) * scale, 14)
+        context.stroke(Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2)),
+                       with: .color(.red), lineWidth: 3)
+    }
 }
 
 /// A big black or white button that always fits its words.
@@ -448,6 +499,7 @@ struct CheckCard: View {
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(Color.red)
             }
+            if let spot = question.spot { PlanSpotPicture(spot: spot) }
             Text(question.text)
                 .font(.system(size: 17, weight: .semibold))
                 .foregroundStyle(Theme.ink)

@@ -597,3 +597,73 @@ extension Floor {
         return self != before
     }
 }
+
+// MARK: Settled without asking
+
+extension PlanQuality {
+    /// Open wall ends this close to another wall end, or to the wall in front of them, are closed
+    /// by the app: a short gap is a missed stretch of wall, never a doorway left open on purpose.
+    public static let shortGap = 1.2
+    /// Rooms sharing at least this much of the smaller one are the same room seen twice (glass,
+    /// a mirror, a second pass): the smaller goes into the bigger.
+    public static let sameRoomShare = 0.6
+    /// Rooms sharing at most this much only touch over a wall's thickness: redrawn from the walls.
+    public static let tinyOverlapShare = 0.25
+}
+
+extension Floor {
+    /// What the scan review settles by itself before asking anything: short open wall ends are
+    /// closed, furniture and cupboards outside every room are dropped (the tidy has already brought
+    /// in those close to a room), a room lying almost wholly inside another goes into it, small
+    /// overlaps are redrawn from the walls, and stray walls and dashed lines out past the rooms are
+    /// taken away. A pass that would lose much of the level's walls is not kept. Returns what it did.
+    @discardableResult
+    public mutating func settleForReview() -> [String] {
+        let before = self
+        var done: [String] = []
+        let closed = autoJoinNearEnds(joinWithin: PlanQuality.shortGap, runOn: PlanQuality.shortGap)
+        if closed > 0 { done.append(closed == 1 ? "Closed 1 short gap in the walls" : "Closed \(closed) short gaps in the walls") }
+
+        var dropped = 0
+        for issue in PlanQuality.check(self) where issue.kind == .strayItem {
+            if removeForIssue(issue) { dropped += 1 }
+        }
+        if dropped > 0 { done.append(dropped == 1 ? "Removed 1 item outside the rooms" : "Removed \(dropped) items outside the rooms") }
+
+        var merged = 0, trimmed = 0
+        var tried = Set<String>()
+        for _ in 0..<12 {
+            guard let issue = PlanQuality.check(self).first(where: { $0.kind == .overlappingRooms && !tried.contains($0.id) }) else { break }
+            tried.insert(issue.id)
+            let polys = rooms.filter { issue.roomIDs.contains($0.id) }.map { polygon(of: $0) }.filter { $0.count >= 3 }
+            guard polys.count == 2 else { continue }
+            let small = Geometry.area(polys[0]) <= Geometry.area(polys[1]) ? polys[0] : polys[1]
+            let big = Geometry.area(polys[0]) <= Geometry.area(polys[1]) ? polys[1] : polys[0]
+            let share = PlanQuality.overlapArea(small, big) / max(Geometry.area(small), 0.01)
+            if share >= PlanQuality.sameRoomShare {
+                if removeForIssue(issue) { merged += 1 }
+            } else if share <= PlanQuality.tinyOverlapShare {
+                let was = self
+                lineUpForIssue(issue)
+                let still = PlanQuality.check(self).contains { $0.kind == .overlappingRooms && Set($0.roomIDs) == Set(issue.roomIDs) }
+                if still { self = was } else { trimmed += 1 }
+            }
+        }
+        if merged > 0 { done.append(merged == 1 ? "Joined a room seen twice into one" : "Joined \(merged) rooms seen twice") }
+        if trimmed > 0 { done.append(trimmed == 1 ? "Trimmed 1 small overlap" : "Trimmed \(trimmed) small overlaps") }
+
+        var strays = 0
+        for issue in PlanQuality.check(self) where issue.kind == .strayWall || issue.kind == .strayDivider {
+            if removeForIssue(issue) { strays += 1 }
+        }
+        if strays > 0 { done.append(strays == 1 ? "Removed 1 line outside the plan" : "Removed \(strays) lines outside the plan") }
+
+        // Never a pass that takes away much of the drawing (a room seen twice going is not a loss).
+        let wall = before.drawnWallLength
+        if wall >= 5, drawnWallLength < wall * 0.7 {
+            self = before
+            return []
+        }
+        return done
+    }
+}

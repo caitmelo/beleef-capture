@@ -1002,6 +1002,11 @@ struct ScanFlowView: View {
         let asMade = made
         ScanMarkImporter.apply(scanJSON: json, to: &made)
         ProjectStore.applyVideoStairs(&made)
+        if !session.reviewNotes.isEmpty {
+            var record = made.scanDiagnostic ?? ScanDiagnostic()
+            record.notes = (record.notes ?? []) + session.reviewNotes
+            made.scanDiagnostic = record
+        }
         if made != asMade { store.save(made) }
         // With no address yet, the spot is kept so the address can be filled in once there is a connection.
         if made.addressLine1.isEmpty, made.site.latitude == nil, let lat = placeLatitude, let lon = placeLongitude {
@@ -1170,6 +1175,12 @@ private struct ScanReview: View {
     @State private var beforeTidy: [Floor]?
     /// The plan as last tidied, so a plan that grew (Keep scanning) is tidied again.
     @State private var lastTidied: [Floor]?
+    /// When the review opened, for the scan's notes: how long it took and how often Skip was used.
+    @State private var openedAt = Date()
+    /// Questions answered here, so no more than `mostQuestions` are ever put to the user.
+    @State private var answered = 0
+    /// At most this many questions are asked; the app settles the rest itself.
+    static let mostQuestions = 2
 
     /// Drawing problems that stop "Looks right": walls crossing, a part turned, rooms on top of each
     /// other, furniture far outside the walls.
@@ -1182,6 +1193,9 @@ private struct ScanReview: View {
         var floors = session.preview
         var notes: [String] = []
         for i in floors.indices { notes += floors[i].tidyForQuality(atBuild: true) }
+        // What the review used to ask about and the app can settle: short gaps, items outside the
+        // rooms, a room seen twice, small overlaps, lines out past the plan.
+        for i in floors.indices { notes += floors[i].settleForReview() }
         if !notes.isEmpty, floors != session.preview {
             beforeTidy = session.preview
             session.preview = floors
@@ -1266,7 +1280,29 @@ private struct ScanReview: View {
         for row in meshChecks where row.needsAnswer {
             out.append(CheckQuestion.meshRow(row, keep: keepRow, remove: removeRow))
         }
-        return out
+        // Two at most in all, answered or skipped; Next lets the app answer the rest.
+        let room = max(0, Self.mostQuestions - answered - skipped.count)
+        return out.filter { !skipped.contains($0.id) }.prefix(room).map(counted)
+    }
+
+    /// The same question, its answers counted as they are tapped.
+    private func counted(_ question: CheckQuestion) -> CheckQuestion {
+        var q = question
+        q.answers = question.answers.map { answer in
+            var a = answer
+            let act = answer.action
+            a.action = {
+                answered += 1
+                act()
+            }
+            return a
+        }
+        return q
+    }
+
+    /// The level and the spot a drawing problem is about, for its picture.
+    private func spot(floor id: UUID, at point: Point2) -> CheckSpot? {
+        session.preview.first { $0.id == id }.map { CheckSpot(floor: $0, at: point) }
     }
 
     private func approximateQuestion(id: UUID, floor: Int, name: String) -> CheckQuestion {
@@ -1282,8 +1318,13 @@ private struct ScanReview: View {
                 keepScanning()
             }))
         }
+        var picture: CheckSpot?
+        if session.preview.indices.contains(floor), let room = session.preview[floor].rooms.first(where: { $0.id == id }) {
+            let poly = session.preview[floor].polygon(of: room)
+            if poly.count >= 3 { picture = CheckSpot(floor: session.preview[floor], at: Geometry.centroid(poly)) }
+        }
         return CheckQuestion(id: "approx-\(id)", text: "\(name) wasn't fully scanned. Is its size right?",
-                             detail: "Its size is the app's estimate, outlined in red on the plan.", answers: answers)
+                             detail: "Its size is the app's estimate, outlined in red on the plan.", answers: answers, spot: picture)
     }
 
     private var outdoorQuestion: CheckQuestion {
@@ -1302,7 +1343,7 @@ private struct ScanReview: View {
     private func blockerQuestion(_ issue: PlanIssue) -> CheckQuestion {
         let text = issue.text + (levelName(issue.floorID).map { " · \($0)" } ?? "")
         let answers = blockerAnswers(issue)
-        return CheckQuestion(id: "issue-" + issue.id, text: text, answers: answers)
+        return CheckQuestion(id: "issue-" + issue.id, text: text, answers: answers, spot: spot(floor: issue.floorID, at: issue.location))
     }
 
     private func blockerAnswers(_ issue: PlanIssue) -> [CheckAnswer] {
@@ -1369,7 +1410,7 @@ private struct ScanReview: View {
 
     private var reviewActions: some View {
         VStack(alignment: .leading, spacing: 10) {
-            CheckCard(questions: questions, skipped: $skipped, nudge: nudge ? "Answer this first" : nil)
+            CheckCard(questions: questions, skipped: $skipped, nudge: nil)
             if tooLittle {
                 Text(CaptureGuard.tooLittle).font(.footnote).foregroundStyle(Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)
@@ -1404,17 +1445,24 @@ private struct ScanReview: View {
             .opacity(tooLittle ? 0.4 : 1)
     }
 
+    /// Never sends anyone back: anything not answered gets the app's own answer (the first, bold
+    /// one), and how the review went is kept with the scan.
     private func next() {
-        let stops = tooLittle ? [] : blockers
-        if stops.isEmpty {
-            approve()
-        } else {
-            withAnimation(.easeInOut(duration: 0.15)) {
-                skipped = skipped.filter { !$0.hasPrefix("issue-") }
-                nudge = true
-                view = .plan
+        var settled = 0
+        if !tooLittle {
+            for _ in 0..<30 {
+                guard let issue = blockers.first, let answer = blockerAnswers(issue).first(where: \.primary) else { break }
+                let left = blockers.count
+                answer.action()
+                settled += 1
+                if blockers.count >= left { accepted.insert(issue.id) }
             }
         }
+        let seconds = Int(Date().timeIntervalSince(openedAt).rounded())
+        session.reviewNotes = ["Review: \(seconds) s, Skip tapped \(skipped.count) time\(skipped.count == 1 ? "" : "s"), "
+            + "\(accepted.count) answered or settled on Next (\(settled) by the app), \(tidiedNotes.count) fixed before asking"]
+            + tidiedNotes.map { "Review auto: " + $0 }
+        approve()
     }
 
     private var summary: String {

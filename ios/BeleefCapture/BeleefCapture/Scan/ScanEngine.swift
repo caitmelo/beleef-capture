@@ -218,6 +218,8 @@ final class ScanSession: ObservableObject {
 
     /// Sizes typed on the review for rooms the scanner couldn't complete, by room name.
     var enteredSizes: [String: (width: Double, depth: Double)] = [:]
+    /// How the review went (time, Skips, what the app settled), kept in the scan's notes.
+    var reviewNotes: [String] = []
 
     func complete() { onComplete() }
     func resume() { onResume() }
