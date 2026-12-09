@@ -300,6 +300,9 @@ public struct PlacedIcon: Codable, Hashable, Identifiable, Sendable {
     public var outline: String?
     /// Turn of a built-in's printed name, in radians on the page, when the user has set it. Nil: upright.
     public var nameTurn: Double?
+    /// Put in by the app, not seen by the scanner (a shower RoomPlan can't see): worth a glance,
+    /// never asked about. Optional so older homes still load.
+    public var guessed: Bool?
 
     /// A rectangle, ellipse or line drawn by hand, not a fixture.
     public var isShape: Bool { symbol.hasPrefix("shape.") }

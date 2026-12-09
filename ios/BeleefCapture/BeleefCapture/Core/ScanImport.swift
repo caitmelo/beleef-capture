@@ -20,6 +20,8 @@ public struct ScanSurface: Sendable {
     /// Which part of the scan this came from: 0 for the main part, or a piece fitted in afterwards.
     /// A big room is never made from walls of different parts.
     public var piece = 0
+    /// RoomPlan's confidence in this surface: 0 low, 1 medium, 2 high. Nil when the file doesn't say.
+    public var confidence: Int? = nil
 
     public var a: Point2 { center - axis * (width / 2) }
     public var b: Point2 { center + axis * (width / 2) }
@@ -36,6 +38,8 @@ public struct ScanObject: Sendable {
     public var centerY: Double? = nil
     /// "down" for the top of a flight drawn on the upper level.
     public var tag: String? = nil
+    /// RoomPlan's confidence in this object: 0 low, 1 medium, 2 high. Nil when the file doesn't say.
+    public var confidence: Int? = nil
 }
 
 public struct ScanSectionMark: Sendable {
@@ -183,7 +187,8 @@ public enum ScanParser {
                     width: dims.count > 0 ? dims[0] : 0.6,
                     depth: dims.count > 2 ? dims[2] : 0.6,
                     story: Int(number(item["story"]) ?? 0),
-                    centerY: t[13]
+                    centerY: t[13],
+                    confidence: ScanDoubles.confidence(item["confidence"])
                 ))
             }
             for item in src["sections"] as? [[String: Any]] ?? [] {
@@ -200,7 +205,7 @@ public enum ScanParser {
         guard dims.count >= 2, dims[0] > 0.01 else { return nil }
         let axis = Point2(t[0], t[2])
         guard axis.length > 1e-6 else { return nil }
-        return ScanSurface(
+        var s = ScanSurface(
             kind: kind,
             center: Point2(t[12], t[14]),
             axis: axis.normalized,
@@ -209,6 +214,8 @@ public enum ScanParser {
             centerY: t[13],
             story: Int(number(item["story"]) ?? 0)
         )
+        s.confidence = ScanDoubles.confidence(item["confidence"])
+        return s
     }
 
     /// 4×4 transform, column-major, as RoomPlan encodes simd_float4x4.
@@ -408,6 +415,10 @@ public enum PlanBuilder {
         if squaredLevels > 0 { notes.append("\(squaredLevels) level\(squaredLevels == 1 ? "" : "s") turned square with the rest") }
         diag.piecesAligned = fitted
         diag.piecesLoose = loose.count
+
+        // The same room walked twice (out to the yard and back in, or a second pass) gives the same
+        // table, door and wall twice: each is kept once. Low-confidence walls standing alone go.
+        notes += ScanDoubles.clean(&scan)
 
         // Walls within a few degrees of the house's two directions are put exactly on them.
         let allWalls = scan.surfaces.filter { $0.kind == .wall }
@@ -663,6 +674,11 @@ public enum PlanBuilder {
             walls.append(put)
         }
 
+        // Both faces of a wall, as scanned, for its thickness below.
+        let scannedFaces = walls.filter { !$0.glass }.map { (a: $0.a, b: $0.b) }
+        // The same stretch of wall scanned twice (a second pass, or both faces of a thin wall) is one wall.
+        walls = ScanDoubles.mergeWalls(walls)
+
         // 1. Join wall ends that meet at a corner. Each corner is the average of its ends.
         var ends: [Point2] = []
         for w in walls { ends.append(w.a); ends.append(w.b) }
@@ -724,19 +740,23 @@ public enum PlanBuilder {
         floor.vertices = corners
         floor.pruneVertices()
         // Each wall keeps the height the scanner measured, so a balustrade (a low wall) can be told
-        // from a full wall later.
+        // from a full wall later. Walls only a low-confidence surface stands behind are noted.
+        var lowWalls = Set<UUID>()
         for i in floor.walls.indices {
             guard case let (a, b)? = floor.ends(of: floor.walls[i]) else { continue }
             let mid = (a + b) / 2, dir = (b - a).normalized
             var best: (Double, Double, Bool)?
             var bestBase: Double?
+            var bestConfidence: Int?
             for s in walls where abs(s.axis.cross(dir)) < 0.26 {
                 let d = Geometry.distance(from: mid, toSegment: s.a, s.b)
                 if d < 0.3, best == nil || d < best!.0 {
                     best = (d, s.height, s.glass)
                     bestBase = s.centerY - s.height / 2
+                    bestConfidence = s.confidence
                 }
             }
+            if bestConfidence == 0 { lowWalls.insert(floor.walls[i].id) }
             if let best {
                 floor.walls[i].height = best.1
                 if best.2 { floor.walls[i].isGlass = true }
@@ -745,7 +765,6 @@ public enum PlanBuilder {
         }
         // Where the scan saw both faces of a wall, keep the gap between them: rooms either side are
         // then measured to their own face, not to the middle of the wall.
-        let scannedFaces = walls.filter { !$0.glass }.map { (a: $0.a, b: $0.b) }
         for i in floor.walls.indices {
             guard case let (a, b)? = floor.ends(of: floor.walls[i]) else { continue }
             floor.walls[i].scanThickness = InsideFace.thickness(lineFrom: a, to: b, faces: scannedFaces)
@@ -758,6 +777,7 @@ public enum PlanBuilder {
         }
 
         // 5. Doors, windows and openings onto their walls.
+        var openingConfidence: [UUID: Int] = [:]
         for s in scan.surfaces where s.kind != .wall && s.story == story {
             let kind: OpeningKind
             switch s.kind {
@@ -772,7 +792,9 @@ public enum PlanBuilder {
             let width = min(s.width, len)
             let t = min(max(Geometry.projectedOffset(of: s.center, onto: a, b), width / 2), len - width / 2)
             let sill = kind == .window ? max(0, s.centerY - s.height / 2) : 0
-            floor.openings.append(Opening(wallID: w.id, kind: kind, offset: t, width: width, height: s.height, sill: sill))
+            let opening = Opening(wallID: w.id, kind: kind, offset: t, width: width, height: s.height, sill: sill)
+            if let c = s.confidence { openingConfidence[opening.id] = c }
+            floor.openings.append(opening)
         }
 
         // A post or column scanned from all sides is a tiny closed loop: a column, not a room.
@@ -823,6 +845,9 @@ public enum PlanBuilder {
             room.showSize = Floor.showsSize(kind: kind, area: Geometry.area(poly))
             floor.rooms.append(room)
         }
+        // Walls and doors the scanner was unsure of and that make no sense where they are: a wall cutting
+        // a sliver off a room or standing loose inside one, a door between nothing, a door twice.
+        floor.dropPhantoms(lowWalls: lowWalls, openingConfidence: openingConfidence)
         // Balconies, decks and courtyards the user walked or tapped out: outdoor areas, squared to the house.
         let axis = dominantAngle(scan.surfaces.filter { $0.kind == .wall })
         for area in scan.outdoor where PlanBuilder.story(forFloorY: area.floorY, in: scan, fallback: area.story) == story {

@@ -279,13 +279,15 @@ final class PlanQualityTests: XCTestCase {
         XCTAssertEqual(PlanQuality.areaIssues(f).map(\.text), [])
     }
 
-    func testRoomReachingOutsideTheWallsIsFlagged() {
+    func testRoomReachingOutsideTheWallsIsNotAskedButFound() {
         var f = Floor(name: "Ground Floor")
         box(&f, x: 0, y: 0, w: 4, h: 4)
         let pts = [Point2(0, 0), Point2(7, 0), Point2(7, 4), Point2(0, 4)].map { Vertex(position: $0) }
         f.vertices += pts
         f.rooms.append(Room(name: "Living", kind: .living, vertexIDs: pts.map(\.id)))
-        XCTAssertTrue(PlanQuality.areaIssues(f).contains { $0.text.contains("outside the walls") })
+        // Never a question ("Line up this part"): the review redraws it from its walls.
+        XCTAssertFalse(PlanQuality.areaIssues(f).contains { $0.text.contains("outside the walls") })
+        XCTAssertEqual(PlanQuality.roomsReachingOutside(f).count, 1)
     }
 
     func testPrintedSizeThatDisagreesWithTheRoomsIsFlagged() {

@@ -124,6 +124,88 @@ extension Floor {
         return fixed
     }
 
+    // MARK: Showers the scanner can't see
+
+    /// Where a shower goes in a bathroom: a square in one of its corners.
+    public struct ShowerSpot: Sendable {
+        public var centre: Point2
+        public var turn: Double
+        public var size: Double
+    }
+
+    /// RoomPlan has no shower. A bathroom or ensuite with neither a bath nor a shower gets a 900 × 900
+    /// shower in its most likely corner: clear of the door's swing and of the toilet and vanity,
+    /// as far from the door as it can be. Marked as put in by the app; nothing is asked. Returns how many.
+    @discardableResult
+    public mutating func addMissingShowers() -> Int {
+        var added = 0
+        for room in rooms where !room.isSection && !room.isVoid {
+            let name = room.name.lowercased()
+            let wet = room.kind == .bathroom || room.kind == .ensuite || name.contains("bath") || name.contains("ensuite")
+            guard wet, !name.contains("powder"), room.kind != .wc else { continue }
+            let poly = insidePolygon(of: room)
+            guard poly.count >= 3, Geometry.area(poly) >= 2.0 else { continue }
+            let inside = icons.filter { !$0.isShape && Geometry.contains(poly, $0.position) }
+            if inside.contains(where: { $0.symbol == "shower.fill" || $0.symbol == "bathtub.fill" }) { continue }
+            // A shower cubicle drawn as a little room of its own next door counts.
+            let cubicle = walls(of: room).flatMap { rooms(besideWall: $0.id) }
+                .contains { $0.id != room.id && $0.name.lowercased().contains("shower") }
+            if cubicle { continue }
+            var doors: [(centre: Point2, width: Double)] = []
+            for o in openings where o.kind != .window {
+                guard let c = center(of: o), Geometry.distance(from: c, toPolygon: polygon(of: room)) < 0.3 else { continue }
+                doors.append((c, o.width))
+            }
+            guard let spot = Floor.showerSpot(in: poly, doors: doors, fittings: inside) else { continue }
+            var icon = PlacedIcon(symbol: "shower.fill", position: spot.centre, rotation: spot.turn, width: spot.size, depth: spot.size)
+            icon.guessed = true
+            icons.append(icon)
+            added += 1
+        }
+        return added
+    }
+
+    /// The best corner of a room's outline for a shower square, or nil when none fits.
+    public static func showerSpot(in poly: [Point2], doors: [(centre: Point2, width: Double)], fittings: [PlacedIcon]) -> ShowerSpot? {
+        for size in [0.9, 0.8] {
+            var best: (spot: ShowerSpot, score: Double)?
+            for i in poly.indices {
+                let v = poly[i], prev = poly[(i + poly.count - 1) % poly.count], next = poly[(i + 1) % poly.count]
+                guard v.distance(to: prev) >= size - 0.01, v.distance(to: next) >= size - 0.01 else { continue }
+                let e1 = (prev - v).normalized, e2 = (next - v).normalized
+                guard abs(e1.dot(e2)) < 0.3 else { continue }
+                let square = [v, v + e1 * size, v + e1 * size + e2 * size, v + e2 * size]
+                let centre = v + (e1 + e2) * (size / 2)
+                let inset = square.map { $0 + ($0 == centre ? .zero : (centre - $0).normalized * 0.03) }
+                guard Geometry.contains(poly, centre), inset.allSatisfy({ Geometry.contains(poly, $0) }) else { continue }
+                func reach(_ p: Point2) -> Double { Geometry.contains(square, p) ? 0 : Geometry.distance(from: p, toPolygon: square) }
+                // Never where a door swings: a door sweeps about its own width into the room.
+                let doorGaps = doors.map { reach($0.centre) - $0.width - 0.05 }
+                if doorGaps.contains(where: { $0 < 0 }) { continue }
+                // Never over the toilet, the vanity or anything else in the room.
+                let blocked = fittings.contains { f in
+                    let ux = Point2(cos(f.rotation), sin(f.rotation)), uy = Point2(-sin(f.rotation), cos(f.rotation))
+                    for sx in [-0.5, -0.25, 0, 0.25, 0.5] {
+                        for sy in [-0.5, -0.25, 0, 0.25, 0.5] {
+                            let p = f.position + ux * (sx * f.width) + uy * (sy * f.depth)
+                            if Geometry.contains(square, p) { return true }
+                        }
+                    }
+                    return false
+                }
+                if blocked { continue }
+                let doorScore = min(3, doors.map { reach($0.centre) }.min() ?? 3)
+                let fitScore = min(2, fittings.map { reach($0.position) }.min() ?? 2)
+                let score = doorScore + 0.5 * fitScore
+                if best == nil || score > best!.score {
+                    best = (ShowerSpot(centre: centre, turn: atan2(e1.y, e1.x), size: size), score)
+                }
+            }
+            if let best { return best.spot }
+        }
+        return nil
+    }
+
     // MARK: Fixtures that cannot be where they are
 
     /// Takes out stairs, and fittings, standing in a room they cannot be in: stairs in a bedroom or
@@ -166,6 +248,8 @@ extension Floor {
         done += nameEnsuitesAndRobes()
         let cubicles = fixShowerCubicles()
         if cubicles > 0 { done.append("Shower") }
+        let showers = addMissingShowers()
+        if showers > 0 { done.append(showers == 1 ? "Shower put in a bathroom (check)" : "Showers put in \(showers) bathrooms (check)") }
         let dropped = dropImpossibleFixtures()
         if dropped > 0 { done.append("Removed \(dropped) misplaced item\(dropped == 1 ? "" : "s")") }
         if !done.isEmpty { renumberRooms() }

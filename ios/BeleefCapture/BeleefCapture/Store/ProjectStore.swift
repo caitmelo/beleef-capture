@@ -558,6 +558,11 @@ final class ProjectStore: ObservableObject {
             openPlan += built.floors[i].tidyOpenPlan(commercial: PropertyType.remembered == .commercial)
         }
         for (i, _) in PlanGate.review(built.floors, against: rawBase) where built.floors.indices.contains(i) { built.floors[i] = rawBase[i] }
+        // Without the review's floors (a rebuilt copy), the review's own pass: doubles from walking a room
+        // twice, a room seen twice, a yard over the house, lines into the yard.
+        if floors == nil || floors?.isEmpty == true {
+            for i in built.floors.indices where !built.floors[i].walls.isEmpty { built.floors[i].settleForReview() }
+        }
         // What the plan looks like before the automatic steps: they may never take away more than 30% of a level.
         let checkpoint = built.floors
         var project = Project(
@@ -663,6 +668,9 @@ final class ProjectStore: ObservableObject {
             _ = project.floors[i].tidyOpenPlan(commercial: project.isCommercial)
         }
         for (i, _) in PlanGate.review(project.floors, against: rawBase) where project.floors.indices.contains(i) { project.floors[i] = rawBase[i] }
+        // The review's own pass, as after a new scan: doubles from walking a room twice, a room seen
+        // twice, a yard over the house, lines into the yard.
+        for i in project.floors.indices where !project.floors[i].walls.isEmpty { project.floors[i].settleForReview() }
         // What the plan looks like before the automatic steps, for the quality gate.
         let checkpoint = project.floors
         var record = built.diagnostic

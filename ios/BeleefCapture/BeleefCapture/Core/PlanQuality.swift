@@ -621,6 +621,17 @@ extension Floor {
     public mutating func settleForReview() -> [String] {
         let before = self
         var done: [String] = []
+        // The same thing scanned twice is drawn once.
+        let items = removeDoubleItems()
+        if items > 0 { done.append(items == 1 ? "Removed 1 item scanned twice" : "Removed \(items) items scanned twice") }
+        let doors = removeDoubleOpenings()
+        if doors > 0 { done.append(doors == 1 ? "Removed 1 door scanned twice" : "Removed \(doors) doors scanned twice") }
+        // A yard drawn over the house becomes an outdoor area beside it; lines hanging off into the
+        // yard go; a room running outside its walls is redrawn from them. Nothing here is asked.
+        done += settleOutdoorPieces()
+        let spurs = removeOutsideSpurs()
+        if spurs > 0 { done.append(spurs == 1 ? "Removed 1 line running off into the yard" : "Removed \(spurs) lines running off into the yard") }
+        if fitRoomsReachingOutside() { done.append("Redrew rooms reaching outside the walls") }
         let closed = autoJoinNearEnds(joinWithin: PlanQuality.shortGap, runOn: PlanQuality.shortGap)
         if closed > 0 { done.append(closed == 1 ? "Closed 1 short gap in the walls" : "Closed \(closed) short gaps in the walls") }
 

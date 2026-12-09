@@ -170,35 +170,41 @@ extension PlanQuality {
                                     text: "About \(Int(gap.rounded())) m² inside the walls isn't in any room" + (nearest.map { " (near \($0.name))" } ?? ""),
                                     fixes: [.keepScanning, .showMe]))
         }
-        // Rooms reaching outside the walls.
-        for (k, room) in rooms.enumerated() where insides[k].count >= 3 {
-            let a = Geometry.area(insides[k])
+        // A room reaching outside the walls is no question for the user: the review redraws it
+        // from its walls, or makes a yard over the house an outdoor area beside it.
+        return issues
+    }
+
+    /// Rooms of the house (not outdoor areas) running outside its walls, with how much lies outside in m².
+    public static func roomsReachingOutside(_ floor: Floor) -> [(room: Room, outside: Double)] {
+        let rooms = floor.rooms.filter { !$0.isHiddenOnPlan && !$0.isVoid && !$0.kind.isExternal && !$0.isOutdoorArea }
+        guard !rooms.isEmpty, let grid = InsideGrid(floor) else { return [] }
+        var out: [(room: Room, outside: Double)] = []
+        for room in rooms {
+            let inside = floor.insidePolygon(of: room)
+            guard inside.count >= 3 else { continue }
+            let a = Geometry.area(inside)
             guard a > 1 else { continue }
-            var total = 0, out = 0
-            let box = Box(insides[k])
+            var total = 0, outside = 0
+            let box = Box(inside)
             var y = box.minY + grid.step / 2
             while y < box.maxY {
                 var x = box.minX + grid.step / 2
                 while x < box.maxX {
                     let p = Point2(x, y)
-                    if Geometry.contains(insides[k], p) {
+                    if Geometry.contains(inside, p) {
                         total += 1
-                        if !grid.isInterior(at: p) && !grid.isWall(at: p) { out += 1 }
+                        if !grid.isInterior(at: p) && !grid.isWall(at: p) { outside += 1 }
                     }
                     x += grid.step
                 }
                 y += grid.step
             }
             guard total > 0 else { continue }
-            let outside = a * Double(out) / Double(total)
-            if outside > 1, outside > a * 0.05 {
-                issues.append(PlanIssue(kind: .areaMismatch, severity: .warning, floorID: floor.id,
-                                        location: centre(of: insides[k]), roomIDs: [room.id],
-                                        text: "\(room.name.isEmpty ? room.kind.title : room.name) reaches \(Int(outside.rounded())) m² outside the walls",
-                                        fixes: [.lineUp, .showMe]))
-            }
+            let m2 = a * Double(outside) / Double(total)
+            if m2 > 1, m2 > a * 0.05 { out.append((room, m2)) }
         }
-        return issues
+        return out
     }
 
     /// The internal size as printed against the rooms it should add up from. Differences over 5%
