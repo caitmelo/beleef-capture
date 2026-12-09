@@ -1353,7 +1353,16 @@ private struct ItemRow: View {
             CommentBox(text: state.comment)
             FlowLayout(spacing: 8) {
                 ForEach(item.photos.filter { $0.phase == phase }) { photo in
-                    Button { view(photo) } label: { PhotoThumb(reportID: reportID, photo: photo) }.buttonStyle(.plain)
+                    Button { view(photo) } label: {
+                        // "?" on a photo whose row name the AI wasn't sure of: it is sent unnamed until kept.
+                        PhotoThumb(reportID: reportID, photo: photo).overlay(alignment: .topTrailing) {
+                            if !photo.labelShown {
+                                Image(systemName: "questionmark.circle.fill").font(.system(size: 14)).foregroundStyle(.white, .orange).padding(2)
+                            }
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(photo.labelShown ? "Photo" : "Photo, label not checked")
                 }
                 Menu {
                     Button("From the video", systemImage: "film") { add(.video) }
