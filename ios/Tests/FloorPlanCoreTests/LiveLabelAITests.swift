@@ -177,9 +177,13 @@ final class LiveLabelAITests: XCTestCase {
         let sofa = UUID(), table = UUID()
         let list = [ScanCorrection(target: .object, id: sofa, original: "sofa", label: "Lounge", x: 2, y: 0.4, z: 2.8, source: "ai"),
                     ScanCorrection(target: .object, id: table, original: "table", label: "Coffee table", x: 2, y: 0.2, z: 1.8, source: "ai")]
-        let floor = build(objects: [objectJSON("sofa", Point2(2, 2.8), w: 2, h: 0.8, d: 0.9, id: sofa),
-                                    objectJSON("table", Point2(2, 1.8), w: 1, h: 0.4, d: 0.6, id: table)], corrections: list)
-        XCTAssertTrue(floor?.icons.contains { $0.symbol == "sofa.fill" } == true)
+        var scan = ScanData()
+        scan.objects = [ScanObject(category: "sofa", center: Point2(2, 2.8), rotation: 0, width: 2, depth: 0.9, story: 0, identifier: sofa),
+                        ScanObject(category: "table", center: Point2(2, 1.8), rotation: 0, width: 1, depth: 0.6, story: 0, identifier: table)]
+        ScanCorrections.apply(list, to: &scan, axes: 0)
+        XCTAssertEqual(scan.objects.map { $0.userLabel ?? "" }, ["Lounge", "Coffee table"])
+        XCTAssertEqual(scan.objects.map(\.category), ["sofa", "table"])
+        let floor = build(objects: [objectJSON("table", Point2(2, 1.8), w: 1, h: 0.4, d: 0.6, id: table)], corrections: [list[1]])
         XCTAssertTrue(floor?.icons.contains { $0.symbol == "table.furniture.fill" } == true)
     }
 

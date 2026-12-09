@@ -127,7 +127,8 @@ public enum LiveLabelAI {
         let t = MarkCatalog.tidy(name)
         var chip = item.current
         while chip.hasSuffix("?") { chip.removeLast() }
-        if t == MarkCatalog.tidy(chip) || canonical(chip) == name { return true }
+        // Only the very same words: "Sofa" on the chip is still worth calling "Lounge".
+        if t == MarkCatalog.tidy(chip) { return true }
         switch item.thing.kind {
         case .door: return name == "Door"
         case .window: return name == "Window"
