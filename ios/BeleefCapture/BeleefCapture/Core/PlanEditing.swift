@@ -295,12 +295,22 @@ extension Floor {
 
     /// Finds a corner near `p`, or splits a wall that passes near it, or makes a new corner.
     public mutating func vertex(at p: Point2, snap tol: Double) -> UUID {
-        if let v = nearestVertex(to: p, within: tol) { return v.id }
+        // A corner of an outline only (a balcony outlined or estimated, with no walls) is taken last:
+        // a wall joined to it would stand apart from the house and never close a room.
+        let wallEnds = Set(walls.flatMap { [$0.start, $0.end] })
+        let outlineOnly = Set(rooms.filter(\.isSection).flatMap(\.vertexIDs)).subtracting(wallEnds)
+        let real = vertices
+            .filter { !outlineOnly.contains($0.id) }
+            .map { ($0, $0.position.distance(to: p)) }
+            .filter { $0.1 <= tol }
+            .min { $0.1 < $1.1 }?.0
+        if let v = real { return v.id }
         if let w = nearestWall(to: p, within: tol), case let (a, b)? = ends(of: w) {
             let t = Geometry.projectedOffset(of: p, onto: a, b)
             let onWall = a + (b - a).normalized * t
             if let id = splitWall(w.id, at: onWall) { return id }
         }
+        if let v = nearestVertex(to: p, within: tol) { return v.id }
         let v = Vertex(position: p)
         vertices.append(v)
         return v.id
@@ -661,8 +671,11 @@ extension Floor {
     public mutating func adoptNewRooms() {
         // First bring the rooms there are into line with the walls, then make rooms of what is new.
         syncRoomsToWalls()
-        let existing = rooms.map { polygon(of: $0) }
+        // A balcony or deck only outlined (or estimated) doesn't stop walls around it becoming a room:
+        // that room is the same outdoor area, measured, and takes its place.
+        let existing = rooms.filter { !$0.isOutdoorArea }.map { polygon(of: $0) }
         var added = false
+        var made = Set<UUID>()
         for ring in PlanTopology.faces(vertices: vertices, walls: walls) {
             let key = Set(ring)
             if rooms.contains(where: { Set($0.vertexIDs) == key }) { continue }
@@ -675,8 +688,10 @@ extension Floor {
             if let e = Geometry.orientedExtents(poly), e.width < 1.6, e.length > 2.5 * e.width { room.kind = .hallway }
             room.showSize = Floor.showsSize(kind: room.kind, area: Geometry.area(poly))
             rooms.append(room)
+            made.insert(room.id)
             added = true
         }
+        absorbOutdoorSections(newRooms: made)
         if added { renumberRooms() }
     }
 

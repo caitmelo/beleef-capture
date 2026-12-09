@@ -574,10 +574,9 @@ extension CheckQuestion {
     static func meshRow(_ row: PlanChecksBox.Row, keep: @escaping (PlanChecksBox.Row) -> Void,
                         remove: @escaping (PlanChecksBox.Row) -> Void) -> CheckQuestion {
         let removeTitle = row.target != nil ? "Combine" : (row.asksToAdd ? "Nothing there" : "Remove")
-        let keepTitle = row.target != nil ? "Keep separate" : (row.asksToAdd ? "Add by hand" : "Keep")
         return CheckQuestion(id: "mesh-\(row.id)", text: row.text, answers: [
             CheckAnswer(title: removeTitle, action: { remove(row) }),
-            CheckAnswer(title: keepTitle, primary: true, action: { keep(row) }),
+            CheckAnswer(title: row.keepTitle, primary: true, action: { keep(row) }),
         ])
     }
 }
@@ -586,4 +585,13 @@ extension PlanChecksBox.Row {
     /// A real question (a room that couldn't be scanned, two levels that may be one). Everything else the
     /// mesh showed is already on the plan by default and needs no answer.
     var needsAnswer: Bool { asksToAdd || target != nil }
+
+    /// Asked in the editor, where the size can be typed straight away.
+    var needsAnswerInEditor: Bool { needsAnswer || typesSize }
+
+    var keepTitle: String {
+        if target != nil { return "Keep separate" }
+        if asksToAdd { return "Add by hand" }
+        return typesSize ? "Type size" : "Keep"
+    }
 }

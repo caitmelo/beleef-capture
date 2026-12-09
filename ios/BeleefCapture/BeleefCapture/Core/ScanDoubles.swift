@@ -36,6 +36,11 @@ public enum ScanDoubles {
         scan.objects = objects(scan.objects)
         let items = before - scan.objects.count
         if items > 0 { notes.append("\(items) item\(items == 1 ? "" : "s") scanned twice kept once") }
+        // A built-in seen twice, or in two halves along one wall, is one built-in.
+        let units = scan.objects.count
+        scan.objects = joinBuiltIns(scan.objects)
+        let joined = units - scan.objects.count
+        if joined > 0 { notes.append("\(joined) built-in\(joined == 1 ? "" : "s") seen twice along a wall joined into one") }
 
         let wallIndices = scan.surfaces.indices.filter { scan.surfaces[$0].kind == .wall }
         let walls = wallIndices.map { scan.surfaces[$0] }
@@ -272,24 +277,28 @@ extension Floor {
         return gone.count
     }
 
-    /// The same fitting or piece of furniture drawn twice over itself: the bigger stays. Items placed
-    /// by hand (pinned) are never taken out. Returns how many went.
+    /// The same fitting or piece of furniture drawn twice over itself: the bigger stays. A robe and a
+    /// cupboard in one spot are one built-in (the scan's and the video's, or two passes). Items placed
+    /// by hand are never taken out. Returns how many went.
     @discardableResult
     public mutating func removeDoubleItems() -> Int {
         let items = icons.filter { !$0.isShape }
         func asObject(_ i: PlacedIcon) -> ScanObject {
-            ScanObject(category: i.symbol, center: i.position, rotation: i.rotation, width: i.width, depth: i.depth, story: 0)
+            let kind = FixtureSymbols.isBuiltIn(i.symbol) ? "built-in" : i.symbol
+            return ScanObject(category: kind, center: i.position, rotation: i.rotation, width: i.width, depth: i.depth, story: 0)
         }
         let order = items.indices.sorted { a, b in
-            let pa = items[a].pinned == true ? 1 : 0, pb = items[b].pinned == true ? 1 : 0
+            let pa = items[a].isByUser ? 1 : 0, pb = items[b].isByUser ? 1 : 0
             if pa != pb { return pa > pb }
+            let ca = items[a].confidence ?? 1, cb = items[b].confidence ?? 1
+            if ca != cb { return ca > cb }
             return items[a].width * items[a].depth > items[b].width * items[b].depth
         }
         var kept: [Int] = []
         var gone = Set<UUID>()
         for i in order {
             let twin = kept.contains { ScanDoubles.sameObject(asObject(items[$0]), asObject(items[i])) }
-            if twin, items[i].pinned != true { gone.insert(items[i].id) } else { kept.append(i) }
+            if twin, !items[i].isByUser { gone.insert(items[i].id) } else { kept.append(i) }
         }
         if !gone.isEmpty { icons.removeAll { gone.contains($0.id) } }
         return gone.count
@@ -323,6 +332,9 @@ extension Floor {
         for room in rooms where !room.isVoid && !room.isHiddenOnPlan {
             let outdoor = room.isOutdoorArea || (room.kind.isExternal && room.kind != .garage) || Floor.soundsOutdoor(room.name)
             guard outdoor else { continue }
+            // A balcony or deck scanned with its own walls is measured where it stands: never redrawn.
+            let raised = room.kind == .balcony || room.kind == .deck
+            if raised, !room.isSection { continue }
             let poly = polygon(of: room)
             guard poly.count >= 3 else { continue }
             let box = PlanQuality.Box(poly)
@@ -363,6 +375,8 @@ extension Floor {
                 hi = Point2(min(box.maxX, hb.maxX), min(ob.maxY + step / 2, hb.maxY + deepest))
             }
             guard hi.x - lo.x >= 1.0, hi.y - lo.y >= 1.0 else { continue }
+            // A balcony or deck is never shrunk to a scrap: the strip keeps at least half of what lay outside.
+            if raised, (hi.x - lo.x) * (hi.y - lo.y) < 0.5 * Double(out.count) * step * step { continue }
             let corners = [lo, Point2(hi.x, lo.y), hi, Point2(lo.x, hi.y)].map { Vertex(position: $0) }
             guard let k = rooms.firstIndex(where: { $0.id == room.id }) else { continue }
             let oldEdges = room.isSection ? [] : walls(of: room).filter(\.isAssumed).map(\.id)

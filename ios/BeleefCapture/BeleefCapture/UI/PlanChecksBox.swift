@@ -11,6 +11,8 @@ struct PlanChecksBox: View {
         var asksToAdd = false
         /// "Combine it with First floor?": Remove combines this level into `target`.
         var target: UUID? = nil
+        /// "Balcony couldn't be measured": the answer is Type size (opens the room) or Remove.
+        var typesSize = false
     }
 
     var rows: [Row]
@@ -27,7 +29,7 @@ struct PlanChecksBox: View {
                 if check.kind == "unscanned", !seen.insert(check.text).inserted { continue }
                 let level = floors.count > 1 ? " · \(floor.name)" : ""
                 out.append(Row(id: check.id, floor: i, text: check.text + level, asksToAdd: check.kind == "unscanned",
-                               target: check.kind == "level" ? check.roomID : nil))
+                               target: check.kind == "level" ? check.roomID : nil, typesSize: check.kind == PlanCheck.outdoorSize))
             }
         }
         return out
@@ -46,7 +48,7 @@ struct PlanChecksBox: View {
                         .font(.footnote.weight(.semibold)).foregroundStyle(Theme.muted)
                         .padding(.horizontal, 10).frame(height: 32)
                         .background(Theme.paper, in: Capsule())
-                    Button(row.target != nil ? "Keep separate" : (row.asksToAdd ? "Add by hand" : "Keep")) { keep(row) }
+                    Button(row.keepTitle) { keep(row) }
                         .font(.footnote.weight(.semibold)).foregroundStyle(Color.white)
                         .padding(.horizontal, 12).frame(height: 32)
                         .background(Theme.ink, in: Capsule())

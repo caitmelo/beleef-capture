@@ -391,6 +391,8 @@ extension Floor {
         let fixtures = straightenFixtures()
         if fixtures > 0 { lines.append("Squared \(fixtures) fixture\(fixtures == 1 ? "" : "s") to the walls") }
         lines += applyBenchmarkRules()
+        // Nothing drawn on top of anything else once the fixtures are squared to the walls.
+        lines += resolveItemOverlaps()
         return lines
     }
 }

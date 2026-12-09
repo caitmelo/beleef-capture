@@ -1639,14 +1639,16 @@ private struct OptionsStep: View {
     var finish: () -> Void
 
     var body: some View {
-        StepPage(number: 3, title: "What goes on the plan?", detail: "You can change these any time.", back: back) {
+        StepPage(number: 3, title: "What goes on the plan?", detail: "Stairs and walls are always drawn. You can change these any time.", back: back) {
             VStack(spacing: 12) {
-                toggleRow("toilet", "Fixtures", "Toilet, bath, basin, shower, cooktop, laundry",
+                toggleRow("toilet", PlanItemGroups.fixedTitle, PlanItemGroups.fixedDetail,
                           isOn: Binding(get: { model.project.showFixtures }, set: { v in model.editProject { $0.showFixtures = v } }))
-                toggleRow("bed.double", "Furniture", "Beds, sofas, tables, desks, cars",
+                toggleRow("bed.double", PlanItemGroups.movableTitle, PlanItemGroups.movableDetail,
                           isOn: Binding(get: { model.project.showFurniture }, set: { v in model.editProject { $0.showFurniture = v } }))
+                // Redrawn the moment a switch changes.
                 FloorPreview(floors: model.project.floors, template: model.project.template,
                              showFixtures: model.project.showFixtures, showFurniture: model.project.showFurniture)
+                    .id("\(model.project.showFixtures)-\(model.project.showFurniture)")
                     .frame(height: 240)
                     .background(Color.white, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Theme.line))

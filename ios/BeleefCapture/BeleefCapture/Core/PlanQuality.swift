@@ -626,6 +626,9 @@ extension Floor {
         if items > 0 { done.append(items == 1 ? "Removed 1 item scanned twice" : "Removed \(items) items scanned twice") }
         let doors = removeDoubleOpenings()
         if doors > 0 { done.append(doors == 1 ? "Removed 1 door scanned twice" : "Removed \(doors) doors scanned twice") }
+        // Two different things drawn on top of each other (a cupboard over the bed): the surer stays,
+        // the other moves to its own spot or, read twice, goes.
+        done += resolveItemOverlaps()
         // A yard drawn over the house becomes an outdoor area beside it; lines hanging off into the
         // yard go; a room running outside its walls is redrawn from them. Nothing here is asked.
         done += settleOutdoorPieces()
@@ -668,6 +671,8 @@ extension Floor {
             if removeForIssue(issue) { strays += 1 }
         }
         if strays > 0 { done.append(strays == 1 ? "Removed 1 line outside the plan" : "Removed \(strays) lines outside the plan") }
+        // Every balcony and deck with its size, or a plain word that it couldn't be measured.
+        done += measureOutdoorAreas()
 
         // Never a pass that takes away much of the drawing (a room seen twice going is not a loss).
         let wall = before.drawnWallLength

@@ -671,6 +671,8 @@ final class ProjectStore: ObservableObject {
         // The review's own pass, as after a new scan: doubles from walking a room twice, a room seen
         // twice, a yard over the house, lines into the yard.
         for i in project.floors.indices where !project.floors[i].walls.isEmpty { project.floors[i].settleForReview() }
+        // Balconies and decks are never lost to a rebuild: any the plan had and the rebuild has nothing for come back.
+        Self.keepOutdoorAreas(&project, from: original)
         // What the plan looks like before the automatic steps, for the quality gate.
         let checkpoint = project.floors
         var record = built.diagnostic
@@ -721,6 +723,15 @@ final class ProjectStore: ObservableObject {
         return project
     }
 
+    /// Each level's balconies, decks and terraces from `old`, put back where `project` has nothing there.
+    nonisolated static func keepOutdoorAreas(_ project: inout Project, from old: Project) {
+        for i in project.floors.indices {
+            let level = project.floors[i].level, building = project.floors[i].building
+            guard let before = old.floors.first(where: { $0.level == level && $0.building == building }) else { continue }
+            project.floors[i].keepOutdoorAreas(from: before)
+        }
+    }
+
     /// A copy of the home, rebuilt from its scan with this version. The original is left as it was.
     func rebuildAsCopy(_ id: UUID) -> Project? {
         lastRebuildRefusal = nil
@@ -735,6 +746,8 @@ final class ProjectStore: ObservableObject {
         ScanPackage.copyExtras(from: Self.folder(id), to: Self.folder(copy.id))
         copy.site = original.site
         Self.applyVideoStairs(&copy)
+        // The original's balconies and decks, where the rebuilt copy has nothing for them.
+        Self.keepOutdoorAreas(&copy, from: original)
         // A rebuilt copy is never emptier than the original without saying so: it isn't made at all.
         if let why = copy.emptierReason(than: original) {
             delete(copy.id)

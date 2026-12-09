@@ -753,6 +753,12 @@ extension Floor {
             break
         case "phantom":
             if let rid = check.roomID { removePhantomRoom(rid) }
+        case PlanCheck.outdoorSize:
+            // "Not there": an outline the app drew (an estimate) goes; walls the scan saw stay.
+            if let rid = check.roomID, rooms.contains(where: { $0.id == rid && $0.isSection }) {
+                rooms.removeAll { $0.id == rid }
+                pruneVertices()
+            }
         case "void":
             if let rid = check.roomID {
                 rooms.removeAll { $0.id == rid && $0.isSection }

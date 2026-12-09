@@ -344,18 +344,18 @@ struct ExportScreen: View {
                         }
                     }
 
-                    card("Fixtures and furniture") {
-                        Toggle("Fixtures", isOn: Binding(get: { model.project.showFixtures }, set: { v in
+                    card("Fixed items and furniture") {
+                        Toggle(PlanItemGroups.fixedShort, isOn: Binding(get: { model.project.showFixtures }, set: { v in
                             model.setShow(fixtures: v)
                             render()
                         }))
                         .font(.subheadline)
-                        Toggle("Furniture", isOn: Binding(get: { model.project.showFurniture }, set: { v in
+                        Toggle(PlanItemGroups.movableShort, isOn: Binding(get: { model.project.showFurniture }, set: { v in
                             model.setShow(furniture: v)
                             render()
                         }))
                         .font(.subheadline)
-                        Text("Hides them on the plan without deleting anything.").font(.caption).foregroundStyle(Theme.muted)
+                        Text("Fixed items: \(PlanItemGroups.fixedDetail.lowercased()). Movable furniture: \(PlanItemGroups.movableDetail.lowercased()). Switching off hides them without deleting anything.").font(.caption).foregroundStyle(Theme.muted)
                         if template == .iso3D {
                             Toggle("Dress empty rooms", isOn: Binding(
                                 get: { model.project.dressEmptyRooms ?? UserDefaults.standard.bool(forKey: PlanScene.dressKey) },

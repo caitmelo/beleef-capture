@@ -40,6 +40,8 @@ public struct ScanObject: Sendable {
     public var tag: String? = nil
     /// RoomPlan's confidence in this object: 0 low, 1 medium, 2 high. Nil when the file doesn't say.
     public var confidence: Int? = nil
+    /// Height of the object in metres, when the scan file gives it (a robe is full height, a chest is not).
+    public var height: Double? = nil
 }
 
 public struct ScanSectionMark: Sendable {
@@ -188,7 +190,8 @@ public enum ScanParser {
                     depth: dims.count > 2 ? dims[2] : 0.6,
                     story: Int(number(item["story"]) ?? 0),
                     centerY: t[13],
-                    confidence: ScanDoubles.confidence(item["confidence"])
+                    confidence: ScanDoubles.confidence(item["confidence"]),
+                    height: dims.count > 1 ? dims[1] : nil
                 ))
             }
             for item in src["sections"] as? [[String: Any]] ?? [] {
@@ -453,6 +456,8 @@ public enum PlanBuilder {
         } else if scan.capture.stretches != nil {
             notes.append("Floor tracker: no record (scan made before this build)")
         }
+        // Each built-in, with where it came from or why it was left off, so a false one can be traced.
+        notes += result.diagnostic.notes ?? []
         diag.notes = notes.isEmpty ? nil : notes
         result.diagnostic = diag
         return result
@@ -587,8 +592,10 @@ public enum PlanBuilder {
 
         var floors: [Floor] = []
         var floorYs: [Int: Double] = [:]
+        var builtInLog: [String] = []
         for story in stories {
-            var floor = buildFloor(scan: scan, story: story, options: options)
+            var log: [String] = []
+            var floor = buildFloor(scan: scan, story: story, options: options, log: &log)
             guard !floor.walls.isEmpty else { continue }
             let bottoms = walls.filter { $0.story == story }.map { $0.centerY - $0.height / 2 }.sorted()
             let floorY = bottoms.isEmpty ? nil : bottoms[bottoms.count / 2]
@@ -599,10 +606,15 @@ public enum PlanBuilder {
                     var wider = options
                     wider.gapReach = reach
                     wider.doorwayBridge = max(options.doorwayBridge, reach)
-                    let attempt = buildFloor(scan: scan, story: story, options: wider)
-                    if attempt.rooms.count > floor.rooms.count { floor = attempt }
+                    var widerLog: [String] = []
+                    let attempt = buildFloor(scan: scan, story: story, options: wider, log: &widerLog)
+                    if attempt.rooms.count > floor.rooms.count {
+                        floor = attempt
+                        log = widerLog
+                    }
                 }
             }
+            builtInLog += log
             if angle != 0 { floor.rotate(by: angle, about: pivot) }
             if let floorY { floorYs[floor.level] = floorY }
             floors.append(floor)
@@ -627,6 +639,7 @@ public enum PlanBuilder {
                             transform: PlanTransform(angle: angle, pivot: pivot, shift: lo ?? .zero))
         result.meshGrid = scan.meshGrid
         result.floorYs = floorYs
+        result.diagnostic.notes = builtInLog.isEmpty ? nil : builtInLog
         return result
     }
 
@@ -650,6 +663,12 @@ public enum PlanBuilder {
     }
 
     static func buildFloor(scan: ScanData, story: Int, options: Options) -> Floor {
+        var log: [String] = []
+        return buildFloor(scan: scan, story: story, options: options, log: &log)
+    }
+
+    /// Builds one level. `log` gets a line for each built-in: where it came from, or why it was left off.
+    static func buildFloor(scan: ScanData, story: Int, options: Options, log: inout [String]) -> Floor {
         var floor = Floor(name: Floor.defaultName(level: story), level: story)
         var walls = scan.surfaces.filter { $0.kind == .wall && $0.story == story && $0.width >= 0.15 }
         let height = walls.map(\.height).max() ?? 2.7
@@ -876,11 +895,22 @@ public enum PlanBuilder {
             // Stairs never stand in a bedroom, robe or wet room: a guess that lands in one (often the
             // top of a flight copied up from the level below) is dropped.
             if symbol.hasPrefix("stairs"), let k = floor.room(containing: o.center)?.kind, PlanBuilder.noStairsKinds.contains(k) { continue }
-            // Storage the scanner saw is built-in joinery: a robe in a bedroom, a cupboard elsewhere.
-            // A sliver under 30 cm either way is scan noise, not a cupboard.
+            // Storage the scanner saw is built-in joinery (a robe in a bedroom, a cupboard elsewhere), but
+            // only on evidence: against a wall, the right size, full height for a robe, and a scanner that
+            // was sure enough. A bedside table or chest of drawers is never drawn as a robe.
             if symbol == "cabinet.fill" {
-                if o.width < 0.3 || o.depth < 0.3 { continue }
-                symbol = FixtureSymbols.builtIn(inRoomOf: floor.room(containing: o.center)?.kind)
+                let home = floor.room(containing: o.center)
+                let verdict = BuiltInEvidence.judge(o, roomKind: home?.kind, walls: floor.wallSegments)
+                let place = home.map { $0.name.isEmpty ? $0.kind.title : $0.name } ?? "no room"
+                switch verdict {
+                case .skip(let why):
+                    log.append("Built-in left off (\(floor.name), \(place)): storage \(BuiltInEvidence.size(o)) — \(why)")
+                    continue
+                case .draw(let why):
+                    symbol = FixtureSymbols.builtIn(inRoomOf: home?.kind)
+                    let word = FixtureSymbols.builtInLabel(symbol) ?? "JOINERY"
+                    log.append("Built-in drawn (\(floor.name), \(place)): \(word) \(BuiltInEvidence.size(o)) — from the scan, \(why)")
+                }
             }
             // A sink in a kitchen is the double-bowl kitchen sink; a wide one in a bathroom is a twin vanity.
             if symbol == "sink.fill" {
@@ -893,8 +923,11 @@ public enum PlanBuilder {
             }
             let furniture = FixtureSymbols.isFurniture(symbol)
             if furniture ? options.includeFurniture : options.includeFixtures {
-                floor.icons.append(PlacedIcon(symbol: symbol, position: o.center, rotation: o.rotation,
-                                              width: max(0.3, o.width), depth: max(0.3, o.depth)))
+                var icon = PlacedIcon(symbol: symbol, position: o.center, rotation: o.rotation,
+                                      width: max(0.3, o.width), depth: max(0.3, o.depth))
+                icon.source = "scan"
+                icon.confidence = o.confidence
+                floor.icons.append(icon)
             }
         }
         // The cars are drawn in the garage, as on a listing plan.
@@ -1306,7 +1339,12 @@ public enum FixtureSymbols {
         }
     }
 
-    /// Things the agent may want to hide: beds, sofas, tables, cars, trees.
+    /// Part of the building, drawn whatever the two switches say: stairs, steps, a lift, a tree in the
+    /// garden and the north arrow. Neither switch lists them, so neither hides them.
+    public static let alwaysShown: Set<String> = ["stairs", "stairs.down", "stairs.spiral", "steps.level", "lift",
+                                                  "tree.fill", "location.north.fill"]
+
+    /// Things the agent may want to hide: beds, sofas, tables, desks, cars.
     public static func isFurniture(_ symbol: String) -> Bool {
         !fixtures.contains(symbol) && !CommercialFixtures.fixed.contains(symbol) && symbol != "location.north.fill"
     }

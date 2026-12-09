@@ -275,8 +275,8 @@ struct EditPanel: View {
         VStack(alignment: .leading, spacing: 10) {
             // Hide every fixture or every piece of furniture at once. Nothing is deleted.
             HStack(spacing: 16) {
-                Toggle("Fixtures", isOn: Binding(get: { model.project.showFixtures }, set: { model.setShow(fixtures: $0) }))
-                Toggle("Furniture", isOn: Binding(get: { model.project.showFurniture }, set: { model.setShow(furniture: $0) }))
+                Toggle(PlanItemGroups.fixedShort, isOn: Binding(get: { model.project.showFixtures }, set: { model.setShow(fixtures: $0) }))
+                Toggle(PlanItemGroups.movableShort, isOn: Binding(get: { model.project.showFurniture }, set: { model.setShow(furniture: $0) }))
             }
             .font(.system(size: 14))
             moreButtons
@@ -715,6 +715,9 @@ private struct RoomMore: View {
             // Level, on its side one way, on its side the other, level again. Or drag the round handle.
             PanelChip(title: "Turn name") { turnName() }
             if !room.isSection {
+                // A built-in the scan missed, in one tap: a robe in a bedroom, a pantry in a kitchen, linen in a hall.
+                let quick = FixtureSymbols.quickBuiltIn(for: room.kind)
+                PanelChip(title: quick.title) { model.addBuiltIn(quick.symbol, inRoom: id) }
                 // The room ran out through a glass door onto the balcony: cut it at the door.
                 PanelChip(title: "Part of this is outside") {
                     model.outsideSplit = true

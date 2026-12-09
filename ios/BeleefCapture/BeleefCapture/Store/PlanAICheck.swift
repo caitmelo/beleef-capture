@@ -217,7 +217,8 @@ final class PlanAICheck: ObservableObject {
                                                 maxTokens: 2500, timeout: 120)
             guard isCurrent(id, token) else { return }
             setStage(id, token, "Fixing what it found", lo: 0.9, hi: 1.0, expected: 2)
-            let reply = AIPlanParser.parse(text, plan: plan)
+            // A robe or cupboard is only added from what a still shows: without stills, never.
+            let reply = AIPlanParser.parse(text, plan: plan, hasStills: !stills.isEmpty)
             adopt(reply, into: id)
         } catch is CancellationError {
             return
@@ -277,7 +278,9 @@ final class PlanAICheck: ObservableObject {
         Check the plan\(hasStills ? " against the stills" : " (there are no stills, so judge from the plan alone and be more careful)"). Look for:
         1. A balcony, deck, patio or terrace that exists but is missing from the plan (seen through a glass door or sliding door). \
         Never for a sloped attic ceiling or a window.
-        2. Built-in robes or walk-in robes in a bedroom that the plan has no "robe.builtin" for.
+        2. A built-in robe that a still clearly shows (its doors set into a bedroom wall) and that the plan has no built-in for. \
+        Never add one because the room is a bedroom: many bedrooms have none. A free-standing wardrobe, chest of drawers or bedside table is not a built-in. \
+        If no still shows that room, do not add one.
         3. Stairs or fixtures (symbol ids such as stairs, toilet.fill, bathtub.fill, shower.fill, stove.fill) that are not really there, \
         or are in a room where they can't be (a toilet in a bedroom, a bath in a kitchen).
         4. A room with the wrong name (a bedroom called Study, an ensuite called Storage, a pantry called Bathroom, a shower cubicle called Storage). \
@@ -292,7 +295,7 @@ final class PlanAICheck: ObservableObject {
         7. "glassWalls" are glass walls or partitions the app drew from the LiDAR mesh. Glass fools LiDAR: a reflection or a real glass door can leave a glass wall sticking into the middle of a room. \
         From the still near each (labelled G1, G2…), if there is no glass wall or partition there, remove it with "removeGlass". Keep real glass doors, windows and partitions.
 
-        8. A cupboard that is opened on camera in a still (a linen cupboard, pantry, built-in robe or storage cupboard) and that the plan has no built-in for: \
+        8. A cupboard a still clearly shows, opened or with its doors set into the wall (a linen cupboard, pantry, built-in robe or storage cupboard), and that the plan has no built-in for: \
         add it with "addCupboard" and its "name" (linen, pantry, robe or store) on the side of the room it is on. \
         A shallow cupboard behind a small door is a cupboard, not a room and never stairs. Stairs are only real where the camera climbs them.
 

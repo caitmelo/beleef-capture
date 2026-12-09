@@ -248,8 +248,9 @@ public struct AIPlanReply: Sendable {
 
 public enum AIPlanParser {
     /// Reads the AI's reply. Only fixes marked high confidence become `fixes`; the rest are counted
-    /// as doubts. Anything naming an id that doesn't exist is ignored.
-    public static func parse(_ text: String, plan: AIPlanDescription) -> AIPlanReply {
+    /// as doubts. Anything naming an id that doesn't exist is ignored. A robe or cupboard is only
+    /// added from what a still shows: with no stills, one the AI names is a doubt, never drawn.
+    public static func parse(_ text: String, plan: AIPlanDescription, hasStills: Bool = true) -> AIPlanReply {
         var reply = AIPlanReply()
         guard let data = FindingParser.jsonSlice(text),
               let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return reply }
@@ -281,9 +282,11 @@ public enum AIPlanParser {
                 if !kind.isExternal || kind == .garage { kind = .balcony }
                 reply.fixes.append(.addOutdoor(room: room, kind: kind, side: side, width: number(raw["width"]), depth: number(raw["depth"])))
             case "addRobe":
+                guard hasStills else { doubt(); continue }
                 guard let room = plan.rooms[string(raw["room"])], let side = PlanSide(rawValue: string(raw["side"]).lowercased()) else { continue }
                 reply.fixes.append(.addRobe(room: room, side: side, width: number(raw["width"])))
             case "addCupboard":
+                guard hasStills else { doubt(); continue }
                 guard let room = plan.rooms[string(raw["room"])], let side = PlanSide(rawValue: string(raw["side"]).lowercased()) else { continue }
                 let symbol: String
                 switch string(raw["name"]).lowercased() {
@@ -353,7 +356,8 @@ extension Floor {
     }
 
     /// A balcony, deck or patio off the wall that faces `side`. Only on an outside wall with nothing
-    /// drawn beyond it. The size is an estimate (the AI's, within limits) and is not printed.
+    /// drawn beyond it. The size is an estimate (the AI's, within limits): it is printed like any
+    /// outdoor area's, and a check says it is estimated, with a one-tap way to type the real size.
     @discardableResult
     public mutating func addAIOutdoor(room roomID: UUID, kind: RoomKind, side: PlanSide, width: Double?, depth: Double?) -> Bool {
         guard let room = rooms.first(where: { $0.id == roomID }), !room.isSection, !room.kind.isExternal,
@@ -378,9 +382,10 @@ extension Floor {
                 if self.room(containing: p) != nil { return false }
             }
         }
-        guard let id = addOutdoorArea(outline, kind: kind), let i = rooms.firstIndex(where: { $0.id == id }) else { return false }
-        // An estimate: the area is drawn and counted as outdoor, but its size is not printed.
-        rooms[i].showSize = false
+        guard let id = addOutdoorArea(outline, kind: kind), rooms.contains(where: { $0.id == id }) else { return false }
+        // An estimate: drawn and sized like any outdoor area, and said plainly to be estimated, with a
+        // one-tap way to type the real size.
+        noteEstimatedOutdoor(id)
         return true
     }
 
@@ -391,8 +396,8 @@ extension Floor {
               anyRoom || room.kind == .bedroom || room.kind == .wir || room.kind == .other,
               let e = edge(of: room, facing: side, minLength: 1.0) else { return false }
         let poly = polygon(of: room)
-        // Not where a robe or cupboard already stands.
-        if !anyRoom, icons.contains(where: { $0.symbol == "robe.builtin" && Geometry.contains(poly, $0.position) }) { return false }
+        // Not where a robe already stands, nor in a bedroom that already has a built-in of any name.
+        if !anyRoom, icons.contains(where: { FixtureSymbols.isBuiltIn($0.symbol) && Geometry.contains(poly, $0.position) }) { return false }
         let len = e.a.distance(to: e.b)
         let dir = (e.b - e.a).normalized
         let w = min(max(width ?? 2.4, 0.8), len - 0.1)
@@ -400,11 +405,17 @@ extension Floor {
         let mid = (e.a + e.b) / 2 - e.outward * (depth / 2 + 0.05)
         guard Geometry.contains(poly, mid) else { return false }
         if anyRoom, icons.contains(where: { FixtureSymbols.isBuiltIn($0.symbol) && $0.position.distance(to: mid) < 0.6 }) { return false }
+        let probe = PlacedIcon(symbol: "robe.builtin", position: mid, rotation: atan2(dir.y, dir.x), width: w, depth: depth)
+        // Never over a built-in already drawn along that wall.
+        if icons.contains(where: { FixtureSymbols.isBuiltIn($0.symbol) && ItemOverlap.overlap($0, probe).cover > 0.1 }) { return false }
         // Not on top of a door.
         let doorSpots = openings.filter { $0.wallID == e.wall.id && $0.kind != .window }.compactMap { center(of: $0) }
         if doorSpots.contains(where: { abs(($0 - mid).dot(dir)) < w / 2 + 0.3 }) { return false }
-        var icon = PlacedIcon(symbol: "robe.builtin", position: mid, rotation: atan2(dir.y, dir.x), width: w, depth: depth)
-        icon.pinned = true
+        var icon = probe
+        // Seen in the video: shown with the fixed items, removed in one tap like any built-in.
+        icon.source = "video"
+        // Along the wall, clear of the bed or anything else already there.
+        if !isClearSpot(icon, roomPolygon: poly), let spot = freeSpot(for: icon) { icon.position = spot }
         icons.append(icon)
         return true
     }
@@ -568,7 +579,10 @@ extension Project {
             case .addRobe(let id, let side, let width):
                 guard let fi = floors.firstIndex(where: { $0.rooms.contains { $0.id == id } }) else { continue }
                 let name = roomName(floors[fi], id)
-                if floors[fi].addAIRobe(room: id, side: side, width: width) { done.append("Added a built-in robe in \(name)") }
+                if floors[fi].addAIRobe(room: id, side: side, width: width), let icon = floors[fi].icons.last {
+                    floors[fi].noteVideoBuiltIn(icon.id, text: "Robe in \(name), seen in the video")
+                    done.append("Added a built-in robe in \(name) (seen in the video)")
+                }
             case .addCupboard(let id, let side, let width, let symbol):
                 guard let fi = floors.firstIndex(where: { $0.rooms.contains { $0.id == id } }) else { continue }
                 let name = roomName(floors[fi], id)
@@ -578,6 +592,7 @@ extension Project {
                     floors[fi].icons[i].symbol = symbol
                     if symbol != "robe.builtin" { floors[fi].icons[i].depth = min(floors[fi].icons[i].depth, 0.6) }
                     let word = (FixtureSymbols.builtInLabel(symbol) ?? "cupboard").lowercased()
+                    floors[fi].noteVideoBuiltIn(floors[fi].icons[i].id, text: "\(word.capitalized) in \(name), seen in the video")
                     done.append("Added the \(word) cupboard seen in the video in \(name)")
                 }
             case .resolveEnd(let vertex, let action):

@@ -303,13 +303,22 @@ public struct PlacedIcon: Codable, Hashable, Identifiable, Sendable {
     /// Put in by the app, not seen by the scanner (a shower RoomPlan can't see): worth a glance,
     /// never asked about. Optional so older homes still load.
     public var guessed: Bool?
+    /// Where it came from: "scan", "video" or "user", so a false built-in can be traced. Nil on
+    /// homes saved before this existed.
+    public var source: String?
+    /// RoomPlan's confidence when it came from the scan: 0 low, 1 medium, 2 high.
+    public var confidence: Int?
 
     /// A rectangle, ellipse or line drawn by hand, not a fixture.
     public var isShape: Bool { symbol.hasPrefix("shape.") }
 
-    /// Whether this icon is drawn under the plan's two switches.
+    /// Placed by the user (by hand, or kept when its kind was switched off).
+    public var isByUser: Bool { pinned == true || source == "user" }
+
+    /// Whether this icon is drawn under the plan's two switches: "Fixed items" and "Movable furniture".
+    /// Stairs, a lift and the north arrow are part of the building and always drawn.
     public func isShown(fixtures: Bool, furniture: Bool) -> Bool {
-        if pinned == true || isShape { return true }
+        if pinned == true || isShape || FixtureSymbols.alwaysShown.contains(symbol) { return true }
         return FixtureSymbols.isFurniture(symbol) ? furniture : fixtures
     }
 

@@ -89,8 +89,13 @@ extension Floor {
             rooms[i].name = PlanNames.isAutomatic(room.name) ? "" : room.name
             rooms[i].showSize = room.showSize
         }
+        // Balconies and decks outlined in this scan come with it; a balcony scanned as a room with its
+        // balustrade is a balcony; every outdoor area prints its size.
+        added += takeOutdoorAreas(of: piece, angle: angle, offset: offset)
+        markBalconies()
         renumberRooms()
         refreshApproximate()
+        measureOutdoorAreas()
         return added
     }
 }

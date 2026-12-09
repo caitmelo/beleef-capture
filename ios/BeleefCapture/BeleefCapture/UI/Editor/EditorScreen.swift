@@ -71,7 +71,7 @@ private struct EditorContent: View {
             ]))
         }
         out += issueQuestions
-        for row in model.meshChecks where row.needsAnswer {
+        for row in model.meshChecks where row.needsAnswerInEditor {
             out.append(CheckQuestion.meshRow(row, keep: { model.resolveCheck($0, keep: true) },
                                              remove: { model.resolveCheck($0, keep: false) }))
         }
@@ -479,10 +479,10 @@ private struct EditorContent: View {
                 Button("Straighten all fixtures", systemImage: "rectangle.3.group") { model.straightenFixtures() }
                 Button("Reset label positions", systemImage: "textformat") { model.resetLabelPositions() }
                 Toggle(isOn: Binding(get: { model.project.showFixtures }, set: { v in model.setShow(fixtures: v) })) {
-                    Label("Show fixtures", systemImage: "toilet")
+                    Label("Show " + PlanItemGroups.fixedShort.lowercased(), systemImage: "toilet")
                 }
                 Toggle(isOn: Binding(get: { model.project.showFurniture }, set: { v in model.setShow(furniture: v) })) {
-                    Label("Show furniture", systemImage: "bed.double")
+                    Label("Show " + PlanItemGroups.movableShort.lowercased(), systemImage: "bed.double")
                 }
             }
             planDetailsSection

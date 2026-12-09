@@ -1156,6 +1156,8 @@ final class EditorModel: ObservableObject {
             show("Levels combined. Undo to separate them again.")
             return
         }
+        // "Type size" for a balcony the app couldn't measure: its panel opens with the size ready to type.
+        let sizing = keep && row.typesSize ? project.floors[row.floor].checks?.first(where: { $0.id == row.id })?.roomID : nil
         editProject { project in
             if keep {
                 project.floors[row.floor].keepCheck(row.id)
@@ -1164,6 +1166,31 @@ final class EditorModel: ObservableObject {
             }
         }
         selection = nil
+        if let room = sizing {
+            showRoom(room, onFloor: row.floor)
+            sizeTapped = true
+            show("Type its length and width.")
+        }
+    }
+
+    /// A robe, pantry, linen or cupboard put in by hand along the room's longest free wall, selected
+    /// so it can be dragged or stretched. Shown even when fixed items are switched off.
+    func addBuiltIn(_ symbol: String, inRoom id: UUID) {
+        var made: UUID?
+        let fixtures = project.showFixtures, furniture = project.showFurniture
+        edit { f in
+            made = f.addBuiltIn(symbol, inRoom: id)
+            if let m = made, let i = f.icons.firstIndex(where: { $0.id == m }), !f.icons[i].isShown(fixtures: fixtures, furniture: furniture) {
+                f.icons[i].pinned = true
+            }
+        }
+        guard let added = made else {
+            undoDiscard()
+            show("There's no free stretch of wall for it. Add it from the + menu and drag it into place.")
+            return
+        }
+        selection = .icon(added)
+        show("Added. Drag it along the wall, or pull a round grip to size it.")
     }
 
     func dismissOpenPlanNote() {
