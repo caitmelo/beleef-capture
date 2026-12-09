@@ -176,7 +176,8 @@ enum InspectionAnalysis {
     /// `track` is the camera's path through that scan, so bubbles on the video can be placed in the home.
     static func run(report: ConditionReport, frames given: [KeyFrame], server: String,
                     positions: [Int: Point2] = [:], homeID: UUID? = nil, track: WalkTrack? = nil,
-                    keepFilled: Bool = false, onlyRooms: [String]? = nil) async -> (ConditionReport, String?) {
+                    keepFilled: Bool = false, onlyRooms: [String]? = nil,
+                    progress: ((String) -> Void)? = nil) async -> (ConditionReport, String?) {
         let asGiven = report
         var report = report
         // What is needed to read the video later is kept beside it, in case this attempt can't get through.
@@ -190,6 +191,7 @@ enum InspectionAnalysis {
         // Every still is read, not only those on Auto: what it shows decides whether it can be a photo,
         // and in which room (a glance into the laundry from the hall is the laundry, or nothing).
         let seen: [Int: PhotoLabel]
+        if wantsAI, online { progress?("Sorting the video into rooms…") }
         if let key = InspectionAI.key, online, onlyRooms == nil || given.contains(where: { $0.chosen != true }) {
             let analyzer = ClaudeAnalyzer(key: key, model: InspectionAI.model, inspectionID: report.id)
             seen = await analyzer.labelRooms(frames: given, roomNames: report.rooms.map(\.name))
@@ -247,7 +249,7 @@ enum InspectionAnalysis {
         // The user's own key first, then an analysis server, then nothing.
         if let key = InspectionAI.key {
             let analyzer = ClaudeAnalyzer(key: key, model: InspectionAI.model, inspectionID: id)
-            let result = await analyzer.analyseRooms(frames: readable, report: report, only: onlyRooms)
+            let result = await analyzer.analyseRooms(frames: readable, report: report, only: onlyRooms, progress: progress)
             findings = result.findings
             impressions = result.impressions
             // Rooms that didn't fit the limit are named on the report, with a way to read them.
@@ -271,6 +273,7 @@ enum InspectionAnalysis {
             if !keepFilled { report.analysis = "none" }
         }
 
+        if !findings.isEmpty { progress?("Choosing a photo for every row…") }
         if !findings.isEmpty {
             findings = choosePhotos(for: findings, report: &report, planner: &planner)
             var cache: [Int: ReportPhoto] = [:]

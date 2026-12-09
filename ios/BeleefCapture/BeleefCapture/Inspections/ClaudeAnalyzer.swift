@@ -188,7 +188,8 @@ struct ClaudeAnalyzer: InspectionAnalyzer {
     /// Reads the video room by room: the whole of each room's footage, a batch of stills a request,
     /// every visit to the room together. `only` narrows it to named rooms (the ones left last time).
     /// `read` and `unread` name the rooms that had footage and were, or were not, sent.
-    func analyseRooms(frames: [KeyFrame], report: ConditionReport, only: [String]?) async -> RoomsResult {
+    func analyseRooms(frames: [KeyFrame], report: ConditionReport, only: [String]?,
+                      progress: ((String) -> Void)? = nil) async -> RoomsResult {
         var result = RoomsResult(findings: [], note: nil, read: [], unread: [], impressions: [:])
         var counts: [(room: String, stills: Int)] = []
         for room in report.rooms {
@@ -208,6 +209,7 @@ struct ClaudeAnalyzer: InspectionAnalyzer {
             guard !chosen.isEmpty else { continue }
             let items = room.items.map(\.name)
             let batches = FrameSampling.batches(chosen)
+            progress?("Reading the \(room.name.lowercased()): room \(result.read.count + 1) of \(plan.read.count)…")
             var found: [InspectionFinding] = []
             var impressions: [RoomImpression] = []
             var anyRead = false

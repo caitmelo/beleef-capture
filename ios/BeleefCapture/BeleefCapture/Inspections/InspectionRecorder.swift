@@ -1097,6 +1097,8 @@ struct InspectionRecordView: View {
         let dark = recorder.darkRooms()
         let adding = continuing
         let waiting = earlier
+        let stepText = $step
+        let progress: (String) -> Void = { text in DispatchQueue.main.async { stepText.wrappedValue = text } }
         recorder.stop { frames, seconds in
             Task { @MainActor in
                 var started = base
@@ -1113,11 +1115,12 @@ struct InspectionRecordView: View {
                 var note: String?
                 if adding {
                     // Rows already filled in are kept; the new footage fills in what is still blank.
-                    (read, note) = await InspectionAnalysis.run(report: started, frames: waiting + frames, server: server, keepFilled: true)
+                    (read, note) = await InspectionAnalysis.run(report: started, frames: waiting + frames, server: server, keepFilled: true,
+                                                                progress: progress)
                     let newSpans = ConditionReport.spans(from: frames.map { (time: $0.time, room: $0.room) })
                     read.roomSpans = (base.roomSpans ?? []) + newSpans
                 } else {
-                    (read, note) = await InspectionAnalysis.run(report: started, frames: frames, server: server)
+                    (read, note) = await InspectionAnalysis.run(report: started, frames: frames, server: server, progress: progress)
                 }
                 var filled = read
                 // Damage recorded with Mark goes on its row with the still taken at that moment.
