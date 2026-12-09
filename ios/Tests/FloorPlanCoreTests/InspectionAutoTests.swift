@@ -269,14 +269,14 @@ final class InspectionAutoTests: XCTestCase {
     }
 
     func testRoomContents() {
-        XCTAssertEqual(RoomContents.family(of: ["bath", "toilet"]), "bathroom")
-        XCTAssertEqual(RoomContents.family(of: ["toilet"]), "toilet")
-        XCTAssertEqual(RoomContents.family(of: ["stove"]), "kitchen")
-        XCTAssertNil(RoomContents.family(of: ["bed", "bath"]), "two rooms at once settles nothing")
-        XCTAssertNil(RoomContents.family(of: ["sofa"]), "a sofa alone doesn't move a room")
-        XCTAssertEqual(RoomContents.family(of: ["sofa"], label: "Living room"), "lounge")
-        XCTAssertTrue(RoomContents.compatible("bathroom", "ensuite"))
-        XCTAssertFalse(RoomContents.compatible("bathroom", "lounge"))
+        XCTAssertEqual(RoomEvidence.family(of: ["bath", "toilet"]), "bathroom")
+        XCTAssertEqual(RoomEvidence.family(of: ["toilet"]), "toilet")
+        XCTAssertEqual(RoomEvidence.family(of: ["stove"]), "kitchen")
+        XCTAssertNil(RoomEvidence.family(of: ["bed", "bath"]), "two rooms at once settles nothing")
+        XCTAssertNil(RoomEvidence.family(of: ["sofa"]), "a sofa alone doesn't move a room")
+        XCTAssertEqual(RoomEvidence.family(of: ["sofa"], label: "Living room"), "lounge")
+        XCTAssertTrue(RoomEvidence.compatible("bathroom", "ensuite"))
+        XCTAssertFalse(RoomEvidence.compatible("bathroom", "lounge"))
     }
 
     // MARK: I5 Naming things while filming

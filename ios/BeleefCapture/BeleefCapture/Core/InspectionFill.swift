@@ -69,14 +69,14 @@ extension ConditionReport {
     public mutating func frameRooms(filmed: [String], chosen: [Bool], labels: [String?], things: [[String]]? = nil) -> [String] {
         guard !filmed.isEmpty, chosen.count == filmed.count, labels.count == filmed.count else { return filmed }
         let seen = things.flatMap { $0.count == filmed.count ? $0 : nil } ?? Array(repeating: [], count: filmed.count)
-        let evidence: [String?] = filmed.indices.map { RoomContents.family(of: seen[$0], label: labels[$0]) }
+        let evidence: [String?] = filmed.indices.map { RoomEvidence.family(of: seen[$0], label: labels[$0]) }
         let overruled = RoomSplit.overruled(picked: filmed, chosen: chosen, evidence: evidence)
         let picked = filmed.indices.map { chosen[$0] && !overruled[$0] }
         var raw: [String] = filmed.indices.map { i in
             if picked[i] { return filmed[i] }
             let said = labels[i] ?? (chosen[i] ? "Unknown" : filmed[i])
             // What is in the still settles the kind of room: a bath is a bathroom whatever it was called.
-            if let e = evidence[i], !RoomContents.compatible(e, RoomMatcher.family(of: said)) { return RoomContents.name(of: e) }
+            if let e = evidence[i], !RoomEvidence.compatible(e, RoomMatcher.family(of: said)) { return RoomEvidence.name(of: e) }
             return said
         }
         // Unknown readings take the room before them.

@@ -170,7 +170,7 @@ extension ConditionReport {
 // MARK: - Rooms by what is in them
 
 /// What a still shows that says which room it is.
-public enum RoomContents {
+public enum RoomEvidence {
     /// Things that settle it: a bath or shower is a bathroom, a bed a bedroom, a stove a kitchen.
     static let strong: [(family: String, words: [String])] = [
         ("bathroom", ["bath", "bathtub", "shower", "vanity"]),
@@ -248,7 +248,7 @@ public enum RoomSplit {
         var out = Array(repeating: false, count: n)
         var k = 0
         while k < n {
-            guard chosen[k], let e = evidence[k], !RoomContents.compatible(e, RoomMatcher.family(of: picked[k])) else { k += 1; continue }
+            guard chosen[k], let e = evidence[k], !RoomEvidence.compatible(e, RoomMatcher.family(of: picked[k])) else { k += 1; continue }
             // Stills in a row under the same pick that show that kind of room; one still showing
             // nothing either way between two that do doesn't break the run.
             var hits = [k]
@@ -327,7 +327,7 @@ public enum RoomSplit {
                     if fixed || rooms.isEmpty {
                         name = rooms.isEmpty ? run.name : (assigned[lastRun ?? -1] ?? rooms.last)
                     } else {
-                        let base = RoomContents.name(of: group[0])
+                        let base = RoomEvidence.name(of: group[0])
                         var n = rooms.count + 1
                         while used.contains("\(base) \(n)") || report.contains("\(base) \(n)") { n += 1 }
                         name = "\(base) \(n)"
