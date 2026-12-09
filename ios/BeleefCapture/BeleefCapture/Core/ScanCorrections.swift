@@ -24,7 +24,7 @@ public struct ScanCorrection: Codable, Equatable, Sendable {
     /// The set of axes it was made in (0 is the scan's first).
     public var axes: Int
     public var level: Int
-    /// "tap", "question" or "mark".
+    /// "tap", "question", "mark", "review", or "ai" (a name from the AI over the camera: below the user's).
     public var source: String
     /// A spot just past it, on the far side from the phone: where a balcony or sunroom beyond glass is,
     /// and where the robe goes behind mirrored doors.
@@ -47,7 +47,12 @@ public struct ScanCorrection: Codable, Equatable, Sendable {
         self.bz = beyond?.y
     }
 
+    /// `original` for a thing the AI saw that the scanner had not boxed: drawn where it was seen.
+    public static let added = "added"
+
     public var spot: Point2 { Point2(x, z) }
+    /// A name from the AI, not from the user.
+    public var isAI: Bool { source == LiveLabelAI.source }
     public var beyond: Point2? { bx.flatMap { x in bz.map { Point2(x, $0) } } }
     public var removes: Bool { MarkCatalog.tidy(label) == MarkCatalog.tidy(LiveLabels.notThere) }
 
@@ -100,17 +105,39 @@ public enum ScanCorrections {
         list.append(c)
     }
 
-    /// The user's answer for a live thing, if any.
+    /// A name the AI gave: kept unless the user has named the same thing, which always wins. Returns
+    /// whether it was kept. (A user's correction, recorded later, replaces the AI's in `record`.)
+    @discardableResult
+    public static func recordAI(_ c: ScanCorrection, into list: inout [ScanCorrection]) -> Bool {
+        if list.contains(where: { !$0.isAI && $0.sameThing(as: c) }) { return false }
+        record(c, into: &list)
+        return true
+    }
+
+    /// Whether a correction is about this live thing.
+    static func matches(_ c: ScanCorrection, _ thing: LiveThing, axes: Int) -> Bool {
+        if let id = c.id, id == thing.id { return true }
+        guard c.axes == axes, c.original != ScanCorrection.added else { return false }
+        // A room is named from anywhere inside it (a name given by holding on its floor).
+        if thing.kind == .room {
+            return c.target == .room && abs(c.x - thing.x) <= thing.width / 2 && abs(c.z - thing.z) <= thing.depth / 2
+        }
+        return c.original == thing.category && c.spot.distance(to: thing.spot) <= 0.4
+    }
+
+    /// The correction for a live thing: the user's if there is one, else the AI's.
+    public static func correction(for thing: LiveThing, in list: [ScanCorrection], axes: Int) -> ScanCorrection? {
+        userCorrection(for: thing, in: list, axes: axes) ?? list.last { $0.isAI && matches($0, thing, axes: axes) }
+    }
+
+    /// The user's own correction for a live thing, if any.
+    public static func userCorrection(for thing: LiveThing, in list: [ScanCorrection], axes: Int) -> ScanCorrection? {
+        list.last { !$0.isAI && matches($0, thing, axes: axes) }
+    }
+
+    /// The name for a live thing, if anyone gave one: the user's answer, else the AI's.
     public static func label(for thing: LiveThing, in list: [ScanCorrection], axes: Int) -> String? {
-        list.last { c in
-            if let id = c.id, id == thing.id { return true }
-            guard c.axes == axes else { return false }
-            // A room is named from anywhere inside it (a name given by holding on its floor).
-            if thing.kind == .room {
-                return c.target == .room && abs(c.x - thing.x) <= thing.width / 2 && abs(c.z - thing.z) <= thing.depth / 2
-            }
-            return c.original == thing.category && c.spot.distance(to: thing.spot) <= 0.4
-        }?.label
+        correction(for: thing, in: list, axes: axes)?.label
     }
 
     /// The corrections a scan file carries.
@@ -148,7 +175,8 @@ public enum ScanCorrections {
     /// identifier, or (in the same axes) by being the same kind of thing in the same place: the same robe
     /// seen again after a room cut or a second pass gets the same answer.
     public static func apply(_ list: [ScanCorrection], to scan: inout ScanData, axes: Int) {
-        for c in list {
+        // The AI's names first, so the user's answers about the same things land on top of them.
+        for c in list.filter(\.isAI) + list.filter({ !$0.isAI }) {
             switch c.target {
             case .object: applyObject(c, to: &scan, axes: axes)
             case .surface: applySurface(c, to: &scan, axes: axes)
@@ -161,6 +189,8 @@ public enum ScanCorrections {
 
     static func matchesObject(_ o: ScanObject, _ c: ScanCorrection, axes: Int) -> Bool {
         if let id = c.id, o.identifier == id { return true }
+        // Something the AI added is only ever itself.
+        if c.original == ScanCorrection.added || o.tag == ScanCorrection.added { return false }
         guard c.axes == axes, o.category == c.original || o.userLabel != nil else { return false }
         guard o.center.distance(to: c.spot) <= max(0.6, max(o.width, o.depth) / 2) else { return false }
         if let y = o.centerY, abs(y - c.y) > 1.5 { return false }
@@ -176,7 +206,10 @@ public enum ScanCorrections {
 
     static func applyObject(_ c: ScanCorrection, to scan: inout ScanData, axes: Int) {
         let hits = scan.objects.indices.filter { matchesObject(scan.objects[$0], c, axes: axes) }
-        guard !hits.isEmpty else { return }
+        guard !hits.isEmpty else {
+            if let thing = addedObject(c, axes: axes) { scan.objects.append(thing) }
+            return
+        }
         if c.removes {
             let gone = Set(hits)
             scan.objects = scan.objects.enumerated().filter { !gone.contains($0.offset) }.map(\.element)
@@ -191,6 +224,18 @@ public enum ScanCorrections {
             scan.sections.append(ScanSectionMark(label: "user", center: o.center, story: o.story,
                                                  centerY: o.centerY.map { $0 - (o.height ?? 1) / 2 }, userName: "Walk-in robe"))
         }
+    }
+
+    /// A thing the AI (or the user, on its chip) said is there where the scanner boxed nothing: a small
+    /// object of that kind where it was seen, in its own axes only.
+    static func addedObject(_ c: ScanCorrection, axes: Int) -> ScanObject? {
+        guard c.original == ScanCorrection.added, c.axes == axes, !c.removes else { return nil }
+        let base = LiveLabels.symbol(forLabel: c.label).flatMap { FixtureSymbols.item($0) }
+        var o = ScanObject(category: LiveLabels.category(forLabel: c.label) ?? ScanCorrection.added, center: c.spot, rotation: 0,
+                           width: base?.width ?? 0.6, depth: base?.depth ?? 0.6, story: c.level, centerY: c.y,
+                           confidence: 1, height: nil, identifier: c.id, userLabel: c.label)
+        o.tag = ScanCorrection.added
+        return o
     }
 
     static func applySurface(_ c: ScanCorrection, to scan: inout ScanData, axes: Int) {
@@ -209,6 +254,10 @@ public enum ScanCorrections {
             switch t {
             case "door", "sliding door", "glass door", "double door":
                 s.kind = .door
+            case "sliding glass door":
+                // Drawn as a sliding door; the plan builder knows it by that name.
+                s.kind = .door
+                s.userLabel = "Sliding door"
             case "window", "just a window":
                 s.kind = .window
             case "opening":
@@ -347,7 +396,7 @@ extension Floor {
             switch t {
             case "not there": openings.remove(at: i)
             case "door": openings[i].kind = .door
-            case "sliding door", "glass door", "mirror wardrobe", "mirror robe": openings[i].kind = .slidingDoor
+            case "sliding door", "sliding glass door", "glass door", "mirror wardrobe", "mirror robe": openings[i].kind = .slidingDoor
             case "window", "just a window": openings[i].kind = .window
             case "opening": openings[i].kind = .opening
             case "glass wall":
@@ -356,7 +405,7 @@ extension Floor {
                 if let w = walls.firstIndex(where: { $0.id == wall }) { walls[w].isGlass = true }
             default: return false
             }
-            if ["sliding door", "door", "mirror wardrobe", "mirror robe"].contains(t) { openings[i].sill = 0 }
+            if ["sliding door", "sliding glass door", "door", "mirror wardrobe", "mirror robe"].contains(t) { openings[i].sill = 0 }
             return true
         }
     }

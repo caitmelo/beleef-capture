@@ -2,8 +2,9 @@ import Foundation
 
 // Live labels over the camera while scanning: what RoomPlan sees, named in plain words, the choices
 // offered when the user taps one, the walk-in robe rule, and the few questions asked when the scanner
-// can't tell. Everything here is pure, so it is tested without a phone. No AI and no network: it reads
-// only RoomPlan's own live result (objects, doors, windows, openings, room sections).
+// can't tell. Everything here is pure, so it is tested without a phone. It reads RoomPlan's own live
+// result (objects, doors, windows, openings, room sections); finer names ("Pantry", "Coffee table") come
+// from the AI layer in LiveLabelAI, as corrections with source "ai".
 
 /// One thing RoomPlan sees while scanning, in the scan's own axes.
 public struct LiveThing: Equatable, Sendable, Identifiable {
@@ -162,9 +163,10 @@ public enum RobeRules {
 public enum LiveLabels {
     public static let notThere = "Not there"
     public static let somethingElse = "Something else"
-    /// The most labels on screen at once, and how far away a thing may be to get one (metres).
+    /// The most labels on screen at once, and how far away a thing may be to get one (metres): 5 m, so
+    /// the far side of an ordinary living room is named too.
     public static let most = 8
-    public static let reach = 4.0
+    public static let reach = 5.0
 
     public static let storageChoices = ["Robe", "Walk-in robe", "Linen", "Pantry", "Cupboard", "Mirror wardrobe", notThere]
     public static let openingChoices = ["Door", "Sliding door", "Window", "Opening", "Glass wall", "Mirror wardrobe", notThere]
@@ -193,6 +195,7 @@ public enum LiveLabels {
         case "door": return "Door"
         case "window": return "Window"
         case "opening": return "Opening"
+        case ScanCorrection.added: return "Something"
         case "bedroom": return "Bedroom"
         case "bathroom": return "Bathroom"
         case "kitchen": return "Kitchen"
@@ -210,11 +213,14 @@ public enum LiveLabels {
         case .door, .window, .opening: return openingChoices
         case .object:
             if thing.category == "storage" { return storageChoices }
+            if thing.category == ScanCorrection.added {
+                return LiveLabelAI.vocabulary.filter { !LiveLabelAI.surfaceNames.contains($0) } + [notThere]
+            }
             var out = [title(thing.category)]
             switch thing.category {
-            case "bed", "sofa", "chair", "table": out += ["Bed", "Sofa", "Table"]
+            case "bed", "sofa", "chair", "table": out += ["Bed", "Lounge", "Dining table", "Coffee table", "Desk", "Armchair"]
             case "sink", "toilet", "bathtub": out += ["Basin", "Toilet", "Bath", "Shower"]
-            case "stove", "oven", "refrigerator", "dishwasher", "washerDryer": out += ["Cooktop", "Oven", "Fridge", "Dishwasher", "Washer", "Cupboard"]
+            case "stove", "oven", "refrigerator", "dishwasher", "washerDryer": out += ["Cooktop", "Oven", "Fridge", "Dishwasher", "Washer", "Pantry", "Cupboard"]
             case "stairs": out += ["Steps", "Cupboard"]
             default: out += ["Cupboard", "Robe"]
             }
@@ -279,7 +285,12 @@ public enum LiveLabels {
         case "robe", "walk in robe", "mirror wardrobe", "mirror robe", "wardrobe", "wir", "bir", "built in robe": return "robe.builtin"
         case "linen", "linen cupboard": return "linen.builtin"
         case "pantry": return "pantry.builtin"
-        case "cupboard", "storage", "cabinet": return "cabinet.fill"
+        case "cupboard", "cupboards", "storage", "cabinet": return "cabinet.fill"
+        case "lounge", "sofa", "couch": return "sofa.fill"
+        case "armchair": return "chair.fill"
+        case "dining table", "coffee table", "desk": return "table.furniture.fill"
+        case "tv", "television": return "tv.fill"
+        case "rangehood", "range hood": return nil
         case "store", "storeroom": return "store.builtin"
         default: break
         }
@@ -291,8 +302,10 @@ public enum LiveLabels {
     public static func category(forLabel label: String) -> String? {
         let t = MarkCatalog.tidy(label)
         let table: [(String, [String])] = [
-            ("storage", ["robe", "walk in robe", "linen", "pantry", "cupboard", "mirror wardrobe", "mirror robe", "wardrobe", "storage", "store"]),
-            ("bed", ["bed"]), ("sofa", ["sofa", "couch"]), ("table", ["table"]), ("chair", ["chair"]),
+            ("storage", ["robe", "walk in robe", "linen", "pantry", "cupboard", "cupboards", "mirror wardrobe", "mirror robe", "wardrobe",
+                         "storage", "store"]),
+            ("bed", ["bed"]), ("sofa", ["sofa", "couch", "lounge"]), ("table", ["table", "dining table", "coffee table", "desk"]),
+            ("chair", ["chair", "armchair"]),
             ("toilet", ["toilet", "wc"]), ("bathtub", ["bath", "bathtub"]), ("sink", ["basin", "sink", "vanity"]),
             ("stove", ["cooktop", "stove"]), ("oven", ["oven"]), ("refrigerator", ["fridge", "refrigerator"]),
             ("dishwasher", ["dishwasher"]), ("washerDryer", ["washer", "dryer", "washing machine"]),

@@ -65,6 +65,9 @@ public enum ThermalPolicy {
         /// Seconds between updates of the live labels over the camera (what RoomPlan sees, named): twice a
         /// second while cool, every 3 s while hot, off at critical. Nil is off.
         public var labelEvery: Double? = 0.5
+        /// Seconds between AI naming requests for the live labels (one small picture each, only while the
+        /// phone is held still and online): while cool only. Nil is off.
+        public var labelAIEvery: Double? = LiveLabelAIGate.gap
     }
 
     public static let lowBattery: Float = 0.20
@@ -127,10 +130,11 @@ public enum ThermalPolicy {
         case .serious:
             return Settings(videoFPS: inspection ? keyStillFPS : planStillFPS, meshEvery: hotRedraw, wireframe: true,
                             wireEvery: hotRedraw, liveChecks: false, dimScreen: true, line: nil,
-                            suggestPause: false, autoPause: false, labelEvery: hotRedraw)
+                            suggestPause: false, autoPause: false, labelEvery: hotRedraw, labelAIEvery: nil)
         case .critical:
             return Settings(videoFPS: 0, meshEvery: nil, wireframe: false, wireEvery: hotRedraw, liveChecks: false,
-                            dimScreen: true, line: criticalLine, suggestPause: false, autoPause: true, labelEvery: nil)
+                            dimScreen: true, line: criticalLine, suggestPause: false, autoPause: true, labelEvery: nil,
+                            labelAIEvery: nil)
         }
     }
 
@@ -154,7 +158,8 @@ public enum ThermalPolicy {
         let mesh = s.meshEvery.map { "mesh grid every \(fmt($0)) s" } ?? "mesh grid off"
         let wire = s.wireframe ? "wireframe every \(fmt(s.wireEvery)) s" : "wireframe off"
         let labels = s.labelEvery.map { "labels every \(fmt($0)) s" } ?? "labels off"
-        return [video, wire, mesh, labels, "map every \(fmt(coolRedraw)) s", "camera " + cameraFormat, s.dimScreen ? "screen dimmed" : "screen normal"].joined(separator: ", ")
+        let namer = s.labelAIEvery.map { "label AI at most every \(fmt($0)) s" } ?? "label AI off"
+        return [video, wire, mesh, labels, namer, "map every \(fmt(coolRedraw)) s", "camera " + cameraFormat, s.dimScreen ? "screen dimmed" : "screen normal"].joined(separator: ", ")
     }
 
     private static func fmt(_ v: Double) -> String {

@@ -602,6 +602,12 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         labeller.overlay.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         view.addSubview(labeller.overlay)
         labeller.overlay.onTap = { [weak self] id in self?.tappedLabel(id) }
+        labeller.onAI = { [weak self] c in
+            guard let self, self.running else { return false }
+            let kept = ScanCorrections.recordAI(c, into: &self.session.corrections)
+            if kept { self.redrawLabels() }
+            return kept
+        }
         roomSession.delegate = self
 
         session.onComplete = { [weak self] in self?.complete() }
@@ -1539,12 +1545,15 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
     /// Moves the labels with the camera and asks about one thing when the scanner can't tell. Both are
     /// throttled inside: at most twice a second, every 3 s when hot, never at critical.
     private func tickLabels(_ frame: ARFrame, now: CFTimeInterval) {
-        guard session.outdoorMode == nil, !session.climbing, !session.betweenFloors else {
-            if !labeller.overlay.isEmpty { labeller.clearScreen() }
+        let why: String? = session.outdoorMode != nil ? "outdoor mode" : (session.climbing ? "on the stairs" : (session.betweenFloors ? "between floors" : nil))
+        if let why {
+            labeller.hide(why, now: now)
             return
         }
         labeller.show(frame: frame, in: arView, corrections: session.corrections, axes: axes,
                       asking: session.liveQuestion?.thing.id, now: now)
+        labeller.askAI(frame: frame, in: arView, heat: session.heatLevel, corrections: session.corrections, axes: axes,
+                       level: session.level, now: now)
         askIfUnsure(frame, now: now)
     }
 
@@ -1592,7 +1601,8 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         // "Yes, it's a sofa" only settles the question: there is nothing to change.
         let furniture = ["bed", "sofa", "table", "chair", "television"]
         if thing.kind == .object, furniture.contains(thing.category),
-           MarkCatalog.tidy(name) == MarkCatalog.tidy(LiveLabels.title(thing.category)) { return }
+           MarkCatalog.tidy(name) == MarkCatalog.tidy(LiveLabels.title(thing.category)),
+           ScanCorrections.correction(for: thing, in: session.corrections, axes: axes) == nil { return }
         var far = beyond
         if far == nil, thing.kind != .object, thing.kind != .room, let t = arSession.currentFrame?.camera.transform {
             far = LiveAmbiguity.past(thing, eye: Point2(Double(t.columns.3.x), Double(t.columns.3.z)))
@@ -1766,6 +1776,8 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         if !labelled.isEmpty { notes["marks"] = labelled.map(\.json) }
         // Corrections from every part, each with its own axes: applied when the plan is built.
         if !session.corrections.isEmpty { notes["corrections"] = session.corrections.map(\.json) }
+        // When the live labels were hidden and why, and each AI naming request (time, heat, latency, names used).
+        for (key, value) in labeller.notes { notes[key] = value }
         // When each thing was seen, in seconds into the scan video: { identifier: [first, last] }.
         if !seenAt.isEmpty { notes["seenAt"] = Dictionary(uniqueKeysWithValues: seenAt.map { ($0.key.uuidString, $0.value) }) }
         session.mainAxes = mainAxes
@@ -2712,7 +2724,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         trackingNormal = good
         // The room scanner is resting (lost place, or between floors): the camera is watched, nothing else.
         guard running, !roomResting else {
-            if !labeller.overlay.isEmpty { labeller.clearScreen() }
+            labeller.hide(session.betweenFloors ? "between floors" : "room scanner resting: finding its place", now: now)
             tickPhone(frame, now: now)
             return
         }
@@ -2721,7 +2733,8 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
             if !wireEntities.isEmpty || !washEntities.isEmpty { clearMesh() }
             for e in savedEntities where e.isEnabled { e.isEnabled = false }
             for pin in markPins.values where !pin.isHidden { pin.isHidden = true }
-            if !labeller.overlay.isEmpty { labeller.clearScreen() }
+            // The chips stay put for a moment: a quick sweep or a plain wall is not worth hiding them for.
+            labeller.trackingWeak(now: now)
             tickPhone(frame, now: now)
             return
         }

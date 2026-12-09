@@ -1,7 +1,10 @@
 import ARKit
+import CoreImage
+import ImageIO
 import RealityKit
 import RoomPlan
 import UIKit
+import os
 
 /// What RoomPlan's live result says about the room being scanned, read off its update. Cheap: no mesh,
 /// no pixels, only the objects, doors, windows and openings RoomPlan already found.
@@ -66,9 +69,31 @@ struct LiveSnapshot {
 /// The live labels: what to show over the camera, which question to ask, and what the user corrected.
 /// Owned by the scan screen, used on the main thread only. Updates at most twice a second (every 3 s when
 /// the phone is hot, never at critical), and the chips glide between updates on the render server.
+/// While the phone is cool, held still and online, the AI names what is on screen more finely (see `askAI`).
 @MainActor
 final class LiveLabeller {
+    static let log = Logger(subsystem: "com.beleef.capture", category: "LiveLabels")
+    /// Seconds the chips stay while the camera is briefly unsure where it is (moving fast, a plain wall).
+    static let weakGrace = 2.0
     let overlay = LiveLabelOverlay()
+    /// The things with a chip now (not rooms), with their boxes as fractions of the screen: what the AI is asked about.
+    private(set) var onScreen: [LiveLabelAIItem] = []
+    /// Things the AI saw that the scanner had not boxed, each in its own axes.
+    private var aiExtras: [(thing: LiveThing, axes: Int)] = []
+    /// When the labels were hidden and shown again, and why: kept in the scan notes.
+    private(set) var hideLog: [String] = []
+    private var hiddenWhy: String?
+    private var weakSince: CFTimeInterval?
+    private var clockStart: CFTimeInterval?
+    /// Records an AI name in the scan's corrections; false when the user has named that thing.
+    var onAI: ((ScanCorrection) -> Bool)?
+    private var gate = LiveLabelAIGate()
+    private var still = StillnessWatch()
+    private var asking: Task<Void, Never>?
+    private var lastWait: LiveLabelAIGate.Wait?
+    private(set) var aiLog: [LiveLabelAILog] = []
+    /// The built-in AI key, read once.
+    private lazy var aiKey: String? = InspectionAI.key
     /// The room being scanned.
     private(set) var things: [LiveThing] = []
     private(set) var facts: LiveRoomFacts?
@@ -121,12 +146,48 @@ final class LiveLabeller {
         facts = nil
     }
 
-    func clearScreen() { overlay.show([], glide: 0.2) }
+    func clearScreen() {
+        onScreen = []
+        overlay.show([], glide: 0.2)
+    }
+
+    /// Hides the chips, noting why in the log (once per change of reason).
+    func hide(_ why: String, now: CFTimeInterval) {
+        if !overlay.isEmpty { clearScreen() }
+        onScreen = []
+        noteShown(hiddenBecause: why, now: now)
+    }
+
+    /// The camera is briefly unsure where it is: the chips stay put for `weakGrace` seconds, then go.
+    func trackingWeak(now: CFTimeInterval) {
+        if weakSince == nil { weakSince = now }
+        if let since = weakSince, now - since >= Self.weakGrace { hide("tracking limited", now: now) }
+    }
+
+    private func noteShown(hiddenBecause why: String?, now: CFTimeInterval) {
+        guard why != hiddenWhy else { return }
+        hiddenWhy = why
+        if clockStart == nil { clockStart = now }
+        let t = Int(now - (clockStart ?? now))
+        let line = why.map { "\(t)s hidden: \($0)" } ?? "\(t)s shown"
+        hideLog.append(line)
+        if hideLog.count > 300 { hideLog.removeFirst(hideLog.count - 300) }
+        Self.log.info("live labels \(line, privacy: .public)")
+    }
+
+    /// What the labels add to the scan notes: when they were hidden and why, and every AI request.
+    var notes: [String: Any] {
+        var out: [String: Any] = [:]
+        if !hideLog.isEmpty { out["liveLabelsHidden"] = hideLog }
+        if !aiLog.isEmpty { out["liveLabelAI"] = aiLog.map(\.json) }
+        return out
+    }
 
     /// The thing a label is for: in the room being scanned, the room itself, or an earlier room.
     func thing(_ id: UUID) -> LiveThing? {
         if let hit = things.first(where: { $0.id == id }) { return hit }
         if let r = room, r.id == id { return r }
+        if let extra = aiExtras.first(where: { $0.thing.id == id }) { return extra.thing }
         return earlierRooms.first { $0.thing.id == id }?.thing
     }
 
@@ -143,8 +204,10 @@ final class LiveLabeller {
     /// Redraws the labels if it is time. `asking` is the thing a question is about: it pulses.
     func show(frame: ARFrame, in view: ARView, corrections: [ScanCorrection], axes: Int, asking: UUID?, now: CFTimeInterval,
               force: Bool = false) {
+        weakSince = nil
+        if clockStart == nil { clockStart = now }
         guard let every else {
-            if !overlay.isEmpty { overlay.show([], glide: 0.2) }
+            hide("phone critically hot", now: now)
             return
         }
         guard force || now - lastShown >= every else { return }
@@ -155,11 +218,14 @@ final class LiveLabeller {
         var pool = things
         if let room { pool.append(room) }
         pool += earlierRooms.filter { $0.axes == axes }.map { $0.thing }
+        pool += aiExtras.filter { $0.axes == axes }.map { $0.thing }
         let picked = LiveLabels.pick(pool, eye: eye, forward: forward, asking: asking)
         var chips: [LiveLabelOverlay.Chip] = []
+        var seen: [LiveLabelAIItem] = []
         let bounds = view.bounds
         for thing in picked {
-            let said = ScanCorrections.label(for: thing, in: corrections, axes: axes)
+            let named = ScanCorrections.correction(for: thing, in: corrections, axes: axes)
+            let said = named?.label
             let text: String?
             if thing.kind == .room {
                 let kind = thing.id == room?.id ? roomGuess : (earlierRooms.first { $0.thing.id == thing.id }?.kind ?? .other)
@@ -173,10 +239,30 @@ final class LiveLabeller {
             let centre = SIMD3<Float>(Float(thing.x), Float(thing.y) + lift, Float(thing.z))
             guard let pin = view.project(centre), bounds.insetBy(dx: -10, dy: -10).contains(pin) else { continue }
             let box = thing.kind == .room ? nil : Self.screenBox(thing, in: view)
+            // Green only for the user's own answer; an AI name looks like any other chip.
             chips.append(LiveLabelOverlay.Chip(id: thing.id, text: words, pin: pin, box: box,
-                                               asking: thing.id == asking, corrected: said != nil))
+                                               asking: thing.id == asking, corrected: named.map { !$0.isAI } ?? false))
+            if thing.kind != .room, let item = Self.aiItem(thing, words: words, pin: pin, box: box, in: bounds) { seen.append(item) }
         }
+        onScreen = seen
         overlay.show(chips, glide: min(every, 0.5))
+        if chips.isEmpty {
+            noteShown(hiddenBecause: pool.isEmpty ? "none: the scanner has found nothing yet"
+                                                  : "none: nothing within \(Int(LiveLabels.reach)) m in front", now: now)
+        } else {
+            noteShown(hiddenBecause: nil, now: now)
+        }
+    }
+
+    /// A thing on screen as the AI sees it: its box as fractions of the screen (a small square round its pin
+    /// when its box isn't on screen whole).
+    static func aiItem(_ thing: LiveThing, words: String, pin: CGPoint, box: CGRect?, in bounds: CGRect) -> LiveLabelAIItem? {
+        guard bounds.width > 0, bounds.height > 0 else { return nil }
+        let r = box ?? CGRect(x: pin.x - bounds.width * 0.06, y: pin.y - bounds.width * 0.06, width: bounds.width * 0.12, height: bounds.width * 0.12)
+        let cut = r.intersection(bounds)
+        guard !cut.isNull, cut.width > 4, cut.height > 4 else { return nil }
+        let b = [cut.minX / bounds.width, cut.minY / bounds.height, cut.width / bounds.width, cut.height / bounds.height].map { Double($0) }
+        return LiveLabelAIItem(thing: thing, current: words, box: b)
     }
 
     /// The thing's 3D box seen on screen, or nil when part of it is behind the camera or it fills the screen.
@@ -215,6 +301,175 @@ final class LiveLabeller {
         if let room { pool.append(room) }
         let candidates = pool.compactMap { LiveAmbiguity.question(for: $0, room: f, eye: eye) }
         return planner.next(candidates, now: now)
+    }
+}
+
+extension LiveLabeller {
+    /// Asks the AI to name what is on screen more finely, when it may: the phone cool (nominal or fair),
+    /// held still for a second, online, one request at a time and at least 4 s apart, and something on
+    /// screen not yet asked about twice. One small picture (512 px, JPEG 0.5) and the boxed things go to the
+    /// quick model; the names it is sure of come back as corrections with source "ai" (see `LiveLabelAI.merge`).
+    func askAI(frame: ARFrame, in view: ARView, heat: HeatLevel, corrections: [ScanCorrection], axes: Int, level: Int,
+               now: CFTimeInterval) {
+        let t = frame.camera.transform
+        still.feed(time: now, position: [Double(t.columns.3.x), Double(t.columns.3.y), Double(t.columns.3.z)],
+                   forward: [Double(-t.columns.2.x), Double(-t.columns.2.y), Double(-t.columns.2.z)])
+        guard every != nil else { return }
+        let open = onScreen.filter { ScanCorrections.userCorrection(for: $0.thing, in: corrections, axes: axes) == nil }
+        let ids = open.map(\.thing.id)
+        let key = aiKey
+        let wait = gate.wait(now: now, heat: heat, online: Connectivity.isOnline, hasKey: key != nil && !AIStatus.shared.isPaused,
+                             stillFor: still.stillFor(now), busy: asking != nil, items: ids)
+        noteWait(wait)
+        guard wait == nil, let key else { return }
+        let fresh = Set(gate.fresh(ids))
+        let items = Array((open.filter { fresh.contains($0.thing.id) } + open.filter { !fresh.contains($0.thing.id) })
+            .prefix(LiveLabelAI.mostItems))
+        gate.sending(now: now, items: items.map(\.thing.id))
+        let picture = LiveLabelPicture.crop(frame, viewSize: view.bounds.size)
+        let ray = LiveLabelRay(frame: frame, viewSize: view.bounds.size)
+        let prompt = LiveLabelAI.prompt(items)
+        let ask = SentAsk(items: items, ray: ray, at: now, heat: heat, corrections: corrections, axes: axes, level: level)
+        asking = Task { [weak self, weak view] in
+            let jpeg = await Task.detached(priority: .utility) { LiveLabelPicture.jpeg(picture) }.value
+            var text: String?
+            var failure: String?
+            if let jpeg {
+                do {
+                    text = try await ClaudeAPI.send(key: key, model: ClaudeAPI.liveModel, system: nil, parts: [.jpeg(jpeg), .text(prompt)],
+                                                    maxTokens: 300, timeout: 8)
+                } catch {
+                    failure = (error as? LocalizedError)?.errorDescription ?? "request failed"
+                }
+            } else {
+                failure = "no picture"
+            }
+            self?.answered(text, failure: failure, ask: ask, kb: (jpeg?.count ?? 0) / 1024, session: view?.session)
+        }
+    }
+
+    /// What was sent, kept for the answer.
+    struct SentAsk {
+        var items: [LiveLabelAIItem]
+        var ray: LiveLabelRay
+        var at: CFTimeInterval
+        var heat: HeatLevel
+        var corrections: [ScanCorrection]
+        var axes: Int
+        var level: Int
+    }
+
+    private func noteWait(_ wait: LiveLabelAIGate.Wait?) {
+        guard wait != lastWait else { return }
+        lastWait = wait
+        // Only the reasons that last are worth a line: not "too soon", "busy" or "moving".
+        let lasting: [LiveLabelAIGate.Wait] = [.hot, .used, .noKey, .offline, .failed]
+        guard let wait, lasting.contains(wait) else { return }
+        Self.log.info("label AI waiting: \(wait.rawValue, privacy: .public)")
+    }
+
+    private func answered(_ text: String?, failure: String?, ask: SentAsk, kb: Int, session: ARSession?) {
+        asking = nil
+        let ms = Int((CACurrentMediaTime() - ask.at) * 1000)
+        let t = Int(ask.at - (clockStart ?? ask.at))
+        guard let text, let reply = LiveLabelAI.parse(text) else {
+            gate.failed(now: CACurrentMediaTime())
+            keep(LiveLabelAILog(t: t, heat: ask.heat.name, ms: ms, items: ask.items.count, kb: kb, accepted: [],
+                                note: failure ?? "answer not read"))
+            return
+        }
+        gate.worked()
+        let merged = LiveLabelAI.merge(reply, items: ask.items, corrections: ask.corrections, axes: ask.axes)
+        var accepted: [String] = []
+        for r in merged.renames where onAI?(LiveLabelAI.correction(r, axes: ask.axes, level: ask.level)) == true {
+            accepted.append(LiveLabels.title(r.thing.category) + " as " + r.name)
+        }
+        for add in merged.adds {
+            if let name = place(add, ask: ask, session: session) { accepted.append("added " + name) }
+        }
+        let note = merged.dropped.isEmpty ? nil : "not used: " + merged.dropped.prefix(6).joined(separator: "; ")
+        keep(LiveLabelAILog(t: t, heat: ask.heat.name, ms: ms, items: ask.items.count, kb: kb, accepted: accepted, note: note))
+    }
+
+    /// Puts something the AI saw (and the scanner did not) where its box's middle meets the room. Nil
+    /// when the ray meets nothing or something is already named there.
+    private func place(_ add: LiveLabelAIMerge.Add, ask: SentAsk, session: ARSession?) -> String? {
+        guard let session, let hit = session.raycast(ask.ray.query(add.box)).first else { return nil }
+        let c = hit.worldTransform.columns.3
+        let spot = Point2(Double(c.x), Double(c.z))
+        let near = things.contains { $0.spot.distance(to: spot) < 0.5 }
+            || aiExtras.contains { $0.axes == ask.axes && $0.thing.spot.distance(to: spot) < 0.5 }
+        guard !near else { return nil }
+        let id = UUID()
+        let correction = LiveLabelAI.correction(added: add.name, id: id, at: Double(c.x), y: Double(c.y), z: Double(c.z),
+                                                axes: ask.axes, level: ask.level)
+        guard onAI?(correction) == true else { return nil }
+        let thing = LiveThing(id: id, kind: .object, category: ScanCorrection.added, x: Double(c.x), y: Double(c.y), z: Double(c.z),
+                              width: 0.4, height: 0.4, depth: 0.4)
+        aiExtras.append((thing, ask.axes))
+        if aiExtras.count > 30 { aiExtras.removeFirst(aiExtras.count - 30) }
+        return add.name
+    }
+
+    private func keep(_ entry: LiveLabelAILog) {
+        aiLog.append(entry)
+        if aiLog.count > 300 { aiLog.removeFirst(aiLog.count - 300) }
+        Self.log.info("label AI \(entry.ms) ms, \(entry.kb) KB, \(entry.heat, privacy: .public): \(entry.accepted.joined(separator: ", "), privacy: .public)")
+    }
+}
+
+/// The picture sent to the AI: the camera's frame as the screen shows it (upright, cut to the screen's
+/// shape), 512 px on its long side, JPEG quality 0.5. Off the main thread.
+enum LiveLabelPicture {
+    private static let context = CIContext(options: [.useSoftwareRenderer: false])
+
+    static func crop(_ frame: ARFrame, viewSize: CGSize) -> CIImage {
+        let image = CIImage(cvPixelBuffer: frame.capturedImage).oriented(.right)
+        let e = image.extent
+        guard viewSize.width > 0, viewSize.height > 0, e.width > 0, e.height > 0 else { return image }
+        // The screen shows the frame filled and centred: the same part of it is cut out here.
+        let fill = max(viewSize.width / e.width, viewSize.height / e.height)
+        let cw = viewSize.width / fill, ch = viewSize.height / fill
+        let cut = CGRect(x: e.minX + (e.width - cw) / 2, y: e.minY + (e.height - ch) / 2, width: cw, height: ch)
+        let shrink = CGFloat(LiveLabelAI.pictureSide) / max(cw, ch)
+        return image.cropped(to: cut)
+            .transformed(by: CGAffineTransform(translationX: -cut.minX, y: -cut.minY))
+            .transformed(by: CGAffineTransform(scaleX: shrink, y: shrink))
+    }
+
+    static func jpeg(_ image: CIImage) -> Data? {
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
+        let quality = CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String)
+        return context.jpegRepresentation(of: image, colorSpace: space, options: [quality: LiveLabelAI.jpegQuality])
+    }
+}
+
+/// A ray from where the camera was when the picture was taken, through a point of the picture: so a thing
+/// the AI found is placed right even though the phone has moved since.
+struct LiveLabelRay {
+    let transform: simd_float4x4
+    let intrinsics: simd_float3x3
+    let resolution: CGSize
+    /// From fractions of the screen to fractions of the camera's own image.
+    let toImage: CGAffineTransform
+
+    init(frame: ARFrame, viewSize: CGSize) {
+        transform = frame.camera.transform
+        intrinsics = frame.camera.intrinsics
+        resolution = frame.camera.imageResolution
+        let size = viewSize.width > 0 && viewSize.height > 0 ? viewSize : CGSize(width: 1, height: 1)
+        toImage = frame.displayTransform(for: .portrait, viewportSize: size).inverted()
+    }
+
+    func query(_ box: [Double]) -> ARRaycastQuery {
+        let mid = CGPoint(x: box[0] + box[2] / 2, y: box[1] + box[3] / 2).applying(toImage)
+        let px = Float(mid.x * resolution.width), py = Float(mid.y * resolution.height)
+        let fx = intrinsics[0][0], fy = intrinsics[1][1], cx = intrinsics[2][0], cy = intrinsics[2][1]
+        let local = simd_float4((px - cx) / fx, -(py - cy) / fy, -1, 0)
+        let world = transform * local
+        let direction = simd_normalize(simd_float3(world.x, world.y, world.z))
+        let origin = simd_float3(transform.columns.3.x, transform.columns.3.y, transform.columns.3.z)
+        return ARRaycastQuery(origin: origin, direction: direction, allowing: .estimatedPlane, alignment: .any)
     }
 }
 
