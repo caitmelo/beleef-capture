@@ -10,6 +10,8 @@ public struct PlanIssue: Identifiable, Hashable, Sendable {
         case strayWall, thinStrip
         /// A dashed line (divider or filled-in wall) running out past the rooms; a small piece on its own.
         case strayDivider, isolatedPiece
+        /// The level did not scan well (odd angles, crossed walls, fake rooms, loose stairs, much guessed): rescan it.
+        case poorScan
     }
 
     /// A blocker stops the plan being approved or exported. A warning never does.
@@ -511,7 +513,7 @@ enum FixtureName {
 extension Project {
     /// Every issue on every level and on the sheet, blockers first.
     public var qualityIssues: [PlanIssue] {
-        let all = floors.flatMap { PlanQuality.check($0) } + PlanQuality.checkProject(self)
+        let all = rescanIssues + floors.flatMap { PlanQuality.check($0) } + PlanQuality.checkProject(self)
         return all.enumerated().sorted { l, r in
             let a = l.element.isBlocker ? 0 : 1, b = r.element.isBlocker ? 0 : 1
             return a != b ? a < b : l.offset < r.offset

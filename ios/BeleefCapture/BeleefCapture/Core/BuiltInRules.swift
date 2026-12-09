@@ -425,7 +425,7 @@ extension Floor {
 /// stairs, a lift and the north arrow are drawn whatever the switches say.
 public enum PlanItemGroups {
     public static let fixedTitle = "Fixed items (always useful)"
-    public static let fixedDetail = "Toilet, bath, basin, shower, kitchen, laundry, built-in robes, pantry, linen"
+    public static let fixedDetail = "Toilet, bath, basin, shower, oven, fridge, laundry. Stairs, benches, built-in robes, pantry and cupboards always stay"
     public static let movableTitle = "Movable furniture"
     public static let movableDetail = "Beds, sofas, tables, desks, cars"
     /// Short names for tight places (a menu, a row of switches).

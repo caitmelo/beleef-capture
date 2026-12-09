@@ -263,7 +263,7 @@ final class BuiltInTests: XCTestCase {
             PlacedIcon(symbol: symbol, position: .zero, width: 1, depth: 1).isShown(fixtures: fixtures, furniture: furniture)
         }
         let fixed = ["toilet.fill", "bathtub.fill", "sink.fill", "shower.fill", "stove.fill", "oven.fill", "refrigerator.fill",
-                     "sink.kitchen", "washer.fill", "dryer.fill", "robe.builtin", "pantry.builtin", "linen.builtin", "cabinet.fill"]
+                     "washer.fill", "dryer.fill"]
         let movable = ["bed.double.fill", "sofa.fill", "table.furniture.fill", "desk.office", "car.fill", "chair.fill"]
         for s in fixed {
             XCTAssertTrue(shown(s, fixtures: true, furniture: false), s)
@@ -274,7 +274,9 @@ final class BuiltInTests: XCTestCase {
             XCTAssertFalse(shown(s, fixtures: true, furniture: false), s)
         }
         // Part of the building: neither switch hides it.
-        for s in ["stairs", "stairs.spiral", "lift", "location.north.fill"] {
+        // F13: stairs, kitchen benches and cupboards stay whatever the switches say.
+        for s in ["stairs", "stairs.spiral", "lift", "location.north.fill", "bench.builtin", "bench.island", "sink.kitchen",
+                  "cabinet.fill", "robe.builtin", "pantry.builtin", "linen.builtin", "joinery.builtin", "landing.stair"] {
             XCTAssertTrue(shown(s, fixtures: false, furniture: false), s)
         }
         // The words on the switches say where built-ins go.

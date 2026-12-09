@@ -382,6 +382,14 @@ public enum PlanBuilder {
                 // It is fitted like any other piece, never laid over the plan at an angle.
                 let turned = turnedAgainst(piece, scan)
                 if turned <= 5 {
+                    // Same axes and square, but slid when the camera found its place again (after a tracking
+                    // loss or at the top of the stairs): its walls cut through the walls already there. It is
+                    // fitted by the walls it shares, when that crosses fewer walls than where it was scanned.
+                    if let refit = refitShifted(piece, onto: scan) {
+                        merge(refit.piece)
+                        notes.append(refit.note)
+                        continue
+                    }
                     merge(piece)
                     continue
                 }
@@ -564,6 +572,12 @@ public enum PlanBuilder {
                                             width: 1.0, depth: max(1.0, leg.length), story: lower)
                     if n > 0 { flight.tag = "run" }
                     scan.objects.append(flight)
+                    // The landing where the stairs turn (C2), at the top of every run but the last.
+                    if n + 1 < shape.legs.count {
+                        let top = leg.center + leg.direction * (max(1.0, leg.length) / 2 + 0.5)
+                        scan.objects.append(ScanObject(category: "landing", center: top, rotation: atan2(leg.direction.x, -leg.direction.y),
+                                                       width: 1.0, depth: 1.0, story: lower))
+                    }
                 }
                 continue
             }
@@ -584,6 +598,31 @@ public enum PlanBuilder {
             top.centerY = nil
             scan.objects.append(top)
         }
+    }
+
+    /// How many walls of `piece` cut through walls of `base` on the same level.
+    static func crossings(_ piece: [ScanSurface], _ base: [ScanSurface]) -> Int {
+        var n = 0
+        for p in piece where p.kind == .wall {
+            for b in base where b.kind == .wall && b.story == p.story && StretchAligner.crosses(p, b) { n += 1 }
+        }
+        return n
+    }
+
+    /// A part in the plan's axes whose walls cut through two or more of the walls already there, moved to where
+    /// its shared walls fit, when that cuts through fewer. Nil when it is fine where it is or can't be placed surely.
+    static func refitShifted(_ piece: ScanData, onto scan: ScanData) -> (piece: ScanData, note: String)? {
+        let levels = Set(piece.stories)
+        let base = scan.surfaces.filter { levels.contains($0.story) }
+        let before = crossings(piece.surfaces, base)
+        guard before >= 2, let fit = StretchAligner.fit(piece: piece.surfaces, onto: base) else { return nil }
+        var moved = piece
+        StretchAligner.apply(fit, to: &moved)
+        let after = crossings(moved.surfaces, base)
+        guard after < before else { return nil }
+        let note = String(format: "Part that slid when the camera found its place again fitted back: moved %.1f m, turned %.0f°, %d crossing walls fewer",
+                          fit.shift.length, fit.angle * 180 / Double.pi, before - after)
+        return (moved, note)
     }
 
     /// Turns a piece about the middle of its walls so its walls run square with `base`'s.
@@ -725,6 +764,21 @@ public enum PlanBuilder {
             walls.append(put)
         }
 
+        // Tall cupboards scanned as a wall (F5, C1): the fronts go (or move back to the wall behind them), and
+        // the cupboards are drawn as built-ins.
+        let storyObjects = scan.objects.filter { $0.story == story }
+        let cupboardFronts = StorageWalls.find(walls: walls, objects: storyObjects, usualHeight: usualHeight)
+        if !cupboardFronts.isEmpty {
+            for (i, centre) in cupboardFronts.moveBack {
+                walls[i].center = centre
+                walls[i].centerY = (walls[i].centerY - walls[i].height / 2) + usualHeight / 2
+                walls[i].height = usualHeight
+            }
+            walls = walls.enumerated().filter { !cupboardFronts.drop.contains($0.offset) }.map(\.element)
+            let n = cupboardFronts.drop.count + cupboardFronts.moveBack.count
+            log.append("Cupboards, not walls (\(floor.name)): \(n) wall\(n == 1 ? "" : "s") along tall storage")
+        }
+
         // Both faces of a wall, as scanned, for its thickness below.
         let scannedFaces = walls.filter { !$0.glass }.map { (a: $0.a, b: $0.b) }
         // The same stretch of wall scanned twice (a second pass, or both faces of a thin wall) is one wall.
@@ -838,22 +892,38 @@ public enum PlanBuilder {
             case .window: kind = .window
             default: kind = .opening
             }
+            var glass = false
             if let said = s.userLabel {
                 switch MarkCatalog.tidy(said) {
-                case "sliding door", "glass door": kind = .slidingDoor
+                case "sliding door": kind = .slidingDoor
+                case "glass door":
+                    kind = s.width > 1.2 ? .slidingDoor : .door
+                    glass = true
+                case "sliding glass door":
+                    kind = .slidingDoor
+                    glass = true
                 case "double door": kind = .doubleDoor
                 case "door": kind = .door
                 default: break
                 }
             }
             guard let w = bestWall(for: s, in: floor), case let (a, b)? = floor.ends(of: w) else { continue }
+            // A door-sized pane of glass standing on the floor is a glass door, not a window (F4).
+            if s.userLabel == nil, kind == .window, s.width >= 0.7, s.width <= 1.25, s.height >= 1.9, s.height <= 2.5,
+               (s.centerY - s.height / 2) - (w.baseHeight ?? 0) <= 0.1 {
+                kind = .door
+                glass = true
+            }
+            // A door in a wall of glass is a glass door.
+            if kind != .window, kind != .opening, w.isGlass { glass = true }
             // A fixed window that fills a glass wall is the wall itself, not a window in it.
             if kind == .window, w.isGlass { continue }
             let len = a.distance(to: b)
             let width = min(s.width, len)
             let t = min(max(Geometry.projectedOffset(of: s.center, onto: a, b), width / 2), len - width / 2)
             let sill = kind == .window ? max(0, s.centerY - s.height / 2) : 0
-            let opening = Opening(wallID: w.id, kind: kind, offset: t, width: width, height: s.height, sill: sill)
+            var opening = Opening(wallID: w.id, kind: kind, offset: t, width: width, height: s.height, sill: sill)
+            if glass { opening.isGlassDoor = true }
             if let c = s.confidence { openingConfidence[opening.id] = c }
             if s.userLabel != nil { userOpenings.insert(opening.id) }
             floor.openings.append(opening)
@@ -974,7 +1044,14 @@ public enum PlanBuilder {
             // Storage the scanner saw is built-in joinery (a robe in a bedroom, a cupboard elsewhere), but
             // only on evidence: against a wall, the right size, full height for a robe, and a scanner that
             // was sure enough. A bedside table or chest of drawers is never drawn as a robe.
-            if symbol == "cabinet.fill" {
+            if symbol == "cabinet.fill", cupboardFronts.cupboards.contains(index) {
+                // Tall cupboards that were scanned as a wall: built-in joinery, named by the room they stand in.
+                let home = floor.room(containing: o.center) ?? floor.rooms.min { a, b in
+                    Geometry.distance(from: o.center, toPolygon: floor.polygon(of: a)) < Geometry.distance(from: o.center, toPolygon: floor.polygon(of: b))
+                }
+                symbol = FixtureSymbols.builtIn(inRoomOf: home?.kind)
+                log.append("Built-in drawn (\(floor.name)): \(FixtureSymbols.builtInLabel(symbol) ?? "JOINERY") \(BuiltInEvidence.size(o)) — scanned as a wall, drawn as cupboards")
+            } else if symbol == "cabinet.fill" {
                 let home = floor.room(containing: o.center)
                 let verdict = BuiltInEvidence.judge(o, roomKind: home?.kind, walls: floor.wallSegments)
                 let place = home.map { $0.name.isEmpty ? $0.kind.title : $0.name } ?? "no room"
@@ -996,6 +1073,12 @@ public enum PlanBuilder {
                 } else if (sinkRoom == .bathroom || sinkRoom == .ensuite), max(o.width, o.depth) >= 1.2 {
                     symbol = "vanity.double"
                 }
+            }
+            // A flight RoomPlan saw as a near-square box turns on its way up (C2): it is drawn as a straight
+            // flight, with a note that it turns at a landing.
+            if symbol == "stairs", o.tag == nil, min(o.width, o.depth) >= 1.6, max(o.width, o.depth) < min(o.width, o.depth) * 1.6 {
+                let up = Point2(sin(o.rotation), -cos(o.rotation))
+                floor.labels.append(TextLabel(text: "Turns at landing", position: o.center + up * (max(o.width, o.depth) / 2 + 0.25), size: 0.16))
             }
             let furniture = FixtureSymbols.isFurniture(symbol)
             if furniture ? options.includeFurniture : options.includeFixtures {
@@ -1417,6 +1500,7 @@ public enum FixtureSymbols {
         "toilet.fill", "bathtub.fill", "shower.fill", "sink.fill", "stove.fill", "oven.fill", "refrigerator.fill",
         "dishwasher.fill", "washer.fill", "dryer.fill", "fireplace.fill", "stairs", "stairs.down", "steps.level", "garden.zen", "garden.indoor", "wine.wall", "water.feature", "bench.builtin", "bench.island", "sink.kitchen", "vanity.double", "bar.builtin", "skylight", "shape.rect", "shape.ellipse", "shape.line", "air.conditioner.horizontal.fill",
         "fan.ceiling.fill", "cabinet.fill", "robe.builtin", "pantry.builtin", "linen.builtin", "store.builtin", "joinery.builtin",
+        "landing.stair",
     ]
 
     /// Built-in joinery: drawn as a light grey box with its name, not as loose furniture.
@@ -1448,8 +1532,12 @@ public enum FixtureSymbols {
 
     /// Part of the building, drawn whatever the two switches say: stairs, steps, a lift, a tree in the
     /// garden and the north arrow. Neither switch lists them, so neither hides them.
-    public static let alwaysShown: Set<String> = ["stairs", "stairs.down", "stairs.spiral", "steps.level", "lift",
-                                                  "tree.fill", "location.north.fill"]
+    /// Kitchen benches and every cupboard are part of the building too (F13): "Fixed items" off never hides them.
+    public static let alwaysShown: Set<String> = ["stairs", "stairs.down", "stairs.spiral", "landing.stair", "steps.level", "lift",
+                                                  "tree.fill", "location.north.fill",
+                                                  "bench.builtin", "bench.island", "sink.kitchen", "bar.builtin",
+                                                  "cabinet.fill", "robe.builtin", "pantry.builtin", "linen.builtin", "store.builtin",
+                                                  "joinery.builtin"]
 
     /// Things the agent may want to hide: beds, sofas, tables, desks, cars.
     public static func isFurniture(_ symbol: String) -> Bool {
@@ -1475,6 +1563,7 @@ public enum FixtureSymbols {
         case "washerDryer": return "washer.fill"
         case "fireplace": return "fireplace.fill"
         case "stairs": return "stairs"
+        case "landing": return "landing.stair"
         default: return nil
         }
     }

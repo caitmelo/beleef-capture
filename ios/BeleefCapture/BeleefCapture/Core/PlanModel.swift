@@ -191,6 +191,12 @@ public struct Opening: Codable, Hashable, Identifiable, Sendable {
     /// (slides into the wall). Nil for every other door. Optional so older homes still load.
     public var leaf: String?
 
+    /// A glass door (hinged or sliding): drawn with its swing or slide and a line of glass across it.
+    public var isGlassDoor: Bool {
+        get { leaf == "glass" }
+        set { leaf = newValue ? "glass" : (leaf == "glass" ? nil : leaf) }
+    }
+
     public init(id: UUID = UUID(), wallID: UUID, kind: OpeningKind, offset: Double, width: Double? = nil,
                 height: Double? = nil, sill: Double? = nil, flipSide: Bool = false, hingeAtEnd: Bool = false) {
         self.id = id
@@ -403,6 +409,8 @@ public struct Floor: Codable, Hashable, Identifiable, Sendable {
     /// Where the user dragged this level on the sheet, as a fraction of the plan area. Nil where the
     /// sheet put it. Optional so older homes still load.
     public var sheetOffset: Point2? = nil
+    /// "Use it anyway": the user chose this level although it did not scan well. Optional so older homes still load.
+    public var scanAccepted: Bool? = nil
 
     public init(id: UUID = UUID(), name: String, level: Int = 0, vertices: [Vertex] = [], walls: [Wall] = [],
                 openings: [Opening] = [], rooms: [Room] = [], icons: [PlacedIcon] = [],

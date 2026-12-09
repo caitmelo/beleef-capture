@@ -169,7 +169,8 @@ public enum LiveLabels {
     public static let reach = 5.0
 
     public static let storageChoices = ["Robe", "Walk-in robe", "Linen", "Pantry", "Cupboard", "Mirror wardrobe", notThere]
-    public static let openingChoices = ["Door", "Sliding door", "Window", "Opening", "Glass wall", "Mirror wardrobe", notThere]
+    public static let openingChoices = ["Door", "Glass door", "Sliding door", "Sliding glass door", "Window", "Opening", "Glass wall",
+                                        "Mirror wardrobe", notThere]
     public static let roomChoices = ["Bedroom", "Walk-in robe", "Ensuite", "Bathroom", "WC", "Kitchen", "Living", "Dining",
                                      "Laundry", "Study", "Hall", "Balcony", "Sunroom", "Storage"]
 

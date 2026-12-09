@@ -734,6 +734,12 @@ extension Floor {
             addRoomByHand(pastWall: wid)
             return
         }
+        // "Add it" for a possible ensuite: drawn past the wall, ready for its size.
+        if let check = checks?.first(where: { $0.id == id }), check.kind == PlanCheck.ensuite, let wid = check.wallID {
+            checks?.removeAll { $0.id == id }
+            addEnsuiteByHand(pastWall: wid)
+            return
+        }
         checks?.removeAll { $0.id == id }
     }
 
@@ -748,7 +754,7 @@ extension Floor {
                 labels.removeAll { $0.position.distance(to: icon.position) < 0.01 }
                 icons.removeAll { $0.id == iconID }
             }
-        case "unscanned", "level", "room":
+        case "unscanned", "level", "room", PlanCheck.ensuite:
             // "Nothing there" / combining a level (done on the whole list of levels): only the question goes away here.
             break
         case "phantom":

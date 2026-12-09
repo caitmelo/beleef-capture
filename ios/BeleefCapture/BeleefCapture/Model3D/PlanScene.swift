@@ -280,6 +280,12 @@ enum PlanScene {
         node.position = SCNVector3(Float(icon.position.x), Float(elevation), Float(icon.position.y))
         node.eulerAngles.y = -Float(icon.rotation)
 
+        // Stairs are drawn as stairs (F3): treads climbing the flight, never a white box.
+        if icon.symbol == "stairs" || icon.symbol == "stairs.down" || icon.symbol == "landing.stair" {
+            node.addChildNode(stairsModel(icon))
+            return node
+        }
+
         // A furnished model where there is one.
         if let model = Furniture3D.model(icon.symbol, width: icon.width, depth: icon.depth) {
             node.addChildNode(model)
@@ -311,6 +317,39 @@ enum PlanScene {
         return node
     }
 
+    /// A flight of treads in the icon's own axes: it climbs towards the top of the drawing (−z), each tread
+    /// 18 cm higher. The top of a flight on the upper level is its treads striped flat across the stairwell;
+    /// a landing is a flat block at half a storey.
+    static func stairsModel(_ icon: PlacedIcon) -> SCNNode {
+        let group = SCNNode()
+        let width = CGFloat(max(0.6, icon.width * 0.96))
+        if icon.symbol == "landing.stair" {
+            let slab = SCNBox(width: width, height: 0.12, length: CGFloat(max(0.6, icon.depth * 0.96)), chamferRadius: 0.01)
+            slab.materials = [material(UIColor(white: 0.9, alpha: 1))]
+            let n = SCNNode(geometry: slab)
+            n.position = SCNVector3(0, 1.3, 0)
+            group.addChildNode(n)
+            return group
+        }
+        let run = max(0.6, icon.depth)
+        let treads = max(3, min(18, Int((run / 0.27).rounded())))
+        let going = run / Double(treads)
+        let rise = 0.18
+        let down = icon.symbol == "stairs.down"
+        for k in 0..<treads {
+            // Climbing towards −z: tread 0 at the bottom (+z end).
+            let z = run / 2 - going * (Double(k) + 0.5)
+            // From above, the top of a flight is its treads striped across the stairwell.
+            let height = down ? 0.04 : rise * Double(k + 1)
+            let box = SCNBox(width: width, height: CGFloat(max(0.04, height)), length: CGFloat(going * 0.98), chamferRadius: 0.005)
+            box.materials = [material(UIColor(white: k % 2 == 0 ? 0.93 : 0.86, alpha: 1))]
+            let n = SCNNode(geometry: box)
+            n.position = SCNVector3(0, Float(height / 2), Float(z))
+            group.addChildNode(n)
+        }
+        return group
+    }
+
     static func fixtureHeight(_ symbol: String) -> Double {
         switch symbol {
         case "toilet.fill": return 0.42
@@ -324,7 +363,7 @@ enum PlanScene {
         case "chair.fill": return 0.85
         case "tv.fill": return 0.6
         case "fireplace.fill": return 1.1
-        case "stairs", "stairs.down", "steps.level": return 0.2
+        case "stairs", "stairs.down", "steps.level", "landing.stair": return 0.2
         case "garden.zen", "garden.indoor", "water.feature": return 0.1
         case "wine.wall": return 2.1
         case "bench.builtin": return 0.45

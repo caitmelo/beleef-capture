@@ -409,8 +409,10 @@ enum PlanRenderer {
             case .door:
                 let hinge = o.hingeAtEnd ? e : s
                 let free = o.hingeAtEnd ? s : e
+                if o.isGlassDoor { glassPane(ctx, vp, from: s, to: e, across: d.perpendicular, half: half) }
                 doorLeaf(ctx, vp, hinge: hinge, closed: free, normal: n, wallHalf: half)
             case .doubleDoor:
+                if o.isGlassDoor { glassPane(ctx, vp, from: s, to: e, across: d.perpendicular, half: half) }
                 doorLeaf(ctx, vp, hinge: s, closed: c, normal: n, wallHalf: half)
                 doorLeaf(ctx, vp, hinge: e, closed: c, normal: n, wallHalf: half)
             case .slidingDoor:
@@ -440,6 +442,17 @@ enum PlanRenderer {
                 }
             }
         }
+    }
+
+    /// A glass door's pane: the wall cut clean through the opening and a fine double line of glass across it,
+    /// so a glass door reads as a door (its swing is drawn over this) and not as a glass wall.
+    static func glassPane(_ ctx: CGContext, _ vp: PlanViewport, from s: Point2, to e: Point2, across p: Point2, half: Double) {
+        ctx.addPath(polygonPath([s - p * half, e - p * half, e + p * half, s + p * half], vp))
+        ctx.setFillColor(UIColor.white.cgColor)
+        ctx.fillPath()
+        for k in [-half * 0.3, half * 0.3] { line(ctx, vp, s + p * k, e + p * k) }
+        line(ctx, vp, s - p * half, s + p * half)
+        line(ctx, vp, e - p * half, e + p * half)
     }
 
     static func doorLeaf(_ ctx: CGContext, _ vp: PlanViewport, hinge: Point2, closed: Point2, normal n: Point2, wallHalf: Double) {

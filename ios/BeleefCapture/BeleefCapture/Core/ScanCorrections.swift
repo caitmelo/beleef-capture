@@ -255,9 +255,8 @@ public enum ScanCorrections {
             case "door", "sliding door", "glass door", "double door":
                 s.kind = .door
             case "sliding glass door":
-                // Drawn as a sliding door; the plan builder knows it by that name.
+                // Drawn as a sliding glass door: the plan builder knows it by that name.
                 s.kind = .door
-                s.userLabel = "Sliding door"
             case "window", "just a window":
                 s.kind = .window
             case "opening":
@@ -396,7 +395,13 @@ extension Floor {
             switch t {
             case "not there": openings.remove(at: i)
             case "door": openings[i].kind = .door
-            case "sliding door", "sliding glass door", "glass door", "mirror wardrobe", "mirror robe": openings[i].kind = .slidingDoor
+            case "sliding door", "mirror wardrobe", "mirror robe": openings[i].kind = .slidingDoor
+            case "sliding glass door":
+                openings[i].kind = .slidingDoor
+                openings[i].isGlassDoor = true
+            case "glass door":
+                openings[i].kind = openings[i].width > 1.2 ? .slidingDoor : .door
+                openings[i].isGlassDoor = true
             case "window", "just a window": openings[i].kind = .window
             case "opening": openings[i].kind = .opening
             case "glass wall":
@@ -405,7 +410,7 @@ extension Floor {
                 if let w = walls.firstIndex(where: { $0.id == wall }) { walls[w].isGlass = true }
             default: return false
             }
-            if ["sliding door", "sliding glass door", "door", "mirror wardrobe", "mirror robe"].contains(t) { openings[i].sill = 0 }
+            if ["sliding door", "door", "mirror wardrobe", "mirror robe", "glass door", "sliding glass door"].contains(t) { openings[i].sill = 0 }
             return true
         }
     }

@@ -49,6 +49,7 @@
 		DE9A2D294318C6DB7CC17BFF /* LiveLabelAI.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD9A2D294318C6DB7CC17BFF /* LiveLabelAI.swift */; };
 		DEAB33B4DD06D012638625AD /* InspectionAuto.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDAB33B4DD06D012638625AD /* InspectionAuto.swift */; };
 		DE6A47DAD662C7D430A9A1A1 /* InspectionVerify.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD6A47DAD662C7D430A9A1A1 /* InspectionVerify.swift */; };
+		DE20D204391A960D57687337 /* FloorRepair.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD20D204391A960D57687337 /* FloorRepair.swift */; };
 		DE636824A4FC7D339A9B31E7 /* StartSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD636824A4FC7D339A9B31E7 /* StartSheet.swift */; };
 		DE64E09A6BC5BF2255067F26 /* ReadyScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD64E09A6BC5BF2255067F26 /* ReadyScreen.swift */; };
 		DE7F434BC9CD81C9AD85DF30 /* QuickStart.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD7F434BC9CD81C9AD85DF30 /* QuickStart.swift */; };
@@ -276,6 +277,7 @@
 		DD9A2D294318C6DB7CC17BFF /* LiveLabelAI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "LiveLabelAI.swift"; path = "Core/LiveLabelAI.swift"; sourceTree = "<group>"; };
 		DDAB33B4DD06D012638625AD /* InspectionAuto.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "InspectionAuto.swift"; path = "Core/InspectionAuto.swift"; sourceTree = "<group>"; };
 		DD6A47DAD662C7D430A9A1A1 /* InspectionVerify.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "InspectionVerify.swift"; path = "Core/InspectionVerify.swift"; sourceTree = "<group>"; };
+		DD20D204391A960D57687337 /* FloorRepair.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "FloorRepair.swift"; path = "Core/FloorRepair.swift"; sourceTree = "<group>"; };
 		DD636824A4FC7D339A9B31E7 /* StartSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "StartSheet.swift"; path = "UI/StartSheet.swift"; sourceTree = "<group>"; };
 		DD64E09A6BC5BF2255067F26 /* ReadyScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ReadyScreen.swift"; path = "UI/ReadyScreen.swift"; sourceTree = "<group>"; };
 		DD7F434BC9CD81C9AD85DF30 /* QuickStart.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "QuickStart.swift"; path = "Core/QuickStart.swift"; sourceTree = "<group>"; };
@@ -524,6 +526,7 @@
 				DD9A2D294318C6DB7CC17BFF /* LiveLabelAI.swift */,
 				DDAB33B4DD06D012638625AD /* InspectionAuto.swift */,
 				DD6A47DAD662C7D430A9A1A1 /* InspectionVerify.swift */,
+				DD20D204391A960D57687337 /* FloorRepair.swift */,
 				DD636824A4FC7D339A9B31E7 /* StartSheet.swift */,
 				DD64E09A6BC5BF2255067F26 /* ReadyScreen.swift */,
 				DD7F434BC9CD81C9AD85DF30 /* QuickStart.swift */,
@@ -846,6 +849,7 @@
 				DE9A2D294318C6DB7CC17BFF /* LiveLabelAI.swift in Sources */,
 				DEAB33B4DD06D012638625AD /* InspectionAuto.swift in Sources */,
 				DE6A47DAD662C7D430A9A1A1 /* InspectionVerify.swift in Sources */,
+				DE20D204391A960D57687337 /* FloorRepair.swift in Sources */,
 				DE636824A4FC7D339A9B31E7 /* StartSheet.swift in Sources */,
 				DE64E09A6BC5BF2255067F26 /* ReadyScreen.swift in Sources */,
 				DE7F434BC9CD81C9AD85DF30 /* QuickStart.swift in Sources */,

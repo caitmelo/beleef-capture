@@ -1325,7 +1325,8 @@ struct ExportScreen: View {
             render()
         case .keepScanning:
             dismiss()
-            model.show("Tap + then Scan a room to add this part.")
+            model.show(issue.kind == .poorScan ? "Rescan this floor: tap Rescan on the card under the plan."
+                                               : "Tap Rescan this part on the plan to scan it again.")
         case .showMe, .nameRooms, .setScale:
             model.apply(fix, to: issue, addAddress: { editingAddress = true }, keepScanning: {})
             dismiss()

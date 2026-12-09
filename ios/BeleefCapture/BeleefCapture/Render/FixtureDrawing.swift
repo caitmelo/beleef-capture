@@ -163,6 +163,10 @@ enum FixtureDrawing {
             seg(CGPoint(x: r.minX, y: r.minY), CGPoint(x: r.maxX, y: r.maxY))
             seg(CGPoint(x: r.maxX, y: r.minY), CGPoint(x: r.minX, y: r.maxY))
             text("LIFT", in: CGRect(x: r.minX, y: r.midY - min(w, h) * 0.2, width: w, height: min(w, h) * 0.4), ctx: ctx, color: color)
+        case "landing.stair":
+            // The landing where a flight turns: a plain square with its name.
+            ctx.stroke(r)
+            text("LANDING", in: CGRect(x: r.minX, y: r.midY - min(w, h) * 0.15, width: w, height: min(w, h) * 0.3), ctx: ctx, color: color)
         case "stairs.down":
             // The top of a flight, on the upper level: treads, an arrow down the flight and "DN".
             ctx.stroke(r)
