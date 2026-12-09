@@ -60,4 +60,83 @@ public enum LevelHeights {
         let list = moves.sorted { $0.key < $1.key }.map { "\($0.key)→\($0.value)" }.joined(separator: ", ")
         return "Part moved to the floor its walls stand on (level \(list))" + (created.isEmpty ? "" : "; new level added")
     }
+
+    /// Rooms on one level that lie over each other with their floors at different heights are on
+    /// different floors: the one standing higher goes onto a level of its own above. They are never
+    /// merged. Walls of one part of a scan (one set of axes) only, where heights can be compared.
+    /// A few metres of wall part-way up (beside the stairs) and rooms side by side at different
+    /// heights (a sunken garage) are left as they are. Returns how many levels were made.
+    @discardableResult
+    public static func splitStacked(_ scan: inout ScanData) -> Int {
+        var made = 0
+        for story in scan.stories.reversed() {
+            let bands = heightBands(scan, story: story)
+            guard bands.count >= 2 else { continue }
+            // The lowest band stays; each higher one that lies over what is below it moves up.
+            var below = bands[0].walls.map { scan.surfaces[$0] }
+            var moving: [(walls: [Int], base: Double)] = []
+            for band in bands.dropFirst() {
+                let mine = band.walls.map { scan.surfaces[$0] }
+                let share = LevelSeparation.overlapShare(LevelSeparation.footprint(mine), LevelSeparation.footprint(below))
+                if share > 0.2 { moving.append(band) } else { below += mine }
+            }
+            guard !moving.isEmpty else { continue }
+            let shift = moving.count
+            // Levels above this one make room for the new ones.
+            for i in scan.surfaces.indices where scan.surfaces[i].story > story { scan.surfaces[i].story += shift }
+            for i in scan.objects.indices where scan.objects[i].story > story { scan.objects[i].story += shift }
+            for i in scan.sections.indices where scan.sections[i].story > story { scan.sections[i].story += shift }
+            for i in scan.outdoor.indices where scan.outdoor[i].story > story { scan.outdoor[i].story += shift }
+            // Which new level a height on this level now belongs to: the highest band at or under it.
+            let bases = [bands[0].base] + moving.map(\.base)
+            func level(at y: Double) -> Int {
+                var k = 0
+                for (n, b) in bases.enumerated() where y >= b - 0.3 { k = n }
+                return story + k
+            }
+            for (n, band) in moving.enumerated() {
+                for i in band.walls { scan.surfaces[i].story = story + n + 1 }
+            }
+            for i in scan.surfaces.indices where scan.surfaces[i].story == story && scan.surfaces[i].kind != .wall {
+                let s = scan.surfaces[i]
+                scan.surfaces[i].story = level(at: s.centerY - s.height / 2)
+            }
+            for i in scan.objects.indices where scan.objects[i].story == story {
+                guard let y = scan.objects[i].centerY else { continue }
+                scan.objects[i].story = level(at: y - 0.5)
+            }
+            for i in scan.sections.indices where scan.sections[i].story == story {
+                guard let y = scan.sections[i].centerY else { continue }
+                scan.sections[i].story = level(at: y)
+            }
+            made += shift
+        }
+        return made
+    }
+
+    /// The walls of one level grouped by the height they stand on, lowest first. A jump of more
+    /// than a storey between wall bases starts a new group; a group of only a few metres of wall
+    /// joins the one below it.
+    static func heightBands(_ scan: ScanData, story: Int) -> [(walls: [Int], base: Double)] {
+        let walls = scan.surfaces.indices.filter { scan.surfaces[$0].kind == .wall && scan.surfaces[$0].story == story }
+        func base(_ i: Int) -> Double { scan.surfaces[i].centerY - scan.surfaces[i].height / 2 }
+        let sorted = walls.sorted { base($0) < base($1) }
+        var groups: [[Int]] = []
+        for i in sorted {
+            if let last = groups.last?.last, base(i) - base(last) <= storey {
+                groups[groups.count - 1].append(i)
+            } else {
+                groups.append([i])
+            }
+        }
+        var kept: [[Int]] = []
+        for g in groups {
+            let length = g.reduce(0.0) { $0 + scan.surfaces[$1].width }
+            if !kept.isEmpty, length < 2.5 { kept[kept.count - 1] += g } else { kept.append(g) }
+        }
+        return kept.map { g in
+            let bases = g.map(base).sorted()
+            return (g, bases[bases.count / 2])
+        }
+    }
 }

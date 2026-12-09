@@ -299,6 +299,9 @@ public enum PlanBuilder {
         var loose: [ScanData] = []
         var fitted = 0
         var notes: [String] = []
+        // Rooms of one part lying over each other at different heights are two floors, never one.
+        let stacked = LevelHeights.splitStacked(&scan)
+        if stacked > 0 { notes.append("\(stacked) level\(stacked == 1 ? "" : "s") split off: rooms lay over each other at different heights") }
         let tracked = scan.trackedLevel != nil
         let pieces = scan.pieces
         scan.pieces = []
@@ -328,6 +331,7 @@ public enum PlanBuilder {
                 for i in piece.sections.indices { piece.sections[i].story += lift }
             }
             for i in piece.outdoor.indices { piece.outdoor[i].story = piece.stories.first ?? 0 }
+            if LevelHeights.splitStacked(&piece) > 0 { notes.append("Part split by height: rooms lay over each other") }
             // Same axes as the main part: it is already in place. Heights in one set of axes can be
             // compared, so a part the tracker put on the wrong floor goes to the floor its walls stand on.
             if let mine = piece.axes, let main = scan.axes, mine == main {

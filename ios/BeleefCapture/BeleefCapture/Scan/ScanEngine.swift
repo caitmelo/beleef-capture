@@ -117,6 +117,24 @@ final class ScanSession: ObservableObject {
     @Published var knownLevels: [KnownLevel] = [KnownLevel(id: 0, name: FloorTracker.defaultName(0))]
     /// "First floor: new level started", shown for a moment.
     @Published var levelNote: String?
+    /// "Now scanning First floor" with a one-tap Undo, when the app started a floor by itself.
+    struct FloorBanner: Equatable {
+        var text: String
+        var level: Int
+        /// The floor it came from: Undo folds the new floor back into this one. Nil for no Undo.
+        var from: Int?
+    }
+    @Published var floorBanner: FloorBanner?
+    /// "Undo" on the banner: the floor the app started is part of the one before after all.
+    func undoFloorBanner() {
+        guard let banner = floorBanner, let from = banner.from else { return }
+        floorBanner = nil
+        mergeLevel(banner.level, into: from)
+    }
+    /// Back at this floor's pin with the floor walked: "Floor done ✓". Cleared on the next floor.
+    @Published var floorDone = false
+    /// Heading upstairs before coming back to the pin: "Walk back to the pin first", for a moment.
+    @Published var walkBackFirst = false
     /// The camera has not known where it is for over a second: nothing is being added to the scan.
     @Published var trackingLost = false
     /// Why, in plain words, when the camera says.
@@ -312,6 +330,8 @@ struct ScanMap: Equatable {
     var phone: CGPoint?
     /// Things the user has labelled, as dots.
     var marks: [CGPoint] = []
+    /// Where the walk of the floor on the map started: finish each floor back at this pin.
+    var start: CGPoint?
     /// The way the camera faces, as an angle on the map (radians, from +x towards +y).
     var facing: Double = 0
 }
@@ -351,10 +371,12 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
     private var markPins: [UUID: UILabel] = [:]
     private var tracker: FloorTracker = {
         var t = FloorTracker()
-        // Floors are suggested and the user confirms: the app never starts or merges one by itself.
-        t.askFirst = true
+        // Floors are started by the app itself after a real climb: a banner says so, with Undo.
+        t.askFirst = false
         return t
     }()
+    /// Each floor's walk: back at its pin after covering it is "Floor done".
+    private var floorLoop = FloorLoop()
     /// When the current floor question first appeared, and where the phone was then.
     private var questionAt: CFTimeInterval = 0
     private var lastHere = SIMD3<Float>(0, 0, 0)
@@ -524,6 +546,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         session.onMergeLevel = { [weak self] level, other in
             guard let self else { return }
             self.tracker.merge(level, into: other)
+            self.floorLoop.forget(level: level)
             // What was already scanned on that floor goes with it.
             for i in self.partLevels.indices where self.partLevels[i] == level { self.partLevels[i] = other }
             self.levelFloors[level] = nil
@@ -927,6 +950,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         // or wide is the same room carrying on: nothing is shown.
         if why == .leftThroughDoor {
             roomsLeft += 1
+            floorLoop.roomSaved(level: session.level)
             pendingTick = "Room \(roomsLeft) saved"
         } else {
             pendingTick = nil
@@ -1129,15 +1153,27 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
             stairPath = []
             publishLevels()
             session.levelName = tracker.name(level)
+            if level != from {
+                session.floorDone = false
+                session.walkBackFirst = false
+            }
             if case .newLevel = event {
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                let note = "\(tracker.name(level)): new level started"
-                session.levelNote = note
-                Task { @MainActor [weak self] in
-                    try? await Task.sleep(nanoseconds: 3_000_000_000)
-                    if self?.session.levelNote == note { self?.session.levelNote = nil }
-                }
+                // Started by itself: said in a banner with Undo, never asked first.
+                showFloorBanner(.init(text: "Now scanning \(tracker.name(level))", level: level, from: from == level ? nil : from))
+            } else if level != from {
+                showFloorBanner(.init(text: "Back on the \(tracker.name(level))", level: level, from: nil))
             }
+        }
+    }
+
+    /// Shows the floor banner for a few seconds (longer while it offers Undo).
+    private func showFloorBanner(_ banner: ScanSession.FloorBanner) {
+        session.floorBanner = banner
+        let seconds: UInt64 = banner.from == nil ? 4 : 10
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: seconds * 1_000_000_000)
+            if self?.session.floorBanner == banner { self?.session.floorBanner = nil }
         }
     }
 
@@ -1366,8 +1402,9 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         }
         notes["axes"] = mainAxes
         notes["trackedLevel"] = mainPart < partLevels.count ? partLevels[mainPart] : 0
-        // Every floor change in this scan was confirmed by the user: the builder keeps parts on them.
-        notes["levelsConfirmed"] = true
+        // Floors are started by the app from the phone's height: the builder checks them against the
+        // walls' own heights and splits rooms that lie over each other.
+        notes["levelsConfirmed"] = false
         if !labelled.isEmpty { notes["marks"] = labelled.map(\.json) }
         let named = tracker.customNames.compactMap { level, name -> [String: Any]? in
             guard let height = tracker.heights[level], !name.isEmpty else { return nil }
@@ -1990,10 +2027,17 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
     /// The first steady point on a floor is its start. Only that floor's start is compared against;
     /// another floor's start never is, so finishing upstairs never asks for a walk back down.
     private func noteFloorStart(_ p: SIMD3<Float>) {
-        guard trackingNormal, running, !session.betweenFloors, !session.climbing else { return }
+        guard trackingNormal, running, !session.betweenFloors else { return }
         let level = session.level
         let here = Vec3(Double(p.x), Double(p.y), Double(p.z))
+        let now = CACurrentMediaTime()
+        if session.climbing {
+            // On the stairs: only "Walk back to the pin first" can come up.
+            followLoop(level: level, here: here, now: now)
+            return
+        }
         if floorStarts.note(level: level, here: here) {
+            floorLoop.start(level: level, at: now)
             session.floorTip = true
             let shown = level
             DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in
@@ -2005,6 +2049,40 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         let away = floorStarts.isAway(level: level, here: here)
         if session.backAtFloorStart != back { session.backAtFloorStart = back }
         if session.awayFromFloorStart != away { session.awayFromFloorStart = away }
+        showFloorPin()
+        followLoop(level: level, here: here, now: now)
+    }
+
+    private var lastLoopAt: CFTimeInterval = 0
+
+    /// The pin of the floor on the map, where that floor's walk started.
+    private func showFloorPin() {
+        let pin = floorStarts.starts[session.mapLevel].map { CGPoint(x: CGFloat($0.x), y: CGFloat($0.z)) }
+        if session.map.start != pin { session.map.start = pin }
+    }
+
+    /// "Floor done" once the floor is walked and the phone is back at its pin; "Walk back to the pin
+    /// first" once if the phone heads up the stairs before that.
+    private func followLoop(level: Int, here: Vec3, now: CFTimeInterval) {
+        guard now - lastLoopAt >= 0.5 else { return }
+        lastLoopAt = now
+        let floorHeight = tracker.heights[level] ?? (here.y - 1.4)
+        let up = (fusion.height ?? floorHeight) - floorHeight > 0.6
+        let prompt = floorLoop.update(level: level, time: now, distance: floorStarts.distance(level: level, here: here), climbingUp: up)
+        switch prompt {
+        case .floorDone?:
+            levelLog.append(String(format: "%.0fs %@ done: back at its start", now - stretchBegan, tracker.name(level)))
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            session.floorDone = true
+        case .walkBackFirst?:
+            session.walkBackFirst = true
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: 6_000_000_000)
+                self?.session.walkBackFirst = false
+            }
+        case nil:
+            break
+        }
     }
 
     // MARK: Coaching

@@ -337,8 +337,87 @@ public struct FloorStarts: Sendable {
         return Self.flat(start, here) > Self.awayMetres
     }
 
+    /// Metres across the floor from this floor's start (its pin on the map), or nil before it has one.
+    public func distance(level: Int, here: Vec3) -> Double? {
+        starts[level].map { Self.flat($0, here) }
+    }
+
     private static func flat(_ a: Vec3, _ b: Vec3) -> Double {
         let dx = b.x - a.x, dz = b.z - a.z
         return (dx * dx + dz * dz).squareRoot()
+    }
+}
+
+/// When a floor's walk is done: the phone is back at the floor's pin after covering the floor.
+///
+/// Each floor has a pin where it started. Once the floor has been walked for a while and more than
+/// one room was scanned on it, coming back within a metre of the pin closes the loop: the scan screen
+/// says "Floor done" once. Heading up the stairs before that says "Walk back to the pin first",
+/// once per floor, and never blocks anything. Only the floor the phone is on is ever asked about, so
+/// nobody is sent back downstairs.
+public struct FloorLoop: Equatable, Sendable {
+    public enum Prompt: Equatable, Sendable {
+        /// Back at the pin with the floor covered.
+        case floorDone
+        /// Going up the stairs before the floor's loop was closed.
+        case walkBackFirst
+    }
+
+    /// A floor is covered after this long on it...
+    public static let minSeconds = 60.0
+    /// ...and this many rooms (the one being scanned counts).
+    public static let minRooms = 2
+    /// Within this of the pin is back at it.
+    public static let pinReach = 1.0
+
+    private var began: [Int: Double] = [:]
+    private var saved: [Int: Int] = [:]
+    public private(set) var closed: Set<Int> = []
+    private var warned: Set<Int> = []
+
+    public init() {}
+
+    /// The floor's pin was dropped at this time.
+    public mutating func start(level: Int, at time: Double) {
+        if began[level] == nil { began[level] = time }
+    }
+
+    /// A room on this floor was saved (walked out of through a door).
+    public mutating func roomSaved(level: Int) {
+        saved[level, default: 0] += 1
+    }
+
+    /// Rooms scanned on this floor so far, the one in progress included.
+    public func rooms(on level: Int) -> Int { (saved[level] ?? 0) + 1 }
+
+    /// Walked long enough, through enough rooms, to be done.
+    public func covered(level: Int, time: Double) -> Bool {
+        guard let start = began[level] else { return false }
+        return time - start >= Self.minSeconds && rooms(on: level) >= Self.minRooms
+    }
+
+    /// One reading. `distance` is metres across the floor from the pin; `climbingUp` true while the
+    /// phone is going up the stairs from this floor. Returns a prompt to show once, if any.
+    public mutating func update(level: Int, time: Double, distance: Double?, climbingUp: Bool) -> Prompt? {
+        guard let distance, !closed.contains(level) else { return nil }
+        let done = covered(level: level, time: time)
+        if done, distance <= Self.pinReach, !climbingUp {
+            closed.insert(level)
+            return .floorDone
+        }
+        let walked = began[level].map { time - $0 >= 20 } ?? false
+        if climbingUp, walked, distance > Self.pinReach * 2, !warned.contains(level) {
+            warned.insert(level)
+            return .walkBackFirst
+        }
+        return nil
+    }
+
+    /// The floor was undone (it wasn't a floor after all): it starts again from nothing.
+    public mutating func forget(level: Int) {
+        began[level] = nil
+        saved[level] = nil
+        closed.remove(level)
+        warned.remove(level)
     }
 }

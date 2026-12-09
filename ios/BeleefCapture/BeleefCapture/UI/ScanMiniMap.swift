@@ -37,6 +37,15 @@ struct ScanMiniMap: View {
         return map.walls.filter { abs($0.foot - floor) < 1.3 }
     }
 
+    /// A green pin with a white ring: where this floor's walk began.
+    private func drawPin(_ context: inout GraphicsContext, at c: CGPoint) {
+        let r: CGFloat = large ? 7 : 5
+        let ring = Path(ellipseIn: CGRect(x: c.x - r - 2, y: c.y - r - 2, width: (r + 2) * 2, height: (r + 2) * 2))
+        context.fill(ring, with: .color(.white))
+        let dot = Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2))
+        context.fill(dot, with: .color(Color(red: 0.2, green: 0.75, blue: 0.4)))
+    }
+
     private func draw(_ context: inout GraphicsContext, size: CGSize) {
         let walls = shownWalls
         var points: [CGPoint] = []
@@ -46,6 +55,7 @@ struct ScanMiniMap: View {
         }
         points.append(contentsOf: map.tracing)
         if let phone = map.phone { points.append(phone) }
+        if let start = map.start { points.append(start) }
         guard let first = points.first else { return }
         var minX = first.x, maxX = first.x, minY = first.y, maxY = first.y
         for p in points {
@@ -90,6 +100,9 @@ struct ScanMiniMap: View {
         }
         context.stroke(gapPath, with: .color(Self.red), style: StrokeStyle(lineWidth: large ? 3 : 2, lineCap: .round, dash: [4, 4]))
 
+        // The floor's start: finish the floor back here.
+        if let start = map.start { drawPin(&context, at: place(start)) }
+
         // Things the user has labelled.
         for mark in map.marks {
             let c = place(mark)
@@ -109,5 +122,59 @@ struct ScanMiniMap: View {
             let r: CGFloat = large ? 5 : 4
             context.fill(Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2)), with: .color(.white))
         }
+    }
+}
+
+/// "Now scanning First floor" at the top of the scan screen, with Undo when the app started the floor.
+struct FloorBannerTag: View {
+    var banner: ScanSession.FloorBanner
+    var undo: () -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "stairs").font(.system(size: 13, weight: .semibold))
+            Text(banner.text).font(.system(size: 14, weight: .semibold))
+            if banner.from != nil {
+                Button("Undo", action: undo)
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundStyle(.black)
+                    .padding(.horizontal, 12)
+                    .frame(height: 30)
+                    .background(.white, in: Capsule())
+                    .buttonStyle(.plain)
+                    .accessibilityHint("Keeps scanning on the floor you came from")
+            }
+        }
+        .foregroundStyle(.white)
+        .padding(.leading, 14)
+        .padding(.trailing, banner.from == nil ? 14 : 6)
+        .frame(minHeight: 40)
+        .background(Color(red: 0.12, green: 0.45, blue: 0.25).opacity(0.92), in: Capsule())
+    }
+}
+
+/// Back at the floor's pin with the floor walked: go upstairs, or finish if this is the top floor.
+struct FloorDoneCard: View {
+    /// An upper floor (or a home with no stairs): Finish is the likely next step.
+    var upper: Bool
+    var finish: () -> Void
+    var dismiss: () -> Void
+
+    var body: some View {
+        VStack(spacing: 10) {
+            Text(upper ? "Floor done ✓" : "Floor done ✓ — now go upstairs").font(.headline)
+                .multilineTextAlignment(.center)
+            Text(upper ? "Tap Finish scan, or go up if there's another floor."
+                       : "The app starts the next floor by itself. No upstairs? Tap Finish scan.")
+                .font(.subheadline).multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 10) {
+                Button("Keep scanning", action: dismiss).buttonStyle(SecondaryButton())
+                Button("Finish scan", action: finish).buttonStyle(PrimaryButton())
+            }
+        }
+        .padding(16)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .padding(.horizontal, 20)
     }
 }

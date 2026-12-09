@@ -206,6 +206,7 @@ struct ScanFlowView: View {
                                 .buttonStyle(.plain)
                         }
                         if let note = session.levelNote { darkTag(note, light: false) }
+                        if let banner = session.floorBanner { FloorBannerTag(banner: banner) { session.undoFloorBanner() } }
                     }
                     Spacer(minLength: 0)
                 }
@@ -305,6 +306,11 @@ struct ScanFlowView: View {
                 lostCard
             } else if let question = session.floorQuestion, !session.floorQuestionFolded {
                 floorQuestionCard(question)
+            } else if session.floorDone {
+                FloorDoneCard(upper: session.level > 0 || noStairs, finish: {
+                    session.floorDone = false
+                    if missing.isEmpty { session.complete() } else { finishCheck = true }
+                }, dismiss: { session.floorDone = false })
             } else if let id = session.labelling {
                 labelBar(id)
             } else if noting {
@@ -352,6 +358,10 @@ struct ScanFlowView: View {
                 coachPill("Hold on anything to label it.")
             }
             if let warning = session.warning, warning != session.coach, session.heat == .fine, !resting { coachPill(warning) }
+            if session.walkBackFirst, !resting {
+                // Said once per floor, never a stop: the floor carries on either way.
+                coachPill("Walk back to the pin first, then go upstairs.").allowsHitTesting(false)
+            }
             if session.floorTip, !resting, session.outdoorMode == nil {
                 // A tip, never a stop: it fades on its own.
                 coachPill("Finish where you started on this floor.").allowsHitTesting(false)

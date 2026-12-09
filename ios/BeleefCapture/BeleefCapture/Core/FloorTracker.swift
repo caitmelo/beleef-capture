@@ -3,9 +3,10 @@ import Foundation
 /// Works out which floor the phone is on from its height, with no buttons to press.
 ///
 /// Fed the height of the floor under the phone a couple of times a second. A change of under
-/// 1.2 m (a sunken lounge, a few steps) stays on the same floor. Settling more than 1.2 m above or
-/// below every known floor starts a new one; coming back to within 0.6 m of a known floor carries
-/// on with that floor.
+/// 1.2 m (a sunken lounge, a few steps) stays on the same floor. A climb or descent of at least
+/// `climb` (2.2 m) seen on the stairs, held at the new height, starts a new floor by itself; coming
+/// back to within 0.6 m of a known floor carries on with that floor. The scan screen says so in a
+/// banner with a one-tap Undo, and never asks first.
 public struct FloorTracker: Sendable {
     public enum Event: Equatable, Sendable {
         /// The height is changing steadily: the phone is on a staircase.
@@ -136,7 +137,8 @@ public struct FloorTracker: Sendable {
     }
 
     /// A new floor needs a real climb or descent of at least this much, from the floor it started on.
-    public static let climb = 2.0
+    /// Real storeys are 2.6 m or more floor to floor; a mezzanine or split level of 2 m is not a floor.
+    public static let climb = 2.2
     /// ...and then this many seconds of standing or walking level at the new height.
     public static let hold = 5.0
     /// After the camera loses its place, a height this close to a known floor is that floor.
