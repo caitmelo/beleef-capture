@@ -70,9 +70,7 @@ struct BrandsSection: View {
                 Label("Add a brand", systemImage: "plus")
             }
         } header: {
-            Text("Branding")
-        } footer: {
-            Text("A brand is a logo, agency name, colour and disclaimer. New plans use the default brand. Swipe left to delete one; touch and hold to rename it.")
+            HelpHeader(title: "Branding", help: "A brand is a logo, agency name, colour and disclaimer. New plans use the default brand. Swipe left to delete one; touch and hold to rename it.")
         }
         .onAppear { store.refreshDefaultBrand() }
     }
@@ -103,9 +101,7 @@ struct FloorPlanTemplateSection: View {
                 }
             }
         } header: {
-            Text("Your floor plan template")
-        } footer: {
-            Text(store.defaultBrand?.hasTemplate == true
+            HelpHeader(title: "Plan template", help: store.defaultBrand?.hasTemplate == true
                  ? "Every plan is drawn in your template: colours, lettering, logo and layout."
                  : "Upload a floor plan you already use and every plan is drawn the same way. Until then plans use the standard styles, with no branding.")
         }
@@ -257,9 +253,7 @@ struct BrandEditor: View {
                     }
                 }
             } header: {
-                Text("Logo")
-            } footer: {
-                Text("A PNG with a transparent background looks best. Without a logo, the agency name is printed instead.")
+                HelpHeader(title: "Logo", help: "A PNG with a transparent background looks best. Without a logo, the agency name is printed instead.")
             }
 
             Section {
@@ -272,8 +266,8 @@ struct BrandEditor: View {
                         Text(styleSummary).foregroundStyle(Theme.muted)
                     }
                 }
-            } footer: {
-                Text("Match this brand's plans to a floor plan you already use: colours, lettering, font and layout.")
+            } header: {
+                HelpHeader(title: "Style", help: "Match this brand's plans to a floor plan you already use: colours, lettering, font and layout.")
             }
 
             Section("Agency") {
@@ -285,9 +279,7 @@ struct BrandEditor: View {
                     .lineLimit(3...8)
                     .font(.footnote)
             } header: {
-                Text("Disclaimer")
-            } footer: {
-                Text("Printed along the bottom of the sheet when the disclaimer is switched on.")
+                HelpHeader(title: "Disclaimer", help: "Printed along the bottom of the sheet when the disclaimer is switched on.")
             }
 
             Section {

@@ -784,6 +784,8 @@ struct InspectionRecordView: View {
     /// The report as filming goes: areas can be added or taken off on the way round.
     @State private var draft: ConditionReport
     @State private var addingArea = false
+    /// An area just taken off the list, for Undo.
+    @State private var areaUndo = UndoShelf<ConditionReport>()
 
     /// Adding to a report that already has a video: nothing already there is replaced or deleted.
     private let continuing: Bool
@@ -838,6 +840,9 @@ struct InspectionRecordView: View {
             }
         }
         .statusBarHidden(!analysing)
+        .coachVoice(analysing ? nil : filmVoiceLine, talking: speech.listening || recorder.notingMark != nil)
+        .undoToast(areaUndo.offer?.label, id: areaUndo.offer?.id, alignment: .center,
+                   undo: undoRemoveArea, expire: { areaUndo.expire() })
         .onAppear {
             let filming = recorder
             speech.now = { (filming.elapsed, filming.room) }
@@ -1021,7 +1026,15 @@ struct InspectionRecordView: View {
     }
 
     private func removeArea(_ name: String) {
+        let before = draft
         guard draft.removeArea(named: name) else { return }
+        areaUndo.keep(UndoLabels.removed(name), before: before)
+        areasChanged()
+    }
+
+    private func undoRemoveArea() {
+        guard let before = areaUndo.take() else { return }
+        draft = before
         areasChanged()
     }
 
@@ -1120,6 +1133,17 @@ struct InspectionRecordView: View {
         if rooms.indices.contains(guideStep) { recorder.setRoom(rooms[guideStep].name) }
     }
 
+    /// The line the coach says out loud while filming: the same as the main line on the screen.
+    private var filmVoiceLine: String? {
+        guard !recorder.paused else { return nil }
+        if recorder.cue == .damage { return "Looks damaged. Move closer and hold" }
+        if recorder.cue == .none, recorder.coachPrompt != .none { return recorder.coachPrompt.text }
+        if recorder.cue != .none { return recorder.cue.text }
+        if recorder.areaTip { return CaptureCoach.areaTip }
+        if guided, draft.guidedSteps.indices.contains(guideStep) { return draft.guidedSteps[guideStep].prompt }
+        return nil
+    }
+
     private var chrome: some View {
         VStack(spacing: 12) {
             HStack {
@@ -1139,6 +1163,7 @@ struct InspectionRecordView: View {
                 .frame(height: 44)
                 .background(.black.opacity(0.55), in: Capsule())
                 Spacer()
+                CoachVoiceButton()
                 FloatingIconButton(system: speech.listening ? "mic.fill" : "mic.slash", label: speech.listening ? "Stop spoken notes" : "Spoken notes") { speech.toggle() }
                 FloatingIconButton(system: recorder.torchOn ? "flashlight.on.fill" : "flashlight.off.fill", label: "Torch") { recorder.toggleTorch() }
             }

@@ -613,8 +613,10 @@ final class EditorModel: ObservableObject {
     func deleteFloor() {
         guard project.floors.count > 1 else { return }
         let i = floorIndex
+        let name = project.floors[i].name
         editProject { $0.floors.remove(at: i) }
         floorIndex = max(0, i - 1)
+        offerUndo(UndoLabels.removed(name))
     }
 
     func setSiteImage(_ image: UIImage?) {
@@ -1253,6 +1255,7 @@ final class EditorModel: ObservableObject {
     func deleteSelection() {
         guard let sel = selection else { return }
         showPopover = false
+        let label = UndoLabels.removed(deletedName(sel))
         edit { f in
             switch sel {
             case .wall(let id): f.deleteWall(id)
@@ -1275,6 +1278,41 @@ final class EditorModel: ObservableObject {
             }
         }
         selection = nil
+        offerUndo(label)
+    }
+
+    /// "Wall", "Door", "Kitchen": what the Undo toast says was removed.
+    private func deletedName(_ sel: PlanSelection) -> String {
+        switch sel {
+        case .wall(let id): return floor.walls.first { $0.id == id }?.isDivider == true ? "divider" : "wall"
+        case .vertex: return "corner"
+        case .opening(let id): return floor.openings.first { $0.id == id }?.kind.title.lowercased() ?? "door"
+        case .room(let id): return floor.rooms.first { $0.id == id }?.name ?? "room"
+        case .icon: return "item"
+        case .label: return "text"
+        case .dimension: return "measurement"
+        }
+    }
+
+    // MARK: Undo toast
+
+    /// "Wall removed · Undo", for five seconds after a delete. No "Are you sure?" for what can be undone.
+    @Published private(set) var undoNote: UndoOffer<Project>?
+
+    /// Called straight after a delete that went through `edit`, so the undo stack's top is the delete.
+    func offerUndo(_ label: String) {
+        undoNote = UndoOffer(label: label, before: project)
+    }
+
+    /// Undo on the toast. Only while nothing else has changed since, so it never takes back a later edit.
+    func undoFromToast() {
+        guard let note = undoNote else { return }
+        undoNote = nil
+        if note.isLive(), project == note.before { undo() }
+    }
+
+    func expireUndoNote() {
+        if let note = undoNote, !note.isLive() { undoNote = nil }
     }
 }
 

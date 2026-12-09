@@ -412,6 +412,8 @@ final class ProjectStore: ObservableObject {
     }
 
     func save(_ project: Project) {
+        // A practice home is never written down: Practice keeps nothing.
+        guard PracticeRun.mayKeep(project) else { return }
         var p = project
         p.updatedAt = Date()
         // Never leave a home unsaved: a model that won't encode is repaired, then saved.

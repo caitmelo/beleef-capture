@@ -47,7 +47,7 @@ final class PropertyStore: ObservableObject {
     /// Links every report and floor plan to its property. Cheap enough to call whenever the list changes.
     func sync(reports: [ConditionReport], plans: [Project]) {
         let linked = PropertyLinker.link(existing: properties, reports: reports.map(LinkableReport.init),
-                                         plans: plans.map { LinkablePlan(id: $0.id, address: Self.address(of: $0)) })
+                                         plans: PracticeRun.linkable(plans).map { LinkablePlan(id: $0.id, address: Self.address(of: $0)) })
         guard linked != properties else { return }
         properties = linked
         save()

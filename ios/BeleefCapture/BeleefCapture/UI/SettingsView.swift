@@ -7,6 +7,7 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var brandActions = BrandActions()
     @AppStorage("tenantMode") private var tenantMode = false
+    @State private var practising = false
 
     var body: some View {
         NavigationStack {
@@ -15,15 +16,14 @@ struct SettingsView: View {
                 BrandsSection(actions: $brandActions)
 
                 Section {
-                    Toggle("Tenant mode", isOn: $tenantMode).tint(Theme.ink)
-                } footer: {
-                    Text("For a tenant doing their own inspection. The app shows only the inspection: filming with a guide, the report, signing and sharing.")
-                }
-
-                Section {
+                    Button { practising = true } label: {
+                        Label(PracticeRun.title, systemImage: "graduationcap").foregroundStyle(Theme.ink)
+                    }
+                    HStack {
+                        Toggle("Tenant mode", isOn: $tenantMode).tint(Theme.ink)
+                        HelpDot(text: "For a tenant doing their own inspection. The app shows only the inspection: filming with a guide, the report, signing and sharing.")
+                    }
                     NavigationLink("Help") { HelpScreen() }
-                } footer: {
-                    Text("How to scan, and answers to common questions.")
                 }
 
                 AIKeySection()
@@ -35,15 +35,21 @@ struct SettingsView: View {
                 }
 
                 Section {
-                    LabeledContent("Scan backups", value: ScanBackup.lastPlace?.text ?? "After your first scan")
-                } footer: {
-                    Text("Every scan is copied here as a .beleefscan file (without video) after scanning and after editing. Open one in the app to get the home back.")
+                    HStack {
+                        LabeledContent("Scan backups", value: ScanBackup.lastPlace?.text ?? "After your first scan")
+                        HelpDot(text: "Every scan is copied here as a .beleefscan file (without video) after scanning and after editing. Open one in the app to get the home back.")
+                    }
                 }
             }
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
             .brandActions($brandActions, store: store)
+            .fullScreenCover(isPresented: $practising) {
+                PracticeView { practising = false }
+                    .environmentObject(store)
+                    .environmentObject(inspections)
+            }
         }
     }
 }

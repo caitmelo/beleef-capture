@@ -49,6 +49,12 @@
 		DE636824A4FC7D339A9B31E7 /* StartSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD636824A4FC7D339A9B31E7 /* StartSheet.swift */; };
 		DE64E09A6BC5BF2255067F26 /* ReadyScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD64E09A6BC5BF2255067F26 /* ReadyScreen.swift */; };
 		DE7F434BC9CD81C9AD85DF30 /* QuickStart.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD7F434BC9CD81C9AD85DF30 /* QuickStart.swift */; };
+		DE0061082CF8C54F73A6AE27 /* QuickHelp.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD0061082CF8C54F73A6AE27 /* QuickHelp.swift */; };
+		DEF32006CC9DE396C9D0060A /* PracticeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDF32006CC9DE396C9D0060A /* PracticeView.swift */; };
+		DEBC29CDCE531AA06B050458 /* CoachSpeaker.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDBC29CDCE531AA06B050458 /* CoachSpeaker.swift */; };
+		DEE9BD9E5584E7BFA9778E33 /* UndoOffer.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDE9BD9E5584E7BFA9778E33 /* UndoOffer.swift */; };
+		DE398648B2FAD2C9980B57B6 /* Practice.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD398648B2FAD2C9980B57B6 /* Practice.swift */; };
+		DED601ED55E0B198BC168A3E /* CoachVoice.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDD601ED55E0B198BC168A3E /* CoachVoice.swift */; };
 		DEBBADF67E09789045ACC8BE /* AddMenu.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDBBADF67E09789045ACC8BE /* AddMenu.swift */; };
 		DEAF3AB77C3E0C65AE2A1E12 /* WatchVideo.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDAF3AB77C3E0C65AE2A1E12 /* WatchVideo.swift */; };
 		DE36841D9B0B09C583B2233D /* ElementWatch.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD36841D9B0B09C583B2233D /* ElementWatch.swift */; };
@@ -267,6 +273,12 @@
 		DD636824A4FC7D339A9B31E7 /* StartSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "StartSheet.swift"; path = "UI/StartSheet.swift"; sourceTree = "<group>"; };
 		DD64E09A6BC5BF2255067F26 /* ReadyScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ReadyScreen.swift"; path = "UI/ReadyScreen.swift"; sourceTree = "<group>"; };
 		DD7F434BC9CD81C9AD85DF30 /* QuickStart.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "QuickStart.swift"; path = "Core/QuickStart.swift"; sourceTree = "<group>"; };
+		DD0061082CF8C54F73A6AE27 /* QuickHelp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "QuickHelp.swift"; path = "UI/QuickHelp.swift"; sourceTree = "<group>"; };
+		DDF32006CC9DE396C9D0060A /* PracticeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "PracticeView.swift"; path = "UI/PracticeView.swift"; sourceTree = "<group>"; };
+		DDBC29CDCE531AA06B050458 /* CoachSpeaker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "CoachSpeaker.swift"; path = "Scan/CoachSpeaker.swift"; sourceTree = "<group>"; };
+		DDE9BD9E5584E7BFA9778E33 /* UndoOffer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "UndoOffer.swift"; path = "Core/UndoOffer.swift"; sourceTree = "<group>"; };
+		DD398648B2FAD2C9980B57B6 /* Practice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "Practice.swift"; path = "Core/Practice.swift"; sourceTree = "<group>"; };
+		DDD601ED55E0B198BC168A3E /* CoachVoice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "CoachVoice.swift"; path = "Core/CoachVoice.swift"; sourceTree = "<group>"; };
 		DDBBADF67E09789045ACC8BE /* AddMenu.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "AddMenu.swift"; path = "UI/Editor/AddMenu.swift"; sourceTree = "<group>"; };
 		DDAF3AB77C3E0C65AE2A1E12 /* WatchVideo.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "WatchVideo.swift"; path = "UI/Editor/WatchVideo.swift"; sourceTree = "<group>"; };
 		DD36841D9B0B09C583B2233D /* ElementWatch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ElementWatch.swift"; path = "Core/ElementWatch.swift"; sourceTree = "<group>"; };
@@ -506,6 +518,12 @@
 				DD636824A4FC7D339A9B31E7 /* StartSheet.swift */,
 				DD64E09A6BC5BF2255067F26 /* ReadyScreen.swift */,
 				DD7F434BC9CD81C9AD85DF30 /* QuickStart.swift */,
+				DD0061082CF8C54F73A6AE27 /* QuickHelp.swift */,
+				DDF32006CC9DE396C9D0060A /* PracticeView.swift */,
+				DDBC29CDCE531AA06B050458 /* CoachSpeaker.swift */,
+				DDE9BD9E5584E7BFA9778E33 /* UndoOffer.swift */,
+				DD398648B2FAD2C9980B57B6 /* Practice.swift */,
+				DDD601ED55E0B198BC168A3E /* CoachVoice.swift */,
 				DDBBADF67E09789045ACC8BE /* AddMenu.swift */,
 				DDAF3AB77C3E0C65AE2A1E12 /* WatchVideo.swift */,
 				DD36841D9B0B09C583B2233D /* ElementWatch.swift */,
@@ -819,6 +837,12 @@
 				DE636824A4FC7D339A9B31E7 /* StartSheet.swift in Sources */,
 				DE64E09A6BC5BF2255067F26 /* ReadyScreen.swift in Sources */,
 				DE7F434BC9CD81C9AD85DF30 /* QuickStart.swift in Sources */,
+				DE0061082CF8C54F73A6AE27 /* QuickHelp.swift in Sources */,
+				DEF32006CC9DE396C9D0060A /* PracticeView.swift in Sources */,
+				DEBC29CDCE531AA06B050458 /* CoachSpeaker.swift in Sources */,
+				DEE9BD9E5584E7BFA9778E33 /* UndoOffer.swift in Sources */,
+				DE398648B2FAD2C9980B57B6 /* Practice.swift in Sources */,
+				DED601ED55E0B198BC168A3E /* CoachVoice.swift in Sources */,
 				DEBBADF67E09789045ACC8BE /* AddMenu.swift in Sources */,
 				DEAF3AB77C3E0C65AE2A1E12 /* WatchVideo.swift in Sources */,
 				DE36841D9B0B09C583B2233D /* ElementWatch.swift in Sources */,

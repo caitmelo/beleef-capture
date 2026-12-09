@@ -812,9 +812,7 @@ private struct WallPanel: View {
     /// An open-plan divider: remove it, or make it a real wall. Nothing to measure.
     private var dividerBody: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("A dashed line that splits an open space so each part has its own name and size. It is never printed.")
-                .font(.footnote).foregroundStyle(Theme.muted)
-                .fixedSize(horizontal: false, vertical: true)
+            HelpDot(text: "A dashed line that splits an open space so each part has its own name and size. It is never printed.")
             HStack(spacing: 8) {
                 // Remove takes the line away and the two parts become one room again.
                 BigChoice(title: "Remove divider") { model.deleteSelection() }
@@ -890,9 +888,7 @@ private struct WallPanel: View {
                 Spacer(minLength: 0)
             }
         } else {
-            Text("Drag the wall to move it. It stays straight and snaps level with other walls.")
-                .font(.caption).foregroundStyle(Theme.muted)
-                .fixedSize(horizontal: false, vertical: true)
+            HelpDot(text: "Drag the wall to move it. It stays straight and snaps level with other walls.")
         }
         FlowLayout(spacing: 8) {
             PanelChip(title: "Move") { moving.toggle() }
@@ -914,9 +910,7 @@ private struct WallPanel: View {
                 model.closePanel()
             }
         }
-        Text("Measured this wall with a laser or tape? Tap This is exact and the whole plan is scaled to match it.")
-            .font(.caption).foregroundStyle(Theme.muted)
-            .fixedSize(horizontal: false, vertical: true)
+        HelpDot(text: "Measured this wall with a laser or tape? Tap This is exact and the whole plan is scaled to match it.")
     }
 }
 
@@ -973,9 +967,7 @@ private struct IconSizeRow: View {
                         }
                     }
                 }
-                Text("Or drag a round grip on the plan to stretch it. It snaps to walls and to what's beside it.")
-                    .font(.caption).foregroundStyle(Theme.muted)
-                    .fixedSize(horizontal: false, vertical: true)
+                HelpDot(text: "Or drag a round grip on the plan to stretch it. It snaps to walls and to what's beside it.")
             }
             .onAppear { length = text(long); depth = text(short); angle = degrees(icon.rotation) }
             .onChange(of: icon.rotation) { _, v in angle = degrees(v) }

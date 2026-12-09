@@ -14,6 +14,8 @@ struct ScanFlowView: View {
     var closed: (Project) -> Void = { _ in }
     /// The plan has just been made: anything that follows the scan (an inspection report) can start now.
     var prepared: (Project) -> Void = { _ in }
+    /// Practice: the checked plan goes here instead of becoming a home. Nothing is saved.
+    var practiceDone: (([Floor]) -> Void)? = nil
     var done: (Project?) -> Void
     @EnvironmentObject private var store: ProjectStore
     @StateObject private var session = ScanSession()
@@ -34,7 +36,7 @@ struct ScanFlowView: View {
     @State private var saveFailed = false
     /// The agent wants an inspection report from this walk too.
     @AppStorage("scanInspectionKind") private var inspectKindRaw = ""
-    private var alsoInspect: Bool { !inspectKindRaw.isEmpty }
+    private var alsoInspect: Bool { practiceDone == nil && !inspectKindRaw.isEmpty }
     @State private var marks = 0
     @State private var roomCue: InspectionCue?
     @State private var cueUntil = Date.distantPast
@@ -113,6 +115,13 @@ struct ScanFlowView: View {
         .confirmationDialog("Stop this scan?", isPresented: $confirmCancel, titleVisibility: .visible) {
             Button("Discard scan", role: .destructive) {
                 session.cancel()
+                if practiceDone != nil {
+                    // Practice keeps nothing.
+                    session.video.finish { _ in ScanViewController.forgetPracticeScan() }
+                    ScanViewController.forgetPracticeScan()
+                    done(nil)
+                    return
+                }
                 // The video is closed properly, not deleted, so a scan brought back keeps its walkthrough.
                 session.video.finish { _ in }
                 // Hidden, not deleted: it can be brought back from Homes for 7 days, until a new scan starts.
@@ -165,6 +174,7 @@ struct ScanFlowView: View {
                 .frame(minHeight: 44)
                 .background(.black.opacity(0.55), in: Capsule())
                 Spacer()
+                CoachVoiceButton()
                 if case .scanning = session.phase {
                     Button("Pause") { session.pause() }
                         .font(.system(size: 15, weight: .semibold))
@@ -179,15 +189,15 @@ struct ScanFlowView: View {
             .padding(.top, 8)
 
             if case .scanning = session.phase {
-                Text("Walk every room on every floor. Step onto balconies and into the yard as you go.")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 14).padding(.vertical, 8)
-                    .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    .padding(.horizontal, 20)
-                    .padding(.top, 10)
+                HStack(spacing: 2) {
+                    Text("Walk every room")
+                        .font(.system(size: 14, weight: .semibold))
+                    HelpDot(text: "Walk every room on every floor. Step onto balconies and into the yard as you go.", onDark: true)
+                }
+                .foregroundStyle(.white)
+                .padding(.leading, 14).padding(.trailing, 4)
+                .background(.black.opacity(0.55), in: Capsule())
+                .padding(.top, 10)
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 8) {
                         HStack(spacing: 8) {
@@ -221,28 +231,10 @@ struct ScanFlowView: View {
                 VStack(spacing: 12) {
                     Text(message).font(.headline).multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
-                    if session.heatPaused {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("To cool it down:").font(.footnote.weight(.semibold))
-                            ForEach(ThermalPolicy.coolingTips, id: \.self) { tip in
-                                Text("• " + tip).font(.footnote).foregroundStyle(.secondary)
-                            }
-                        }
-                        .fixedSize(horizontal: false, vertical: true)
-                        Text(ThermalPolicy.savedAndResumeLine)
-                            .font(.footnote.weight(.semibold)).multilineTextAlignment(.center)
-                            .fixedSize(horizontal: false, vertical: true)
+                    HStack(spacing: 2) {
+                        Text(pausedShortLine).font(.footnote.weight(.semibold))
+                        HelpDot(text: pausedHelp)
                     }
-                    if session.heatPaused {
-                        Text(ThermalPolicy.canResume(session.heatLevel)
-                             ? "It has cooled down. Carry on where you stopped."
-                             : "Still very hot. Resume comes back as soon as it cools.")
-                            .font(.footnote.weight(.semibold)).multilineTextAlignment(.center)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    Text("When you resume, point at where you stopped.")
-                        .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                        .fixedSize(horizontal: false, vertical: true)
                     Button("Resume scanning") { session.resume() }.buttonStyle(PrimaryButton())
                         .disabled(!resumeAllowed)
                     Button("Finish with what I have") { session.complete() }.buttonStyle(SecondaryButton())
@@ -271,6 +263,7 @@ struct ScanFlowView: View {
         .onReceive(cueClock) { now in
             tickRoomCue(now)
         }
+        .coachVoice(voiceLine, talking: userTalking)
         .onChange(of: session.wallCount) { _, count in
             if count >= 4 {
                 if session.level == 0 { groundDone = true } else { upperDone = true }
@@ -384,30 +377,71 @@ struct ScanFlowView: View {
         .padding(.bottom, 12)
     }
 
+    /// One short line on the paused card; the rest is behind "?".
+    private var pausedShortLine: String {
+        guard session.heatPaused else { return "Saved" }
+        return ThermalPolicy.canResume(session.heatLevel) ? "Cooled down" : "Still too hot"
+    }
+
+    private var pausedHelp: String {
+        var lines: [String] = []
+        if session.heatPaused {
+            lines.append("To cool it down: " + ThermalPolicy.coolingTips.joined(separator: " "))
+            lines.append(ThermalPolicy.savedAndResumeLine)
+            lines.append(ThermalPolicy.canResume(session.heatLevel)
+                         ? "It has cooled down. Carry on where you stopped."
+                         : "Still very hot. Resume comes back as soon as it cools.")
+        }
+        lines.append("When you resume, point at where you stopped.")
+        return lines.joined(separator: "\n\n")
+    }
+
+    /// The line the coach says out loud: the most important line on the screen, in the same order.
+    private var voiceLine: String? {
+        if case .paused = session.phase { return session.heatPaused ? ThermalPolicy.criticalLine : nil }
+        if session.trackingLost { return CoachCopy.lost }
+        if let banner = session.floorBanner { return banner.text }
+        if session.floorDone { return CoachVoiceLines.floorDone(goUp: !(session.level > 0 || noStairs)) }
+        if session.liveQuestion != nil { return CoachCopy.liveQuestion }
+        if alsoInspect, session.damagePrompt != nil { return CaptureCoach.areaTip }
+        if !session.coach.isEmpty { return session.coach }
+        if alsoInspect, let cue = roomCue { return cue.text }
+        if session.walkBackFirst { return "Walk back to the pin first, then go upstairs." }
+        if session.floorTip { return "Finish where you started on this floor." }
+        return session.warning
+    }
+
+    /// Saying a note or naming something: the coach keeps quiet.
+    private var userTalking: Bool { dictation.listening || session.labelling != nil || noting }
+
     /// The camera has lost its place, or the scanner is resting between floors.
     private var resting: Bool { session.trackingLost || session.betweenFloors }
 
     /// Shown while the camera doesn't know where it is. Nothing is added to the scan meanwhile.
     private var lostCard: some View {
         VStack(spacing: 10) {
-            Text("Lost position").font(.headline)
-            Text("Hold still, then point the phone back at where you just were.")
-                .font(.subheadline).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
-            if !session.lostReason.isEmpty {
-                Text(session.lostReason)
-                    .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 2) {
+                Text("Lost position").font(.headline)
+                HelpDot(text: lostHelp)
             }
+            Text(CoachCopy.lost)
+                .font(.subheadline).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
             if session.canContinueFromHere {
                 Button("Continue from here") { session.continueFromHere() }.buttonStyle(PrimaryButton())
-                Text("Everything so far is kept. What you scan next is lined up with it automatically, and each floor stays separate.")
-                    .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(16)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         .padding(.horizontal, 20)
+    }
+
+    private var lostHelp: String {
+        var lines = ["Hold still, then point the phone back at where you just were."]
+        if !session.lostReason.isEmpty { lines.append(session.lostReason) }
+        if session.canContinueFromHere {
+            lines.append("Continue from here: everything so far is kept. What you scan next is lined up with it automatically, and each floor stays separate.")
+        }
+        return lines.joined(separator: "\n\n")
     }
 
     /// "Looks like you're upstairs. Start First floor?" Nothing changes until Yes.
@@ -957,6 +991,14 @@ struct ScanFlowView: View {
     }
 
     private func approve() {
+        if let practiceDone {
+            // Practice: on to the pretend Ready screen; the scan's files are deleted there.
+            session.video.finish { _ in ScanViewController.forgetPracticeScan() }
+            session.cancel()
+            approved = true
+            practiceDone(session.preview)
+            return
+        }
         if !approved {
             // Close the video of the walk before the camera goes, so it can become an inspection.
             session.video.finish { _ in }
@@ -1524,10 +1566,10 @@ private struct ScanReview: View {
         .animation(.easeInOut(duration: 0.15), value: skipped)
     }
 
-    /// Always "Next". With a drawing question still open it brings that question forward with
-    /// "Answer this first" instead of going on.
+    /// "Looks good → Ready" when nothing needs fixing: one tap, the app's answers stand for any
+    /// question left. With a drawing problem still open it is "Next", which settles it the app's way.
     private var primaryAction: some View {
-        Button("Next") { next() }
+        Button(blockers.isEmpty ? Self.looksGood : "Next") { next() }
             .buttonStyle(PrimaryButton())
             .disabled(tooLittle)
             .opacity(tooLittle ? 0.4 : 1)
@@ -1552,6 +1594,8 @@ private struct ScanReview: View {
             + tidiedNotes.map { "Review auto: " + $0 }
         approve()
     }
+
+    static let looksGood = "Looks good → Ready"
 
     private var summary: String {
         let area = session.preview.reduce(0) { $0 + $1.internalArea }
@@ -1722,7 +1766,7 @@ private struct OptionsStep: View {
     var finish: () -> Void
 
     var body: some View {
-        StepPage(number: 3, title: "What goes on the plan?", detail: "Stairs and walls are always drawn. You can change these any time.", back: back) {
+        StepPage(number: 3, title: "What goes on the plan?", detail: "Stairs and walls are always drawn. You can change these any time. These choices are remembered for your next scan.", back: back) {
             VStack(spacing: 12) {
                 toggleRow("toilet", PlanItemGroups.fixedTitle, PlanItemGroups.fixedDetail,
                           isOn: Binding(get: { model.project.showFixtures }, set: { v in model.editProject { $0.showFixtures = v } }))
@@ -1738,7 +1782,6 @@ private struct OptionsStep: View {
             }
         } actions: {
             Button("Make the floor plan") { finish() }.buttonStyle(PrimaryButton())
-            Text("These choices are remembered for your next scan.").font(.footnote).foregroundStyle(Theme.muted)
         }
     }
 
@@ -1791,8 +1834,10 @@ struct StepPage<Content: View, Actions: View>: View {
                     if total > 1 {
                         Text("Step \(number) of \(total)").font(.footnote.weight(.semibold)).foregroundStyle(Theme.muted)
                     }
-                    Text(title).font(Theme.title(28))
-                    Text(detail).foregroundStyle(Theme.muted)
+                    HStack(alignment: .firstTextBaseline, spacing: 4) {
+                        Text(title).font(Theme.title(28))
+                        if !detail.isEmpty { HelpDot(text: detail) }
+                    }
                     content
                 }
                 .padding(20)

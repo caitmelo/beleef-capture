@@ -3127,6 +3127,19 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         try? FileManager.default.removeItem(at: usedMark)
     }
 
+    /// Practice: every file the scan wrote is deleted, so nothing of it can come back as
+    /// "Recover your last scan" or turn up in a home. Runs after any checkpoint still being written.
+    nonisolated static func forgetPracticeScan() {
+        let extra = [ScanVideoRecorder.pendingVideoURL, ScanVideoRecorder.pendingSidecarURL,
+                     ScanMarkFiles.pendingFolder, OutdoorRecorder.pendingFolder]
+        scanCheckpointQueue.async {
+            let fm = FileManager.default
+            for url in [partialURL, checkpointURL, checkpointPartsURL, worldMapURL, pendingJSON, pendingUSDZ, usedMark] + extra {
+                try? fm.removeItem(at: url)
+            }
+        }
+    }
+
     /// Called once a home has been made from the scan, or the user chose to discard it.
     nonisolated static func markPartialUsed() {
         try? Data().write(to: usedMark)

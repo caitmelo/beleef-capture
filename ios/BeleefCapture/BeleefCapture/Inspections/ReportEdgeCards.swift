@@ -121,7 +121,7 @@ struct ItemEdgeBar: View {
                                     Button("Remove", systemImage: "trash", role: .destructive) {
                                         var note = model.report.tenantNote(item) ?? TenantRowNote()
                                         note.photo = nil
-                                        model.report.setTenantNote(note, item: item.id)
+                                        model.remove(UndoLabels.removed("photo")) { $0.setTenantNote(note, item: item.id) }
                                     }
                                 }
                         } else {

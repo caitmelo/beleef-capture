@@ -69,8 +69,8 @@ struct PlanStyleHub: View {
                         }
                     }
                 }
-            } footer: {
-                Text("Match each style to a floor plan you already use. Plans are then drawn that way automatically; only the plan, address and sizes change.")
+            } header: {
+                HelpHeader(title: "Styles", help: "Match each style to a floor plan you already use. Plans are then drawn that way automatically; only the plan, address and sizes change.")
             }
         }
         .navigationTitle("Plan style")

@@ -116,8 +116,7 @@ struct ReportFinishCard: View {
                         .font(.caption).foregroundStyle(Theme.muted)
                     Button("Make a copy to edit") { makeCopy() }.buttonStyle(SecondaryButton())
                 } else {
-                    Text("Finalising stamps the report with the date and time and locks it. You can still make a copy to edit.")
-                        .font(.footnote).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
+                    HelpDot(text: "Finalising stamps the report with the date and time and locks it. You can still make a copy to edit.")
                     let missing = model.report.missingChecks
                     if !missing.isEmpty {
                         Text("Fill in the Checks card at the top first: \(missing.joined(separator: ", ")). Each can be marked Not applicable.")
@@ -146,8 +145,7 @@ struct ReportFinishCard: View {
                             .font(.footnote.weight(.medium)).foregroundStyle(Theme.ink).fixedSize(horizontal: false, vertical: true)
                     } else if left > 0 {
                         // No blanks on a finalised report. Any answer will do, including N/A or Not inspected.
-                        Text("Every row needs an answer before the report is finalised. N/A, Not inspected and Not tested all count.")
-                            .font(.footnote).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
+                        HelpDot(text: "Every row needs an answer before the report is finalised. N/A, Not inspected and Not tested all count.")
                         Button("\(left) left · show me") { jumpToBlank() }.buttonStyle(SecondaryButton())
                     } else {
                         Button("Finalise report") { confirming = true }.buttonStyle(SecondaryButton())

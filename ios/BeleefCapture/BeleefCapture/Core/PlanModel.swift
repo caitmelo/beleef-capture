@@ -806,6 +806,8 @@ public struct Project: Codable, Hashable, Identifiable, Sendable {
     public var showDisclaimer: Bool
     /// The example home that comes with the app. Optional so older homes still load.
     public var sample: Bool?
+    /// Made in Practice: never saved, sent or linked to a property, and thrown away at the end.
+    public var practice: Bool?
     /// Who confirmed they may film inside this property, and when.
     public var filmingConsent: FilmingConsent?
     /// "Land Size : 650 m² (approx.)" above the internal size. Optional so older homes still load.
@@ -868,6 +870,7 @@ public struct Project: Codable, Hashable, Identifiable, Sendable {
     }
 
     public var isSample: Bool { sample ?? false }
+    public var isPractice: Bool { practice ?? false }
 
     public init(id: UUID = UUID(), addressLine1: String = "", addressLine2: String = "",
                 floors: [Floor] = [], site: SitePlan = SitePlan(), planUpBearing: Double? = nil,
@@ -903,7 +906,7 @@ public struct Project: Codable, Hashable, Identifiable, Sendable {
         case landSizeShown, landSize, areaTableShown, brandID, styleOverrides, templateOff
         case orientationFixed, sheetPlanOffset, sheetSiteOffset, sheetSiteScale, pendingSite, openPlanNote
         case loosePieces, scanDiagnostic, outdoorAsked, madeWithBuild
-        case propertyType, areaBasis, units, dressEmptyRooms, aiCheck
+        case propertyType, areaBasis, units, dressEmptyRooms, aiCheck, practice
     }
 
     /// Reads homes saved by earlier versions, which lack the newer settings.
@@ -953,6 +956,7 @@ public struct Project: Codable, Hashable, Identifiable, Sendable {
         units = try? c.decodeIfPresent(String.self, forKey: .units)
         dressEmptyRooms = try? c.decodeIfPresent(Bool.self, forKey: .dressEmptyRooms)
         aiCheck = try? c.decodeIfPresent(AICheck.self, forKey: .aiCheck)
+        practice = try? c.decodeIfPresent(Bool.self, forKey: .practice)
     }
 
     /// The land's area: what the user typed, otherwise the area inside the lot boundary.

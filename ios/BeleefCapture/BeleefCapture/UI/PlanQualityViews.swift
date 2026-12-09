@@ -500,15 +500,12 @@ struct CheckCard: View {
                     .foregroundStyle(Color.red)
             }
             if let spot = question.spot { PlanSpotPicture(spot: spot) }
-            Text(question.text)
-                .font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(Theme.ink)
-                .fixedSize(horizontal: false, vertical: true)
-            if let detail = question.detail {
-                Text(detail)
-                    .font(.footnote)
-                    .foregroundStyle(Theme.muted)
+            HStack(alignment: .firstTextBaseline, spacing: 2) {
+                Text(question.text)
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(Theme.ink)
                     .fixedSize(horizontal: false, vertical: true)
+                if let detail = question.detail { HelpDot(text: detail) }
             }
             answerRow(question)
         }

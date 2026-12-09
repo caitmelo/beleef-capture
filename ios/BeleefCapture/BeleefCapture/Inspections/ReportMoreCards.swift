@@ -165,7 +165,9 @@ struct SitePhotoStrip: View {
             ForEach(photos) { photo in
                 PhotoThumb(reportID: model.id, photo: photo)
                     .contextMenu {
-                        Button("Remove", systemImage: "trash", role: .destructive) { model.report.removeSitePhoto(photo.id, key: key) }
+                        Button("Remove", systemImage: "trash", role: .destructive) {
+                            model.remove(UndoLabels.removed("photo")) { $0.removeSitePhoto(photo.id, key: key) }
+                        }
                     }
             }
             Button { add() } label: {

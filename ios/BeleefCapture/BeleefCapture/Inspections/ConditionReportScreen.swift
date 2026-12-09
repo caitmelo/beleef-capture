@@ -34,6 +34,28 @@ final class ReportModel: ObservableObject {
 
     var canUndo: Bool { !history.isEmpty && !report.isLocked }
 
+    /// The last thing removed, for the Undo toast. Removing happens at once; no "Are you sure?".
+    @Published private(set) var removed = UndoShelf<ConditionReport>()
+
+    /// Removes something at once and offers Undo for five seconds.
+    func remove(_ label: String, _ change: (inout ConditionReport) -> Void) {
+        guard !report.isLocked else { return }
+        let before = report
+        var after = report
+        change(&after)
+        guard after != before else { return }
+        report = after
+        removed.keep(label, before: before)
+    }
+
+    /// Undo on the toast: the report as it was before the remove.
+    func undoRemove() {
+        guard let before = removed.take() else { return }
+        report = before
+    }
+
+    func expireRemove() { removed.expire() }
+
     /// Takes back the last change, whatever it was.
     func undoStep() {
         guard let last = history.popLast() else { return }
@@ -348,6 +370,7 @@ private struct ConditionReportContent: View {
             }
             if !locked, !tenantMode { ReportTypeBar(model: model) }
         }
+        .undoToast(model.removed.offer?.label, id: model.removed.offer?.id, undo: model.undoRemove, expire: model.expireRemove)
         // On the form, a typed note with no room in it is about the room that is open.
         .onChange(of: openRoom) { _, _ in focusForm() }
         .onChange(of: tab) { _, _ in focusForm() }
@@ -513,7 +536,7 @@ private struct ConditionReportContent: View {
                         Image(systemName: "rectangle.dashed").font(.system(size: 13)).foregroundStyle(Color.red)
                         Text("\(area.label) · noted on the video at \(area.timeLabel)").font(.system(size: 13))
                             .frame(maxWidth: .infinity, alignment: .leading)
-                        Button { model.change("Area note removed") { $0.removeArea(area.id) } } label: {
+                        Button { model.remove("Area note removed") { $0.removeArea(area.id) } } label: {
                             Image(systemName: "trash").font(.system(size: 13)).frame(width: 30, height: 30)
                         }
                         .accessibilityLabel("Remove area note")
@@ -524,7 +547,7 @@ private struct ConditionReportContent: View {
                         Image(systemName: "mic").font(.system(size: 13)).foregroundStyle(Theme.muted).padding(.top, 2)
                         Text("\(said.text) · said at \(said.timeLabel)").font(.system(size: 13))
                             .frame(maxWidth: .infinity, alignment: .leading)
-                        Button { model.change("Spoken note removed") { $0.removeSpoken(said.id) } } label: {
+                        Button { model.remove("Spoken note removed") { $0.removeSpoken(said.id) } } label: {
                             Image(systemName: "trash").font(.system(size: 13)).frame(width: 30, height: 30)
                         }
                         .accessibilityLabel("Remove spoken note")
@@ -620,7 +643,9 @@ private struct ConditionReportContent: View {
                     if let id = model.report.duplicateRoom(value.id) { openRoom = id }
                 }
                 Button("Rename", systemImage: "pencil") { newName = value.name; renaming = value.id }
-                Button("Remove room", systemImage: "trash", role: .destructive) { model.report.rooms.removeAll { $0.id == value.id } }
+                Button("Remove room", systemImage: "trash", role: .destructive) {
+                    model.remove(UndoLabels.removed(value.name)) { $0.rooms.removeAll { $0.id == value.id } }
+                }
             } label: {
                 Label("Room", systemImage: "ellipsis").font(.system(size: 14, weight: .medium))
             }
@@ -966,7 +991,9 @@ private struct ConditionReportContent: View {
                 Button("Add another like this", systemImage: "plus.square.on.square") {
                     if let id = model.report.duplicateRoom(room.id) { openRoom = id }
                 }
-                Button("Delete room", systemImage: "trash", role: .destructive) { model.report.rooms.removeAll { $0.id == room.id } }
+                Button("Delete room", systemImage: "trash", role: .destructive) {
+                    model.remove(UndoLabels.removed(room.name)) { $0.rooms.removeAll { $0.id == room.id } }
+                }
             }
         }
     }
@@ -974,7 +1001,7 @@ private struct ConditionReportContent: View {
     /// Stills the agent marked in this room that aren't on an item yet.
     private func looseRow(_ room: Binding<ReportRoom>) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Photos of this room from the video. Hold one to put it on a row.").font(.caption).foregroundStyle(Theme.muted)
+            HelpDot(text: "Photos of this room from the video. Hold one to put it on a row.")
             // Wraps onto new lines: nothing on this screen scrolls sideways.
             FlowLayout(spacing: 8) {
                 ForEach(room.wrappedValue.loosePhotos) { photo in
@@ -988,7 +1015,10 @@ private struct ConditionReportContent: View {
                                 }
                             }
                             Button("Remove", systemImage: "trash", role: .destructive) {
-                                room.wrappedValue.loosePhotos.removeAll { $0.id == photo.id }
+                                let roomID = room.wrappedValue.id
+                                model.remove(UndoLabels.removed("photo")) { r in
+                                    if let i = r.rooms.firstIndex(where: { $0.id == roomID }) { r.rooms[i].loosePhotos.removeAll { $0.id == photo.id } }
+                                }
                             }
                         }
                 }
@@ -1076,7 +1106,7 @@ private struct ConditionReportContent: View {
     private func remove(_ ref: PhotoRef) {
         guard let r = model.report.rooms.firstIndex(where: { $0.id == ref.room }),
               let i = model.report.rooms[r].items.firstIndex(where: { $0.id == ref.item }) else { return }
-        model.report.rooms[r].items[i].photos.removeAll { $0.id == ref.photo.id }
+        model.remove(UndoLabels.removed("photo")) { $0.rooms[r].items[i].photos.removeAll { $0.id == ref.photo.id } }
     }
 
     private var documentMaker: (ReportDocument, Bool) -> ReportPreviewFile? {

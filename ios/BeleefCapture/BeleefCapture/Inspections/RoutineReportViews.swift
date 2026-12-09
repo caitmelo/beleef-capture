@@ -24,8 +24,7 @@ struct RoutineReportForm: View {
             RoutineCoverCard(model: model).disabled(locked)
             RoutineTenancyCard(model: model).disabled(locked)
             sectionTitle("Inspection findings").padding(.top, 10)
-            Text("A short note for each area. The notes come from the video where it was read: check and change them as needed.")
-                .font(.caption).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
+            HelpDot(text: "A short note for each area. The notes come from the video where it was read: check and change them as needed.")
             ForEach(areas) { area in
                 RoutineAreaCard(model: model, area: area, coverID: model.report.routineData.coverPhoto,
                                 addPhoto: { addingPhoto = RoutineAreaTarget(id: area.id) })
@@ -185,7 +184,7 @@ private struct RoutineAreaCard: View {
     private func remove() {
         var data = model.report.routineData
         data.areas.removeAll { $0.id == area.id }
-        model.report.routine = data
+        model.remove(UndoLabels.removed(area.name)) { $0.routine = data }
     }
 }
 
@@ -227,7 +226,7 @@ private struct RoutinePhotoStrip: View {
                 Button("Take off the report", systemImage: "eye.slash", role: .destructive) {
                     var data = model.report.routineData
                     data.hiddenPhotos = (data.hiddenPhotos ?? []) + [photo.id]
-                    model.report.routine = data
+                    model.remove(UndoLabels.removed("photo")) { $0.routine = data }
                 }
             }
     }
@@ -279,8 +278,7 @@ private struct RoutineTenancyCard: View {
                 }
                 LabeledField(title: "Landlord's email (the report is sent here)", text: field(\.landlordEmail), placeholder: "name@example.com", plain: true)
                 LabeledField(title: "Video link (optional: paste a Google Drive or Dropbox link)", text: field(\.videoLink), placeholder: "https://…", plain: true)
-                Text("Kept for this address: the next report here starts with these filled in.")
-                    .font(.caption).foregroundStyle(Theme.muted).frame(maxWidth: .infinity, alignment: .leading)
+                HelpDot(text: "Kept for this address: the next report here starts with these filled in.")
             }
             .padding(14)
             .cardStyle()

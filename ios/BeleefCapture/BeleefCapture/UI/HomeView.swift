@@ -49,6 +49,9 @@ struct HomeView: View {
     @State private var quick: StartChoice?
     /// The scan is finished and its files are made: the one screen left before sending.
     @State private var ready: ReadyTarget?
+    /// "Practice (2 min)" is offered on the home screen until it has been opened once.
+    @AppStorage(PracticeRun.offeredKey) private var practiceOffered = false
+    @State private var practising = false
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -82,6 +85,7 @@ struct HomeView: View {
                         .font(.system(size: 15, weight: .medium)).foregroundStyle(Theme.ink)
                         .frame(maxWidth: .infinity, minHeight: 44)
                     }
+                    if !practiceOffered && store.projects.allSatisfy(\.isSample) { practiceRow }
                     if canRecover { recoverCard }
                     if !canRecover && canUndiscard { undiscardCard }
                     ForEach(store.unopened) { home in
@@ -217,6 +221,11 @@ struct HomeView: View {
                 .environmentObject(store)
         }
         .sheet(isPresented: $showSettings) { SettingsView().environmentObject(store) }
+        .fullScreenCover(isPresented: $practising) {
+            PracticeView { practising = false }
+                .environmentObject(store)
+                .environmentObject(inspections)
+        }
         // The camera opens only once this sheet has gone, and only if the box was ticked.
         .sheet(isPresented: $beforeFilming, onDismiss: {
             if consent != nil { scanning = true } else { ScanViewController.resumeSavedScanNext = false }
@@ -285,6 +294,17 @@ struct HomeView: View {
         } message: {
             Text("The scan, plan and exports for \(confirmDelete?.title ?? "this home") will be removed from this iPhone.")
         }
+    }
+
+    /// First run: one tap into the practice. Settings has it too.
+    private var practiceRow: some View {
+        Button { practising = true } label: {
+            Label(PracticeRun.title, systemImage: "graduationcap")
+                .font(.system(size: 16, weight: .semibold)).foregroundStyle(Theme.ink)
+                .frame(maxWidth: .infinity, minHeight: 48)
+                .overlay(Capsule().stroke(Theme.ink, lineWidth: 1.5))
+        }
+        .buttonStyle(.plain)
     }
 
     private var header: some View {

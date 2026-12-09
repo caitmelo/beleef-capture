@@ -355,7 +355,7 @@ struct ExportScreen: View {
                             render()
                         }))
                         .font(.subheadline)
-                        Text("Fixed items: \(PlanItemGroups.fixedDetail.lowercased()). Movable furniture: \(PlanItemGroups.movableDetail.lowercased()). Switching off hides them without deleting anything.").font(.caption).foregroundStyle(Theme.muted)
+                        HelpDot(text: "Fixed items: \(PlanItemGroups.fixedDetail.lowercased()). Movable furniture: \(PlanItemGroups.movableDetail.lowercased()). Switching off hides them without deleting anything.")
                         if template == .iso3D {
                             Toggle("Dress empty rooms", isOn: Binding(
                                 get: { model.project.dressEmptyRooms ?? UserDefaults.standard.bool(forKey: PlanScene.dressKey) },
@@ -365,8 +365,7 @@ struct ExportScreen: View {
                                     render()
                                 }))
                             .font(.subheadline)
-                            Text("3D only. Adds a bed, a sofa or a table to rooms the scan found empty. Nothing is added to the plan itself.")
-                                .font(.caption).foregroundStyle(Theme.muted)
+                            HelpDot(text: "3D only. Adds a bed, a sofa or a table to rooms the scan found empty. Nothing is added to the plan itself.")
                         }
                     }
 
@@ -684,8 +683,7 @@ struct ExportScreen: View {
                     }
                 }
                 .pickerStyle(.menu)
-                Text("Logo, agency name, colour and disclaimer come from the brand. Add brands in Settings.")
-                    .font(.caption).foregroundStyle(Theme.muted)
+                HelpDot(text: "Logo, agency name, colour and disclaimer come from the brand. Add brands in Settings.")
             }
         }
     }
@@ -744,8 +742,7 @@ struct ExportScreen: View {
                     render()
                 }))
                 .tint(Theme.ink)
-                Text("Colours, lettering and layout come from the plan style saved with this brand. Switch it off to use the standard style for this home.")
-                    .font(.caption).foregroundStyle(Theme.muted)
+                HelpDot(text: "Colours, lettering and layout come from the plan style saved with this brand. Switch it off to use the standard style for this home.")
             }
         }
     }

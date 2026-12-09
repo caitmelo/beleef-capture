@@ -1,22 +1,6 @@
 import Foundation
 
-/// Keep these words in step with processor/src/scan-coach.ts.
-enum CoachCopy {
-    static let move = "Move iPhone to start"
-    static let brief = "Walk slowly. White lines stay on what you have scanned."
-    static let slow = "Slow down"
-    static let ceiling = "Point at the ceiling corner"
-    static let edge = "Walk the edge of the room"
-    static let missed = "You missed this wall"
-    static let stairs = "Walk up the stairs, then scan the landing"
-    static let slower = "Move slower"
-    static let relocalize = "Point at where you stopped"
-    static let dark = "It's quite dark. Turn on a light."
-    static let battery = "Battery is low. Plug in if you can."
-    static let hot = "The iPhone is very hot. Your scan is saved: resume when it cools."
-    static let onStairs = "On the stairs: point the phone up the stairs, keep the steps in view, go slowly."
-    static let plain = "Plain dark walls are hard to track. Keep the floor and furniture in view."
-}
+// The words themselves are in Core/CoachVoice.swift (CoachCopy), shared with the spoken coach.
 
 struct CoachReading {
     var speedMps: Double

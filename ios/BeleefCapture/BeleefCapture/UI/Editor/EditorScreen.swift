@@ -32,7 +32,6 @@ private struct EditorContent: View {
     @State private var addingRoom = false
     @State private var addingBuilding = false
     @State private var liningUp: LoosePiece?
-    @State private var confirmDeleteFloor = false
     @State private var renamingFloor = false
     @State private var floorName = ""
     @State private var command = ""
@@ -219,6 +218,7 @@ private struct EditorContent: View {
         }
         // Messages sit at the top of the plan, never over the bottom stack.
         .overlay(alignment: .top) { toastView }
+        .undoToast(model.undoNote?.label, id: model.undoNote?.id, alignment: .top, undo: model.undoFromToast, expire: model.expireUndoNote)
         .animation(.easeInOut(duration: 0.2), value: model.toast)
         .animation(.easeInOut(duration: 0.15), value: skippedChecks)
         .safeAreaInset(edge: .top) {
@@ -304,9 +304,6 @@ private struct EditorContent: View {
             Button("OK", role: .cancel) {}
         } message: {
             Text(EditorModel.noScanMessage)
-        }
-        .confirmationDialog("Delete \(model.floor.name)?", isPresented: $confirmDeleteFloor, titleVisibility: .visible) {
-            Button("Delete level", role: .destructive) { model.deleteFloor() }
         }
         .alert("Rename level", isPresented: $renamingFloor) {
             TextField("Name", text: $floorName)
@@ -434,7 +431,7 @@ private struct EditorContent: View {
                 }
                 Button("Add a level", systemImage: "plus") { model.addFloor() }
                 if model.project.floors.count > 1 {
-                    Button("Delete this level", systemImage: "trash", role: .destructive) { confirmDeleteFloor = true }
+                    Button("Delete this level", systemImage: "trash", role: .destructive) { model.deleteFloor() }
                 }
             }
             if Device.canScan {
