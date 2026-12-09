@@ -62,6 +62,9 @@ public enum ThermalPolicy {
         public var suggestPause: Bool
         /// Pause the scan now, saving everything.
         public var autoPause: Bool
+        /// Seconds between updates of the live labels over the camera (what RoomPlan sees, named): twice a
+        /// second while cool, every 3 s while hot, off at critical. Nil is off.
+        public var labelEvery: Double? = 0.5
     }
 
     public static let lowBattery: Float = 0.20
@@ -124,10 +127,10 @@ public enum ThermalPolicy {
         case .serious:
             return Settings(videoFPS: inspection ? keyStillFPS : planStillFPS, meshEvery: hotRedraw, wireframe: true,
                             wireEvery: hotRedraw, liveChecks: false, dimScreen: true, line: nil,
-                            suggestPause: false, autoPause: false)
+                            suggestPause: false, autoPause: false, labelEvery: hotRedraw)
         case .critical:
             return Settings(videoFPS: 0, meshEvery: nil, wireframe: false, wireEvery: hotRedraw, liveChecks: false,
-                            dimScreen: true, line: criticalLine, suggestPause: false, autoPause: true)
+                            dimScreen: true, line: criticalLine, suggestPause: false, autoPause: true, labelEvery: nil)
         }
     }
 
@@ -150,7 +153,8 @@ public enum ThermalPolicy {
         }
         let mesh = s.meshEvery.map { "mesh grid every \(fmt($0)) s" } ?? "mesh grid off"
         let wire = s.wireframe ? "wireframe every \(fmt(s.wireEvery)) s" : "wireframe off"
-        return [video, wire, mesh, "map every \(fmt(coolRedraw)) s", "camera " + cameraFormat, s.dimScreen ? "screen dimmed" : "screen normal"].joined(separator: ", ")
+        let labels = s.labelEvery.map { "labels every \(fmt($0)) s" } ?? "labels off"
+        return [video, wire, mesh, labels, "map every \(fmt(coolRedraw)) s", "camera " + cameraFormat, s.dimScreen ? "screen dimmed" : "screen normal"].joined(separator: ", ")
     }
 
     private static func fmt(_ v: Double) -> String {

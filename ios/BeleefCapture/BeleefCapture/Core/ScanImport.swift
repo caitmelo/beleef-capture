@@ -22,6 +22,10 @@ public struct ScanSurface: Sendable {
     public var piece = 0
     /// RoomPlan's confidence in this surface: 0 low, 1 medium, 2 high. Nil when the file doesn't say.
     public var confidence: Int? = nil
+    /// RoomPlan's identifier for it, when the file gives one.
+    public var identifier: UUID? = nil
+    /// What the user said it is during the scan ("Sliding door", "Window"), if they corrected it.
+    public var userLabel: String? = nil
 
     public var a: Point2 { center - axis * (width / 2) }
     public var b: Point2 { center + axis * (width / 2) }
@@ -42,6 +46,10 @@ public struct ScanObject: Sendable {
     public var confidence: Int? = nil
     /// Height of the object in metres, when the scan file gives it (a robe is full height, a chest is not).
     public var height: Double? = nil
+    /// RoomPlan's identifier for it, when the file gives one.
+    public var identifier: UUID? = nil
+    /// What the user said it is during the scan ("Walk-in robe", "Linen", typed words), if they corrected it.
+    public var userLabel: String? = nil
 }
 
 public struct ScanSectionMark: Sendable {
@@ -49,6 +57,8 @@ public struct ScanSectionMark: Sendable {
     public var center: Point2
     public var story: Int
     public var centerY: Double? = nil
+    /// The room's name as the user gave it during the scan ("Walk-in robe", "Sunroom"). Wins over every guess.
+    public var userName: String? = nil
 }
 
 public struct ScanData: Sendable {
@@ -126,6 +136,10 @@ public enum ScanParser {
             }
             if piece.surfaces.contains(where: { $0.kind == .wall }) { scan.pieces.append(piece) }
         }
+        // What the user corrected during the scan (tapped labels, answered questions): applied before anything is built.
+        if let meta = root["beleef"] as? [String: Any] {
+            ScanCorrections.applyAll(ScanCorrections.list(fromNotes: meta), to: &scan)
+        }
         return scan.surfaces.contains(where: { $0.kind == .wall }) ? scan : nil
     }
 
@@ -191,7 +205,8 @@ public enum ScanParser {
                     story: Int(number(item["story"]) ?? 0),
                     centerY: t[13],
                     confidence: ScanDoubles.confidence(item["confidence"]),
-                    height: dims.count > 1 ? dims[1] : nil
+                    height: dims.count > 1 ? dims[1] : nil,
+                    identifier: (item["identifier"] as? String).flatMap(UUID.init(uuidString:))
                 ))
             }
             for item in src["sections"] as? [[String: Any]] ?? [] {
@@ -218,6 +233,7 @@ public enum ScanParser {
             story: Int(number(item["story"]) ?? 0)
         )
         s.confidence = ScanDoubles.confidence(item["confidence"])
+        s.identifier = (item["identifier"] as? String).flatMap(UUID.init(uuidString:))
         return s
     }
 
@@ -279,6 +295,8 @@ public enum PlanBuilder {
         /// The mesh grid from the scan and each floor's height in the scan's axes, for the inside/outside pass.
         public var meshGrid: MeshGrid?
         public var floorYs: [Int: Double] = [:]
+        /// Rooms the user named during the scan, on the built plan. Put back after the automatic passes.
+        public var userRooms: [UserRoomName] = []
 
         /// Runs the inside/outside pass on a finished floor of this scan (after the plan is completed).
         /// Does nothing without a mesh grid or when the floor has had its pass.
@@ -639,6 +657,7 @@ public enum PlanBuilder {
                             transform: PlanTransform(angle: angle, pivot: pivot, shift: lo ?? .zero))
         result.meshGrid = scan.meshGrid
         result.floorYs = floorYs
+        result.userRooms = ScanCorrections.userRooms(in: scan, transform: result.transform)
         result.diagnostic.notes = builtInLog.isEmpty ? nil : builtInLog
         return result
     }
@@ -797,12 +816,22 @@ public enum PlanBuilder {
 
         // 5. Doors, windows and openings onto their walls.
         var openingConfidence: [UUID: Int] = [:]
+        /// Openings the user named during the scan: no rule below changes them.
+        var userOpenings = Set<UUID>()
         for s in scan.surfaces where s.kind != .wall && s.story == story {
-            let kind: OpeningKind
+            var kind: OpeningKind
             switch s.kind {
             case .door: kind = Opening.sensibleKind(.door, width: s.width)
             case .window: kind = .window
             default: kind = .opening
+            }
+            if let said = s.userLabel {
+                switch MarkCatalog.tidy(said) {
+                case "sliding door", "glass door": kind = .slidingDoor
+                case "double door": kind = .doubleDoor
+                case "door": kind = .door
+                default: break
+                }
             }
             guard let w = bestWall(for: s, in: floor), case let (a, b)? = floor.ends(of: w) else { continue }
             // A fixed window that fills a glass wall is the wall itself, not a window in it.
@@ -813,6 +842,7 @@ public enum PlanBuilder {
             let sill = kind == .window ? max(0, s.centerY - s.height / 2) : 0
             let opening = Opening(wallID: w.id, kind: kind, offset: t, width: width, height: s.height, sill: sill)
             if let c = s.confidence { openingConfidence[opening.id] = c }
+            if s.userLabel != nil { userOpenings.insert(opening.id) }
             floor.openings.append(opening)
         }
 
@@ -822,10 +852,13 @@ public enum PlanBuilder {
         // 6. Rooms from the enclosed areas, named from RoomPlan's room types and what's inside.
         let objects = scan.objects.filter { $0.story == story }
         let sections = scan.sections.filter { $0.story == story }
-        for ring in PlanTopology.faces(vertices: floor.vertices, walls: floor.walls) {
+        let faces = PlanTopology.faces(vertices: floor.vertices, walls: floor.walls)
+        let ringPolys = faces.map { $0.compactMap { floor.point($0) } }
+        let storyOpenings = scan.surfaces.filter { $0.story == story && $0.kind != .wall }
+        for ring in faces {
             let poly = ring.compactMap { floor.point($0) }
             let inside = objects.filter { Geometry.contains(poly, $0.center) }.map(\.category)
-            let section = sections.first { Geometry.contains(poly, $0.center) }?.label
+            let section = sections.first { $0.userName == nil && Geometry.contains(poly, $0.center) }?.label
             var kind = roomKind(section: section, objects: inside, area: Geometry.area(poly))
             // A small space with a flight of stairs in or against it, or with walls far taller than
             // the rest (it runs up through two levels), is the stairs, never a cupboard.
@@ -860,10 +893,24 @@ public enum PlanBuilder {
                     continue
                 }
             }
-            var room = Room(name: "", kind: kind, vertexIDs: ring)
+            // The walk-in robe rule: a small room lined with robe, off a bedroom, is a walk-in robe, never a balcony.
+            var facts = robeFacts(poly: poly, objects: objects, surfaces: storyOpenings, rings: ringPolys, sections: sections)
+            facts.lowWalls = floor.lowWallShare(ofRing: ring) >= 0.35
+            kind = RobeRules.kind(for: facts, proposed: kind)
+            var name = ""
+            // What the user named this room during the scan wins over every guess.
+            if let said = sections.last(where: { $0.userName != nil && Geometry.contains(poly, $0.center) })?.userName {
+                let pick = LiveLabels.roomPick(said)
+                kind = pick.kind
+                name = pick.name
+            }
+            var room = Room(name: name, kind: kind, vertexIDs: ring)
             room.showSize = Floor.showsSize(kind: kind, area: Geometry.area(poly))
             floor.rooms.append(room)
         }
+        // Full-height glass on a wall between a bedroom and its robe is mirrored sliding robe doors.
+        let userGlass = scan.surfaces.filter { $0.story == story && $0.glass && $0.userLabel != nil }.map(\.center)
+        floor.mirroredRobeDoors(except: userOpenings, keepGlassNear: userGlass)
         // Walls and doors the scanner was unsure of and that make no sense where they are: a wall cutting
         // a sliver off a room or standing loose inside one, a door between nothing, a door twice.
         floor.dropPhantoms(lowWalls: lowWalls, openingConfidence: openingConfidence)
@@ -889,6 +936,22 @@ public enum PlanBuilder {
         }
         for (index, o) in objects.enumerated() {
             if dropped.contains(index) { continue }
+            // What the user said it is: drawn as that, without second-guessing.
+            if let said = o.userLabel {
+                guard let symbol = LiveLabels.symbol(forLabel: said) else {
+                    floor.addMark(label: said, at: o.center)
+                    continue
+                }
+                let base = FixtureSymbols.item(symbol)
+                var icon = PlacedIcon(symbol: symbol, position: o.center, rotation: o.rotation,
+                                      width: max(0.3, o.width > 0.05 ? o.width : (base?.width ?? 0.6)),
+                                      depth: max(0.3, o.depth > 0.05 ? o.depth : (base?.depth ?? 0.6)))
+                icon.source = "user"
+                icon.confidence = 2
+                floor.icons.append(icon)
+                log.append("Drawn as the user said (\(floor.name)): \(said)")
+                continue
+            }
             guard var symbol = FixtureSymbols.symbol(forScanCategory: o.category) else { continue }
             if symbol == "stairs", o.tag == "down" { symbol = "stairs.down" }
             if symbol == "stairs", o.tag == "spiral" { symbol = "stairs.spiral" }
@@ -1160,6 +1223,37 @@ public enum PlanBuilder {
             }
         }
         return Double(inside) / Double(n * n)
+    }
+
+    /// What the walk-in robe rule needs to know about one room of the plan being built: its size, the robe
+    /// along its walls (storage, and full-height glass that is mirrored doors), and whether it opens off a bedroom.
+    static func robeFacts(poly: [Point2], objects: [ScanObject], surfaces: [ScanSurface], rings: [[Point2]],
+                          sections: [ScanSectionMark]) -> LiveRoomFacts {
+        let area = Geometry.area(poly)
+        var perimeter = 0.0
+        for k in poly.indices { perimeter += poly[k].distance(to: poly[(k + 1) % poly.count]) }
+        let mine = objects.filter { touches($0, poly) }
+        let storage = mine.filter { $0.category == "storage" && Geometry.contains(poly, $0.center) }
+            .reduce(0.0) { $0 + max($1.width, $1.depth) }
+        let floorY = surfaces.map { $0.centerY - $0.height / 2 }.min() ?? 0
+        let mirrors = surfaces.filter { s in
+            s.kind == .window && s.height >= 1.8 && s.centerY - s.height / 2 - floorY <= 0.3
+                && Geometry.distance(from: s.center, toPolygon: poly) < 0.3
+        }.reduce(0.0) { $0 + $1.width }
+        // A bedroom beside it: another room with a bed, or one RoomPlan or the user called a bedroom,
+        // within a wall's thickness of it.
+        let centre = Geometry.centroid(poly)
+        let offBedroom = rings.contains { other in
+            guard other.count >= 3, Geometry.centroid(other).distance(to: centre) > 0.05 else { return false }
+            let bed = objects.contains { $0.category == "bed" && Geometry.contains(other, $0.center) }
+                || sections.contains { ($0.label == "bedroom" || $0.userName.map { LiveLabels.roomPick($0).kind == .bedroom } == true)
+                    && Geometry.contains(other, $0.center) }
+            guard bed else { return false }
+            return poly.contains { Geometry.distance(from: $0, toPolygon: other) < 0.35 }
+        }
+        return LiveRoomFacts(area: area, perimeter: perimeter, categories: mine.filter { Geometry.contains(poly, $0.center) }.map(\.category),
+                             storageRun: storage, mirrorRun: mirrors, offBedroom: offBedroom,
+                             shortSide: Geometry.orientedExtents(poly)?.width ?? 0)
     }
 
     /// Whether an object sits in or against a room: its middle or any corner inside, or the room's middle on it.

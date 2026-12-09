@@ -46,6 +46,8 @@
 		CC0E000200000000000000B1 /* CommercialReport.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0E000200000000000000A1 /* CommercialReport.swift */; };
 		CC0E000100000000000000B1 /* Commercial.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0E000100000000000000A1 /* Commercial.swift */; };
 		CC0F0001000000000000B0D1 /* LevelSteps.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0F0001000000000000A0D1 /* LevelSteps.swift */; };
+		DE1E20AB60F03D976CD60C00 /* ScanCorrections.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD1E20AB60F03D976CD60C00 /* ScanCorrections.swift */; };
+		DED1048D6110764F0888FF59 /* LiveLabels.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDD1048D6110764F0888FF59 /* LiveLabels.swift */; };
 		DE2A69F537056C44DF80D9D0 /* ReportWeb.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD2A69F537056C44DF80D9D0 /* ReportWeb.swift */; };
 		DEBF9D545073810C581EE438 /* PropertyScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDBF9D545073810C581EE438 /* PropertyScreen.swift */; };
 		DE0EB06593892886A18D38E8 /* ChangesScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD0EB06593892886A18D38E8 /* ChangesScreen.swift */; };
@@ -254,6 +256,8 @@
 		CC0E000200000000000000A1 /* CommercialReport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "CommercialReport.swift"; path = "Core/CommercialReport.swift"; sourceTree = "<group>"; };
 		CC0E000100000000000000A1 /* Commercial.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "Commercial.swift"; path = "Core/Commercial.swift"; sourceTree = "<group>"; };
 		CC0F0001000000000000A0D1 /* LevelSteps.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "LevelSteps.swift"; path = "Core/LevelSteps.swift"; sourceTree = "<group>"; };
+		DD1E20AB60F03D976CD60C00 /* ScanCorrections.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ScanCorrections.swift"; path = "Core/ScanCorrections.swift"; sourceTree = "<group>"; };
+		DDD1048D6110764F0888FF59 /* LiveLabels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "LiveLabels.swift"; path = "Core/LiveLabels.swift"; sourceTree = "<group>"; };
 		DD2A69F537056C44DF80D9D0 /* ReportWeb.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ReportWeb.swift"; path = "Inspections/ReportWeb.swift"; sourceTree = "<group>"; };
 		DDBF9D545073810C581EE438 /* PropertyScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "PropertyScreen.swift"; path = "Inspections/PropertyScreen.swift"; sourceTree = "<group>"; };
 		DD0EB06593892886A18D38E8 /* ChangesScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ChangesScreen.swift"; path = "Inspections/ChangesScreen.swift"; sourceTree = "<group>"; };
@@ -483,6 +487,8 @@
 				CC0E000200000000000000A1 /* CommercialReport.swift */,
 				CC0E000100000000000000A1 /* Commercial.swift */,
 				CC0F0001000000000000A0D1 /* LevelSteps.swift */,
+				DD1E20AB60F03D976CD60C00 /* ScanCorrections.swift */,
+				DDD1048D6110764F0888FF59 /* LiveLabels.swift */,
 				DD2A69F537056C44DF80D9D0 /* ReportWeb.swift */,
 				DDBF9D545073810C581EE438 /* PropertyScreen.swift */,
 				DD0EB06593892886A18D38E8 /* ChangesScreen.swift */,
@@ -786,6 +792,8 @@
 				CC0E000200000000000000B1 /* CommercialReport.swift in Sources */,
 				CC0E000100000000000000B1 /* Commercial.swift in Sources */,
 				CC0F0001000000000000B0D1 /* LevelSteps.swift in Sources */,
+				DE1E20AB60F03D976CD60C00 /* ScanCorrections.swift in Sources */,
+				DED1048D6110764F0888FF59 /* LiveLabels.swift in Sources */,
 				DE2A69F537056C44DF80D9D0 /* ReportWeb.swift in Sources */,
 				DEBF9D545073810C581EE438 /* PropertyScreen.swift in Sources */,
 				DE0EB06593892886A18D38E8 /* ChangesScreen.swift in Sources */,

@@ -126,7 +126,8 @@ extension ScanDoubles {
     }
 
     static func joinedBuiltIn(_ a: ScanObject, _ b: ScanObject) -> ScanObject? {
-        guard a.story == b.story else { return nil }
+        // Two pieces the user named differently (a linen press beside a robe) stay two.
+        guard a.story == b.story, a.userLabel == b.userLabel || a.userLabel == nil || b.userLabel == nil else { return nil }
         func run(_ o: ScanObject) -> (u: Point2, len: Double, deep: Double) {
             let ax = Point2(cos(o.rotation), sin(o.rotation))
             return o.width >= o.depth ? (ax, o.width, o.depth) : (ax.perpendicular, o.depth, o.width)
@@ -142,6 +143,7 @@ extension ScanDoubles {
         let lo = min(-ra.len / 2, tb - rb.len / 2), hi = max(ra.len / 2, tb + rb.len / 2)
         let sure = (a.confidence ?? 1) >= (b.confidence ?? 1) ? a : b
         var out = sure
+        out.userLabel = a.userLabel ?? b.userLabel
         let across = (sure.center - a.center).dot(n)
         out.center = a.center + ra.u * ((lo + hi) / 2) + n * across
         out.rotation = atan2(ra.u.y, ra.u.x)

@@ -239,6 +239,8 @@ final class ScanSession: ObservableObject {
             floors[i].completePlan()
             // What the LiDAR mesh saw settles inside from outside: balconies, glass, voids.
             built?.applyMesh(to: &floors[i])
+            // Rooms named while scanning keep the user's name, whatever the mesh thought.
+            built?.applyUserRooms(to: &floors[i])
             // A size typed on the review survives scanning a bit more.
             for (name, size) in enteredSizes {
                 guard let room = floors[i].rooms.first(where: { ApproximateText.name($0) == name && $0.isApproximate }) else { continue }

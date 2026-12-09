@@ -612,6 +612,8 @@ final class ProjectStore: ObservableObject {
         }
         // The quality gate: any level the automatic steps made worse goes back, then a gentler pass is tried.
         project.enforceGate(against: checkpoint)
+        // Rooms the user named while scanning keep that name, whatever the automatic steps thought.
+        for i in project.floors.indices { built.applyUserRooms(to: &project.floors[i]) }
         // One Bed 1 for the whole home, a sound model, and the units used last time.
         project.repairIntegrity()
         project.renumberRoomsAcrossLevels()
@@ -702,6 +704,8 @@ final class ProjectStore: ObservableObject {
             if !InspectionAI.hasKey { project.floors[i].flagUnscannedSpaces() }
         }
         project.enforceGate(against: checkpoint)
+        // Rooms the user named while scanning keep that name through every rebuild.
+        for i in project.floors.indices { built.applyUserRooms(to: &project.floors[i]) }
         project.repairIntegrity()
         project.renumberRoomsAcrossLevels()
         guard apply else { return project }
