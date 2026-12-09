@@ -1,0 +1,7 @@
+{
+  "about": "More example comments for the AI, in the reference report's style. Each needs an item key (walls, floor, ceiling, blinds, lights, windows, door, powerpoints, robes, cupboards, benchtops, oven, stovetop, rangehood, dishwasher, sink, shower, toilet, basin, vanity, mirror, bath, towelRails, exhaust, tub, washingMachine, garageDoor, gateFence, letterbox, driveway, frontLawn, backLawn, porch, clothesLine, shed) and a comment; clean, undamaged and working are true, false or null. They are shown to the AI for style and length only, never as facts. Added examples come before the built-in ones. A file with the same name in the app's Documents folder is read too.",
+  "examples": [
+    {"item": "blinds", "comment": "There are 2 vertical blinds fitted to the sliding door. The slats are clean and hang evenly, and the cords and chains are intact. The blinds appear in good working order.", "clean": true, "undamaged": true, "working": true},
+    {"item": "windows", "comment": "The timber-framed window has 2 panes with a fly screen fitted. The glass shows light dust and water marks on the outside. The frame and window lock are intact.", "clean": false, "undamaged": true, "working": null}
+  ]
+}

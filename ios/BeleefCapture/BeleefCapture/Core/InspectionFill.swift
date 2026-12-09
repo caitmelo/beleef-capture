@@ -206,8 +206,21 @@ public enum RowAnswers {
             out.box = source?.box
             // Problems first, then what else was said; near-repeats once.
             let said = (bad + list.filter { !flagged($0) }).compactMap(\.comment).filter { !$0.isEmpty }
-            let distinct = ConditionReport.distinctClauses(said)
-            out.comment = distinct.isEmpty ? nil : distinct.prefix(2).joined(separator: "; ")
+            if said.contains(where: { CommentCleaner.isSentences($0) }) {
+                // Comments in sentences are whole: the one about the problem, else the fullest one.
+                out.comment = bad.compactMap(\.comment).first { !$0.isEmpty } ?? said.max { $0.count < $1.count }
+            } else {
+                let distinct = ConditionReport.distinctClauses(said)
+                out.comment = distinct.isEmpty ? nil : distinct.prefix(2).joined(separator: "; ")
+            }
+            // Every defect named and every still that shows the item, from every reading.
+            let named = list.compactMap(\.defects)
+            if !named.isEmpty { out.defects = Array(Set(named.flatMap { $0 })).sorted() }
+            var frames: [Int] = out.frameIndex.map { [$0] } ?? []
+            for f in list.flatMap({ $0.frames ?? [] }) where !frames.contains(f) { frames.append(f) }
+            out.frames = frames.isEmpty ? nil : frames
+            out.lowConfidence = list.allSatisfy { $0.lowConfidence == true } ? true : nil
+            out = TickConsistency.apply(out)
             out.uncertain = list.allSatisfy { $0.uncertain == true } ? true : nil
             if out.clean != nil || out.undamaged != nil || out.working != nil { out.uncertain = nil }
             return out

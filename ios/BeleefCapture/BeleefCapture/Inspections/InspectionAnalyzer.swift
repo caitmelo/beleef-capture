@@ -209,6 +209,10 @@ enum InspectionAnalysis {
         if report.roomSpans == nil || !keepFilled || !labels.isEmpty {
             report.roomSpans = ConditionReport.spans(from: frames.map { (time: $0.time, room: $0.room) })
         }
+        // What of each area the stills show (ceiling, floor, walls), beside what was seen while filming.
+        for f in frames {
+            report.markCoverage(area: f.room, parts: CoveragePart.parts(fromView: seen[f.index]?.view))
+        }
 
         // How good each still is: grey, dark and smeared ones are never sent or used as photos, and nor
         // are ones the AI called mostly ceiling, a plain wall, blurry or tilted, or of another room.
@@ -226,7 +230,7 @@ enum InspectionAnalysis {
             report.analysisPending = PendingAnalysis.offlineReason
             if !keepFilled {
                 addMarked(to: &report, frames: frames, planner: &planner, positions: positions, homeID: homeID, track: track)
-                addGallery(to: &report, frames: frames, planner: &planner, positions: positions, homeID: homeID, seen: seen)
+                addPhotos(to: &report, findings: [], frames: frames, planner: &planner, positions: positions, homeID: homeID, seen: seen)
             }
             return (report, nil)
         }
@@ -289,6 +293,8 @@ enum InspectionAnalysis {
                 return p
             }
             report.addPins(for: findings, track: track, time: frameTime)
+            // The kinds of defect named, and rows the AI wasn't sure about ("check").
+            report.recordAIExtras(findings)
         }
         // Every row of every room that was read gets an answer: what the video showed, N/A for things
         // the home doesn't have, the room's overall impression, or "Not seen in video".
@@ -303,7 +309,7 @@ enum InspectionAnalysis {
         // Marked moments were placed the first time; a later reading only fills in rows.
         if !keepFilled { addMarked(to: &report, frames: frames, planner: &planner, positions: positions, homeID: homeID, track: track) }
         // Several different photos of every room filmed, spread through the time spent in it.
-        addGallery(to: &report, frames: frames, planner: &planner, positions: positions, homeID: homeID, seen: seen)
+        addPhotos(to: &report, findings: findings, frames: frames, planner: &planner, positions: positions, homeID: homeID, seen: seen)
         if report.usesRoutineFormat {
             addCover(to: &report, planner: planner, frames: frames, seen: seen)
             // A note for every area with photos or findings, written as one or two natural sentences.
@@ -399,6 +405,59 @@ enum InspectionAnalysis {
             let room = report.roomIndex(named: frame.room).map { report.rooms[$0].name } ?? frame.room
             guard !report.pinList.contains(where: { abs($0.time - frame.time) < 0.5 }) else { continue }
             report.addPin(room: room, itemKey: nil, time: frame.time, screen: Point2(0.5, 0.5), track: track)
+        }
+    }
+
+    /// Ingoing and outgoing: photos on every row, as the reference report has them (17 to 40 an
+    /// area). A routine report keeps its few photos an area.
+    private static func addPhotos(to report: inout ConditionReport, findings: [InspectionFinding], frames: [KeyFrame], planner: inout PhotoPlanner,
+                                  positions: [Int: Point2], homeID: UUID?, seen: [Int: PhotoLabel]) {
+        if report.usesRoutineFormat || report.isShortPeriodic {
+            addGallery(to: &report, frames: frames, planner: &planner, positions: positions, homeID: homeID, seen: seen)
+        } else {
+            addItemPhotos(to: &report, findings: findings, frames: frames, planner: &planner, positions: positions, homeID: homeID, seen: seen)
+        }
+    }
+
+    /// For each area filmed: the stills the AI said show each row, a still for every row that has
+    /// none, and more of the area's good stills up to its share, each on the row it shows.
+    private static func addItemPhotos(to report: inout ConditionReport, findings: [InspectionFinding], frames: [KeyFrame],
+                                      planner: inout PhotoPlanner, positions: [Int: Point2], homeID: UUID?, seen: [Int: PhotoLabel]) {
+        let id = report.id
+        let phase = report.phase
+        // Stills a second and a quarter apart are different moments; near-repeats are still caught by their look.
+        planner.window = 1.0
+        var aims: [Int: String] = [:]
+        for f in frames { if let a = f.aim { aims[f.index] = a } }
+        for r in report.rooms.indices {
+            let room = report.rooms[r]
+            guard !report.isNotApplicable(room), frames.contains(where: { $0.room == room.name }) else { continue }
+            let key = ConditionReport.normalise(room.name)
+            var requests: [ItemPhotoRequest] = []
+            for item in room.items where !report.isRowNotApplicable(item) {
+                let said = findings.first { ConditionReport.normalise($0.room) == key && ConditionReport.normalise($0.item) == ConditionReport.normalise(item.name) }
+                requests.append(ItemPhotoRequest(id: item.id, key: item.stableKey, asked: said?.frames ?? said?.frameIndex.map { [$0] } ?? [],
+                                                 have: item.photos.filter { $0.phase == phase }.count))
+            }
+            let existing = room.loosePhotos.filter { $0.phase == phase }.count + requests.reduce(0) { $0 + $1.have }
+            let plan = planner.planItemPhotos(room: room.name, items: requests, aims: aims, existing: existing)
+            for (itemID, indexes) in plan {
+                guard let i = report.rooms[r].items.firstIndex(where: { $0.id == itemID }) else { continue }
+                for index in indexes {
+                    guard let frame = frames.first(where: { $0.index == index }),
+                          let image = UIImage(contentsOfFile: InspectionStore.frameURL(id, index).path),
+                          var p = InspectionStore.addPhoto(image, to: id, time: frame.time, phase: phase) else { continue }
+                    if let spot = positions[index] {
+                        p.planX = spot.x
+                        p.planY = spot.y
+                        p.homeID = homeID
+                    }
+                    p.seenRoom = seen[index]?.room
+                    p.seenView = seen[index]?.view
+                    if frame.placed == true { p.placedRoom = frame.room }
+                    report.rooms[r].items[i].photos.append(p)
+                }
+            }
         }
     }
 

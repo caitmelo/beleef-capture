@@ -124,12 +124,15 @@ struct ClaudeAnalyzer: InspectionAnalyzer {
 
     static let system = """
     You are helping a property manager fill in a residential tenancy condition report from photos taken \
-    during a video walk-through of one room. Be careful and literal, and be decisive: when you can see an \
-    item, say whether it is clean and undamaged. Answer every row of the form. Reply with JSON only.
+    during a video walk-through of one room. This report is the baseline every later inspection is compared \
+    against, so look closely at every photo and record every visible defect, however small. Be careful and \
+    literal: write only what the photos show, never guess or invent. Be decisive: when you can see an item, \
+    say whether it is clean and undamaged. Answer every row of the form. Reply with JSON only.
     """
 
     static func prompt(room: String, kind: String, items: [String], count: Int, commercial: Bool = false,
-                       part: Int = 1, parts: Int = 1) -> String {
+                       part: Int = 1, parts: Int = 1, examples: String? = nil) -> String {
+        let style = examples ?? (commercial ? "" : ReferenceLibrary.promptBlock(items: items))
         let premises = commercial ? "These are commercial premises (an office, shop or warehouse), not a home. " : ""
         let share = parts > 1 ? " They are part \(part) of \(parts) of this room's footage; the other parts are read separately." : ""
         return """
@@ -139,7 +142,7 @@ struct ClaudeAnalyzer: InspectionAnalyzer {
         \(items.map { "- \($0)" }.joined(separator: "\n"))
 
         Reply with one JSON object and nothing else:
-        {"findings": [{"item": "...", "seen": true|false, "present": true|false, "clean": true|false|null, "undamaged": true|false|null, "working": true|false|null, "comment": "...", "frameIndex": 3, "box": [x, y, w, h], "uncertain": true|false}],
+        {"findings": [{"item": "...", "seen": true|false, "present": true|false, "defects": ["scuff", "stain"] or ["none visible"], "clean": true|false|null, "undamaged": true|false|null, "working": true|false|null, "comment": "...", "frameIndex": 3, "photos": [3, 5, 8], "box": [x, y, w, h], "confidence": "high"|"low", "uncertain": true|false}],
          "overall": {"clean": true|false|null, "undamaged": true|false|null, "comment": "the room as a whole, at most 12 words"},
          "absent": ["rows for things this room clearly does not have"]}
 
@@ -153,10 +156,16 @@ struct ClaudeAnalyzer: InspectionAnalyzer {
         - "uncertain": true only when a seen item is mostly hidden or too dark or blurred to judge at all. Then leave clean and undamaged null and say why in the comment. Otherwise false.
         - "other": anything worth noting that has no row of its own; if there is nothing, answer it from the room as a whole with comment "".
         - In a kitchen, look for each appliance and answer its row when you can see it: oven, griller, cooktop or stove, range hood or exhaust fan, dishwasher, sink and taps. Say in the comment which one you saw, for example "Oven and cooktop, stainless steel, clean".
-        - "comment": at most 12 words, what and where, for example "Carpet stain near window". Use "" when there is nothing to note.
+        - Look at EVERY photo that shows the item before answering, at full attention to small things: scuffs and marks low on walls and around light switches and door frames, chipped paint and edges, small holes, stains on carpet and grout, peeling paint, hairline cracks in tiles and ceilings, mould in corners and on silicone, dust and grease, missing parts (handles, covers, globes, screens, stoppers).
+        - "defects": the kinds of defect you can SEE on the item, from this list only: \(DefectType.promptWords.joined(separator: ", ")). Give ["none visible"] when there are none. Never list a defect you cannot see.
+        - "comment": 2 to 4 short sentences in plain third person, about the item only. Never write "I", and never mention photos, the video or the camera. Say what is visible and where ("near the skirting", "beside the window"), count things where you can ("2 ceiling light fittings", "6 picture hooks"), name each defect by its kind, and end with an overall judgement ("structurally intact", "appears clean and in good condition"). Every defect in "defects" must be named in the comment, and the comment must name no defect that is not in "defects". When there is no defect, say the item appears clean and in good condition. Never leave a clause empty or end a list with a comma. For an item not seen, give no comment.
+        - Ticks must agree with the defects: a stain, mould, marks or dirt means "clean": false; a scratch, scuff, chip, crack, peeling, hole, dent, tear, missing part or broken part means "undamaged": false; not working means "working": false.
+        - "photos": the numbers of EVERY photo that shows the item, best first. "frameIndex" is the first of them.
+        - "confidence": "low" when the item is small, far away, dark or partly hidden in every photo that shows it, so a defect could be missed; otherwise "high".
         - This is the \(room) only. Describe only what is in this room, and never name another room in a comment: write "Doorway frame clean", not "Bedroom doorway frame clean"; "Ceiling clean", not "Living area ceiling clean". Ignore anything seen through a doorway into another room.
         - "frameIndex": the number of the photo that shows the item best. "box": where the mark or damage is in that photo, as fractions of its width and height from the top left, or null.
         - "overall": your impression of the whole room from all the photos: is it clean, is it undamaged.
+        \(style.isEmpty ? "" : "\n" + style)
         """
     }
 
@@ -252,7 +261,8 @@ struct ClaudeAnalyzer: InspectionAnalyzer {
         guard !indexes.isEmpty else { return ([], nil) }
         content.append(.text(Self.prompt(room: room, kind: report.kind.rawValue, items: items, count: indexes.count,
                                          commercial: report.isCommercial, part: part, parts: parts)))
-        let text = try await ClaudeAPI.send(key: key, model: model, system: Self.system, parts: content, maxTokens: 3500, timeout: 150)
+        // Two to four sentences for every row: room for them all.
+        let text = try await ClaudeAPI.send(key: key, model: model, system: Self.system, parts: content, maxTokens: 8000, timeout: 180)
         return (FindingParser.findings(from: text, room: room, items: items, photoIndexes: indexes),
                 FindingParser.impression(from: text, items: items))
     }

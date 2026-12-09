@@ -44,6 +44,14 @@ enum ReportPhotoTools {
         return UIGraphicsImageRenderer(size: size, format: format).image { _ in image.draw(in: CGRect(origin: .zero, size: size)) }
     }
 
+    /// The picture no larger than `side` on its longer edge, as a JPEG-backed image, so a PDF keeps it
+    /// as JPEG at this quality instead of storing every pixel (what made long reports 100 MB and more).
+    static func compressed(_ image: UIImage, side: CGFloat = 1280, quality: CGFloat = 0.6) -> UIImage {
+        let small = fitted(image, side: side)
+        guard let data = small.jpegData(compressionQuality: quality), let jpeg = UIImage(data: data) else { return small }
+        return jpeg
+    }
+
     /// The picture's upright size in pixels, read from the file without decoding it. Nil when unreadable.
     static func pixelSize(_ url: URL) -> CGSize? {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),

@@ -198,7 +198,11 @@ public enum FindingParser {
             var clean = bool(row["clean"]), undamaged = bool(row["undamaged"]), working = bool(row["working"])
             var comment = (row["comment"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
             if let c = comment, c.isEmpty || c.lowercased() == "null" { comment = nil }
-            if let c = comment, c.count > 160 { comment = String(c.prefix(160)) }
+            // Comments are two to four sentences in the reference style: cleaned of gaps, never cut mid-word.
+            if let c = comment {
+                let tidy = CommentCleaner.limited(CommentCleaner.clean(c, fullStop: CommentCleaner.isSentences(c)))
+                comment = tidy.isEmpty ? nil : (tidy.count > 700 ? String(tidy.prefix(700)) : tidy)
+            }
             // A row's comment is about its own room: "Bedroom doorway frame" in the hall loses "Bedroom".
             if let c = comment {
                 let kept = CommentScrub.scrub(c, room: room, items: items)
@@ -206,7 +210,8 @@ public enum FindingParser {
             }
             // A comment that says "intact" or "clean" is an answer, even if the boxes came back empty.
             if let c = comment {
-                let read = infer(from: c)
+                // A comment in sentences is read clause by clause, minding "no visible cracks, chips or stains".
+                let read = CommentCleaner.isSentences(c) ? DefectReader.ticks(c) : infer(from: c)
                 if clean == nil { clean = read.clean }
                 if undamaged == nil { undamaged = read.undamaged }
                 if working == nil { working = read.working }
@@ -221,10 +226,24 @@ public enum FindingParser {
                photoIndexes.indices.contains(n - 1) {
                 frame = photoIndexes[n - 1]
             }
+            // Every photo that shows the item, best first, as key-frame indexes.
+            let shown = (row["photos"] as? [Any] ?? []).compactMap { ($0 as? NSNumber)?.intValue }
+                .filter { photoIndexes.indices.contains($0 - 1) }.map { photoIndexes[$0 - 1] }
+            if frame == nil { frame = shown.first }
             seen.insert(item)
-            out.append(InspectionFinding(room: room, item: item, clean: clean, undamaged: undamaged, working: working,
-                                         comment: comment, frameIndex: frame, box: frame == nil ? nil : box(row["box"]),
-                                         uncertain: unsure))
+            var finding = InspectionFinding(room: room, item: item, clean: clean, undamaged: undamaged, working: working,
+                                            comment: comment, frameIndex: frame, box: frame == nil ? nil : box(row["box"]),
+                                            uncertain: unsure)
+            if let list = row["defects"] as? [Any] {
+                finding.defects = list.compactMap { $0 as? String }.compactMap { DefectType(word: $0)?.rawValue }
+            }
+            var frames: [Int] = frame.map { [$0] } ?? []
+            for f in shown where !frames.contains(f) { frames.append(f) }
+            finding.frames = frames.isEmpty ? nil : frames
+            if let conf = (row["confidence"] as? String)?.lowercased(), conf.hasPrefix("low") { finding.lowConfidence = true }
+            if let n = (row["confidence"] as? NSNumber)?.doubleValue, n < 0.5 { finding.lowConfidence = true }
+            // A defect named means its tick is N.
+            out.append(TickConsistency.apply(finding, itemName: item))
         }
         return out
     }

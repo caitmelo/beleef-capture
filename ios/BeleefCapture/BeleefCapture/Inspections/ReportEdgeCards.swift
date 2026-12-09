@@ -39,8 +39,31 @@ struct ItemEdgeBar: View {
     private var worse: Bool { report.kind == .outgoing && item.gotWorse }
     private var tenantNote: TenantRowNote? { report.tenantNote(item) }
     private var marked: Bool { report.isNotInspected(item) || report.isRowNotApplicable(item) }
-    private var hasAnything: Bool { fromVideo || canWork || worse || hasFinding || showTenant || tenantNote != nil || marked || !report.isComplete(item) }
+    private var hasAnything: Bool {
+        fromVideo || canWork || worse || hasFinding || showTenant || tenantNote != nil || marked || !report.isComplete(item)
+            || report.isCheck(item) || ConditionReport.asksKeys(item)
+    }
     @State private var takingTenantPhoto = false
+
+    /// The Keys column (doors, windows, gates, the letterbox), and "check" on a row the AI wasn't sure about.
+    @ViewBuilder
+    private var keysAndCheck: some View {
+        if ConditionReport.asksKeys(item) {
+            let keys = report.keysAnswer(item)
+            Button { model.report.cycleKeys(item.id) } label: {
+                smallChip(keys == .unset ? "Keys" : "Keys \(keys.letter)", on: keys != .unset)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Keys: \(keys == .unset ? "not set" : keys.letter)")
+        }
+        if report.isCheck(item) {
+            Button { model.report.setCheck(false, item: item.id) } label: {
+                Label("check", systemImage: "eye").font(.caption.weight(.semibold)).foregroundStyle(Theme.muted)
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("The AI wasn't sure about this row. Tap once you have checked it.")
+        }
+    }
 
     var body: some View {
         if hasAnything {
@@ -58,6 +81,7 @@ struct ItemEdgeBar: View {
                         }
                         .buttonStyle(.plain)
                     }
+                    keysAndCheck
                     Spacer(minLength: 0)
                     if hasFinding { moveMenu }
                 }
@@ -203,6 +227,9 @@ struct ReportPeopleCard: View {
             sectionTitle("People")
             LabeledField(title: "Inspected by", text: inspectedBy, placeholder: "Name")
             LabeledField(title: "Inspected on", text: inspectedOn, placeholder: "dd/mm/yyyy")
+            if !model.report.isCommercial, model.report.kind != .periodic {
+                LabeledField(title: "Lease start", text: leaseStart, placeholder: "dd/mm/yyyy")
+            }
 
             ForEach(model.report.tenants) { tenant in
                 tenantCard(tenant)
@@ -254,6 +281,11 @@ struct ReportPeopleCard: View {
     private var inspectedBy: Binding<String> {
         Binding(get: { model.report.edgeData.inspectedBy ?? "" },
                 set: { value in model.report.editEdge { $0.inspectedBy = value.isEmpty ? nil : value } })
+    }
+
+    private var leaseStart: Binding<String> {
+        Binding(get: { model.report.capture?.leaseStart ?? "" },
+                set: { value in model.report.captureEdit { $0.leaseStart = value.isEmpty ? nil : value } })
     }
 
     private var inspectedOn: Binding<String> {

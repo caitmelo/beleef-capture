@@ -699,7 +699,7 @@ private struct ConditionReportContent: View {
         return Button { jumpToNextBlank() } label: {
             HStack(spacing: 4) {
                 Image(systemName: left == 0 ? "checkmark.circle.fill" : "circle.dashed").font(.footnote)
-                Text(model.report.fillLine).font(.footnote.weight(.semibold))
+                Text(model.report.completenessLine).font(.footnote.weight(.semibold))
                 if left > 0 { Image(systemName: "chevron.right").font(.caption2.weight(.bold)) }
             }
             .foregroundStyle(Theme.ink)
