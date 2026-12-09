@@ -15,6 +15,22 @@ public struct VideoClimb: Equatable, Sendable {
 }
 
 extension RoomLocator {
+    /// The room the phone was standing in: its level from the phone's height (when every level's
+    /// floor height is known), then the room whose outline holds the spot on the plan. Nil in a
+    /// doorway, on the stairs or outside every room, so the room before carries on.
+    public static func roomStoodIn(at spot: Point2, height: Double?, floors: [Floor], floorHeights: [Double]) -> (floor: Floor, room: Room)? {
+        let ordered = floors.sorted { $0.level < $1.level }
+        var search = ordered
+        if let height, floorHeights.count >= 2, floorHeights.count == ordered.count,
+           let k = level(ofHeight: height, floorHeights: floorHeights.sorted()), ordered.indices.contains(k) {
+            search = [ordered[k]]
+        }
+        for floor in search {
+            if let room = floor.room(containing: spot) { return (floor, room) }
+        }
+        return nil
+    }
+
     /// Which level a phone at `height` was on: the highest floor at least 40 cm below it.
     public static func level(ofHeight height: Double, floorHeights: [Double]) -> Int? {
         guard !floorHeights.isEmpty else { return nil }

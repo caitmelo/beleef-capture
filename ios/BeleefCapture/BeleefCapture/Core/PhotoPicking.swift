@@ -108,9 +108,12 @@ public struct PhotoCandidate: Equatable, Sendable {
     /// The room the AI saw in the still, and what it said of it as a photo. Nil when it wasn't asked.
     public var label: String?
     public var view: String?
+    /// The room is where the phone stood when the still was taken (inside that room's outline on the
+    /// plan), not a guess: the AI's label only vetoes it.
+    public var placed: Bool
 
     public init(index: Int, time: Double, room: String, marked: Bool = false, quality: FrameQuality? = nil,
-                label: String? = nil, view: String? = nil) {
+                label: String? = nil, view: String? = nil, placed: Bool = false) {
         self.index = index
         self.time = time
         self.room = room
@@ -118,6 +121,7 @@ public struct PhotoCandidate: Equatable, Sendable {
         self.quality = quality
         self.label = label
         self.view = view
+        self.placed = placed
     }
 
     /// What the AI said of the still as a photo.
@@ -173,7 +177,16 @@ public enum PhotoPlacement {
     /// Whether a photo with this label may be shown in the room or area named `place`. A photo the AI
     /// wasn't asked about may; one it called poor (ceiling, wall, blurry, tilted), unsure, or of
     /// another kind of room may not.
-    public static func agrees(label: String?, view: String?, with place: String) -> Bool {
+    ///
+    /// With `placed` (the room is where the phone stood), the position decides and the label is a
+    /// cross-check: an unsure label keeps the photo, and only a label naming another kind of area
+    /// (or a poor photo) leaves it out.
+    public static func agrees(label: String?, view: String?, with place: String, placed: Bool = false) -> Bool {
+        if placed {
+            if let view, !PhotoView(label: view).isGood { return false }
+            guard let label, let seen = area(forLabel: label), let mine = RoutineAreaKind.kind(forName: place) else { return true }
+            return mine == seen
+        }
         guard let label else { return true }
         if let view, !PhotoView(label: view).isGood { return false }
         guard let seen = area(forLabel: label) else { return false }
@@ -226,6 +239,13 @@ public enum PhotoPlacement {
                 continue
             }
             if let v = p.seenView, !PhotoView(label: v).isGood { continue }
+            // Taken standing in this area's room: it stays, unless the AI saw a different kind of area
+            // in it (then it is left out, never moved somewhere the phone wasn't).
+            if p.placedRoom != nil {
+                if let kind = kinds[c.area], let mine = kind, let seen = area(forLabel: p.seenRoom ?? ""), seen != mine { continue }
+                stay[c.area, default: []].append(p)
+                continue
+            }
             // An area the inspector added (a granny flat) keeps what was filmed in it.
             if kinds[c.area] == .some(nil) {
                 stay[c.area, default: []].append(p)
@@ -289,7 +309,7 @@ public struct PhotoPlanner: Sendable {
 
     /// The AI's label for the still, when there is one, agrees with the room it would go in.
     public func fits(_ f: PhotoCandidate, _ room: String) -> Bool {
-        PhotoPlacement.agrees(label: f.label, view: f.view, with: room)
+        PhotoPlacement.agrees(label: f.label, view: f.view, with: room, placed: f.placed)
     }
 
     /// The best still of the front of the property: one the AI called the front, a good picture and

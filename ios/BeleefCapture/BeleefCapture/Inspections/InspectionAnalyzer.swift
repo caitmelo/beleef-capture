@@ -13,6 +13,9 @@ struct KeyFrame: Codable, Sendable {
     /// The room was picked by the agent (a room chip, guided filming, or the scan's plan), not guessed.
     /// Nil on stills saved before this existed.
     var chosen: Bool? = nil
+    /// The room is the one the phone stood in (from the scan's camera position inside that room's
+    /// outline), so it goes first and the AI's label only cross-checks it. Nil on camera-only filming.
+    var placed: Bool? = nil
 }
 
 /// Turns the walk-through into entries on the condition report.
@@ -206,7 +209,7 @@ enum InspectionAnalysis {
         let qualities = await Task.detached(priority: .userInitiated) { FrameMeasure.qualities(frames, report: id) }.value
         var planner = PhotoPlanner(frames: frames.map {
             PhotoCandidate(index: $0.index, time: $0.time, room: $0.room, marked: $0.marked, quality: qualities[$0.index],
-                           label: seen[$0.index]?.room, view: seen[$0.index]?.view)
+                           label: seen[$0.index]?.room, view: seen[$0.index]?.view, placed: $0.placed == true)
         })
         claimExisting(report, frames: frames, planner: &planner)
         let readable = frames.filter { f in f.marked || (qualities[f.index]?.isUsable ?? true) }
@@ -235,6 +238,7 @@ enum InspectionAnalysis {
             }
             p?.seenRoom = seen[index]?.room
             p?.seenView = seen[index]?.view
+            if frame.placed == true { p?.placedRoom = frame.room }
             return p
         }
 
@@ -391,6 +395,7 @@ enum InspectionAnalysis {
                 p.planY = spot.y
                 p.homeID = homeID
             }
+            if let still = frames.first(where: { $0.index == index }), still.placed == true { p.placedRoom = still.room }
             report.rooms[r].loosePhotos.append(p)
         }
         for frame in frames where frame.marked {
@@ -422,6 +427,7 @@ enum InspectionAnalysis {
                 }
                 p.seenRoom = seen[index]?.room
                 p.seenView = seen[index]?.view
+                if frame.placed == true { p.placedRoom = frame.room }
                 report.rooms[r].loosePhotos.append(p)
             }
         }

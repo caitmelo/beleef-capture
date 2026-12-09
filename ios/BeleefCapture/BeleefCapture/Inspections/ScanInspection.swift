@@ -182,6 +182,9 @@ enum ScanInspection {
         times.sort { $0.0 < $1.0 }
         // The plan may have been scaled since by a laser measurement.
         let scale = home.calibrationScale
+        // The phone's height picks the level, so a room upstairs is never taken for the one under it.
+        let poses = sidecar.posesWithHeights
+        let floorHeights = sidecar.floors ?? []
 
         var lastRoom = fallback
         for (time, marked) in times {
@@ -189,12 +192,19 @@ enum ScanInspection {
                   let data = UIImage(cgImage: cg).jpegData(compressionQuality: 0.8) else { continue }
             let index = out.frames.count
             do { try data.write(to: InspectionStore.frameURL(reportID, index), options: .atomic) } catch { continue }
-            if let pose = RoomLocator.pose(at: time, in: sidecar.poses) {
+            // The room the phone was standing in at that moment: inside its outline on the plan. In a
+            // doorway or on the stairs the room before carries on.
+            var placed = false
+            if let pose = RoomLocator.pose(at: time, in: poses) {
                 let spot = pose.point * scale
                 out.positions[index] = spot
-                if let hit = RoomLocator.planRoom(at: spot, floors: home.floors), let name = roomNames[hit.room.id] { lastRoom = name }
+                if let hit = RoomLocator.roomStoodIn(at: spot, height: pose.height, floors: home.floors, floorHeights: floorHeights),
+                   let name = roomNames[hit.room.id] {
+                    lastRoom = name
+                    placed = true
+                }
             }
-            out.frames.append(KeyFrame(index: index, time: time, room: lastRoom, marked: marked, chosen: true))
+            out.frames.append(KeyFrame(index: index, time: time, room: lastRoom, marked: marked, chosen: true, placed: placed))
         }
         return out
     }

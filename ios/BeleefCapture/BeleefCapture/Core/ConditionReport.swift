@@ -96,6 +96,9 @@ public struct ReportPhoto: Codable, Equatable, Identifiable, Sendable {
     /// What the AI said of the picture as a photo: wide, detail, front, ceiling, wall, floor, blurry,
     /// tilted or dark (see `PhotoView`).
     public var seenView: String?
+    /// The room the phone was standing in when the picture was taken (from where the camera was on the
+    /// plan during the scan). Where it goes comes from this first; `seenRoom` is only a cross-check.
+    public var placedRoom: String?
 
     public init(id: UUID = UUID(), fileName: String, time: Double? = nil, phase: ReportPhase, caption: String = "",
                 planX: Double? = nil, planY: Double? = nil, homeID: UUID? = nil) {
