@@ -3,8 +3,9 @@ import RealityKit
 import UIKit
 import simd
 
-/// Turns the LiDAR mesh into a persistent white wireframe. A faint blue-purple
-/// tint sits on the surfaces in view. RoomPlan's boxes are never drawn.
+/// Turns the LiDAR mesh into a persistent wireframe in a bright scan green that reads on white walls
+/// and dark floors alike, with a green tint on the surfaces in view. Rooms already saved keep a green
+/// outline of their walls. RoomPlan's boxes are never drawn.
 enum LidarMesh {
     struct Triangle {
         var a: SIMD3<Float>
@@ -13,10 +14,12 @@ enum LidarMesh {
         var normal: SIMD3<Float>
     }
 
-    /// A hint of colour only. The white wire is the scan.
-    static let washOpacities: [Float] = [0.055, 0.035, 0.02, 0.01]
+    /// The tint on what has been scanned: strongest in the middle of the view.
+    static let washOpacities: [Float] = [0.14, 0.10, 0.06, 0.03]
+    /// The scan's colour: vivid green (#00E676), seen on white walls and on dark floors.
+    static let scanColour = UIColor(red: 0, green: 0.902, blue: 0.463, alpha: 1)
 
-    private static let wireHalfWidth: Float = 0.0021
+    private static let wireHalfWidth: Float = 0.0032
     private static let wireLift: Float = 0.008
     private static let washLift: Float = 0.003
     private static let vertexBudget = 45_000
@@ -232,6 +235,36 @@ enum LidarMesh {
             positions: [a - side, a + side, b + side, b - side],
             indices: [0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2]
         )
+    }
+
+    /// Flat ribbons along each segment (for the saved rooms' outline), `halfWidth` either side,
+    /// facing up for level lines and facing out for upright ones.
+    static func ribbonDescriptors(_ segments: [(SIMD3<Float>, SIMD3<Float>)], halfWidth: Float) -> [MeshDescriptor] {
+        var builder = ChunkBuilder()
+        for (a, b) in segments {
+            let delta = b - a
+            let length = simd_length(delta)
+            guard length > 0.01 else { continue }
+            let direction = delta / length
+            let helper: SIMD3<Float> = abs(direction.y) > 0.92 ? SIMD3(1, 0, 0) : SIMD3(0, 1, 0)
+            let side = simd_normalize(simd_cross(direction, helper)) * halfWidth
+            builder.add(positions: [a - side, a + side, b + side, b - side],
+                        indices: [0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2])
+        }
+        builder.flush()
+        return builder.descriptors
+    }
+
+    /// The edges of each wall (foot, top and both ends), from its transform and size, lifted just
+    /// off the floor so the foot line isn't hidden by it.
+    static func wallOutline(transform t: simd_float4x4, width: Float, height: Float) -> [(SIMD3<Float>, SIMD3<Float>)] {
+        let c = SIMD3<Float>(t.columns.3.x, t.columns.3.y, t.columns.3.z)
+        let x = simd_normalize(SIMD3<Float>(t.columns.0.x, t.columns.0.y, t.columns.0.z)) * (width / 2)
+        let y = simd_normalize(SIMD3<Float>(t.columns.1.x, t.columns.1.y, t.columns.1.z)) * (height / 2)
+        let lift = SIMD3<Float>(0, 0.02, 0)
+        let a0 = c - x - y + lift, b0 = c + x - y + lift
+        let a1 = c - x + y, b1 = c + x + y
+        return [(a0, b0), (a1, b1), (a0, a1), (b0, b1)]
     }
 
     private static func appendWash(a: SIMD3<Float>, b: SIMD3<Float>, c: SIMD3<Float>, to builder: inout ChunkBuilder) {

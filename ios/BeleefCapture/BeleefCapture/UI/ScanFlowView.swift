@@ -306,7 +306,12 @@ struct ScanFlowView: View {
             }
             HStack(alignment: .bottom) {
                 VStack(alignment: .leading, spacing: 6) {
-                    if let tick = session.savedTick { RoomSavedTick(text: tick) }
+                    if let tick = session.savedTick {
+                        RoomSavedTick(text: tick)
+                    } else if session.savedRooms > 0 {
+                        // Always there: walking outside and back in never looks like the rooms were lost.
+                        RoomSavedTick(text: "Saved ✓ \(session.savedRooms) room\(session.savedRooms == 1 ? "" : "s")", green: true)
+                    }
                     ScanMiniMap(map: session.map)
                 }
                 .animation(.easeInOut(duration: 0.2), value: session.savedTick)
@@ -1755,11 +1760,13 @@ struct FloorPreview: View {
 /// A small "Room 4 saved" over the map, for a moment after each room's capture is saved.
 struct RoomSavedTick: View {
     var text: String
+    /// In the scan's green, the colour of the outline drawn over rooms already saved.
+    var green = false
 
     var body: some View {
         Label(text, systemImage: "checkmark.circle.fill")
             .font(.caption.weight(.semibold))
-            .foregroundStyle(.white)
+            .foregroundStyle(green ? Color(red: 0, green: 0.902, blue: 0.463) : .white)
             .padding(.horizontal, 10)
             .padding(.vertical, 5)
             .background(.black.opacity(0.6), in: Capsule())

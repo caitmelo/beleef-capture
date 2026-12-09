@@ -29,6 +29,8 @@ final class ScanSession: ObservableObject {
     var gapCount: Int { (looseEndCount + 1) / 2 }
     /// "Room 4 saved", for a moment after each room's capture is saved.
     @Published var savedTick: String?
+    /// Rooms saved so far in this scan: always shown while scanning, so a room never looks lost.
+    @Published var savedRooms = 0
     /// Where most of the walls not yet scanned are ("the kitchen"), for the line before Finish.
     @Published var gapPlace: String?
     /// Walls not scanned yet across every room so far: open wall ends paired up.
@@ -510,9 +512,15 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
-    private lazy var wireMaterial = UnlitMaterial(color: .white)
+    private lazy var wireMaterial = UnlitMaterial(color: LidarMesh.scanColour)
+    /// The rooms already saved: a green outline of their walls, drawn until the end of the scan, so
+    /// walking out and back in never looks like anything was lost.
+    private lazy var savedMaterial = UnlitMaterial(color: LidarMesh.scanColour)
+    private var savedEntities: [ModelEntity] = []
+    /// What the saved outline was drawn from (rooms, axes), so it is redrawn only when that changes.
+    private var savedDrawn: (rooms: Int, axes: Int) = (-1, -1)
     private lazy var washMaterials: [UnlitMaterial] = LidarMesh.washOpacities.map { opacity in
-        var m = UnlitMaterial(color: UIColor(red: 0.62, green: 0.70, blue: 0.98, alpha: 1))
+        var m = UnlitMaterial(color: LidarMesh.scanColour)
         m.blending = .transparent(opacity: .init(scale: opacity))
         return m
     }
@@ -670,6 +678,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         let side = Self.checkpointSide()
         let state = ScanResume.restore(rooms: saved.count, parts: side?.parts ?? [], levels: side?.levels ?? [], axes: side?.axes)
         rooms = saved
+        session.savedRooms = saved.count
         roomParts = state.roomParts
         partLevels = state.partLevels
         partAxes = state.partAxes
@@ -2048,6 +2057,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
                 let segs = Self.segments(of: room.walls)
                 await MainActor.run {
                     self.rooms.append(room)
+                    self.session.savedRooms = self.rooms.count
                     self.roomParts.append(self.endingParts.isEmpty ? self.part : self.endingParts.removeFirst())
                     // Kept on the map when scanning carries on.
                     self.earlierSegments.append(contentsOf: segs)
@@ -2497,6 +2507,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         guard good else {
             // Nothing is drawn over the camera while it doesn't know where it is.
             if !wireEntities.isEmpty || !washEntities.isEmpty { clearMesh() }
+            for e in savedEntities where e.isEnabled { e.isEnabled = false }
             for pin in markPins.values where !pin.isHidden { pin.isHidden = true }
             tickPhone(frame, now: now)
             return
@@ -2515,6 +2526,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         yard.brightness = frame.lightEstimate.map { Double($0.ambientIntensity) }
         yard.tick(frame, now: now, session: session, tracking: trackingNormal)
         placePins(frame)
+        showSavedRooms()
         if lowPower {
             // Only when the scan itself is paused for heat: the wireframe stays on at every other heat level.
             tickPhone(frame, now: now)
@@ -2712,6 +2724,34 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
                 washEntities.append(entity)
             }
         }
+    }
+
+    /// The walls of every room saved so far in the camera's present axes, as a green outline on top
+    /// of the camera (rooms saved in other axes stay on the small map). Redrawn only when a room is
+    /// saved or the axes change; shown again as soon as the camera knows where it is.
+    private func showSavedRooms() {
+        for e in savedEntities where !e.isEnabled { e.isEnabled = true }
+        guard savedDrawn.rooms != rooms.count || savedDrawn.axes != axes else { return }
+        savedDrawn = (rooms.count, axes)
+        var segments: [(SIMD3<Float>, SIMD3<Float>)] = []
+        for (i, room) in rooms.enumerated() {
+            let part = i < roomParts.count ? roomParts[i] : 0
+            let roomAxes = part < partAxes.count ? partAxes[part] : 0
+            guard roomAxes == axes else { continue }
+            for wall in room.walls {
+                segments += LidarMesh.wallOutline(transform: wall.transform, width: wall.dimensions.x, height: wall.dimensions.y)
+            }
+        }
+        for e in savedEntities { e.removeFromParent() }
+        savedEntities.removeAll()
+        guard !segments.isEmpty else { return }
+        for d in LidarMesh.ribbonDescriptors(segments, halfWidth: 0.009) {
+            guard let mesh = try? MeshResource.generate(from: [d]) else { continue }
+            let entity = ModelEntity(mesh: mesh, materials: [savedMaterial])
+            meshRoot.addChild(entity)
+            savedEntities.append(entity)
+        }
+        session.savedRooms = rooms.count
     }
 
     private func clearMesh() {
