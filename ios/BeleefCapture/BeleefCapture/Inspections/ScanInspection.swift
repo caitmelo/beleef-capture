@@ -156,7 +156,7 @@ enum ScanInspection {
         return WalkTrack(cameras: cameras, intrinsics: intrinsics, walls: walls, floors: heights)
     }
 
-    /// A still every two seconds, plus every marked moment.
+    /// A still every `FrameSampling.keyFrameEvery` seconds, plus every marked moment.
     static func extract(home: Project, into reportID: UUID, roomNames: [UUID: String], fallback: String) -> Extracted {
         var out = Extracted()
         let sidecar = (try? Data(contentsOf: ProjectStore.framesURL(home.id)))
@@ -176,7 +176,7 @@ enum ScanInspection {
         var t = 0.5
         while t < length {
             times.append((t, false))
-            t += 2
+            t += FrameSampling.keyFrameEvery
         }
         times += sidecar.marks.filter { $0 <= length }.map { ($0, true) }
         times.sort { $0.0 < $1.0 }

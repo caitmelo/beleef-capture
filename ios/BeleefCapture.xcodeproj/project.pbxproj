@@ -46,6 +46,7 @@
 		CC0E000200000000000000B1 /* CommercialReport.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0E000200000000000000A1 /* CommercialReport.swift */; };
 		CC0E000100000000000000B1 /* Commercial.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0E000100000000000000A1 /* Commercial.swift */; };
 		CC0F0001000000000000B0D1 /* LevelSteps.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0F0001000000000000A0D1 /* LevelSteps.swift */; };
+		DED0F50A812D1DDDEA2F1616 /* InspectionFill.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDD0F50A812D1DDDEA2F1616 /* InspectionFill.swift */; };
 		DE8FC464310624009B018F08 /* WalkthroughShare.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD8FC464310624009B018F08 /* WalkthroughShare.swift */; };
 		DEF044A4CB91F9D88CD4794E /* InspectionTips.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDF044A4CB91F9D88CD4794E /* InspectionTips.swift */; };
 		DE7FA5BF57FD4D917188BE64 /* RoutineReportViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD7FA5BF57FD4D917188BE64 /* RoutineReportViews.swift */; };
@@ -233,6 +234,7 @@
 		CC0E000200000000000000A1 /* CommercialReport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "CommercialReport.swift"; path = "Core/CommercialReport.swift"; sourceTree = "<group>"; };
 		CC0E000100000000000000A1 /* Commercial.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "Commercial.swift"; path = "Core/Commercial.swift"; sourceTree = "<group>"; };
 		CC0F0001000000000000A0D1 /* LevelSteps.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "LevelSteps.swift"; path = "Core/LevelSteps.swift"; sourceTree = "<group>"; };
+		DDD0F50A812D1DDDEA2F1616 /* InspectionFill.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "InspectionFill.swift"; path = "Core/InspectionFill.swift"; sourceTree = "<group>"; };
 		DD8FC464310624009B018F08 /* WalkthroughShare.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "WalkthroughShare.swift"; path = "Inspections/WalkthroughShare.swift"; sourceTree = "<group>"; };
 		DDF044A4CB91F9D88CD4794E /* InspectionTips.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "InspectionTips.swift"; path = "Inspections/InspectionTips.swift"; sourceTree = "<group>"; };
 		DD7FA5BF57FD4D917188BE64 /* RoutineReportViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "RoutineReportViews.swift"; path = "Inspections/RoutineReportViews.swift"; sourceTree = "<group>"; };
@@ -441,6 +443,7 @@
 				CC0E000200000000000000A1 /* CommercialReport.swift */,
 				CC0E000100000000000000A1 /* Commercial.swift */,
 				CC0F0001000000000000A0D1 /* LevelSteps.swift */,
+				DDD0F50A812D1DDDEA2F1616 /* InspectionFill.swift */,
 				DD8FC464310624009B018F08 /* WalkthroughShare.swift */,
 				DDF044A4CB91F9D88CD4794E /* InspectionTips.swift */,
 				DD7FA5BF57FD4D917188BE64 /* RoutineReportViews.swift */,
@@ -722,6 +725,7 @@
 				CC0E000200000000000000B1 /* CommercialReport.swift in Sources */,
 				CC0E000100000000000000B1 /* Commercial.swift in Sources */,
 				CC0F0001000000000000B0D1 /* LevelSteps.swift in Sources */,
+				DED0F50A812D1DDDEA2F1616 /* InspectionFill.swift in Sources */,
 				DE8FC464310624009B018F08 /* WalkthroughShare.swift in Sources */,
 				DEF044A4CB91F9D88CD4794E /* InspectionTips.swift in Sources */,
 				DE7FA5BF57FD4D917188BE64 /* RoutineReportViews.swift in Sources */,

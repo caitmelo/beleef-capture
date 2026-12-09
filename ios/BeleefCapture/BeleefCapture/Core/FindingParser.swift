@@ -164,6 +164,9 @@ public enum FindingParser {
         var seen = Set<String>()
         for row in rows {
             guard let raw = row["item"] as? String else { continue }
+            // A row the photos didn't show, or a thing the home doesn't have, is answered elsewhere
+            // (from the room as a whole, or N/A), never from this row's empty answers.
+            if bool(row["seen"]) == false || bool(row["present"]) == false { continue }
             let key = ConditionReport.normalise(raw)
             guard !key.isEmpty,
                   let item = items.first(where: { ConditionReport.normalise($0) == key })

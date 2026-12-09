@@ -45,7 +45,8 @@ final class InspectionRecorder: NSObject, ObservableObject, AVCaptureVideoDataOu
     private var liveTask: Task<Void, Never>?
 
     // Touched only on frameQueue.
-    private var startStamp: Double?
+    /// Video seconds for each camera frame, carried on across pauses and interruptions.
+    private var clock: FilmingClock
     private var lastReading: Double = -10
     private var lastKeyFrame: Double = -10
     private var lastLive: Double = -10
@@ -75,8 +76,16 @@ final class InspectionRecorder: NSObject, ObservableObject, AVCaptureVideoDataOu
     private var cancelled = false
     private var clipNumber = 0
     // Touched only on frameQueue.
-    private var resumeAt: Double = 0
     private var recordingLive = true
+    /// A new clip has been asked for; frames count again once it has really started.
+    private var waitingForClip = false
+    /// Paused with the Pause button: nothing is filmed until Resume. Shown on screen.
+    @Published var paused = false
+    // Touched only on sessionQueue.
+    private var pauseRequested = false
+    private var stoppingForPause = false
+    /// Filming has ended for good: no clip starts after this.
+    private var ended = false
 
     init(inspectionID: UUID, roomNames: [String], server: String, resumeFrom: Double = 0, frameOffset: Int = 0,
          continuing: Bool = false, earlierFrames: [KeyFrame] = []) {
@@ -84,7 +93,7 @@ final class InspectionRecorder: NSObject, ObservableObject, AVCaptureVideoDataOu
         self.frameOffset = frameOffset
         self.continuing = continuing
         self.earlierFrames = earlierFrames
-        self.resumeAt = resumeFrom
+        self.clock = FilmingClock(offset: resumeFrom)
         self.inspectionID = inspectionID
         self.roomNames = roomNames
         // The user's key if live cues are on, otherwise the analysis server if one is set.
@@ -202,17 +211,61 @@ final class InspectionRecorder: NSObject, ObservableObject, AVCaptureVideoDataOu
     /// After a call or the screen locking: start a new clip so filming carries on in the same report.
     @objc private func pickUpAgain() {
         sessionQueue.async {
-            guard !self.cancelled, self.finish == nil, self.device != nil, !self.movieOutput.isRecording else { return }
-            if !self.session.isRunning { self.session.startRunning() }
-            guard self.session.isRunning else { return }
-            self.frameQueue.sync {
-                // The clock restarts from where the picture stopped, so the gap is not in the video's time.
-                self.resumeAt = max(self.lastReading, self.resumeFrom)
-                self.startStamp = nil
-                self.recordingLive = true
+            guard !self.pauseRequested else { return }
+            self.startNextClip()
+        }
+    }
+
+    /// Starts the next clip of the same video. Called on sessionQueue.
+    private func startNextClip() {
+        guard !cancelled, !ended, finish == nil, device != nil, !movieOutput.isRecording else { return }
+        if !session.isRunning { session.startRunning() }
+        guard session.isRunning else { return }
+        frameQueue.sync {
+            // The clock carries on from the last moment filmed, so the gap is not in the video's time.
+            self.clock.endStretch()
+            self.recordingLive = false
+            self.waitingForClip = true
+        }
+        movieOutput.startRecording(to: nextClipURL(), recordingDelegate: self)
+        DispatchQueue.main.async { self.interrupted = false }
+    }
+
+    /// Pause: filming stops (nothing is recorded) until Resume. The room can be changed meanwhile.
+    func pause() {
+        guard !paused else { return }
+        paused = true
+        cue = .none
+        damageBox = nil
+        frameQueue.async { self.damageUntil = -10 }
+        sessionQueue.async {
+            self.pauseRequested = true
+            if self.movieOutput.isRecording {
+                self.stoppingForPause = true
+                self.movieOutput.stopRecording()
+            } else {
+                self.frameQueue.async { self.recordingLive = false }
             }
-            self.movieOutput.startRecording(to: self.nextClipURL(), recordingDelegate: self)
-            DispatchQueue.main.async { self.interrupted = false }
+        }
+    }
+
+    /// Resume: a new clip of the same video, in the room on the chips.
+    func resume() {
+        guard paused else { return }
+        paused = false
+        sessionQueue.async {
+            self.pauseRequested = false
+            // Still closing the last clip: the next one starts as soon as it has closed.
+            if self.stoppingForPause { return }
+            self.startNextClip()
+        }
+    }
+
+    func fileOutput(_ output: AVCaptureFileOutput, didStartRecordingTo fileURL: URL, from connections: [AVCaptureConnection]) {
+        frameQueue.async {
+            guard self.waitingForClip else { return }
+            self.waitingForClip = false
+            self.recordingLive = true
         }
     }
 
@@ -234,6 +287,8 @@ final class InspectionRecorder: NSObject, ObservableObject, AVCaptureVideoDataOu
     }
 
     private func finished() {
+        guard !ended else { return }
+        ended = true
         shutDown()
         let done = finish
         finish = nil
@@ -252,8 +307,13 @@ final class InspectionRecorder: NSObject, ObservableObject, AVCaptureVideoDataOu
     func fileOutput(_ output: AVCaptureFileOutput, didFinishRecordingTo outputFileURL: URL,
                     from connections: [AVCaptureConnection], error: Error?) {
         sessionQueue.async {
+            if self.ended { return }
             if self.finish != nil {
                 self.finished()
+            } else if self.stoppingForPause {
+                self.stoppingForPause = false
+                self.frameQueue.async { self.recordingLive = false }
+                if !self.pauseRequested { self.startNextClip() }
             } else if !self.cancelled {
                 // Cut off by a call or the screen locking. What was filmed is kept; a new clip starts when the app is back.
                 self.frameQueue.async { self.recordingLive = false }
@@ -359,11 +419,10 @@ final class InspectionRecorder: NSObject, ObservableObject, AVCaptureVideoDataOu
         guard let buffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
         let stamp = CMSampleBufferGetPresentationTimeStamp(sampleBuffer).seconds
         guard recordingLive else { return }
-        if startStamp == nil { startStamp = stamp - resumeAt }
-        let t = stamp - (startStamp ?? stamp)
+        let t = clock.time(forStamp: stamp)
 
         let wantsMark = markRequested
-        if wantsMark || t - lastKeyFrame >= 2 {
+        if wantsMark || t - lastKeyFrame >= FrameSampling.keyFrameEvery {
             markRequested = false
             if !wantsMark { lastKeyFrame = t }
             saveKeyFrame(buffer, time: t, marked: wantsMark)
@@ -595,6 +654,8 @@ struct InspectionRecordView: View {
     @State private var showNoteHelp = false
     @State private var started = false
     @State private var pinchFrom: CGFloat?
+    /// Spoken notes were on when filming was paused: they come back on at Resume.
+    @State private var speechWasOn = false
 
     /// Adding to a report that already has a video: nothing already there is replaced or deleted.
     private let continuing: Bool
@@ -812,8 +873,12 @@ struct InspectionRecordView: View {
                 FloatingIconButton(system: "xmark", label: "Stop") { confirmCancel = true }
                 Spacer()
                 HStack(spacing: 8) {
-                    Circle().fill(.white).frame(width: 8, height: 8)
-                    Text("\(timeText) · \(recorder.room)\(recorder.roomIsManual || guided ? "" : " (auto)")").monospacedDigit().lineLimit(1)
+                    if recorder.paused {
+                        Image(systemName: "pause.fill").font(.system(size: 10, weight: .bold))
+                    } else {
+                        Circle().fill(Color.red).frame(width: 8, height: 8)
+                    }
+                    Text("\(recorder.paused ? "Paused" : timeText) · \(recorder.room)\(recorder.roomIsManual || guided ? "" : " (auto)")").monospacedDigit().lineLimit(1)
                 }
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(.white)
@@ -846,7 +911,9 @@ struct InspectionRecordView: View {
                     .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                     .padding(.horizontal, 20)
             }
-            if recorder.interrupted {
+            if recorder.paused {
+                pausedBanner
+            } else if recorder.interrupted {
                 Text("Filming was interrupted. What you filmed is kept, and filming carries on here.")
                     .font(.system(size: 14, weight: .semibold)).foregroundStyle(.white)
                     .multilineTextAlignment(.center)
@@ -895,8 +962,24 @@ struct InspectionRecordView: View {
                     .padding(.vertical, 12)
                     .background(Color.black.opacity(0.6), in: Capsule())
             }
-            zoomButtons
-            HStack(spacing: 10) {
+            if !recorder.paused { zoomButtons }
+            bottomButtons
+        }
+    }
+
+    /// Pause or Resume, Mark, and Finish, big enough to hit while walking.
+    private var bottomButtons: some View {
+        HStack(spacing: 10) {
+            Button { togglePause() } label: {
+                Label(recorder.paused ? "Resume" : "Pause", systemImage: recorder.paused ? "record.circle" : "pause.fill")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(recorder.paused ? Color.black : Color.white)
+                    .frame(maxWidth: .infinity, minHeight: 54)
+                    .background(recorder.paused ? Color.white : Color.black.opacity(0.6), in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(recorder.paused ? "Resume filming" : "Pause filming")
+            if !recorder.paused {
                 Button { recorder.markManual() } label: {
                     Label(recorder.marks == 0 ? "Mark" : "Mark (\(recorder.marks))", systemImage: "camera.fill")
                         .font(.system(size: 16, weight: .semibold))
@@ -904,14 +987,42 @@ struct InspectionRecordView: View {
                         .frame(maxWidth: .infinity, minHeight: 54)
                         .background(.black.opacity(0.6), in: Capsule())
                 }
-                Button("Finish inspection") { finish() }
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(.black)
-                    .frame(maxWidth: .infinity, minHeight: 54)
-                    .background(Color.white, in: Capsule())
             }
-            .padding(.horizontal, 20)
-            .padding(.bottom, 12)
+            Button("Finish") { finish() }
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(recorder.paused ? Color.white : Color.black)
+                .frame(maxWidth: .infinity, minHeight: 54)
+                .background(recorder.paused ? Color.black.opacity(0.6) : Color.white, in: Capsule())
+                .accessibilityLabel("Finish inspection")
+        }
+        .padding(.horizontal, 20)
+        .padding(.bottom, 12)
+    }
+
+    /// While paused: nothing is filmed, and the room can be changed before carrying on.
+    private var pausedBanner: some View {
+        VStack(spacing: 4) {
+            Text("Paused. Nothing is being filmed.").font(.system(size: 16, weight: .semibold))
+            Text("Walk to the next room, tap its name, then Resume. Going back to a room adds to it.")
+                .font(.system(size: 13)).opacity(0.85)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .foregroundStyle(.white)
+        .multilineTextAlignment(.center)
+        .padding(.horizontal, 16).padding(.vertical, 10)
+        .background(Color.black.opacity(0.75), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .padding(.horizontal, 20)
+    }
+
+    private func togglePause() {
+        if recorder.paused {
+            recorder.resume()
+            if speechWasOn { speech.start() }
+            speechWasOn = false
+        } else {
+            speechWasOn = speech.listening
+            speech.stop()
+            recorder.pause()
         }
     }
 

@@ -121,37 +121,42 @@ struct ClaudeAnalyzer: InspectionAnalyzer {
     var key: String
     var model: String
     var inspectionID: UUID
-    /// Stills sent for one room. Requests with more than 20 images have stricter size rules, so stay under.
-    var framesPerRoom = 12
 
     static let system = """
     You are helping a property manager fill in a residential tenancy condition report from photos taken \
     during a video walk-through of one room. Be careful and literal, and be decisive: when you can see an \
-    item, say whether it is clean and undamaged. If an item does not appear in any photo, leave it out. \
-    Reply with JSON only.
+    item, say whether it is clean and undamaged. Answer every row of the form. Reply with JSON only.
     """
 
-    static func prompt(room: String, kind: String, items: [String], count: Int, commercial: Bool = false) -> String {
+    static func prompt(room: String, kind: String, items: [String], count: Int, commercial: Bool = false,
+                       part: Int = 1, parts: Int = 1) -> String {
         let premises = commercial ? "These are commercial premises (an office, shop or warehouse), not a home. " : ""
+        let share = parts > 1 ? " They are part \(part) of \(parts) of this room's footage; the other parts are read separately." : ""
         return """
-        Room: \(room). \(premises)This is the \(kind) inspection. The photos above are numbered Photo 1 to Photo \(count), in the order filmed.
+        Room: \(room). \(premises)This is the \(kind) inspection. The photos above are numbered Photo 1 to Photo \(count), in the order filmed.\(share)
 
-        Items on the form for this room:
+        Rows on the form for this room:
         \(items.map { "- \($0)" }.joined(separator: "\n"))
 
-        Reply with a JSON array and nothing else. One object per item you can clearly see, using the item's exact name:
-        [{"item": "...", "clean": true|false|null, "undamaged": true|false|null, "working": true|false|null, "comment": "...", "frameIndex": 3, "box": [x, y, w, h], "uncertain": true|false}]
+        Reply with one JSON object and nothing else:
+        {"findings": [{"item": "...", "seen": true|false, "present": true|false, "clean": true|false|null, "undamaged": true|false|null, "working": true|false|null, "comment": "...", "frameIndex": 3, "box": [x, y, w, h], "uncertain": true|false}],
+         "overall": {"clean": true|false|null, "undamaged": true|false|null, "comment": "the room as a whole, at most 12 words"},
+         "absent": ["rows for things this room clearly does not have"]}
 
         Rules:
-        - Leave out any item that does not appear in any photo.
-        - For every item you include, answer "clean" and "undamaged" with true or false. If it looks clean, say true. If you can see no damage, say true. If your comment would say "intact", "clean", "no damage" or "good condition", the matching answer must be true, never null.
+        - Give one object for EVERY row on the list, using the row's exact name. No row may be left out.
+        - "seen": true when the item appears in at least one photo, even partly or in the background. Then answer "clean" and "undamaged" with true or false. If it looks clean, say true. If you can see no damage, say true. If your comment would say "intact", "clean", "no damage" or "good condition", the matching answer must be true, never null.
+        - "seen": false when the item is in none of these photos. Then give only {"item": "...", "seen": false, "present": true} and nothing else.
+        - "present": false only when the photos show enough of the room to be sure the home doesn't have the thing (no dishwasher, no bath, no pool, no blinds or curtains). List those rows in "absent" too. Otherwise true.
         - Only say clean or undamaged is false when a photo clearly shows dirt, a stain, mould, a scuff, a crack, a chip, a hole or something broken. Shadows and reflections are not damage.
         - "working" is only for things that work: lights, switches, fans, taps, appliances, locks, blinds, doors and windows. Say true only when a photo shows it working (a light that is on, a blind that is drawn), false when it is visibly broken, otherwise null. For walls, floors, ceilings, skirting boards and other surfaces it is always null.
-        - "uncertain": true only when the item is hidden, out of frame for the most part, or too dark or blurred to judge at all. Then leave clean and undamaged null and say why in the comment. Otherwise false. Never return a comment with clean and undamaged both null unless uncertain is true.
+        - "uncertain": true only when a seen item is mostly hidden or too dark or blurred to judge at all. Then leave clean and undamaged null and say why in the comment. Otherwise false.
+        - "other": anything worth noting that has no row of its own; if there is nothing, answer it from the room as a whole with comment "".
         - In a kitchen, look for each appliance and answer its row when you can see it: oven, griller, cooktop or stove, range hood or exhaust fan, dishwasher, sink and taps. Say in the comment which one you saw, for example "Oven and cooktop, stainless steel, clean".
         - "comment": at most 12 words, what and where, for example "Carpet stain near window". Use "" when there is nothing to note.
         - This is the \(room) only. Describe only what is in this room, and never name another room in a comment: write "Doorway frame clean", not "Bedroom doorway frame clean"; "Ceiling clean", not "Living area ceiling clean". Ignore anything seen through a doorway into another room.
-        - "frameIndex": the number of the photo that shows it best. "box": where the mark or damage is in that photo, as fractions of its width and height from the top left, or null.
+        - "frameIndex": the number of the photo that shows the item best. "box": where the mark or damage is in that photo, as fractions of its width and height from the top left, or null.
+        - "overall": your impression of the whole room from all the photos: is it clean, is it undamaged.
         """
     }
 
@@ -164,19 +169,27 @@ struct ClaudeAnalyzer: InspectionAnalyzer {
     /// Everything that could be read, and a note if some rooms failed. A wrong key stops at once.
     /// At most this many stills are sent for one report in one go. Rooms that don't fit are left for
     /// "Analyse the rest" rather than being read from too few pictures.
-    static let stillBudget = 180
+    static let stillBudget = FrameSampling.budget
 
     func analysePartial(frames: [KeyFrame], report: ConditionReport) async -> ([InspectionFinding], String?) {
         let result = await analyseRooms(frames: frames, report: report, only: nil)
         return (result.findings, result.note)
     }
 
-    /// Reads the video room by room. `only` narrows it to named rooms (the ones left last time).
-    /// `read` and `unread` name the rooms that had footage and were, or were not, sent.
-    func analyseRooms(frames: [KeyFrame], report: ConditionReport, only: [String]?) async
-        -> (findings: [InspectionFinding], note: String?, read: [String], unread: [String]) {
-        var all: [InspectionFinding] = []
+    struct RoomsResult {
+        var findings: [InspectionFinding]
         var note: String?
+        var read: [String]
+        var unread: [String]
+        /// Room name → what the AI thought of the room as a whole, and what it doesn't have.
+        var impressions: [String: RoomImpression]
+    }
+
+    /// Reads the video room by room: the whole of each room's footage, a batch of stills a request,
+    /// every visit to the room together. `only` narrows it to named rooms (the ones left last time).
+    /// `read` and `unread` name the rooms that had footage and were, or were not, sent.
+    func analyseRooms(frames: [KeyFrame], report: ConditionReport, only: [String]?) async -> RoomsResult {
+        var result = RoomsResult(findings: [], note: nil, read: [], unread: [], impressions: [:])
         var counts: [(room: String, stills: Int)] = []
         for room in report.rooms {
             if let only, !only.contains(room.name) { continue }
@@ -184,40 +197,62 @@ struct ClaudeAnalyzer: InspectionAnalyzer {
         }
         // Fewer stills a room when there are many rooms, so every room filmed is read in one go.
         let filmed = max(1, counts.filter { $0.stills > 0 }.count)
-        let perRoom = max(6, min(framesPerRoom, Self.stillBudget / filmed))
+        let perRoom = FrameSampling.perRoom(filmedRooms: filmed)
         let plan = ConditionReport.roomsWithinBudget(counts, perRoom: perRoom, budget: Self.stillBudget)
-        var readRooms: [String] = []
-        var failed: [String] = []
-        for room in report.rooms {
-            guard plan.read.contains(room.name) else { continue }
-            let mine = Self.pick(frames.filter { $0.room == room.name }, limit: perRoom)
-            guard !mine.isEmpty else { continue }
-            var parts: [ClaudeAPI.Part] = []
-            var indexes: [Int] = []
-            for f in mine {
-                guard let jpeg = ServerAnalyzer.smallJPEG(InspectionStore.frameURL(inspectionID, f.index), maxSide: 1024, quality: 0.6) else { continue }
-                indexes.append(f.index)
-                parts.append(.text("Photo \(indexes.count)" + (f.marked ? " (the agent marked this moment)" : "")))
-                parts.append(.jpeg(jpeg))
+        result.unread = plan.unread
+        var stop = false
+        for room in report.rooms where plan.read.contains(room.name) && !stop {
+            let mine = frames.filter { $0.room == room.name }
+            let picked = Set(FrameSampling.sample(mine.map { (index: $0.index, time: $0.time, marked: $0.marked) }, cap: perRoom))
+            let chosen = mine.filter { picked.contains($0.index) }.sorted { $0.time < $1.time }
+            guard !chosen.isEmpty else { continue }
+            let items = room.items.map(\.name)
+            let batches = FrameSampling.batches(chosen)
+            var found: [InspectionFinding] = []
+            var impressions: [RoomImpression] = []
+            var anyRead = false
+            for (k, batch) in batches.enumerated() {
+                do {
+                    let reply = try await readBatch(batch, room: room.name, items: items, report: report, part: k + 1, parts: batches.count)
+                    found += reply.findings
+                    if let i = reply.impression { impressions.append(i) }
+                    anyRead = true
+                } catch is CancellationError {
+                    stop = true
+                    break
+                } catch {
+                    result.note = (error as? LocalizedError)?.errorDescription ?? "The video couldn't be analysed."
+                    if let failure = error as? ClaudeAPI.Failure, case .key = failure { stop = true; break }
+                }
             }
-            guard !indexes.isEmpty else { continue }
-            let items = room.items.map(\.name).filter { $0.lowercased() != "other" }
-            parts.append(.text(Self.prompt(room: room.name, kind: report.kind.rawValue, items: items, count: indexes.count, commercial: report.isCommercial)))
-            do {
-                let text = try await ClaudeAPI.send(key: key, model: model, system: Self.system, parts: parts, maxTokens: 2000, timeout: 120)
-                all += FindingParser.findings(from: text, room: room.name, items: items, photoIndexes: indexes)
-                readRooms.append(room.name)
-            } catch is CancellationError {
-                failed.append(room.name)
-                break
-            } catch {
-                failed.append(room.name)
-                note = (error as? LocalizedError)?.errorDescription ?? "The video couldn't be analysed."
-                if let failure = error as? ClaudeAPI.Failure, case .key = failure { break }
-            }
+            guard anyRead else { continue }
+            let merged = RowAnswers.merge(found)
+            result.findings += merged
+            let seen = Set(merged.map { ConditionReport.normalise($0.item) })
+            result.impressions[room.name] = RoomImpression.merge(impressions, seen: seen)
+            result.read.append(room.name)
         }
-        if let n = note, !all.isEmpty { note = "Some rooms couldn't be read: " + n }
-        return (all, note, readRooms, plan.unread)
+        if let n = result.note, !result.findings.isEmpty { result.note = "Some rooms couldn't be read: " + n }
+        return result
+    }
+
+    /// One request: a batch of a room's stills and every row of its form.
+    private func readBatch(_ batch: [KeyFrame], room: String, items: [String], report: ConditionReport,
+                           part: Int, parts: Int) async throws -> (findings: [InspectionFinding], impression: RoomImpression?) {
+        var content: [ClaudeAPI.Part] = []
+        var indexes: [Int] = []
+        for f in batch {
+            guard let jpeg = ServerAnalyzer.smallJPEG(InspectionStore.frameURL(inspectionID, f.index), maxSide: 896, quality: 0.6) else { continue }
+            indexes.append(f.index)
+            content.append(.text("Photo \(indexes.count)" + (f.marked ? " (the agent marked this moment)" : "")))
+            content.append(.jpeg(jpeg))
+        }
+        guard !indexes.isEmpty else { return ([], nil) }
+        content.append(.text(Self.prompt(room: room, kind: report.kind.rawValue, items: items, count: indexes.count,
+                                         commercial: report.isCommercial, part: part, parts: parts)))
+        let text = try await ClaudeAPI.send(key: key, model: model, system: Self.system, parts: content, maxTokens: 3500, timeout: 150)
+        return (FindingParser.findings(from: text, room: room, items: items, photoIndexes: indexes),
+                FindingParser.impression(from: text, items: items))
     }
 
     /// Which room each still is in, and what it shows as a photo (a wide view, a close-up, the front of
@@ -297,9 +332,10 @@ struct ClaudeAnalyzer: InspectionAnalyzer {
         var asked: [String] = []
         for area in areas where !area.notApplicable && (!area.photos.isEmpty || !area.findings.isEmpty) {
             asked.append(area.id)
-            let findings = area.findings.isEmpty ? "nothing recorded" : area.findings.prefix(12).joined(separator: "; ")
-            parts.append(.text("Area id \"\(area.id)\": \(area.name). Recorded: \(findings). Photos of this area follow (\(min(area.photos.count, 3)))."))
-            for p in area.photos.prefix(3) {
+            // Everything recorded on the area's rows, so the note and the rows say the same thing.
+            let findings = area.findings.isEmpty ? "nothing recorded" : area.findings.prefix(30).joined(separator: "; ")
+            parts.append(.text("Area id \"\(area.id)\": \(area.name). Recorded: \(findings). Photos of this area follow (\(min(area.photos.count, 4)))."))
+            for p in area.photos.prefix(4) {
                 if let jpeg = ServerAnalyzer.smallJPEG(InspectionStore.photoURL(reportID, p.fileName), maxSide: 512, quality: 0.5) {
                     parts.append(.jpeg(jpeg))
                 }
@@ -309,7 +345,7 @@ struct ClaudeAnalyzer: InspectionAnalyzer {
         parts.append(.text("""
         You are writing the condition notes of a routine (periodic) rental inspection report that goes to the landlord. \
         For each area above, write one or two short, natural sentences (at most 30 words) about its condition, from its photos and what was recorded. \
-        Say first anything that needs cleaning, repair or maintenance. Don't repeat yourself, don't list every item, and don't mention photos, \
+        Say first anything that needs cleaning, repair or maintenance, and never leave out a problem that was recorded. Don't repeat yourself, don't list every item, and don't mention photos, \
         the video or AI. Describe only that area. If nothing is wrong, say so plainly, for example "Clean and well kept, with no damage seen."
 
         Reply with JSON only, one entry per area id: {"\(asked[0])": "..."}

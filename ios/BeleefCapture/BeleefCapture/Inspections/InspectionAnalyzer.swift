@@ -54,7 +54,7 @@ struct ServerAnalyzer: InspectionAnalyzer {
     var server: String
     var inspectionID: UUID
     /// At most this many frames are sent.
-    var maxFrames = 150
+    var maxFrames = FrameSampling.budget
 
     static func endpoint(_ server: String) -> URL? {
         let trimmed = server.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -243,11 +243,13 @@ enum InspectionAnalysis {
         }
 
         var findings: [InspectionFinding] = []
+        var impressions: [String: RoomImpression] = [:]
         // The user's own key first, then an analysis server, then nothing.
         if let key = InspectionAI.key {
             let analyzer = ClaudeAnalyzer(key: key, model: InspectionAI.model, inspectionID: id)
             let result = await analyzer.analyseRooms(frames: readable, report: report, only: onlyRooms)
             findings = result.findings
+            impressions = result.impressions
             // Rooms that didn't fit the limit are named on the report, with a way to read them.
             if !result.read.isEmpty || !result.unread.isEmpty { report.noteAnalysed(read: result.read, unread: result.unread) }
             if !findings.isEmpty { report.analysis = "claude" } else if !keepFilled { report.analysis = "none" }
@@ -280,6 +282,9 @@ enum InspectionAnalysis {
             }
             report.addPins(for: findings, track: track, time: frameTime)
         }
+        // Every row of every room that was read gets an answer: what the video showed, N/A for things
+        // the home doesn't have, the room's overall impression, or "Not seen in video".
+        for (room, impression) in impressions { report.completeRows(room: room, impression: impression) }
 
         // Rows the video filled in are marked as such until someone confirms them. The video can show
         // damage but not that something works, and a "No" with nothing to back it is only a question.
@@ -317,26 +322,13 @@ enum InspectionAnalysis {
         report.routine = data
     }
 
-    /// Photos a room ends up with, at most, counting the ones on its rows.
-    static let photosPerRoom = 5
-
     /// Every still in a room on the report. The AI's reading of Auto stills is smoothed so a glance
     /// through a doorway doesn't start a new room; rooms the report lacks are added.
     static func placeInRooms(_ frames: [KeyFrame], labels: [Int: String], report: inout ConditionReport) -> [KeyFrame] {
         guard !frames.isEmpty else { return frames }
         let sorted = frames.sorted { $0.time < $1.time }
-        var raw = sorted.map { f -> String in
-            if f.chosen == true { return f.room }
-            return labels[f.index] ?? f.room
-        }
-        // Unknown readings take the room before them before smoothing.
-        var last: String?
-        for i in raw.indices {
-            if RoomMatcher.isMeaningless(raw[i]) { raw[i] = last ?? sorted[i].room } else { last = raw[i] }
-        }
-        var smoothed = labels.isEmpty ? raw : RoomSegments.smooth(raw)
-        for i in sorted.indices where sorted[i].chosen == true { smoothed[i] = sorted[i].room }
-        let names = report.resolveFrameRooms(smoothed)
+        let names = report.frameRooms(filmed: sorted.map(\.room), chosen: sorted.map { $0.chosen == true },
+                                      labels: sorted.map { $0.chosen == true ? nil : labels[$0.index] })
         var byIndex: [Int: String] = [:]
         for (i, f) in sorted.enumerated() { byIndex[f.index] = names[i] }
         return frames.map { f in
@@ -366,15 +358,12 @@ enum InspectionAnalysis {
                 out[i].comment = kept.isEmpty ? nil : kept
             }
         }
-        let order = out.indices.sorted { a, b in
-            func flagged(_ f: InspectionFinding) -> Int { f.clean == false || f.undamaged == false || f.working == false ? 0 : 1 }
-            return flagged(out[a]) < flagged(out[b])
-        }
-        for i in order {
-            guard let asked = out[i].frameIndex else { continue }
-            let chosen = planner.pick(near: asked, room: out[i].room)
-            if chosen != asked { out[i].box = nil }
-            out[i].frameIndex = chosen
+        // Problems first, so they get the still the model pointed at; then every other row it saw.
+        let chosen = planner.assignRows(out)
+        for i in out.indices {
+            let picked = chosen[i]
+            if picked != out[i].frameIndex { out[i].box = nil }
+            out[i].frameIndex = picked
         }
         return out
     }
@@ -405,7 +394,9 @@ enum InspectionAnalysis {
         }
     }
 
-    /// Up to `photosPerRoom` different, good photos of each room filmed, spread through the time spent in it.
+    /// Different, good photos of each room filmed, spread through the time spent in it (every visit):
+    /// up to six a room with its rows' photos on a routine report, a few overviews beside the rows'
+    /// photos on an ingoing or outgoing one.
     private static func addGallery(to report: inout ConditionReport, frames: [KeyFrame], planner: inout PhotoPlanner,
                                    positions: [Int: Point2], homeID: UUID?, seen: [Int: PhotoLabel] = [:]) {
         let id = report.id
@@ -413,8 +404,9 @@ enum InspectionAnalysis {
         for r in report.rooms.indices {
             let room = report.rooms[r]
             guard !report.isNotApplicable(room), frames.contains(where: { $0.room == room.name }) else { continue }
-            let have = Set((room.loosePhotos + room.items.flatMap(\.photos)).filter { $0.phase == phase && $0.time != nil }.map(\.fileName)).count
-            let want = photosPerRoom - have
+            func count(_ list: [ReportPhoto]) -> Int { Set(list.filter { $0.phase == phase && $0.time != nil }.map(\.fileName)).count }
+            let want = PhotoQuota.galleryWant(periodic: report.usesRoutineFormat || report.isShortPeriodic,
+                                              rowPhotos: count(room.items.flatMap(\.photos)), loosePhotos: count(room.loosePhotos))
             guard want > 0 else { continue }
             for index in planner.gallery(room: room.name, want: want) {
                 guard let frame = frames.first(where: { $0.index == index }),

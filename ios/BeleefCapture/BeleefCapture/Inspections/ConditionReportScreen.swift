@@ -238,6 +238,8 @@ private struct ConditionReportContent: View {
     @State private var tab = ReportTab.form
     @State private var attentionOnly = false
     @State private var scrollTarget: UUID?
+    /// The blank row the fill line last jumped to, so the next tap goes on to the one after.
+    @State private var lastBlank: UUID?
     /// Room-by-room review, the easy way through.
     @State private var reviewing = false
     @State private var detailsOpen = false
@@ -650,6 +652,33 @@ private struct ConditionReportContent: View {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { scrollTarget = first.item }
     }
 
+    /// The next row still blank after the last one jumped to, one at a time round the form.
+    private func jumpToNextBlank() {
+        guard let next = model.report.nextIncomplete(after: lastBlank) else { return }
+        lastBlank = next.item
+        attentionOnly = true
+        openRoom = next.room
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { scrollTarget = next.item }
+    }
+
+    /// "Filled 96% · 3 rows to check ›": how much the video filled in, and the way to what is left.
+    private var fillLine: some View {
+        let left = model.report.leftCount
+        return Button { jumpToNextBlank() } label: {
+            HStack(spacing: 4) {
+                Image(systemName: left == 0 ? "checkmark.circle.fill" : "circle.dashed").font(.footnote)
+                Text(model.report.fillLine).font(.footnote.weight(.semibold))
+                if left > 0 { Image(systemName: "chevron.right").font(.caption2.weight(.bold)) }
+            }
+            .foregroundStyle(Theme.ink)
+            .padding(.vertical, 4)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(left == 0)
+        .accessibilityHint(left == 0 ? "" : "Goes to the next row still to check")
+    }
+
     /// The Schedule 2 form: checks, filters, rooms, property details and signatures.
     @ViewBuilder
     private var rowsForm: some View {
@@ -819,6 +848,7 @@ private struct ConditionReportContent: View {
             } else if let done = model.analysedNote {
                 Text(done).font(.footnote.weight(.medium)).foregroundStyle(Theme.muted)
             }
+            if !locked, !tenantMode, !routine, !model.report.rooms.isEmpty { fillLine }
             if !locked, !tenantMode, !routine, !model.report.rooms.isEmpty {
                 // The easy way through: one room at a time, the video's answers already in.
                 let left = r.leftCount
