@@ -90,6 +90,15 @@ public struct ScanData: Sendable {
     public var floorHeights: [Double] = []
     /// What the LiDAR mesh saw of floors, ceilings and glass, if the scan kept it.
     public var meshGrid: MeshGrid?
+    /// When each thing RoomPlan reported was first and last seen, in seconds into the scan video
+    /// (`beleef.seenAt`: { identifier: [first, last] }), so a plan element can play the video at that moment.
+    public var seenAt: [UUID: [Double]] = [:]
+
+    /// When the thing with this RoomPlan identifier was seen: seconds into the scan video, first and last.
+    public func seen(_ id: UUID?) -> (first: Double, last: Double)? {
+        guard let id, let v = seenAt[id], v.count == 2 else { return nil }
+        return (v[0], v[1])
+    }
 
     public var stories: [Int] { Array(Set(surfaces.filter { $0.kind == .wall }.map(\.story))).sorted() }
 }
@@ -103,6 +112,10 @@ public enum ScanParser {
         if let meta = root["beleef"] as? [String: Any] {
             scan.startHeading = number(meta["cameraFacingHeadingDeg"])
             scan.meshGrid = MeshGrid(json: meta["meshGrid"])
+            for (key, value) in meta["seenAt"] as? [String: Any] ?? [:] {
+                let times = numbers(value)
+                if let id = UUID(uuidString: key), times.count == 2 { scan.seenAt[id] = times }
+            }
             scan.capture.stretches = (meta["stretches"] as? NSNumber)?.intValue
             scan.capture.frameBreaks = (meta["frameBreaks"] as? NSNumber)?.intValue
             scan.capture.thermalPauses = (meta["thermalPauses"] as? NSNumber)?.intValue

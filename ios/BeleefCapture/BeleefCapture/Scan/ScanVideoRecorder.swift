@@ -37,6 +37,14 @@ final class ScanVideoRecorder {
     }
 
     private let queue = DispatchQueue(label: "scan.video")
+    private let clockLock = NSLock()
+    private var clockNow: Double = 0
+    /// Seconds into the scan video right now, pauses taken out: when each thing was seen.
+    var currentTime: Double {
+        clockLock.lock()
+        defer { clockLock.unlock() }
+        return clockNow
+    }
     private weak var session: ARSession?
     private var timer: DispatchSourceTimer?
     private var writer: AVAssetWriter?
@@ -267,6 +275,9 @@ final class ScanVideoRecorder {
         if lastStamp == nil { offset = stamp }
         lastStamp = stamp
         let t = max(0, stamp - offset)
+        clockLock.lock()
+        clockNow = t
+        clockLock.unlock()
         if t - lastSidecarSave >= 20 {
             lastSidecarSave = t
             var copy = sidecar

@@ -208,7 +208,9 @@ final class ScanSession: ObservableObject {
         let order = preview.indices.sorted { a, b in
             (preview[a].level == ask.level ? 0 : 1) < (preview[b].level == ask.level ? 0 : 1)
         }
-        for i in order where preview[i].applyCorrection(c, transform: planTransform) { break }
+        for i in order {
+            if preview[i].applyCorrection(c, transform: planTransform) { break }
+        }
     }
 
     // Press and hold on the camera view to label something.
@@ -415,6 +417,11 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
     private var liveEvery: Double? = 0.5
     private var lastLiveRead: CFTimeInterval = 0
     private var lastAskCheck: CFTimeInterval = 0
+    /// When each thing RoomPlan reported (object, wall, door, window, opening, room) was first and last
+    /// seen, in seconds into the scan video: the editor plays the video at that moment. Saved as `beleef.seenAt`.
+    private var seenAt: [UUID: [Double]] = [:]
+    /// Seconds into the video when the current room's capture started.
+    private var stretchVideoStart: Double = 0
     /// Every live question asked, with the axes and floor it was asked on.
     private var liveAsks: [ScanSession.LiveAsk] = []
     /// Things pressed and held on to label, and the part of the scan each belongs to.
@@ -697,7 +704,8 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
             parts.append(part)
         }
         Self.saveCheckpoint(list, parts: parts, levels: partLevels, axes: partAxes, heat: thermalLog, pose: lastGoodPose,
-                            floors: floorsSaved(), corrections: session.corrections)
+                            floors: floorsSaved(), corrections: session.corrections,
+                            seenAt: Dictionary(uniqueKeysWithValues: seenAt.map { ($0.key.uuidString, $0.value) }))
     }
 
     /// The floors as they stand, for the safety copy: the tracker, each floor's pin and height, and
@@ -755,8 +763,11 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         session.map.loose = Self.loosePoints(in: walls)
         thermalLog = side?.heat ?? []
         lastGoodPose = side?.pose
-        // What the user corrected before the app closed still holds.
+        // What the user corrected before the app closed still holds, and when things were seen.
         session.corrections = side?.corrections ?? []
+        for (key, value) in side?.seenAt ?? [:] {
+            if let id = UUID(uuidString: key), value.count == 2 { seenAt[id] = value }
+        }
         // Nothing saved is cleared when this scan starts writing.
         keepSafetyCopy = true
         session.video.keepEarlierVideo()
@@ -1505,6 +1516,26 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
 
     // MARK: Live labels
 
+    /// RoomPlan's identifiers for everything in a room, and the room's own.
+    nonisolated static func identifiers(of room: CapturedRoom) -> [UUID] {
+        var ids = [room.identifier]
+        ids += room.objects.map(\.identifier)
+        for list in [room.walls, room.doors, room.windows, room.openings, room.floors] { ids += list.map(\.identifier) }
+        return ids
+    }
+
+    /// Notes the video time each identifier was seen: the first time is kept, the last moves on.
+    private func noteSeen(_ ids: [UUID], from start: Double? = nil) {
+        let t = session.video.currentTime
+        for id in ids {
+            if let had = seenAt[id] {
+                seenAt[id] = [had[0], max(had[1], t)]
+            } else {
+                seenAt[id] = [min(start ?? t, t), t]
+            }
+        }
+    }
+
     /// Moves the labels with the camera and asks about one thing when the scanner can't tell. Both are
     /// throttled inside: at most twice a second, every 3 s when hot, never at critical.
     private func tickLabels(_ frame: ARFrame, now: CFTimeInterval) {
@@ -1735,6 +1766,8 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         if !labelled.isEmpty { notes["marks"] = labelled.map(\.json) }
         // Corrections from every part, each with its own axes: applied when the plan is built.
         if !session.corrections.isEmpty { notes["corrections"] = session.corrections.map(\.json) }
+        // When each thing was seen, in seconds into the scan video: { identifier: [first, last] }.
+        if !seenAt.isEmpty { notes["seenAt"] = Dictionary(uniqueKeysWithValues: seenAt.map { ($0.key.uuidString, $0.value) }) }
         session.mainAxes = mainAxes
         let named = tracker.customNames.compactMap { level, name -> [String: Any]? in
             guard let height = tracker.heights[level], !name.isEmpty else { return nil }
@@ -1783,6 +1816,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         formatAsked = false
         stretchWatch.reset()
         cueBudget.newRoom()
+        stretchVideoStart = session.video.currentTime
         doorCentres = []
         roomBox = nil
         glassAhead = false
@@ -2150,9 +2184,11 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         var loose: Int?
         var near: Set<String>?
         var stretch: StretchFacts?
+        var seenIDs: [UUID]?
         let now = CACurrentMediaTime()
         if now - lastGapCheck >= 1 {
             lastGapCheck = now
+            seenIDs = Self.identifiers(of: room)
             loose = Self.looseEnds(in: room.walls)
             if let cam = frame?.camera.transform.columns.3 {
                 var names = Set<String>()
@@ -2183,6 +2219,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
             if self.roomResting || self.session.trackingLost { return }
             self.session.wallCount = walls
             if let snapshot { self.labeller.take(snapshot, axes: self.axes) }
+            if let seenIDs { self.noteSeen(seenIDs) }
             if let loose { self.session.looseEndCount = loose }
             if let near, near != self.session.nearby { self.session.nearby = near }
             if let stretch {
@@ -2228,6 +2265,8 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
                 let segs = Self.segments(of: room.walls)
                 await MainActor.run {
                     self.rooms.append(room)
+                    // The finished room may carry new identifiers: they were seen over the whole stretch.
+                    self.noteSeen(Self.identifiers(of: room), from: self.stretchVideoStart)
                     self.labeller.roomEnded(axes: self.axes)
                     self.session.savedRooms = self.rooms.count
                     self.roomParts.append(self.endingParts.isEmpty ? self.part : self.endingParts.removeFirst())
@@ -2968,6 +3007,8 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         var floors: ScanFloorsSaved?
         /// What the user corrected while scanning (live labels, answers, held-on names).
         var corrections: [ScanCorrection]?
+        /// When each thing was first and last seen, in seconds into the scan video.
+        var seenAt: [String: [Double]]?
     }
 
     nonisolated static func checkpointSide() -> CheckpointParts? {
@@ -3042,13 +3083,13 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
 
     nonisolated static func saveCheckpoint(_ rooms: [CapturedRoom], parts: [Int] = [], levels: [Int] = [], axes: [Int]? = nil,
                                            heat: [HeatLogEntry]? = nil, pose: ScanPose? = nil, floors: ScanFloorsSaved? = nil,
-                                           corrections: [ScanCorrection]? = nil) {
+                                           corrections: [ScanCorrection]? = nil, seenAt: [String: [Double]]? = nil) {
         guard !rooms.isEmpty else { return }
         scanCheckpointQueue.async {
             forgetDiscarded()
             guard let data = try? JSONEncoder().encode(rooms) else { return }
             try? data.write(to: checkpointURL, options: .atomic)
-            if let side = try? JSONEncoder().encode(CheckpointParts(parts: parts, levels: levels, axes: axes, heat: heat, pose: pose, floors: floors, corrections: corrections)) {
+            if let side = try? JSONEncoder().encode(CheckpointParts(parts: parts, levels: levels, axes: axes, heat: heat, pose: pose, floors: floors, corrections: corrections, seenAt: seenAt)) {
                 try? side.write(to: checkpointPartsURL, options: .atomic)
             }
             try? FileManager.default.removeItem(at: usedMark)

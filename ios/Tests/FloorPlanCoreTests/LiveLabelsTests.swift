@@ -348,4 +348,17 @@ final class LiveLabelsTests: XCTestCase {
         XCTAssertTrue(floor.applyCorrection(ensuite, transform: built.transform))
         XCTAssertEqual(floor.room(containing: built.transform.apply(Point2(5, 1)))?.kind, .ensuite)
     }
+
+    func testWhenEachThingWasSeenIsReadFromTheScanFile() throws {
+        let id = UUID()
+        var root = try XCTUnwrap(JSONSerialization.jsonObject(with: scanFile(objects: [objectJSON("storage", Point2(1.5, 0.35), w: 1.2, h: 2.2, d: 0.6, id: id)],
+                                                                             corrections: [])) as? [String: Any])
+        var meta = root["beleef"] as? [String: Any] ?? [:]
+        meta["seenAt"] = [id.uuidString: [12.5, 40.0]]
+        root["beleef"] = meta
+        let scan = try XCTUnwrap(ScanParser.parse(JSONSerialization.data(withJSONObject: root)))
+        let seen = scan.seen(scan.objects.first?.identifier)
+        XCTAssertEqual(seen?.first, 12.5)
+        XCTAssertEqual(seen?.last, 40.0)
+    }
 }
