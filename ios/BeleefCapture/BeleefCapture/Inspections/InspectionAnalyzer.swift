@@ -10,6 +10,8 @@ struct KeyFrame: Codable, Sendable {
     var room: String
     /// The agent tapped "Mark this" here.
     var marked: Bool
+    /// Degrees the picture was turned from level as it was taken (see `FrameLevel`). Nil when unknown.
+    var roll: Double? = nil
     /// The room was picked by the agent (a room chip, guided filming, or the scan's plan), not guessed.
     /// Nil on stills saved before this existed.
     var chosen: Bool? = nil
@@ -141,6 +143,18 @@ struct ServerAnalyzer: InspectionAnalyzer {
         var box: [Double]?
         /// The thing that looks damaged, in a word or two.
         var what: String?
+        /// The main thing in view, named, when the check was sure of it.
+        var sighting: LiveSighting?
+        /// A meter's reading, when every digit was clear.
+        var reading: String?
+
+        enum CodingKeys: String, CodingKey { case damage, box, what }
+
+        init(damage: Bool, box: [Double]?, what: String?) {
+            self.damage = damage
+            self.box = box
+            self.what = what
+        }
     }
 
     /// One frame while filming: is there something worth a closer look?
@@ -204,9 +218,11 @@ enum InspectionAnalysis {
             seen = [:]
         }
         let autoFrames = Set(given.filter { $0.chosen != true }.map(\.index))
-        let labels = seen.filter { autoFrames.contains($0.key) }.mapValues(\.room)
-        let frames = placeInRooms(given, labels: labels, report: &report)
-        if report.roomSpans == nil || !keepFilled || !labels.isEmpty {
+        // Every still's reading goes in: stills on Auto are placed by it, and what a picked still shows
+        // (a bath under "Lounge room") can overrule the pick when several in a row agree.
+        let labels = seen.mapValues(\.room)
+        let frames = placeInRooms(given, labels: labels, things: seen.mapValues(\.things), report: &report)
+        if report.roomSpans == nil || !keepFilled || seen.keys.contains(where: { autoFrames.contains($0) }) {
             report.roomSpans = ConditionReport.spans(from: frames.map { (time: $0.time, room: $0.room) })
         }
         // What of each area the stills show (ceiling, floor, walls), beside what was seen while filming.
@@ -220,7 +236,8 @@ enum InspectionAnalysis {
         let qualities = await Task.detached(priority: .userInitiated) { FrameMeasure.qualities(frames, report: id) }.value
         var planner = PhotoPlanner(frames: frames.map {
             PhotoCandidate(index: $0.index, time: $0.time, room: $0.room, marked: $0.marked, quality: qualities[$0.index],
-                           label: seen[$0.index]?.room, view: seen[$0.index]?.view, placed: $0.placed == true)
+                           label: seen[$0.index]?.room, view: seen[$0.index]?.view, placed: $0.placed == true,
+                           aim: $0.aim, roll: $0.roll)
         })
         claimExisting(report, frames: frames, planner: &planner)
         let readable = frames.filter { f in f.marked || (qualities[f.index]?.isUsable ?? true) }
@@ -255,12 +272,14 @@ enum InspectionAnalysis {
 
         var findings: [InspectionFinding] = []
         var impressions: [String: RoomImpression] = [:]
+        var safety: [SafetySighting] = []
         // The user's own key first, then an analysis server, then nothing.
         if let key = InspectionAI.key {
             let analyzer = ClaudeAnalyzer(key: key, model: InspectionAI.model, inspectionID: id)
             let result = await analyzer.analyseRooms(frames: readable, report: report, only: onlyRooms, progress: progress)
             findings = result.findings
             impressions = result.impressions
+            safety = result.safety
             // Rooms that didn't fit the limit are named on the report, with a way to read them.
             if !result.read.isEmpty || !result.unread.isEmpty { report.noteAnalysed(read: result.read, unread: result.unread) }
             if !findings.isEmpty { report.analysis = "claude" } else if !keepFilled { report.analysis = "none" }
@@ -296,6 +315,8 @@ enum InspectionAnalysis {
             // The kinds of defect named, and rows the AI wasn't sure about ("check").
             report.recordAIExtras(findings)
         }
+        // Smoke alarms and meters seen in the video go on the Checks card, with a still of each.
+        if !safety.isEmpty { report.applySafety(safety) { index in photo(index)?.fileName } }
         // Every row of every room that was read gets an answer: what the video showed, N/A for things
         // the home doesn't have, the room's overall impression, or "Not seen in video".
         for (room, impression) in impressions { report.completeRows(room: room, impression: impression) }
@@ -338,11 +359,14 @@ enum InspectionAnalysis {
 
     /// Every still in a room on the report. The AI's reading of Auto stills is smoothed so a glance
     /// through a doorway doesn't start a new room; rooms the report lacks are added.
-    static func placeInRooms(_ frames: [KeyFrame], labels: [Int: String], report: inout ConditionReport) -> [KeyFrame] {
+    static func placeInRooms(_ frames: [KeyFrame], labels: [Int: String], things: [Int: [String]] = [:],
+                             report: inout ConditionReport) -> [KeyFrame] {
         guard !frames.isEmpty else { return frames }
         let sorted = frames.sorted { $0.time < $1.time }
+        // Without the AI, a still on Auto takes the phone's own guess of the area.
         let names = report.frameRooms(filmed: sorted.map(\.room), chosen: sorted.map { $0.chosen == true },
-                                      labels: sorted.map { $0.chosen == true ? nil : labels[$0.index] })
+                                      labels: sorted.map { labels[$0.index] ?? ($0.chosen == true ? nil : $0.guess) },
+                                      things: sorted.map { things[$0.index] ?? [] })
         var byIndex: [Int: String] = [:]
         for (i, f) in sorted.enumerated() { byIndex[f.index] = names[i] }
         return frames.map { f in
@@ -376,7 +400,10 @@ enum InspectionAnalysis {
         let chosen = planner.assignRows(out)
         for i in out.indices {
             let picked = chosen[i]
-            if picked != out[i].frameIndex { out[i].box = nil }
+            // The row's photo carries the item's box in that still, and whether its name was checked.
+            let boxes = FrameBoxes.of(out[i])
+            out[i].box = picked.flatMap { p in boxes.first { $0.frame == p }?.box }
+            out[i].photoCheck = picked.flatMap { planner.labelVerdicts[$0]?.rawValue }
             out[i].frameIndex = picked
         }
         return out
@@ -437,7 +464,8 @@ enum InspectionAnalysis {
             for item in room.items where !report.isRowNotApplicable(item) {
                 let said = findings.first { ConditionReport.normalise($0.room) == key && ConditionReport.normalise($0.item) == ConditionReport.normalise(item.name) }
                 requests.append(ItemPhotoRequest(id: item.id, key: item.stableKey, asked: said?.frames ?? said?.frameIndex.map { [$0] } ?? [],
-                                                 have: item.photos.filter { $0.phase == phase }.count))
+                                                 have: item.photos.filter { $0.phase == phase }.count,
+                                                 name: item.name, boxes: said.map(FrameBoxes.of) ?? []))
             }
             let existing = room.loosePhotos.filter { $0.phase == phase }.count + requests.reduce(0) { $0 + $1.have }
             let plan = planner.planItemPhotos(room: room.name, items: requests, aims: aims, existing: existing)
@@ -455,6 +483,8 @@ enum InspectionAnalysis {
                     p.seenRoom = seen[index]?.room
                     p.seenView = seen[index]?.view
                     if frame.placed == true { p.placedRoom = frame.room }
+                    // The row's name is shown on it only when it was checked against the picture.
+                    p.labelCheck = (planner.labelVerdicts[index] ?? .unsure).rawValue
                     report.rooms[r].items[i].photos.append(p)
                 }
             }

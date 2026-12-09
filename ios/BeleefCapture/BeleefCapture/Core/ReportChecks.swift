@@ -11,6 +11,10 @@ public struct SmokeAlarmCheck: Codable, Equatable, Identifiable, Sendable {
     public var working: Tri
     /// The date it was last tested, as typed.
     public var tested: String
+    /// A still of the alarm from the video, in the report's photos folder.
+    public var photo: String?
+    /// Found in the video rather than typed in.
+    public var fromVideo: Bool?
 
     public init(id: UUID = UUID(), location: String = "", present: Tri = .unset, working: Tri = .unset, tested: String = "") {
         self.id = id

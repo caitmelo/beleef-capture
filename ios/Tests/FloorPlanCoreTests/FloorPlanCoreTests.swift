@@ -1054,8 +1054,11 @@ final class CommandParserTests: XCTestCase {
         XCTAssertFalse(elsewhere)
 
         // What the analysis flags gets a bubble in the middle of its box; what it passes doesn't.
-        let found = [InspectionFinding(room: "Kitchen", item: "oven/griller", clean: false, comment: "Grease", frameIndex: 3, box: [0.2, 0.4, 0.2, 0.2]),
-                     InspectionFinding(room: "Kitchen", item: "dishwasher", clean: true, frameIndex: 3)]
+        // Only a verified box of the item itself gets a bubble.
+        var greasy = InspectionFinding(room: "Kitchen", item: "oven/griller", clean: false, comment: "Grease", frameIndex: 3, box: [0.2, 0.4, 0.2, 0.2])
+        XCTAssertEqual(report.addPins(for: [greasy], track: nil, time: { _ in 14 }), 0, "not checked against the picture: no bubble")
+        greasy.photoCheck = LabelVerdict.verified.rawValue
+        let found = [greasy, InspectionFinding(room: "Kitchen", item: "dishwasher", clean: true, frameIndex: 3)]
         let added = report.addPins(for: found, track: nil, time: { $0 == 3 ? 14 : nil })
         XCTAssertEqual(added, 1)
         let oven = report.pinList.last!

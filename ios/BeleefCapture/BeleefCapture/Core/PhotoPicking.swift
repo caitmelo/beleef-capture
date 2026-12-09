@@ -111,9 +111,15 @@ public struct PhotoCandidate: Equatable, Sendable {
     /// The room is where the phone stood when the still was taken (inside that room's outline on the
     /// plan), not a guess: the AI's label only vetoes it.
     public var placed: Bool
+    /// Where the camera pointed ("floor", "walls", "ceiling"), from the phone's tilt.
+    public var aim: String?
+    /// Degrees the picture is turned from level (see `FrameLevel`). Nil when unknown.
+    public var roll: Double?
 
     public init(index: Int, time: Double, room: String, marked: Bool = false, quality: FrameQuality? = nil,
-                label: String? = nil, view: String? = nil, placed: Bool = false) {
+                label: String? = nil, view: String? = nil, placed: Bool = false, aim: String? = nil, roll: Double? = nil) {
+        self.aim = aim
+        self.roll = roll
         self.index = index
         self.time = time
         self.room = room
@@ -156,10 +162,13 @@ public enum PhotoView: String, Codable, Sendable, CaseIterable {
 public struct PhotoLabel: Equatable, Sendable {
     public var room: String
     public var view: String?
+    /// Things in the photo that say which room it is ("bath", "bed", "stove").
+    public var things: [String]
 
-    public init(room: String, view: String? = nil) {
+    public init(room: String, view: String? = nil, things: [String] = []) {
         self.room = room
         self.view = view
+        self.things = things
     }
 }
 
@@ -276,6 +285,8 @@ public struct PhotoPlanner: Sendable {
     /// A still this much less sharp than the room's typical still is smeared.
     public var blurRatio = 0.3
     private var typicalSharpness: [String: Double] = [:]
+    /// Still index → how sure the row it was given to is of it (see `LabelVerdict`).
+    public var labelVerdicts: [Int: LabelVerdict] = [:]
 
     public init(frames: [PhotoCandidate]) {
         self.frames = frames.sorted { $0.time < $1.time }
@@ -287,9 +298,13 @@ public struct PhotoPlanner: Sendable {
         }
     }
 
-    /// A picture worth putting on the report: not grey, dark or smeared, and not a still the AI called
-    /// mostly ceiling, a plain wall, blurry or tilted.
+    /// The sharpness of the room's typical still, when its stills were measured.
+    public func roomSharpness(_ room: String) -> Double? { typicalSharpness[room] }
+
+    /// A picture worth putting on the report: not grey, dark or smeared, level within a few degrees,
+    /// and not a still the AI called mostly ceiling, a plain wall, blurry or tilted.
     public func isGood(_ f: PhotoCandidate) -> Bool {
+        if !FrameLevel.isLevel(f.roll) { return false }
         if let v = f.photoView, !v.isGood { return false }
         guard let q = f.quality else { return true }
         guard q.isUsable else { return false }
@@ -413,7 +428,8 @@ extension FindingParser {
                 ?? (row["index"] as? NSNumber)?.intValue
             guard let n, let room = row["room"] as? String else { continue }
             let view = (row["view"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
-            out[n] = PhotoLabel(room: room.trimmingCharacters(in: .whitespacesAndNewlines), view: view)
+            let things = (row["things"] as? [Any] ?? []).compactMap { ($0 as? String)?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+            out[n] = PhotoLabel(room: room.trimmingCharacters(in: .whitespacesAndNewlines), view: view, things: things.filter { !$0.isEmpty })
         }
         if out.isEmpty {
             for (n, room) in roomLabels(from: text) { out[n] = PhotoLabel(room: room) }

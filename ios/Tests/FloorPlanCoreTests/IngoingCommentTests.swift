@@ -156,7 +156,11 @@ final class IngoingCommentTests: XCTestCase {
         let total = plan.values.reduce(0) { $0 + $1.count }
         XCTAssertGreaterThanOrEqual(total, ItemPhotoQuota.minPerArea)
         XCTAssertLessThanOrEqual(total, ItemPhotoQuota.maxPerArea)
-        for item in asked { XCTAssertFalse((plan[item.id] ?? []).isEmpty, "\(item.key) has a photo") }
+        // Walls, floor and ceiling get a photo by where the camera pointed; other rows only from the
+        // AI's own picks (none here), never a guessed still with the wrong name on it.
+        for item in asked where item.isSurface { XCTAssertFalse((plan[item.id] ?? []).isEmpty, "\(item.key) has a photo") }
+        for item in asked where !item.isSurface { XCTAssertTrue((plan[item.id] ?? []).isEmpty, "\(item.key) isn't guessed") }
+        XCTAssertTrue((plan[asked[2].id] ?? []).allSatisfy { planner.labelVerdicts[$0] != nil })
         let all = plan.values.flatMap { $0 }
         XCTAssertEqual(Set(all).count, all.count, "each still once")
         XCTAssertTrue(Set(plan[asked[2].id] ?? []).isSuperset(of: [4, 9, 14]), "the AI's own picks for the walls")

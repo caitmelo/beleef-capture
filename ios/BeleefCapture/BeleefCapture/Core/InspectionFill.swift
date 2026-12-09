@@ -58,13 +58,27 @@ extension ConditionReport {
 extension ConditionReport {
     /// The report room of each still, in the order filmed. `filmed` is the room each still was filmed
     /// in, `chosen` whether the agent picked it (a chip, guided filming, the scan's plan), `labels` the
-    /// AI's reading of the others. Names are put into the report's own first, so "Living room" and
-    /// "Lounge room" are one room; short stretches (a glance through a doorway) are smoothed away;
-    /// what the agent picked always stands. A room left and come back to keeps its one name: the
-    /// kitchen, the lounge and the kitchen again are two visits to "Kitchen", never "Kitchen 2".
-    public mutating func frameRooms(filmed: [String], chosen: [Bool], labels: [String?]) -> [String] {
+    /// AI's reading of each still, `things` what it saw in it that says which room it is (a bath, a
+    /// bed, a stove). Names are put into the report's own first, so "Living room" and "Lounge room"
+    /// are one room; short stretches (a glance through a doorway) are smoothed away. What the agent
+    /// picked stands, unless several stills in a row clearly show another kind of room (a bath under
+    /// "Lounge room"). A room left and come back to keeps its one name: the kitchen, the lounge and the
+    /// kitchen again are two visits to "Kitchen", never "Kitchen 2"; but separate bedrooms and
+    /// bathrooms are told apart (Bedroom, Bedroom 2; Bathroom, Ensuite or Bathroom 2), matched to the
+    /// report's rooms.
+    public mutating func frameRooms(filmed: [String], chosen: [Bool], labels: [String?], things: [[String]]? = nil) -> [String] {
         guard !filmed.isEmpty, chosen.count == filmed.count, labels.count == filmed.count else { return filmed }
-        var raw = filmed.indices.map { i in chosen[i] ? filmed[i] : (labels[i] ?? filmed[i]) }
+        let seen = things.flatMap { $0.count == filmed.count ? $0 : nil } ?? Array(repeating: [], count: filmed.count)
+        let evidence: [String?] = filmed.indices.map { RoomContents.family(of: seen[$0], label: labels[$0]) }
+        let overruled = RoomSplit.overruled(picked: filmed, chosen: chosen, evidence: evidence)
+        let picked = filmed.indices.map { chosen[$0] && !overruled[$0] }
+        var raw: [String] = filmed.indices.map { i in
+            if picked[i] { return filmed[i] }
+            let said = labels[i] ?? (chosen[i] ? "Unknown" : filmed[i])
+            // What is in the still settles the kind of room: a bath is a bathroom whatever it was called.
+            if let e = evidence[i], !RoomContents.compatible(e, RoomMatcher.family(of: said)) { return RoomContents.name(of: e) }
+            return said
+        }
         // Unknown readings take the room before them.
         var last: String?
         for i in raw.indices {
@@ -72,7 +86,15 @@ extension ConditionReport {
         }
         raw = raw.map { name in matchRoom(named: name).map { rooms[$0].name } ?? name }
         var smoothed = labels.contains { $0 != nil } ? RoomSegments.smooth(raw) : raw
-        for i in filmed.indices where chosen[i] { smoothed[i] = filmed[i] }
+        for i in filmed.indices where picked[i] { smoothed[i] = filmed[i] }
+        if labels.contains(where: { $0 != nil }) || evidence.contains(where: { $0 != nil }) {
+            smoothed = RoomSplit.instances(smoothed, chosen: picked, report: rooms.map(\.name), fixed: usesLayout)
+            // A second bathroom or a fourth bedroom found this way is a room of its own, not more of the first.
+            for name in Set(smoothed) where roomIndex(named: name).map({ ConditionReport.normalise(rooms[$0].name) }) != ConditionReport.normalise(name) {
+                guard RoomMatcher.number(in: name) != nil, ["bedroom", "bathroom", "toilet"].contains(RoomMatcher.family(of: name) ?? "") else { continue }
+                ensureRoom(named: name, like: name)
+            }
+        }
         return resolveFrameRooms(smoothed)
     }
 }
@@ -352,8 +374,25 @@ extension PhotoPlanner {
         }
         var out: [Int: Int] = [:]
         for k in order {
-            guard let asked = findings[k].frameIndex, findings[k].uncertain != true else { continue }
-            if let chosen = pick(near: asked, room: findings[k].room, reach: reach) { out[k] = chosen }
+            let f = findings[k]
+            guard f.uncertain != true else { continue }
+            // The AI's boxes of the item: the best of them (sharp, level, the item filling the picture),
+            // never one whose box is somewhere the item can't be.
+            let boxes = FrameBoxes.of(f)
+            if !boxes.isEmpty {
+                if let best = bestFrame(item: f.item, room: f.room, boxes: boxes) {
+                    claim(best.index)
+                    labelVerdicts[best.index] = best.verdict
+                    out[k] = best.index
+                }
+                continue
+            }
+            guard let asked = f.frameIndex else { continue }
+            // No box: the photo may go on the row, but its name isn't shown until someone keeps it.
+            if let chosen = pick(near: asked, room: f.room, reach: reach) {
+                labelVerdicts[chosen] = .unsure
+                out[k] = chosen
+            }
         }
         return out
     }

@@ -242,8 +242,35 @@ public enum FindingParser {
             finding.frames = frames.isEmpty ? nil : frames
             if let conf = (row["confidence"] as? String)?.lowercased(), conf.hasPrefix("low") { finding.lowConfidence = true }
             if let n = (row["confidence"] as? NSNumber)?.doubleValue, n < 0.5 { finding.lowConfidence = true }
+            // Where the item itself is in each still that shows it.
+            let boxes = itemBoxes(row, photoIndexes: photoIndexes, sure: finding.lowConfidence != true, frame: frame, box: finding.box)
+            finding.itemBoxes = boxes.isEmpty ? nil : boxes
             // A defect named means its tick is N.
             out.append(TickConsistency.apply(finding, itemName: item))
+        }
+        return out
+    }
+
+    /// The item's box in each photo: `"boxes": {"3": [x, y, w, h]}` or `[{"photo": 3, "box": [...], "sure": true}]`,
+    /// and the one `"box"` on the row's own photo. Photo numbers become still indexes.
+    static func itemBoxes(_ row: [String: Any], photoIndexes: [Int], sure: Bool, frame: Int?, box first: [Double]?) -> [FrameBox] {
+        var out: [FrameBox] = []
+        func add(_ n: Int?, _ raw: Any?, _ entrySure: Bool?) {
+            guard let n, photoIndexes.indices.contains(n - 1), let b = box(raw) else { return }
+            let index = photoIndexes[n - 1]
+            guard !out.contains(where: { $0.frame == index }) else { return }
+            out.append(FrameBox(frame: index, box: b, sure: sure && entrySure != false))
+        }
+        if let dict = row["boxes"] as? [String: Any] {
+            for (k, v) in dict.sorted(by: { $0.key < $1.key }) { add(Int(k.filter(\.isNumber)), v, nil) }
+        } else if let list = row["boxes"] as? [[String: Any]] {
+            for entry in list {
+                let n = (entry["photo"] as? NSNumber)?.intValue ?? (entry["photo"] as? String).flatMap { Int($0) }
+                add(n, entry["box"], bool(entry["sure"]))
+            }
+        }
+        if let frame, let first, !out.contains(where: { $0.frame == frame }) {
+            out.insert(FrameBox(frame: frame, box: first, sure: sure), at: 0)
         }
         return out
     }

@@ -43,7 +43,8 @@ final class InspectionStore: ObservableObject {
     @Published var aiModel = UserDefaults.standard.string(forKey: InspectionAI.modelKey) ?? "" {
         didSet { UserDefaults.standard.set(aiModel, forKey: InspectionAI.modelKey) }
     }
-    @Published var liveCues = UserDefaults.standard.bool(forKey: InspectionAI.liveKey) {
+    /// On by default: names what is in view and spots damage while filming (off while the phone is hot).
+    @Published var liveCues = InspectionAI.liveCues {
         didSet { UserDefaults.standard.set(liveCues, forKey: InspectionAI.liveKey) }
     }
 

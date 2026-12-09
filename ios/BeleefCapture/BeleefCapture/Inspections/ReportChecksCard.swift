@@ -65,6 +65,7 @@ struct ReportChecksCard: View {
                             TriPill(value: $alarm.present, yes: "Present", no: "Missing", unset: "Present?", fills: true)
                             TriPill(value: $alarm.working, yes: "Working", no: "Not working", unset: "Working?", fills: true)
                         }
+                        if let file = alarm.photo { AlarmStill(reportID: model.id, fileName: file) }
                         TextField("Date tested, dd/mm/yyyy", text: $alarm.tested)
                             .font(.system(size: 14))
                             .padding(.horizontal, 10).frame(height: 34)
@@ -130,6 +131,96 @@ private struct MeterPhotoButton: View {
                 try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
                 guard (try? jpeg.write(to: url, options: .atomic)) != nil else { return }
                 await MainActor.run { fileName = name }
+            }
+        }
+    }
+}
+
+/// What happens after "Check these labels": the PDF or the interactive page.
+enum LabelCheckNext: String, Identifiable {
+    case pdf, web
+    var id: String { rawValue }
+}
+
+/// "Check these labels": photos whose row name the AI wasn't sure of, before anything is sent. One
+/// tap each: Keep the name, or Remove the photo from that row. Shown only when there are any.
+struct LabelCheckSheet: View {
+    @ObservedObject var model: ReportModel
+    var done: () -> Void
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("The AI wasn't sure these photos show what the row names. Until you keep one, it is sent without the name.")
+                        .font(.system(size: 14)).foregroundStyle(Theme.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                    ForEach(model.report.labelsToCheck, id: \.photo.id) { entry in
+                        LabelCheckRow(reportID: model.id, entry: entry,
+                                      keep: { model.report.keepLabel(photo: entry.photo.id) },
+                                      remove: { model.report.removeLabel(photo: entry.photo.id) })
+                    }
+                }
+                .padding(16)
+            }
+            .background(Theme.paper)
+            .navigationTitle("Check these labels")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { done() } }
+            }
+        }
+    }
+}
+
+/// One photo with the row it is under, Keep and Remove.
+private struct LabelCheckRow: View {
+    var reportID: UUID
+    var entry: LabelToCheck
+    var keep: () -> Void
+    var remove: () -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            thumbnail
+            VStack(alignment: .leading, spacing: 6) {
+                Text("\(entry.room) · \(entry.item)").font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.ink)
+                    .lineLimit(2)
+                HStack(spacing: 8) {
+                    Button("Keep", action: keep).buttonStyle(.borderedProminent).tint(Theme.ink)
+                    Button("Remove", role: .destructive, action: remove).buttonStyle(.bordered)
+                }
+                .font(.system(size: 14, weight: .semibold))
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(10)
+        .cardStyle()
+    }
+
+    @ViewBuilder
+    private var thumbnail: some View {
+        if let image = InspectionStore.image(reportID, entry.photo) {
+            Image(uiImage: image).resizable().scaledToFill()
+                .frame(width: 96, height: 96)
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        } else {
+            RoundedRectangle(cornerRadius: 10).fill(Theme.paper).frame(width: 96, height: 96)
+        }
+    }
+}
+
+/// The still of a smoke alarm found in the video.
+private struct AlarmStill: View {
+    var reportID: UUID
+    var fileName: String
+
+    var body: some View {
+        if let image = UIImage(contentsOfFile: InspectionStore.photoURL(reportID, fileName).path) {
+            HStack(spacing: 8) {
+                Image(uiImage: image).resizable().scaledToFill().frame(width: 64, height: 64)
+                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                Text("Found in the video").font(.system(size: 12)).foregroundStyle(Theme.muted)
             }
         }
     }

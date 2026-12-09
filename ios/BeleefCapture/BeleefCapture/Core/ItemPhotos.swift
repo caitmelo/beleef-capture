@@ -50,13 +50,22 @@ public struct ItemPhotoRequest: Sendable {
     public var key: String
     public var asked: [Int]
     public var have: Int
+    /// The row's name, for checking the AI's boxes of it.
+    public var name: String
+    /// Where the AI boxed the item in the stills it picked.
+    public var boxes: [FrameBox]
 
-    public init(id: UUID, key: String, asked: [Int] = [], have: Int = 0) {
+    public init(id: UUID, key: String, asked: [Int] = [], have: Int = 0, name: String = "", boxes: [FrameBox] = []) {
         self.id = id
         self.key = key
         self.asked = asked
         self.have = have
+        self.name = name
+        self.boxes = boxes
     }
+
+    /// Walls, floors and ceilings: rows a still shows by where the camera pointed.
+    public var isSurface: Bool { ["walls", "floor", "ceiling"].contains(key) }
 }
 
 extension PhotoPlanner {
@@ -90,44 +99,64 @@ extension PhotoPlanner {
             total += 1
             return true
         }
-        // 1. The stills the AI said show each row, best first, up to the row's share.
+        // A row's picks, best still first when the AI boxed the item; otherwise in the AI's order.
+        func ranked(_ item: ItemPhotoRequest) -> [Int] {
+            guard !item.boxes.isEmpty else { return item.asked }
+            func score(_ i: Int) -> Double {
+                guard let f = frames.first(where: { $0.index == i }) else { return -2 }
+                return FrameScore.score(box: item.boxes.first { $0.frame == i }?.box, sharpness: sharpnessRatio(f), roll: f.roll)
+            }
+            return item.asked.sorted { score($0) > score($1) }
+        }
+        // 1. The stills the AI said show each row, up to the row's share: the best first (sharp, level,
+        //    the item filling the picture), never one whose box is somewhere the item can't be.
         for item in items {
-            for index in item.asked where count(item) < ItemPhotoQuota.want(forKey: item.key) {
+            for index in ranked(item) where count(item) < ItemPhotoQuota.want(forKey: item.key) {
                 guard let asked = frames.first(where: { $0.index == index }) else { continue }
-                // That still, or the nearest good one a moment either side.
+                let verdict: LabelVerdict = item.boxes.isEmpty ? .unsure : self.verdict(item: item.name, frame: index, boxes: item.boxes)
+                if verdict == .rejected { continue }
+                // That still, or the nearest good one a moment either side (whose box wasn't checked).
                 let near = pool.filter { abs($0.time - asked.time) <= 0.7 && !isDuplicate($0) }
-                if let best = near.min(by: { abs($0.time - asked.time) < abs($1.time - asked.time) }) { _ = take(best, for: item) }
+                guard let best = near.min(by: { abs($0.time - asked.time) < abs($1.time - asked.time) }) else { continue }
+                if take(best, for: item) { labelVerdicts[best.index] = best.index == index ? verdict : .unsure }
             }
         }
-        // 2. Every row still without a photo: a still that shows its kind of thing, or failing that
-        //    any good wide still of the area.
-        for item in items where count(item) == 0 {
+        // 2. Walls, floor and ceiling without a photo: a still that shows that surface (by where the
+        //    camera pointed); walls take any good wide view. Other rows get a photo only from the AI's
+        //    own picks: better none than the oven's name on a picture of the fridge.
+        for item in items where count(item) == 0 && item.isSurface {
             let fitting = pool.filter { !isDuplicate($0) && ItemPhotoQuota.itemKey(view: $0.view, aim: aims[$0.index]) == item.key }
-            let fallback = pool.filter { !isDuplicate($0) && ($0.photoView == nil || $0.photoView == .wide || $0.photoView == .detail) }
-            if let f = fitting.first ?? fallback.first { _ = take(f, for: item) }
+            let wide = item.key == "walls" ? pool.filter { !isDuplicate($0) && ($0.photoView == nil || $0.photoView == .wide) } : []
+            if let f = fitting.first ?? wide.first, take(f, for: item) { labelVerdicts[f.index] = .verified }
         }
         // 3. Up to the area's share: the stills furthest in time from those already used, each to the
-        //    row it shows (walls when it shows the room), never past twice a row's share.
+        //    surface it shows (walls when it shows the room), never past twice a row's share. A close-up
+        //    goes to the row whose own picks are a moment away, unchecked; otherwise it is left out.
         while total < target {
             let left = pool.filter { !isDuplicate($0) }
             let mine = used.filter { $0.room == room }.map(\.time)
             guard let next = left.max(by: { a, b in
                 (mine.map { abs($0 - a.time) }.min() ?? .infinity) < (mine.map { abs($0 - b.time) }.min() ?? .infinity)
             }) else { break }
-            let key = ItemPhotoQuota.itemKey(view: next.view, aim: aims[next.index]) ?? "walls"
-            let byTime = items.filter(room2x).min { a, b in
-                // A close-up goes to the row whose own stills are nearest in time.
-                let ta = a.asked.compactMap { i in frames.first { $0.index == i }?.time }.map { abs($0 - next.time) }.min() ?? .infinity
-                let tb = b.asked.compactMap { i in frames.first { $0.index == i }?.time }.map { abs($0 - next.time) }.min() ?? .infinity
-                return ta < tb
+            func gap(_ item: ItemPhotoRequest) -> Double {
+                item.asked.compactMap { i in frames.first { $0.index == i }?.time }.map { abs($0 - next.time) }.min() ?? .infinity
             }
-            let detail = next.photoView == .detail ? byTime : nil
-            guard let item = detail ?? items.first(where: { $0.key == key && room2x($0) }) ?? items.first(where: { $0.key == "walls" && room2x($0) })
-                    ?? items.filter(room2x).min(by: { count($0) < count($1) }) else {
+            if next.photoView == .detail {
+                if let item = items.filter({ room2x($0) && gap($0) <= 1.5 }).min(by: { gap($0) < gap($1) }) {
+                    if !take(next, for: item) { break }
+                    labelVerdicts[next.index] = .unsure
+                } else {
+                    claim(next.index)
+                }
+                continue
+            }
+            let key = ItemPhotoQuota.itemKey(view: next.view, aim: aims[next.index]) ?? "walls"
+            guard let item = items.first(where: { $0.key == key && room2x($0) }) ?? items.first(where: { $0.key == "walls" && room2x($0) }) else {
                 claim(next.index)
                 continue
             }
             if !take(next, for: item) { break }
+            labelVerdicts[next.index] = .verified
         }
         return out
     }
@@ -145,8 +174,15 @@ public struct AreaImage: Equatable, Sendable {
     public var itemID: UUID?
     public var photo: ReportPhoto
 
-    /// "Image 3: Walls", or "Image 7: Marked during the walk-through".
-    public var label: String { "Image \(number): " + (item.isEmpty ? "Marked during the walk-through" : item) }
+    /// The row's name may be printed with the photo: it was checked against the picture or kept.
+    public var verified: Bool { photo.labelShown }
+
+    /// "Image 3: Walls", or "Image 7: Marked during the walk-through". A photo whose row name wasn't
+    /// checked is printed as "Image 3" alone.
+    public var label: String {
+        if !item.isEmpty && !verified { return "Image \(number)" }
+        return "Image \(number): " + (item.isEmpty ? "Marked during the walk-through" : item)
+    }
 }
 
 extension ConditionReport {

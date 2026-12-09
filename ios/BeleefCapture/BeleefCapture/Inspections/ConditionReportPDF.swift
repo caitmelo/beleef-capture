@@ -308,13 +308,14 @@ enum ConditionReportPDF {
             var rowOfPhoto: [UUID: UUID] = [:]
             for room in report.rooms {
                 for item in room.items {
-                    for p in item.photos { rowOfPhoto[p.id] = item.id }
+                    // A photo whose row name wasn't checked isn't referred to from the row.
+                    for p in item.photos where p.labelShown { rowOfPhoto[p.id] = item.id }
                 }
             }
             if byArea {
                 // Numbered within each area, as the photo pages print them ("Image 3: Walls").
                 for image in report.areaImages {
-                    guard let row = image.itemID else { continue }
+                    guard let row = image.itemID, image.verified else { continue }
                     photoNumbers[row, default: [:]][image.photo.phase, default: []].append(image.number)
                 }
             } else {
@@ -619,7 +620,7 @@ enum ConditionReportPDF {
                     let place = alarm.location.isEmpty ? "Smoke alarm \(i + 1)" : "Smoke alarm: \(alarm.location)"
                     let present = alarm.present == .yes ? "Present" : alarm.present == .no ? "Missing" : "Not recorded"
                     let working = alarm.working == .yes ? "working" : alarm.working == .no ? "not working" : "not tested"
-                    rows.append((place, "\(present), \(working)\(alarm.tested.isEmpty ? "" : ". Tested \(alarm.tested)")", nil))
+                    rows.append((place, "\(present), \(working)\(alarm.tested.isEmpty ? "" : ". Tested \(alarm.tested)")", alarm.photo))
                 }
             }
             // A meter that could not be reached says so, with the reason, rather than printing a blank.

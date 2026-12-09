@@ -57,7 +57,22 @@ final class InspectionRecorder: NSObject, ObservableObject, AVCaptureVideoDataOu
     private var currentRoom: String
     private var roomSince: Double = 0
     private var manualRoom: String?
+    /// The agent has tapped an area (or is filming guided). Until then the first area is only where
+    /// filming starts, and the stills are sorted into rooms from what they show.
+    @Published private(set) var pickedByHand = false
+    /// The main thing in view, named as you walk: the phone's own guess at once, the live check's when it answers.
+    @Published var liveItem = ""
+    /// How many rows the live check has named so far.
+    @Published var liveNamed = 0
+    /// What the live check named, sure of it, while filming. Touched on frameQueue.
+    private var sightings: [LiveSighting] = []
+    private var sightingKeys = Set<String>()
+    /// Smoke alarms and meters the live check named. Touched on frameQueue.
+    private var safetySeen: [(kind: SafetySighting.Kind, time: Double, frame: Int?, reading: String?)] = []
+    private var lastNamedAt: Double = -10
     private var markRequested = false
+    /// Touched on frameQueue: the area in use was picked by the agent.
+    private var chosenFQ = false
     private var lastAim: String?
     private var damageUntil: Double = -10
     private var liveBusy = false
@@ -66,6 +81,9 @@ final class InspectionRecorder: NSObject, ObservableObject, AVCaptureVideoDataOu
     private var rotationRate: Double = 0
     /// Gravity along the axis out of the screen: which way the camera points (floor, wall, ceiling).
     private var gravityZ: Double = 0
+    /// Gravity across and up the screen: how far the picture is turned from level.
+    private var gravityX: Double = 0
+    private var gravityY: Double = -1
 
     // Guidance and what is kept about each area. Touched only on frameQueue.
     private var coach = CaptureCoach()
@@ -209,6 +227,8 @@ final class InspectionRecorder: NSObject, ObservableObject, AVCaptureVideoDataOu
                 self.lock.lock()
                 self.rotationRate = magnitude
                 self.gravityZ = z
+                self.gravityX = data?.gravity.x ?? 0
+                self.gravityY = data?.gravity.y ?? -1
                 self.lock.unlock()
             }
         }
@@ -445,14 +465,17 @@ final class InspectionRecorder: NSObject, ObservableObject, AVCaptureVideoDataOu
     }
 
     /// The agent says which room this is. `nil` goes back to working it out from the picture.
-    func setRoom(_ name: String?) {
+    /// `picked` false only names where filming starts: the stills are still sorted from what they show.
+    func setRoom(_ name: String?, picked: Bool = true) {
         roomIsManual = name != nil
+        if picked { pickedByHand = name != nil }
         let changed = name != nil && name != room
         if let name = name { room = name } else { autoRoom = room }
         suggestion = ""
         if changed { showAreaTip() }
         frameQueue.async {
             self.manualRoom = name
+            self.chosenFQ = picked && name != nil
             self.guessStreak = 0
             if let name, name != self.currentRoom {
                 // Leaving an area: what of it was seen, said once and never in the way.
@@ -540,6 +563,11 @@ final class InspectionRecorder: NSObject, ObservableObject, AVCaptureVideoDataOu
             let seen = classifyRoom(buffer)
             lastGuess = seen.room
             pendingLabels.formUnion(CoveragePart.parts(fromLabels: seen.labels))
+            // The phone's own name for the main thing in view, until the live check names it.
+            if t - lastNamedAt > 4 {
+                let named = LiveNaming.item(forClassifierLabels: seen.labels) ?? ""
+                DispatchQueue.main.async { if self.liveItem != named, !self.paused { self.liveItem = named } }
+            }
             if manualRoom == nil, let guess = seen.room, guess != currentRoom {
                 currentRoom = guess
                 roomSince = t
@@ -587,8 +615,13 @@ final class InspectionRecorder: NSObject, ObservableObject, AVCaptureVideoDataOu
         guard let space = CGColorSpace(name: CGColorSpace.sRGB),
               let data = ciContext.jpegRepresentation(of: image, colorSpace: space, options: [:]) else { return }
         try? data.write(to: InspectionStore.frameURL(inspectionID, index), options: .atomic)
-        frames.append(KeyFrame(index: index, time: time, room: currentRoom, marked: marked, chosen: manualRoom != nil,
-                               guess: lastGuess, aim: lastAim))
+        lock.lock()
+        let (gx, gy, gz) = (gravityX, gravityY, gravityZ)
+        lock.unlock()
+        var still = KeyFrame(index: index, time: time, room: currentRoom, marked: marked, chosen: manualRoom != nil && chosenFQ,
+                             guess: lastGuess, aim: lastAim)
+        still.roll = FrameLevel.roll(gravityX: gx, gravityY: gy, gravityZ: gz)
+        frames.append(still)
         // The list of stills is kept beside them as it grows, so a report can still be made if the app closes.
         if marked || frames.count % 5 == 0 {
             PendingAnalysis.save(PendingAnalysis(frames: earlierFrames + frames, positions: [:], homeID: nil), for: inspectionID)
@@ -598,6 +631,9 @@ final class InspectionRecorder: NSObject, ObservableObject, AVCaptureVideoDataOu
     private func maybeAskServer(_ buffer: CVPixelBuffer, time: Double) {
         guard let live, !liveBusy, time - lastLive >= liveEvery else { return }
         lastLive = time
+        // A hot phone does less: no live checks at serious and above, as on a scan.
+        guard InspectionAI.coolEnough else { return }
+        let stillIndex = frames.last.map(\.index)
         guard let cg = ciContext.createCGImage(CIImage(cvPixelBuffer: buffer), from: CIImage(cvPixelBuffer: buffer).extent),
               let jpeg = ServerAnalyzer.smallJPEG(UIImage(cgImage: cg)) else { return }
         liveBusy = true
@@ -607,7 +643,9 @@ final class InspectionRecorder: NSObject, ObservableObject, AVCaptureVideoDataOu
             guard let self, !Task.isCancelled else { return }
             self.frameQueue.async {
                 self.liveBusy = false
-                guard !self.pausedFQ, let reply, reply.damage else { return }
+                guard !self.pausedFQ, let reply else { return }
+                self.noteSighting(reply, time: time, frame: stillIndex)
+                guard reply.damage else { return }
                 // Long enough to move closer and tap Mark.
                 self.damageUntil = self.lastReading + 10
                 self.markRequested = true
@@ -622,6 +660,40 @@ final class InspectionRecorder: NSObject, ObservableObject, AVCaptureVideoDataOu
                     }
                 }
             }
+        }
+    }
+
+    /// What the live check named goes onto its row when filming ends; smoke alarms and meters onto
+    /// the Checks card. Called on frameQueue.
+    private func noteSighting(_ reply: ServerAnalyzer.LiveReply, time: Double, frame: Int?) {
+        guard var seen = reply.sighting else { return }
+        seen.time = time
+        seen.frameIndex = frame
+        lastNamedAt = lastReading
+        let name = seen.item.prefix(1).uppercased() + seen.item.dropFirst()
+        if let kind = SafetySighting.Kind(word: seen.item), seen.sure {
+            safetySeen.append((kind, time, frame, reply.reading))
+        }
+        if seen.sure, seen.clean != nil || seen.undamaged != nil {
+            sightings.append(seen)
+            sightingKeys.insert(currentRoom + "|" + ConditionReport.normalise(seen.item))
+        }
+        let count = sightingKeys.count
+        DispatchQueue.main.async {
+            if !self.paused { self.liveItem = name }
+            self.liveNamed = count
+        }
+    }
+
+    /// What the live check named while filming. Read after filming has stopped.
+    func liveSightings() -> [LiveSighting] { frameQueue.sync { sightings } }
+
+    /// Smoke alarms and meters named while filming, as sightings in `report`'s rooms.
+    func liveSafety(in report: ConditionReport) -> [SafetySighting] {
+        let list = frameQueue.sync { safetySeen }
+        return list.compactMap { s in
+            guard let room = report.room(at: s.time) else { return nil }
+            return SafetySighting(kind: s.kind, room: room, frameIndex: s.frame, reading: s.reading, sure: true)
         }
     }
 
@@ -874,7 +946,9 @@ struct InspectionRecordView: View {
         guard !started else { return }
         started = true
         recorder.start()
-        if let first = report.rooms.first { recorder.setRoom(first.name) }
+        // Filming starts in the first area; until the agent taps one, the video is sorted into rooms
+        // from what it shows. Guided filming picks each area as it goes.
+        if let first = report.rooms.first { recorder.setRoom(first.name, picked: guided) }
         recorder.showAreaTip()
     }
 
@@ -920,7 +994,7 @@ struct InspectionRecordView: View {
     private var roomPicker: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
-                Text(recorder.roomIsManual ? "In the \(recorder.room). Tap the next area as you walk in." : "Tap the area you're in")
+                Text(pickerLine)
                     .font(.system(size: 14, weight: .semibold)).foregroundStyle(.white)
                     .lineLimit(2)
                     .padding(.horizontal, 12).padding(.vertical, 7)
@@ -956,6 +1030,30 @@ struct InspectionRecordView: View {
                     withAnimation(.easeInOut(duration: 0.35)) { proxy.scrollTo(name, anchor: .center) }
                 }
             }
+        }
+    }
+
+    private var pickerLine: String {
+        if !recorder.pickedByHand { return "Just film. Rooms are sorted from the video, or tap an area." }
+        return recorder.roomIsManual ? "In the \(recorder.room). Tap the next area as you walk in." : "Tap the area you're in"
+    }
+
+    /// The main thing in view, named as you walk, and how many rows are filled so far.
+    @ViewBuilder
+    private var liveChip: some View {
+        if !recorder.liveItem.isEmpty, !recorder.paused {
+            HStack(spacing: 6) {
+                Image(systemName: "tag.fill").font(.system(size: 11, weight: .semibold))
+                Text(recorder.liveItem).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                if recorder.liveNamed > 0 {
+                    Text("· \(recorder.liveNamed) filled").font(.system(size: 12, weight: .medium)).opacity(0.8)
+                }
+            }
+            .foregroundStyle(.white)
+            .padding(.horizontal, 10).frame(height: 28)
+            .background(Color.black.opacity(0.55), in: Capsule())
+            .accessibilityLabel("In view: \(recorder.liveItem)")
+            .transition(.opacity)
         }
     }
 
@@ -1252,6 +1350,7 @@ struct InspectionRecordView: View {
                     .padding(.vertical, 12)
                     .background(Color.black.opacity(0.6), in: Capsule())
             }
+            liveChip
             if !recorder.paused { zoomButtons }
             bottomButtons
         }
@@ -1408,6 +1507,7 @@ struct InspectionRecordView: View {
         recorder.finishNote("")
         let damaged = recorder.damageMarks
         let dark = recorder.darkRooms()
+        let named = recorder.liveSightings()
         let adding = continuing
         let waiting = earlier
         let stepText = $step
@@ -1432,12 +1532,34 @@ struct InspectionRecordView: View {
                     // Rows already filled in are kept; the new footage fills in what is still blank.
                     (read, note) = await InspectionAnalysis.run(report: started, frames: waiting + frames, server: server, keepFilled: true,
                                                                 progress: progress)
-                    let newSpans = ConditionReport.spans(from: frames.map { (time: $0.time, room: $0.room) })
-                    read.roomSpans = (base.roomSpans ?? []) + newSpans
+                    // The new stretch's rooms as the reading sorted them, after the rooms filmed before.
+                    let from = frames.map(\.time).min() ?? .infinity
+                    let sorted = (read.roomSpans ?? []).filter { $0.start >= from - 0.01 }
+                    let newSpans = sorted.isEmpty ? ConditionReport.spans(from: frames.map { (time: $0.time, room: $0.room) }) : sorted
+                    read.roomSpans = (base.roomSpans ?? []).filter { $0.start < from } + newSpans
                 } else {
                     (read, note) = await InspectionAnalysis.run(report: started, frames: frames, server: server, progress: progress)
                 }
                 var filled = read
+                // What was named while filming fills rows the video's reading left blank, and smoke
+                // alarms and meters it named go on the Checks card.
+                let fid = filled.id, fphase = filled.phase
+                let early = filled.liveFindings(named)
+                if !early.isEmpty {
+                    let before = filled
+                    filled.apply(early, keepFilled: true) { index in
+                        guard let image = UIImage(contentsOfFile: InspectionStore.frameURL(fid, index).path) else { return nil }
+                        return InspectionStore.addPhoto(image, to: fid, time: frames.first { $0.index == index }?.time, phase: fphase)
+                    }
+                    filled.markAIFilled(since: before)
+                }
+                let alarms = recorder.liveSafety(in: filled)
+                if !alarms.isEmpty {
+                    filled.applySafety(alarms) { index in
+                        guard let image = UIImage(contentsOfFile: InspectionStore.frameURL(fid, index).path) else { return nil }
+                        return InspectionStore.addPhoto(image, to: fid, time: frames.first { $0.index == index }?.time, phase: fphase)?.fileName
+                    }
+                }
                 // Damage recorded with Mark goes on its row with the still taken at that moment.
                 for damage in damaged {
                     let frame = frames.filter(\.marked).min { abs($0.time - damage.time) < abs($1.time - damage.time) }

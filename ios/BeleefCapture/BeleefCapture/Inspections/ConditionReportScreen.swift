@@ -288,6 +288,8 @@ private struct ConditionReportContent: View {
     @State private var preview: ReportPreviewFile?
     /// Share → Interactive page: set to make and share it (ReportWeb.swift).
     @State private var shareWeb = false
+    /// "Check these labels" before sending, and what to send after it.
+    @State private var labelCheck: LabelCheckNext?
     /// The landlord's view of this report's tenancy (ChangesScreen.swift).
     @State private var changesRoute: ChangesRoute?
     /// A periodic report is a routine report: areas, not rows; never sent to the tenant.
@@ -858,11 +860,17 @@ private struct ConditionReportContent: View {
             } else {
                 // Share: the interactive page (opens in any browser, searchable) or the PDF.
                 Menu {
-                    Button("Interactive page", systemImage: "globe") { model.saveNow(); shareWeb = true }
-                    Button("PDF", systemImage: "doc.richtext") { export() }
+                    Button("Interactive page", systemImage: "globe") { send(.web) }
+                    Button("PDF", systemImage: "doc.richtext") { send(.pdf) }
                 } label: {
                     Text("Share").font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
                         .padding(.horizontal, 14).frame(height: 34).background(Theme.ink, in: Capsule())
+                }
+                .sheet(item: $labelCheck) { next in
+                    LabelCheckSheet(model: model) {
+                        labelCheck = nil
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { sendNow(next) }
+                    }
                 }
             }
         }
@@ -1143,6 +1151,24 @@ private struct ConditionReportContent: View {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(model.report.fileName(suffix: "txt"))
         guard (try? model.report.damagesText().write(to: url, atomically: true, encoding: .utf8)) != nil else { return }
         shareFile = ShareFile(url: url)
+    }
+
+    /// Before anything goes out: photos whose row name wasn't checked are listed, one tap each.
+    private func send(_ next: LabelCheckNext) {
+        if !locked, !model.report.labelsToCheck.isEmpty {
+            labelCheck = next
+        } else {
+            sendNow(next)
+        }
+    }
+
+    private func sendNow(_ next: LabelCheckNext) {
+        switch next {
+        case .pdf: export()
+        case .web:
+            model.saveNow()
+            shareWeb = true
+        }
     }
 
     /// The agent sees the PDF first, then emails it to the landlord or shares it. The tenant's own app shares straight away.

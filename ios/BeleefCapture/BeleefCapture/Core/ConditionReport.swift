@@ -99,6 +99,10 @@ public struct ReportPhoto: Codable, Equatable, Identifiable, Sendable {
     /// The room the phone was standing in when the picture was taken (from where the camera was on the
     /// plan during the scan). Where it goes comes from this first; `seenRoom` is only a cross-check.
     public var placedRoom: String?
+    /// Whether the row this photo sits under was checked against the picture: "verified" (the AI boxed
+    /// that item in it and the box is where such a thing can be), "unsure" (shown without its row's
+    /// name until someone keeps it), "kept" (kept by hand). Nil for photos put on a row by hand.
+    public var labelCheck: String?
 
     public init(id: UUID = UUID(), fileName: String, time: Double? = nil, phase: ReportPhase, caption: String = "",
                 planX: Double? = nil, planY: Double? = nil, homeID: UUID? = nil) {
@@ -544,6 +548,10 @@ public struct InspectionFinding: Codable, Equatable, Sendable {
     public var frames: [Int]?
     /// The AI said it was not confident: the row is flagged "check" for the inspector.
     public var lowConfidence: Bool?
+    /// Where the item itself is in each still that shows it, as the AI boxed it.
+    public var itemBoxes: [FrameBox]?
+    /// How sure the row's photo is of the row's item: a `LabelVerdict` raw value. Nil when not checked.
+    public var photoCheck: String?
 
     public init(room: String, item: String, clean: Bool? = nil, undamaged: Bool? = nil, working: Bool? = nil,
                 comment: String? = nil, frameIndex: Int? = nil, box: [Double]? = nil, uncertain: Bool? = nil) {
@@ -601,7 +609,8 @@ extension ConditionReport {
             }
             rooms[r].items[i].setState(s, phase)
             setUncertain(f.uncertain == true, item: rooms[r].items[i].id)
-            if let index = f.frameIndex, let p = photo(index), !rooms[r].items[i].photos.contains(where: { $0.fileName == p.fileName }) {
+            if let index = f.frameIndex, var p = photo(index), !rooms[r].items[i].photos.contains(where: { $0.fileName == p.fileName }) {
+                p.labelCheck = f.photoCheck
                 rooms[r].items[i].photos.append(p)
             }
         }

@@ -142,6 +142,9 @@ extension ConditionReport {
 
     /// Bubbles for what the analysis found: one per line it flagged, at the moment of the frame it
     /// pointed to and the middle of its box. `time` gives a key frame's moment in the video.
+    /// A bubble names its row on the picture, so it is only put down where the AI boxed that very item
+    /// in that still, was sure of it, and the box is where such a thing can be (never "Lights" on the
+    /// floor or "Doors" on a toy). Rows without such a box keep what was written, with no bubble.
     @discardableResult
     public mutating func addPins(for findings: [InspectionFinding], track: WalkTrack?, time: (Int) -> Double?) -> Int {
         var added = 0
@@ -151,8 +154,9 @@ extension ConditionReport {
             let flagged = f.clean == false || f.undamaged == false || f.working == false || !(f.comment ?? "").isEmpty
             let key = rooms[r].items[i].id.uuidString
             guard flagged, !pinList.contains(where: { $0.itemKey == key }) else { continue }
-            var spot = Point2(0.5, 0.5)
-            if let b = f.box, b.count == 4 { spot = Point2(b[0] + b[2] / 2, b[1] + b[3] / 2) }
+            guard f.photoCheck == LabelVerdict.verified.rawValue, let b = f.box, b.count == 4,
+                  LabelSanity.fits(item: rooms[r].items[i].name, box: b, aim: nil, view: nil, firstPartOnly: true) else { continue }
+            let spot = Point2(b[0] + b[2] / 2, b[1] + b[3] / 2)
             addPin(room: rooms[r].name, itemKey: key, time: t, screen: spot, track: track)
             added += 1
         }

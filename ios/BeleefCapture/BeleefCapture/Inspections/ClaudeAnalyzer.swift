@@ -142,9 +142,11 @@ struct ClaudeAnalyzer: InspectionAnalyzer {
         \(items.map { "- \($0)" }.joined(separator: "\n"))
 
         Reply with one JSON object and nothing else:
-        {"findings": [{"item": "...", "seen": true|false, "present": true|false, "defects": ["scuff", "stain"] or ["none visible"], "clean": true|false|null, "undamaged": true|false|null, "working": true|false|null, "comment": "...", "frameIndex": 3, "photos": [3, 5, 8], "box": [x, y, w, h], "confidence": "high"|"low", "uncertain": true|false}],
+        {"findings": [{"item": "...", "seen": true|false, "present": true|false, "defects": ["scuff", "stain"] or ["none visible"], "clean": true|false|null, "undamaged": true|false|null, "working": true|false|null, "comment": "...", "frameIndex": 3, "photos": [3, 5, 8], "box": [x, y, w, h], "boxes": {"3": [x, y, w, h], "5": [x, y, w, h]}, "confidence": "high"|"low", "uncertain": true|false}],
          "overall": {"clean": true|false|null, "undamaged": true|false|null, "comment": "the room as a whole, at most 12 words"},
-         "absent": ["rows for things this room clearly does not have"]}
+         "absent": ["rows for things this room clearly does not have"],
+         "safety": {"smokeAlarms": [{"photo": 2, "location": "hallway ceiling", "box": [x, y, w, h], "sure": true|false, "lightOn": true|false|null}],
+                    "meters": [{"type": "water"|"electricity"|"gas", "photo": 4, "reading": "01234.5" or null, "box": [x, y, w, h], "sure": true|false}]}}
 
         Rules:
         - Give one object for EVERY row on the list, using the row's exact name. No row may be left out.
@@ -163,7 +165,9 @@ struct ClaudeAnalyzer: InspectionAnalyzer {
         - "photos": the numbers of EVERY photo that shows the item, best first. "frameIndex" is the first of them.
         - "confidence": "low" when the item is small, far away, dark or partly hidden in every photo that shows it, so a defect could be missed; otherwise "high".
         - This is the \(room) only. Describe only what is in this room, and never name another room in a comment: write "Doorway frame clean", not "Bedroom doorway frame clean"; "Ceiling clean", not "Living area ceiling clean". Ignore anything seen through a doorway into another room.
-        - "frameIndex": the number of the photo that shows the item best. "box": where the mark or damage is in that photo, as fractions of its width and height from the top left, or null.
+        - "frameIndex": the number of the photo that shows the item best: sharp, straight (not tilted), and with the item filling a good part of it.
+        - "box": where the item ITSELF is in the frameIndex photo, as [x, y, width, height] in fractions of the photo from the top left. "boxes": the item's box in every photo in "photos" where it is clearly visible; leave out a photo where it isn't. Box only the item named by the row, never something that looks like it: lights and smoke alarms are on the ceiling or high on a wall, floors and floor coverings are the floor at the bottom of the photo, blinds and curtains hang at a window, doors are tall door-shaped panels. A mirror is not a light, a toy is not a door, a toaster is not a floor covering. If you can't box the item exactly, give null and "confidence": "low".
+        - "safety": every smoke alarm (smoke detector) you can see, once each even if several photos show it, with the photo that shows it best, where it is in a few words and whether its indicator light is visibly on; and every water, electricity or gas meter, with its reading only when every digit can be read clearly (otherwise null). "sure": false when it might be something else (a sensor, a light, a sprinkler). Give empty lists when there are none.
         - "overall": your impression of the whole room from all the photos: is it clean, is it undamaged.
         \(style.isEmpty ? "" : "\n" + style)
         """
@@ -192,6 +196,8 @@ struct ClaudeAnalyzer: InspectionAnalyzer {
         var unread: [String]
         /// Room name → what the AI thought of the room as a whole, and what it doesn't have.
         var impressions: [String: RoomImpression]
+        /// Smoke alarms and meters seen.
+        var safety: [SafetySighting] = []
     }
 
     /// Reads the video room by room: the whole of each room's footage, a batch of stills a request,
@@ -226,6 +232,7 @@ struct ClaudeAnalyzer: InspectionAnalyzer {
                 do {
                     let reply = try await readBatch(batch, room: room.name, items: items, report: report, part: k + 1, parts: batches.count)
                     found += reply.findings
+                    result.safety += reply.safety
                     if let i = reply.impression { impressions.append(i) }
                     anyRead = true
                 } catch is CancellationError {
@@ -249,7 +256,7 @@ struct ClaudeAnalyzer: InspectionAnalyzer {
 
     /// One request: a batch of a room's stills and every row of its form.
     private func readBatch(_ batch: [KeyFrame], room: String, items: [String], report: ConditionReport,
-                           part: Int, parts: Int) async throws -> (findings: [InspectionFinding], impression: RoomImpression?) {
+                           part: Int, parts: Int) async throws -> (findings: [InspectionFinding], impression: RoomImpression?, safety: [SafetySighting]) {
         var content: [ClaudeAPI.Part] = []
         var indexes: [Int] = []
         for f in batch {
@@ -258,13 +265,14 @@ struct ClaudeAnalyzer: InspectionAnalyzer {
             content.append(.text("Photo \(indexes.count)" + (f.marked ? " (the agent marked this moment)" : "")))
             content.append(.jpeg(jpeg))
         }
-        guard !indexes.isEmpty else { return ([], nil) }
+        guard !indexes.isEmpty else { return ([], nil, []) }
         content.append(.text(Self.prompt(room: room, kind: report.kind.rawValue, items: items, count: indexes.count,
                                          commercial: report.isCommercial, part: part, parts: parts)))
         // Two to four sentences for every row: room for them all.
         let text = try await ClaudeAPI.send(key: key, model: model, system: Self.system, parts: content, maxTokens: 8000, timeout: 180)
         return (FindingParser.findings(from: text, room: room, items: items, photoIndexes: indexes),
-                FindingParser.impression(from: text, items: items))
+                FindingParser.impression(from: text, items: items),
+                FindingParser.safety(from: text, room: room, photoIndexes: indexes))
     }
 
     /// Which room each still is in, and what it shows as a photo (a wide view, a close-up, the front of
@@ -333,7 +341,9 @@ struct ClaudeAnalyzer: InspectionAnalyzer {
         - "tilted": the camera is clearly tilted or sideways
         - "dark": too dark to see
 
-        Reply with JSON only: [{"photo": 1, "room": "...", "view": "wide"}]
+        Also list the things in the photo that say which room it is, from this list only: bath, shower, vanity, toilet, bed, stove, oven, cooktop, rangehood, kitchen sink, dishwasher, washing machine, laundry tub, car, garage door, sofa, television, dining table, desk. Give [] when there are none. A bath, shower or toilet means a bathroom or toilet, a bed a bedroom, a stove or oven a kitchen, whatever the room was called before.
+
+        Reply with JSON only: [{"photo": 1, "room": "...", "view": "wide", "things": ["bath", "vanity"]}]
         """
     }
 
@@ -388,12 +398,19 @@ struct ClaudeAnalyzer: InspectionAnalyzer {
         let ask = """
         This is one frame from a rental inspection video\(room.isEmpty ? "" : " in the \(room)"). Is there visible damage or dirt \
         worth a closer look (a stain, mould, a crack, a hole, a scuff, something broken)? Ordinary wear, shadows and reflections do not count. \
-        Reply with JSON only: {"damage": true|false, "what": "the damaged thing in one or two words, such as wall, floor, ceiling, door, window, blinds, carpet, bench top, cupboard", "box": [x, y, w, h] or null}, the box as fractions of the frame from the top left.
+        Also name the main fixture or fitting in view (oven, cooktop, sink, toilet, bath, shower, vanity, blinds, window, door, lights, \
+        smoke alarm, water meter, electricity meter, gas meter, wardrobe, cupboards, floor coverings, ...), with its box, and whether it looks clean and undamaged. \
+        Say "sure": true only when you are certain what it is and the box holds it. \
+        Reply with JSON only: {"damage": true|false, "what": "the damaged thing in one or two words, such as wall, floor, ceiling, door, window, blinds, carpet, bench top, cupboard", "box": [x, y, w, h] or null, \
+        "item": "the main thing in view" or null, "itemBox": [x, y, w, h] or null, "clean": true|false|null, "undamaged": true|false|null, "sure": true|false, "reading": "a meter's reading if every digit is clear" or null}, boxes as fractions of the frame from the top left.
         """
         guard let text = try? await ClaudeAPI.send(key: key, model: ClaudeAPI.liveModel, system: nil, parts: [.jpeg(jpeg), .text(ask)],
-                                                   maxTokens: 120, timeout: 8),
+                                                   maxTokens: 200, timeout: 8),
               let reply = FindingParser.live(from: text) else { return nil }
-        return ServerAnalyzer.LiveReply(damage: reply.damage, box: reply.box, what: reply.what)
+        var out = ServerAnalyzer.LiveReply(damage: reply.damage, box: reply.box, what: reply.what)
+        out.sighting = FindingParser.liveItem(from: text, time: 0)
+        out.reading = FindingParser.liveReading(from: text)
+        return out
     }
 }
 
@@ -415,7 +432,11 @@ enum InspectionAI {
         let m = (UserDefaults.standard.string(forKey: modelKey) ?? "").trimmingCharacters(in: .whitespaces)
         return m.isEmpty ? ClaudeAPI.defaultModel : m
     }
-    static var liveCues: Bool { UserDefaults.standard.bool(forKey: liveKey) }
+    /// On unless turned off in AI settings.
+    static var liveCues: Bool { UserDefaults.standard.object(forKey: liveKey) as? Bool ?? true }
+
+    /// Live checks pause while the phone is hot (serious and above), as the scan does.
+    static var coolEnough: Bool { LiveCuePolicy.allowed(ScanViewController.heatLevel(ProcessInfo.processInfo.thermalState)) }
 
     typealias LiveCheck = @Sendable (_ room: String, _ jpeg: Data) async -> ServerAnalyzer.LiveReply?
 

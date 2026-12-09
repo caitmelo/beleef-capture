@@ -14,7 +14,7 @@ struct AIKeySection: View {
             Text("AI analysis")
         } footer: {
             Text(store.analysisOn
-                 ? "Stills from the inspection video are sent to Anthropic's Claude to fill in the report. Live cues send one still every few seconds while you film."
+                 ? "Stills from the inspection video are sent to Anthropic's Claude to fill in the report. Live cues name what is in view and point out damage while you film, sending one still every few seconds; they pause while the phone is hot."
                  : "This version of the app can't fill reports in automatically. You can still fill them in by hand.")
         }
     }

@@ -200,11 +200,13 @@ extension InspectionExport {
             var items: [ExportItem] = []
             for item in room.items {
                 let key = itemKeys[item.id] ?? ComparisonKeys.itemKey(item.name)
-                for p in item.photos { add(p, reportID: r.id, areaKey: areaKey, itemKey: key, label: "\(room.name) · \(item.title)") }
+                // A photo whose row name wasn't checked against the picture isn't shared under that row.
+                let shown = item.photos.filter(\.labelShown)
+                for p in shown { add(p, reportID: r.id, areaKey: areaKey, itemKey: key, label: "\(room.name) · \(item.title)") }
                 let start = ExportState(item.start), end = ExportState(item.end)
                 items.append(ExportItem(key: key, id: item.id, name: item.name, start: start.isEmpty ? nil : start, end: end.isEmpty ? nil : end,
                                         notInspected: r.isNotInspected(item), notApplicable: r.isRowNotApplicable(item),
-                                        photoIDs: item.photos.map(\.id)))
+                                        photoIDs: shown.map(\.id)))
             }
             for p in room.loosePhotos { add(p, reportID: r.id, areaKey: areaKey, itemKey: nil, label: room.name) }
             areas.append(ExportArea(key: areaKey, id: room.id, name: room.name, notApplicable: r.isNotApplicable(room), items: items,
