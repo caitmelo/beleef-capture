@@ -28,7 +28,7 @@ struct PlanChecksBox: View {
             for check in floor.checks ?? [] {
                 if check.kind == "unscanned", !seen.insert(check.text).inserted { continue }
                 let level = floors.count > 1 ? " · \(floor.name)" : ""
-                out.append(Row(id: check.id, floor: i, text: check.text + level, asksToAdd: check.kind == "unscanned",
+                out.append(Row(id: check.id, floor: i, text: check.text + level, asksToAdd: check.kind == "unscanned" || check.kind == PlanCheck.ensuite,
                                target: check.kind == "level" ? check.roomID : nil, typesSize: check.kind == PlanCheck.outdoorSize))
             }
         }

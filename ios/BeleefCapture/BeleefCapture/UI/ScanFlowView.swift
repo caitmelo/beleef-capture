@@ -421,7 +421,8 @@ struct ScanFlowView: View {
     private var lostCard: some View {
         VStack(spacing: 10) {
             HStack(spacing: 2) {
-                Text("Lost position").font(.headline)
+                // Drawing has stopped: it carries on once the camera sees where it stopped.
+                Text(CoachCopy.relocalize).font(.headline)
                 HelpDot(text: lostHelp)
             }
             Text(CoachCopy.lost)
@@ -1318,7 +1319,8 @@ private struct ScanReview: View {
                 Text("Check your scan").font(Theme.title(24)).lineLimit(1).minimumScaleFactor(0.8)
                 Spacer(minLength: 0)
                 // One ring for what is left; tapping it goes on to the next question.
-                ProgressRing(label: "Plan", percent: ProgressPercent.plan(rooms: roomCount, openQuestions: questions.count)) {
+                ProgressRing(label: "Plan", percent: poorLevels ? min(40, ProgressPercent.plan(rooms: roomCount, openQuestions: questions.count))
+                                                                : ProgressPercent.plan(rooms: roomCount, openQuestions: questions.count)) {
                     if let first = questions.first { withAnimation(.easeInOut(duration: 0.15)) { _ = skipped.insert(first.id) } }
                 }
             }
@@ -1383,8 +1385,40 @@ private struct ScanReview: View {
         }
         // Two at most in all, answered or skipped; Next lets the app answer the rest.
         let room = max(0, Self.mostQuestions + liveAllowance - answered - skipped.count)
-        return out.filter { !skipped.contains($0.id) }.prefix(room).map(counted)
+        // A level that did not scan well is always asked about first, whatever else is open.
+        return poorScanQuestions + out.filter { !skipped.contains($0.id) }.prefix(room).map(counted)
     }
+
+    /// A level that failed the scan-quality check: never shown as ready. One card, "Rescan the first floor"
+    /// and a small "Use it anyway".
+    private var poorScanQuestions: [CheckQuestion] {
+        guard !tooLittle else { return [] }
+        var out: [CheckQuestion] = []
+        for (i, f) in session.preview.enumerated() where !f.walls.isEmpty && f.needsRescan {
+            out.append(poorScanQuestion(index: i, floor: f))
+        }
+        return out
+    }
+
+    private func poorScanQuestion(index i: Int, floor f: Floor) -> CheckQuestion {
+        var answers: [CheckAnswer] = []
+        if !approved {
+            answers.append(CheckAnswer(title: RescanText.button(f), primary: true, action: {
+                session.coach = "Rescan the \(f.name.lowercased()): walk each room again, slowly"
+                keepScanning()
+            }))
+        }
+        answers.append(CheckAnswer(title: RescanText.useAnyway, small: true, action: {
+            guard session.preview.indices.contains(i) else { return }
+            session.preview[i].scanAccepted = true
+            lastTidied = session.preview
+        }))
+        let level = session.preview.count > 1 ? " · \(f.name)" : ""
+        return CheckQuestion(id: "rescan-\(f.id)", text: RescanText.title + level, detail: RescanText.detail(f.scanScore), answers: answers)
+    }
+
+    /// Ready stays shut while a level must be rescanned (or used anyway).
+    private var poorLevels: Bool { !poorScanQuestions.isEmpty }
 
     /// A question the scanner asked while scanning that was never answered, with its own answers.
     private func leftoverQuestion(_ ask: ScanSession.LiveAsk) -> CheckQuestion {
@@ -1575,8 +1609,8 @@ private struct ScanReview: View {
     private var primaryAction: some View {
         Button(blockers.isEmpty ? Self.looksGood : "Next") { next() }
             .buttonStyle(PrimaryButton())
-            .disabled(tooLittle)
-            .opacity(tooLittle ? 0.4 : 1)
+            .disabled(tooLittle || poorLevels)
+            .opacity(tooLittle || poorLevels ? 0.4 : 1)
     }
 
     /// Never sends anyone back: anything not answered gets the app's own answer (the first, bold

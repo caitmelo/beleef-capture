@@ -8,7 +8,7 @@ extension PlanIssue.Fix {
         case .straighten: return "Straighten"
         case .closeGap: return "Close this gap"
         case .remove: return "Remove this"
-        case .keepScanning: return "Keep scanning here"
+        case .keepScanning: return "Rescan this part"
         case .showMe: return "Show me"
         case .setScale: return "Set a measured wall"
         case .nameRooms: return "Name rooms"

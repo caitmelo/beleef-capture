@@ -225,7 +225,9 @@ struct ReadyScreen: View {
                 : r.tenants.map(\.name).filter { !$0.isEmpty }
         } ?? []
         let email = property?.landlordEmail ?? report?.routineData.landlordEmail ?? ""
-        return SendPlanner.rows(kind: report?.kind, hasPlan: project != nil, landlordName: landlordName, landlordEmail: email,
+        // A plan with a level that did not scan well is never sent: it goes back to the plan to be rescanned.
+        let planReady = project.map { $0.levelsToRescan.isEmpty } ?? false
+        return SendPlanner.rows(kind: report?.kind, hasPlan: planReady, landlordName: landlordName, landlordEmail: email,
                                 tenants: tenants, tenantEmail: property?.tenantEmail ?? "",
                                 uploadReady: report != nil && BeleefReportUpload.endpoint != nil)
     }
@@ -238,10 +240,8 @@ struct ReadyScreen: View {
         }
     }
 
-    static func planPercent(_ p: Project) -> Int {
-        let rooms = p.floors.reduce(0) { $0 + $1.rooms.count }
-        return ProgressPercent.plan(rooms: rooms, openQuestions: p.qualityIssues.count)
-    }
+    /// Never near 100% while a level must be rescanned.
+    static func planPercent(_ p: Project) -> Int { p.planPercent }
 
     // MARK: Actions
 

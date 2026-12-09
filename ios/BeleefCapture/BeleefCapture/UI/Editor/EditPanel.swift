@@ -379,7 +379,7 @@ private struct OpeningPanel: View {
     @State private var choosingType = false
 
     private var isDoor: Bool { opening.kind != .window }
-    private var hinged: Bool { opening.leaf == nil && (opening.drawnKind == .door || opening.drawnKind == .doubleDoor) }
+    private var hinged: Bool { (opening.leaf == nil || opening.isGlassDoor) && (opening.drawnKind == .door || opening.drawnKind == .doubleDoor) }
     private var canFlip: Bool { hinged || opening.leaf == "bifold" || opening.leaf == "pocket" }
 
     var body: some View {
@@ -419,6 +419,19 @@ private struct OpeningPanel: View {
                 }
             }
             if opening.kind != .opening {
+                PanelChip(title: "Glass door", selected: opening.isGlassDoor && opening.drawnKind != .slidingDoor) {
+                    update { door in
+                        door.kind = door.width > 1.1 ? .doubleDoor : .door
+                        door.width = min(door.width, 1.8)
+                        door.isGlassDoor = true
+                    }
+                }
+                PanelChip(title: "Sliding glass door", selected: opening.isGlassDoor && opening.drawnKind == .slidingDoor) {
+                    update { door in
+                        door.kind = .slidingDoor
+                        door.isGlassDoor = true
+                    }
+                }
                 PanelChip(title: "Bifold", selected: opening.leaf == "bifold") {
                     update { $0.leaf = $0.leaf == "bifold" ? nil : "bifold" }
                 }

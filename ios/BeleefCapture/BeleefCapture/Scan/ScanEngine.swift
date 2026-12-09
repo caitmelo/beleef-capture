@@ -286,6 +286,8 @@ final class ScanSession: ObservableObject {
             floors[i].completePlan()
             // What the LiDAR mesh saw settles inside from outside: balconies, glass, voids.
             built?.applyMesh(to: &floors[i])
+            // Square walls, parts that drifted turned back, no fake rooms, stairs joined: before anything is shown.
+            floors[i].repairScan()
             // Rooms named while scanning keep the user's name, whatever the mesh thought.
             built?.applyUserRooms(to: &floors[i])
             // A size typed on the review survives scanning a bit more.
@@ -468,6 +470,9 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
     private var keepSafetyCopy = false
     private var lostSince: CFTimeInterval?
     private var lastTrackingProblem: CFTimeInterval = 0
+    /// When the phone last reached a new floor (or started one). Tracking is at its weakest at the top of the
+    /// stairs, so for a while after this the room scanner rests at the first sign of a lost place.
+    private var levelChangedAt: CFTimeInterval = 0
     private var stretchBegan: CFTimeInterval = 0
     /// Room by room: each room is its own short capture on the one camera session.
     private var stretchWatch = StretchWatch()
@@ -1057,7 +1062,12 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
             _ = fusion.feed(ar: 0, tracking: false, baro: baro, time: now)
         }
         guard let since = lostSince else { return }
-        if now - since > 1.5, !roomResting, !completing {
+        // On the stairs, just after a new floor, or relocalising: nothing more is drawn after 0.4 s, so a camera
+        // that lost its place there can't add a turned copy of the rooms (F8, C3). Elsewhere 1.5 s, as before.
+        var relocalising = false
+        if case .limited(let why) = frame.camera.trackingState, case .relocalizing = why { relocalising = true }
+        let fragile = session.climbing || now - levelChangedAt < 20 || relocalising
+        if now - since > (fragile ? 0.4 : 1.5), !roomResting, !completing {
             restRoom()
             session.trackingLost = true
         }
@@ -1086,6 +1096,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         switch event {
         case .newLevel(let level), .backOn(let level):
             session.climbing = false
+            levelChangedAt = CACurrentMediaTime()
             stairPath = []
             session.level = level
             session.mapLevel = level
@@ -1138,6 +1149,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
     private func startNextFloor() {
         guard session.betweenFloors else { return }
         session.betweenFloors = false
+        levelChangedAt = CACurrentMediaTime()
         let before = session.level
         if baro != nil {
             settleLevelNow()
@@ -1268,6 +1280,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
     private func arrivedOnLevel() {
         guard session.climbing else { return }
         session.climbing = false
+        levelChangedAt = CACurrentMediaTime()
         let from = session.level
         let to = from + pendingLevelStep
         if let p = phonePosition {
@@ -2227,8 +2240,8 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         }
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
-            // While the camera doesn't know where it is, what the room scanner says is not shown or kept.
-            if self.roomResting || self.session.trackingLost { return }
+            // While the camera doesn't know where it is (even for a moment), what the room scanner says is not shown or kept.
+            if self.roomResting || self.session.trackingLost || self.lostSince != nil { return }
             self.session.wallCount = walls
             if let snapshot { self.labeller.take(snapshot, axes: self.axes) }
             if let seenIDs { self.noteSeen(seenIDs) }

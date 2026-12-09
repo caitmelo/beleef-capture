@@ -35,10 +35,25 @@ private struct EditorContent: View {
     @State private var renamingFloor = false
     @State private var floorName = ""
     @State private var command = ""
+    /// "Open the camera to rescan?" is being asked, and what it is for.
+    @State private var cameraAsk: CameraAsk?
+    /// A level that did not scan well is being rescanned (it replaces the level; the others stay).
+    @State private var rescanningLevel = false
+    /// A room the app had to guess is being rescanned.
+    @State private var rescanningRoom: RoomRescan?
+    /// "Bed 1 is only an estimate": asked on Next.
+    @State private var askApprox = false
     @FocusState private var commandFocused: Bool
     @Environment(\.scenePhase) private var scenePhase
     @ObservedObject private var net = Connectivity.shared
     @ObservedObject private var ai = PlanAICheck.shared
+
+    /// What the camera opens for once the user says Yes.
+    enum CameraAsk { case part, level }
+
+    struct RoomRescan: Identifiable {
+        var id: UUID
+    }
 
     enum Sheet: String, Identifiable {
         case details, site, siteSatellite, siteLot, sitePhoto, model3D, icons, branding, problem, yard
@@ -55,6 +70,8 @@ private struct EditorContent: View {
     /// The questions for the Check step, most useful first. One is shown at a time under the plan.
     private var checkQuestions: [CheckQuestion] {
         var out: [CheckQuestion] = []
+        // A level that did not scan well comes first, and alone decides whether the plan is ready.
+        if let poor = poorLevelQuestion { out.append(poor) }
         if let waiting = model.project.pendingSite, net.state != .offline {
             out.append(CheckQuestion(id: "site", text: "Your site plan is ready to line up.", answers: [
                 CheckAnswer(title: "Line it up", primary: true, action: { sheet = waiting == "lot" ? .siteLot : .siteSatellite }),
@@ -83,24 +100,47 @@ private struct EditorContent: View {
 
     private var issueQuestions: [CheckQuestion] {
         let multi = model.project.floors.count > 1
-        return model.issues.map { issue in
-            let level = multi ? model.project.floors.first(where: { $0.id == issue.floorID })?.name : nil
-            return CheckQuestion.issue(issue, level: level, offered: Self.editorFixes, apply: applyIssueFix)
+        return model.issues.filter { $0.kind != .poorScan }.map { issue in
+            let floor = model.project.floors.first(where: { $0.id == issue.floorID })
+            var q = CheckQuestion.issue(issue, level: multi ? floor?.name : nil, offered: Self.editorFixes, apply: applyIssueFix)
+            // Every question comes with a picture of the spot it is about.
+            if let floor, issue.location != .zero { q.spot = CheckSpot(floor: floor, at: issue.location) }
+            return q
         }
+    }
+
+    /// "This floor did not scan well": one plain card, a big Rescan button and a small Use it anyway.
+    private var poorLevelQuestion: CheckQuestion? {
+        let poor = model.project.levelsToRescan
+        guard let floor = poor.first(where: { $0.id == model.floor.id }) ?? poor.first else { return nil }
+        let id = floor.id
+        let levelName = model.project.floors.count > 1 ? " · \(floor.name)" : ""
+        return CheckQuestion(id: "rescan-\(id)", text: RescanText.title + levelName, detail: RescanText.detail(floor.scanScore), answers: [
+            CheckAnswer(title: RescanText.button(floor), primary: true, action: {
+                if let i = model.project.floors.firstIndex(where: { $0.id == id }) { model.floorIndex = i }
+                cameraAsk = .level
+            }),
+            CheckAnswer(title: RescanText.useAnyway, small: true, action: {
+                model.editProject { $0.acceptScan(of: id) }
+            }),
+        ])
     }
 
     private static let editorFixes: Set<PlanIssue.Fix> = [.lineUp, .straighten, .closeGap, .remove, .keepScanning, .showMe,
                                                           .setScale, .nameRooms, .addAddress, .setNorth]
 
     private func applyIssueFix(_ issue: PlanIssue, _ fix: PlanIssue.Fix) {
-        model.apply(fix, to: issue, addAddress: { sheet = .details }, keepScanning: { addingRoom = true })
+        // "Rescan this part" asks first: the camera never opens without a Yes.
+        model.apply(fix, to: issue, addAddress: { sheet = .details }, keepScanning: { cameraAsk = .part })
     }
 
     private var idle: Bool { model.tool == .select && model.panel == nil }
 
     /// Rooms done against questions still open.
     private var planPercent: Int {
-        ProgressPercent.plan(rooms: model.project.floors.reduce(0) { $0 + $1.rooms.count }, openQuestions: checkQuestions.count)
+        let percent = ProgressPercent.plan(rooms: model.project.floors.reduce(0) { $0 + $1.rooms.count }, openQuestions: checkQuestions.count)
+        // A level that must be rescanned is never shown as nearly done.
+        return model.project.levelsToRescan.isEmpty ? percent : min(percent, 40)
     }
 
     /// The ring: shows the question card, then each tap moves it on to the next question, round again at the end.
@@ -257,7 +297,7 @@ private struct EditorContent: View {
     }
 
     var body: some View {
-        screen
+        screenWithRescan
         // Leaving the app saves at once, whatever the timer was doing.
         .onChange(of: scenePhase) { _, phase in if phase != .active { model.saveNow() } }
         .toolbar(.hidden, for: .navigationBar)
@@ -360,12 +400,85 @@ private struct EditorContent: View {
         .onChange(of: net.cameBack) { _, _ in retryYard() }
     }
 
-    /// Export always opens. PDF, PNG and Share stay closed there while the quality check finds a
-    /// blocker; rooms the app had to estimate are listed there too (a warning, never a block).
+    /// Next: a level that did not scan well is never handed on (its card comes back instead), and a room the
+    /// app had to guess is offered a quick rescan first. Then export opens.
     private func openExport() {
         commandFocused = false
         model.saveNow()
+        if let poor = model.project.levelsToRescan.first {
+            if let i = model.project.floors.firstIndex(where: { $0.id == poor.id }) { model.floorIndex = i }
+            model.closePanel()
+            model.tool = .select
+            skippedChecks.remove("rescan-\(poor.id)")
+            model.show(RescanText.title + ". Rescan it, or tap Use it anyway.")
+            return
+        }
+        if firstGuessedRoom != nil {
+            askApprox = true
+            return
+        }
         showExport = true
+    }
+
+    /// The first room on any level the app had to guess a wall for.
+    private var firstGuessedRoom: (floor: Int, room: Room)? {
+        model.project.approximateRooms.first
+    }
+
+    /// Rescan cards and covers, kept out of `body`.
+    private var screenWithRescan: some View {
+        screen
+            .alert("Open the camera to rescan?", isPresented: Binding(get: { cameraAsk != nil }, set: { if !$0 { cameraAsk = nil } })) {
+                Button("Yes") { openCamera() }
+                Button("No", role: .cancel) { cameraAsk = nil }
+            }
+            .confirmationDialog(approxTitle, isPresented: $askApprox, titleVisibility: .visible) {
+                approxButtons
+            }
+            .fullScreenCover(isPresented: $rescanningLevel) {
+                AddRoomScan(model: model, replacingLevel: true) { rescanningLevel = false }
+            }
+            .fullScreenCover(item: $rescanningRoom) { target in
+                AddRoomScan(model: model, rescanRoom: target.id) { rescanningRoom = nil }
+            }
+    }
+
+    private func openCamera() {
+        let ask = cameraAsk
+        cameraAsk = nil
+        model.saveNow()
+        if CameraAccess.isOff {
+            model.show("The camera is turned off for this app. Turn on Camera in Settings, then try again.")
+            return
+        }
+        switch ask {
+        case .level: rescanningLevel = true
+        case .part: addingRoom = true
+        case nil: break
+        }
+    }
+
+    private var approxTitle: String {
+        guard let guess = firstGuessedRoom else { return "" }
+        return "\(ApproximateText.name(guess.room)) is only an estimate"
+    }
+
+    @ViewBuilder private var approxButtons: some View {
+        if let guess = firstGuessedRoom {
+            if Device.canScan {
+                Button(RescanText.room(ApproximateText.name(guess.room))) {
+                    model.floorIndex = guess.floor
+                    rescanningRoom = RoomRescan(id: guess.room.id)
+                }
+            }
+            Button(RescanText.useAnyway) {
+                model.editProject { p in
+                    for (f, r) in p.approximateRooms where p.floors.indices.contains(f) { p.floors[f].confirmRoom(r.id) }
+                }
+                showExport = true
+            }
+            Button("Cancel", role: .cancel) {}
+        }
     }
 
     private var scanFiles: [URL] {

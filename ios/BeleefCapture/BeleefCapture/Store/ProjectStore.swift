@@ -550,10 +550,15 @@ final class ProjectStore: ObservableObject {
         let meshPass = built
         // The plan as the scan first gives it, closed into rooms: nothing after may leave a level worse than this.
         var rawBase = built.floors
-        for i in rawBase.indices where !rawBase[i].walls.isEmpty { rawBase[i].completePlan() }
+        for i in rawBase.indices where !rawBase[i].walls.isEmpty {
+            rawBase[i].completePlan()
+            rawBase[i].repairScan()
+        }
         for i in built.floors.indices {
             built.floors[i].completePlan()
             meshPass.applyMesh(to: &built.floors[i])
+            // Square walls, parts that drifted turned back, no fake rooms, stairs joined, a missing ensuite looked for.
+            built.floors[i].repairScan()
             // A toilet and basin at one end of a big room become their own powder room.
             built.floors[i].separatePowderRooms()
             // A big kitchen, dining and living space gets its own names and sizes, with no wall drawn.
@@ -664,10 +669,15 @@ final class ProjectStore: ObservableObject {
         project.floors = built.floors
         var closures: [Double] = []
         var rawBase = built.floors
-        for i in rawBase.indices where !rawBase[i].walls.isEmpty { rawBase[i].completePlan() }
+        for i in rawBase.indices where !rawBase[i].walls.isEmpty {
+            rawBase[i].completePlan()
+            rawBase[i].repairScan()
+        }
         for i in project.floors.indices where !project.floors[i].walls.isEmpty {
             project.floors[i].completePlan(log: &closures)
             built.applyMesh(to: &project.floors[i])
+            // Rebuild fixes the drift too, not only redraws it: the same repair as a new scan.
+            project.floors[i].repairScan()
             project.floors[i].separatePowderRooms()
             _ = project.floors[i].tidyOpenPlan(commercial: project.isCommercial)
         }

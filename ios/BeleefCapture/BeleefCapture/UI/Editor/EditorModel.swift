@@ -528,13 +528,17 @@ final class EditorModel: ObservableObject {
 
     /// Everything that blocks export stays; of the rest, only the few that matter most are kept as a small
     /// "worth a look" list. The app fixes the others itself.
+    /// What the editor asks about: never the same kind of thing twice (one at a time; the next comes once it is
+    /// settled), and at most two questions that don't block export. The rest the app has settled or lets be.
     static func worthALook(_ all: [PlanIssue]) -> [PlanIssue] {
-        let blockers = all.filter(\.isBlocker)
+        var kinds = Set<PlanIssue.Kind>()
+        let blockers = all.filter(\.isBlocker).filter { kinds.insert($0.kind).inserted }
         let rank: [PlanIssue.Kind: Int] = [.oversizedRoom: 0, .areaMismatch: 1, .scaleOff: 2, .badRoomShape: 3, .overlappingRooms: 4,
                                            .openEnd: 5, .crossingWalls: 6]
         let rest = all.filter { !$0.isBlocker }
             .sorted { (rank[$0.kind] ?? 9) < (rank[$1.kind] ?? 9) }
-        return blockers + Array(rest.prefix(5))
+            .filter { kinds.insert($0.kind).inserted }
+        return blockers + Array(rest.prefix(2))
     }
 
     static let noScanMessage = "This plan has no stored scan data (it was made by hand, or before scans were saved), so it can't be rebuilt. Scan the property again to get the latest fixes."

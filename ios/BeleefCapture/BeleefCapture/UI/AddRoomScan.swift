@@ -9,6 +9,10 @@ struct AddRoomScan: View {
     /// Set to add what is scanned as a separate building (a granny flat, a studio) with this name,
     /// placed where it is lined up, in place of joining it to the level being edited.
     var asBuilding: String? = nil
+    /// "Rescan the first floor": what is scanned replaces the level being edited; every other level is kept.
+    var replacingLevel = false
+    /// "Rescan Bed 1 (30 s)": the room's guessed walls go and the walls scanned now take their place.
+    var rescanRoom: UUID? = nil
     var close: () -> Void
     @StateObject private var session = ScanSession()
     @State private var piece: Floor?
@@ -67,13 +71,19 @@ struct AddRoomScan: View {
                     Spacer()
                 }
                 .padding(.horizontal, 20)
-                pill(session.coach.isEmpty ? "Scan just the room to add: each wall, floor to ceiling" : session.coach)
-                Button("Finish this room") { session.complete() }
+                pill(session.coach.isEmpty ? scanHint : session.coach)
+                Button(replacingLevel ? "Finish this floor" : "Finish this room") { session.complete() }
                     .buttonStyle(SecondaryButton())
                     .padding(.horizontal, 20)
             }
         }
         .padding(.bottom, 12)
+    }
+
+    private var scanHint: String {
+        if replacingLevel { return "Walk every room of this floor: each wall, floor to ceiling" }
+        if rescanRoom != nil { return "Scan just this room: each wall, floor to ceiling" }
+        return "Scan just the room to add: each wall, floor to ceiling"
     }
 
     private func pill(_ text: String) -> some View {
@@ -97,13 +107,20 @@ struct AddRoomScan: View {
     private func take() {
         // The biggest level of the new scan is the room.
         let floors = session.preview.filter { !$0.walls.isEmpty }
-        guard let found = floors.max(by: { $0.internalArea < $1.internalArea }) else {
+        guard var found = floors.max(by: { $0.internalArea < $1.internalArea }) else {
             stop()
             problem = "Nothing was scanned."
             close()
             return
         }
         stop()
+        found.repairScan()
+        if replacingLevel {
+            // The new floor goes where the old one was, to be lined up with the levels above and below.
+            offset = model.floor.middle - found.middle
+            piece = found
+            return
+        }
         // Start beside the plan, so it is easy to see and drag into place.
         if let mine = model.floor.bounds, let theirs = found.bounds {
             let width = theirs.max.x - theirs.min.x
@@ -126,7 +143,7 @@ struct AddRoomScan: View {
     private func lineUp(_ piece: Floor) -> some View {
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 6) {
-                Text(waiting == nil ? "Line up the new room" : "Line up this part of the scan").font(Theme.title(24)).foregroundStyle(Theme.ink)
+                Text(lineUpTitle).font(Theme.title(24)).foregroundStyle(Theme.ink)
                 Text("Drag the dark room onto the plan where it belongs. Turn it with two fingers or the buttons. It clicks onto nearby corners.")
                     .font(.footnote).foregroundStyle(Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)
@@ -191,8 +208,20 @@ struct AddRoomScan: View {
                     Button("Turn left") { turn(-Double.pi / 2, piece) }.buttonStyle(SecondaryButton())
                     Button("Turn right") { turn(Double.pi / 2, piece) }.buttonStyle(SecondaryButton())
                 }
-                Button("Add to plan") {
+                Button(replacingLevel ? "Use this floor" : "Add to plan") {
                     let a = angle, o = offset
+                    if replacingLevel {
+                        model.edit { $0.replaceWithRescan(piece, angle: a, offset: o) }
+                        model.show("Floor rescanned. The other floors are as they were.")
+                        close()
+                        return
+                    }
+                    if let room = rescanRoom {
+                        model.edit { $0.rescanRoom(room, with: piece, angle: a, offset: o) }
+                        model.show("Room rescanned.")
+                        close()
+                        return
+                    }
                     if let asBuilding {
                         // Its own level, in its own building, where it was placed beside the house.
                         var level = Floor(name: asBuilding, level: 0)
@@ -216,6 +245,12 @@ struct AddRoomScan: View {
             .padding(20)
         }
         .background(Theme.paper.ignoresSafeArea())
+    }
+
+    private var lineUpTitle: String {
+        if replacingLevel { return "Line up the rescanned floor" }
+        if rescanRoom != nil { return "Line up the rescanned room" }
+        return waiting == nil ? "Line up the new room" : "Line up this part of the scan"
     }
 
     private func turn(_ by: Double, _ piece: Floor) {
