@@ -205,7 +205,10 @@ public enum ScanCorrections {
     }
 
     static func applyObject(_ c: ScanCorrection, to scan: inout ScanData, axes: Int) {
-        let hits = scan.objects.indices.filter { matchesObject(scan.objects[$0], c, axes: axes) }
+        // The very thing, when it is still in the scan: never its neighbours too. Matching by place is
+        // only for a thing seen again under a new identifier (a room cut, a second pass).
+        let exact = scan.objects.indices.filter { c.id != nil && scan.objects[$0].identifier == c.id }
+        let hits = !exact.isEmpty ? exact : scan.objects.indices.filter { matchesObject(scan.objects[$0], c, axes: axes) }
         guard !hits.isEmpty else {
             if let thing = addedObject(c, axes: axes) { scan.objects.append(thing) }
             return
@@ -239,7 +242,9 @@ public enum ScanCorrections {
     }
 
     static func applySurface(_ c: ScanCorrection, to scan: inout ScanData, axes: Int) {
-        let hits = scan.surfaces.indices.filter { scan.surfaces[$0].kind != .wall && matchesSurface(scan.surfaces[$0], c, axes: axes) }
+        let exact = scan.surfaces.indices.filter { c.id != nil && scan.surfaces[$0].kind != .wall && scan.surfaces[$0].identifier == c.id }
+        let hits = !exact.isEmpty ? exact
+            : scan.surfaces.indices.filter { scan.surfaces[$0].kind != .wall && matchesSurface(scan.surfaces[$0], c, axes: axes) }
         guard !hits.isEmpty else { return }
         if c.removes {
             let gone = Set(hits)
