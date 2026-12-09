@@ -98,6 +98,27 @@ private struct EditorContent: View {
 
     private var idle: Bool { model.tool == .select && model.panel == nil }
 
+    /// Rooms done against questions still open.
+    private var planPercent: Int {
+        ProgressPercent.plan(rooms: model.project.floors.reduce(0) { $0 + $1.rooms.count }, openQuestions: checkQuestions.count)
+    }
+
+    /// The ring: shows the question card, then each tap moves it on to the next question, round again at the end.
+    private func stepQuestion() {
+        let questions = checkQuestions
+        guard !questions.isEmpty else { return }
+        model.closePanel()
+        model.tool = .select
+        withAnimation(.easeInOut(duration: 0.15)) {
+            if let shown = CheckCard.next(questions, skipped: skippedChecks), questionShown {
+                skippedChecks.insert(shown.id)
+                if CheckCard.next(questions, skipped: skippedChecks) == nil { skippedChecks = [] }
+            } else if CheckCard.next(questions, skipped: skippedChecks) == nil {
+                skippedChecks = []
+            }
+        }
+    }
+
     private var questionShown: Bool {
         idle && !model.lassoing && model.area == nil && model.help == nil
             && CheckCard.next(checkQuestions, skipped: skippedChecks) != nil
@@ -365,6 +386,8 @@ private struct EditorContent: View {
                 Text(model.floor.name).font(.footnote).foregroundStyle(Theme.muted).lineLimit(1)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+
+            ProgressRing(label: "Plan", percent: planPercent) { stepQuestion() }
 
             Button { model.undo() } label: { Image(systemName: "arrow.uturn.backward").frame(width: 36, height: 40) }
                 .disabled(!model.canUndo).accessibilityLabel("Undo")

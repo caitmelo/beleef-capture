@@ -718,24 +718,6 @@ private struct ConditionReportContent: View {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { scrollTarget = next.item }
     }
 
-    /// "Filled 96% · 3 rows to check ›": how much the video filled in, and the way to what is left.
-    private var fillLine: some View {
-        let left = model.report.leftCount
-        return Button { jumpToNextBlank() } label: {
-            HStack(spacing: 4) {
-                Image(systemName: left == 0 ? "checkmark.circle.fill" : "circle.dashed").font(.footnote)
-                Text(model.report.completenessLine).font(.footnote.weight(.semibold))
-                if left > 0 { Image(systemName: "chevron.right").font(.caption2.weight(.bold)) }
-            }
-            .foregroundStyle(Theme.ink)
-            .padding(.vertical, 4)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .disabled(left == 0)
-        .accessibilityHint(left == 0 ? "" : "Goes to the next row still to check")
-    }
-
     /// The Schedule 2 form: checks, filters, rooms, property details and signatures.
     @ViewBuilder
     private var rowsForm: some View {
@@ -833,6 +815,11 @@ private struct ConditionReportContent: View {
                 Text(model.report.displayTitle).font(.footnote).foregroundStyle(Theme.muted)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            if !tenantMode, !locked, !model.report.rooms.isEmpty || routine {
+                ProgressRing(label: "Report", percent: model.report.progressPercent(previous: lastVisit)) {
+                    if !routine { jumpToNextBlank() }
+                }
+            }
             SavedTick(savedAt: model.savedAt)
             Button { model.undoStep() } label: {
                 Image(systemName: "arrow.uturn.backward").font(.system(size: 16)).frame(width: 34, height: 40)
@@ -920,11 +907,9 @@ private struct ConditionReportContent: View {
             } else if let done = model.analysedNote {
                 Text(done).font(.footnote.weight(.medium)).foregroundStyle(Theme.muted)
             }
-            if !locked, !tenantMode, !routine, !model.report.rooms.isEmpty { fillLine }
             if !locked, !tenantMode, !routine, !model.report.rooms.isEmpty {
                 // The easy way through: one room at a time, the video's answers already in.
-                let left = r.leftCount
-                Button(left == 0 ? "Review room by room" : "Review room by room · \(left) left") { model.saveNow(); reviewing = true }
+                Button("Review room by room") { model.saveNow(); reviewing = true }
                     .buttonStyle(PrimaryButton())
                     .padding(.top, 6)
             }
@@ -938,8 +923,7 @@ private struct ConditionReportContent: View {
     /// "4 of 5 areas noted" on a routine report.
     private var routineSummary: String {
         let areas = model.report.routineAreas(previous: lastVisit)
-        let done = areas.filter(\.isComplete).count
-        return done == areas.count ? "Every area has a note" : "\(done) of \(areas.count) areas noted"
+        return areas.allSatisfy(\.isComplete) ? "Every area has a note" : "A short note for each area"
     }
 
     private var summaryDetail: String {

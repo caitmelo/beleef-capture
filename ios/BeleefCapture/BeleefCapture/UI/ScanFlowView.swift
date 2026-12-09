@@ -1317,7 +1317,14 @@ private struct ScanReview: View {
 
     @ViewBuilder private var reviewHeader: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("Check your scan").font(Theme.title(24)).lineLimit(1).minimumScaleFactor(0.8)
+            HStack(spacing: 10) {
+                Text("Check your scan").font(Theme.title(24)).lineLimit(1).minimumScaleFactor(0.8)
+                Spacer(minLength: 0)
+                // One ring for what is left; tapping it goes on to the next question.
+                ProgressRing(label: "Plan", percent: ProgressPercent.plan(rooms: roomCount, openQuestions: questions.count)) {
+                    if let first = questions.first { withAnimation(.easeInOut(duration: 0.15)) { _ = skipped.insert(first.id) } }
+                }
+            }
             Text(summary).font(.footnote).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -1600,9 +1607,7 @@ private struct ScanReview: View {
     private var summary: String {
         let area = session.preview.reduce(0) { $0 + $1.internalArea }
         let levels = session.preview.count
-        let open = session.preview.reduce(0) { $0 + $1.openEnds.count }
-        let tail = open == 0 ? "" : " \(open) wall end\(open == 1 ? "" : "s") still open."
-        return "\(roomCount) room\(roomCount == 1 ? "" : "s") on \(levels) level\(levels == 1 ? "" : "s"), about \(PlanNumbers.area(area)) inside.\(tail)"
+        return "\(roomCount) room\(roomCount == 1 ? "" : "s") on \(levels) level\(levels == 1 ? "" : "s"), about \(PlanNumbers.area(area)) inside."
     }
 }
 
