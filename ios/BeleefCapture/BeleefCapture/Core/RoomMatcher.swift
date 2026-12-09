@@ -53,7 +53,8 @@ public enum RoomMatcher {
         if let n = Int(digits), !digits.isEmpty { return n }
         let ws = words(name)
         if ws.contains("master") || ws.contains("main") || ws.contains("primary") { return 1 }
-        let spelled = ["one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6]
+        let spelled = ["one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6,
+                       "first": 1, "second": 2, "third": 3, "fourth": 4, "fifth": 5, "sixth": 6]
         for w in ws { if let n = spelled[w] { return n } }
         return nil
     }

@@ -46,6 +46,11 @@
 		CC0E000200000000000000B1 /* CommercialReport.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0E000200000000000000A1 /* CommercialReport.swift */; };
 		CC0E000100000000000000B1 /* Commercial.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0E000100000000000000A1 /* Commercial.swift */; };
 		CC0F0001000000000000B0D1 /* LevelSteps.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0F0001000000000000A0D1 /* LevelSteps.swift */; };
+		DE960C08624CFDB3F8D7ACF8 /* ReportWebPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD960C08624CFDB3F8D7ACF8 /* ReportWebPage.swift */; };
+		DE342722C97655EEB31A8072 /* InspectionExport.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD342722C97655EEB31A8072 /* InspectionExport.swift */; };
+		DE8E7A048627B9395C3DA238 /* Comparison.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD8E7A048627B9395C3DA238 /* Comparison.swift */; };
+		DEDAC02A72F90A2BDE3A730F /* PropertyRecord.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDDAC02A72F90A2BDE3A730F /* PropertyRecord.swift */; };
+		DE207C7E28A7BB7E604371CA /* ComparisonKeys.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD207C7E28A7BB7E604371CA /* ComparisonKeys.swift */; };
 		DEAE9A692E89550AB8363FBF /* LayoutSetupSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDAE9A692E89550AB8363FBF /* LayoutSetupSheet.swift */; };
 		DE0978CFF47A5E032406C847 /* CaptureGuidance.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD0978CFF47A5E032406C847 /* CaptureGuidance.swift */; };
 		DE14434AB5445114AEB7DEC2 /* InspectionLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD14434AB5445114AEB7DEC2 /* InspectionLayout.swift */; };
@@ -238,6 +243,11 @@
 		CC0E000200000000000000A1 /* CommercialReport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "CommercialReport.swift"; path = "Core/CommercialReport.swift"; sourceTree = "<group>"; };
 		CC0E000100000000000000A1 /* Commercial.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "Commercial.swift"; path = "Core/Commercial.swift"; sourceTree = "<group>"; };
 		CC0F0001000000000000A0D1 /* LevelSteps.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "LevelSteps.swift"; path = "Core/LevelSteps.swift"; sourceTree = "<group>"; };
+		DD960C08624CFDB3F8D7ACF8 /* ReportWebPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ReportWebPage.swift"; path = "Core/ReportWebPage.swift"; sourceTree = "<group>"; };
+		DD342722C97655EEB31A8072 /* InspectionExport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "InspectionExport.swift"; path = "Core/InspectionExport.swift"; sourceTree = "<group>"; };
+		DD8E7A048627B9395C3DA238 /* Comparison.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "Comparison.swift"; path = "Core/Comparison.swift"; sourceTree = "<group>"; };
+		DDDAC02A72F90A2BDE3A730F /* PropertyRecord.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "PropertyRecord.swift"; path = "Core/PropertyRecord.swift"; sourceTree = "<group>"; };
+		DD207C7E28A7BB7E604371CA /* ComparisonKeys.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ComparisonKeys.swift"; path = "Core/ComparisonKeys.swift"; sourceTree = "<group>"; };
 		DDAE9A692E89550AB8363FBF /* LayoutSetupSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "LayoutSetupSheet.swift"; path = "Inspections/LayoutSetupSheet.swift"; sourceTree = "<group>"; };
 		DD0978CFF47A5E032406C847 /* CaptureGuidance.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "CaptureGuidance.swift"; path = "Core/CaptureGuidance.swift"; sourceTree = "<group>"; };
 		DD14434AB5445114AEB7DEC2 /* InspectionLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "InspectionLayout.swift"; path = "Core/InspectionLayout.swift"; sourceTree = "<group>"; };
@@ -451,6 +461,11 @@
 				CC0E000200000000000000A1 /* CommercialReport.swift */,
 				CC0E000100000000000000A1 /* Commercial.swift */,
 				CC0F0001000000000000A0D1 /* LevelSteps.swift */,
+				DD960C08624CFDB3F8D7ACF8 /* ReportWebPage.swift */,
+				DD342722C97655EEB31A8072 /* InspectionExport.swift */,
+				DD8E7A048627B9395C3DA238 /* Comparison.swift */,
+				DDDAC02A72F90A2BDE3A730F /* PropertyRecord.swift */,
+				DD207C7E28A7BB7E604371CA /* ComparisonKeys.swift */,
 				DDAE9A692E89550AB8363FBF /* LayoutSetupSheet.swift */,
 				DD0978CFF47A5E032406C847 /* CaptureGuidance.swift */,
 				DD14434AB5445114AEB7DEC2 /* InspectionLayout.swift */,
@@ -737,6 +752,11 @@
 				CC0E000200000000000000B1 /* CommercialReport.swift in Sources */,
 				CC0E000100000000000000B1 /* Commercial.swift in Sources */,
 				CC0F0001000000000000B0D1 /* LevelSteps.swift in Sources */,
+				DE960C08624CFDB3F8D7ACF8 /* ReportWebPage.swift in Sources */,
+				DE342722C97655EEB31A8072 /* InspectionExport.swift in Sources */,
+				DE8E7A048627B9395C3DA238 /* Comparison.swift in Sources */,
+				DEDAC02A72F90A2BDE3A730F /* PropertyRecord.swift in Sources */,
+				DE207C7E28A7BB7E604371CA /* ComparisonKeys.swift in Sources */,
 				DEAE9A692E89550AB8363FBF /* LayoutSetupSheet.swift in Sources */,
 				DE0978CFF47A5E032406C847 /* CaptureGuidance.swift in Sources */,
 				DE14434AB5445114AEB7DEC2 /* InspectionLayout.swift in Sources */,
