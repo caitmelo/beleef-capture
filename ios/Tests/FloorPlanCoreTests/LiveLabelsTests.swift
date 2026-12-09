@@ -333,4 +333,19 @@ final class LiveLabelsTests: XCTestCase {
         XCTAssertNil(ThermalPolicy.settings(.critical, inspection: false).labelEvery)
         XCTAssertTrue(ThermalPolicy.workload(ThermalPolicy.settings(.serious, inspection: false), cameraFormat: "x").contains("labels every 3 s"))
     }
+
+    func testAnAnswerGivenOnTheReviewChangesTheBuiltPlan() {
+        let id = UUID()
+        let window = surfaceJSON(Point2(1, 0), Point2(2.5, 0), height: 1.2, bottom: 0.9, id: id)
+        guard let scan = ScanParser.parse(scanFile(objects: [], windows: [window], corrections: [])) else { return XCTFail("no scan") }
+        let built = PlanBuilder.build(scan, options: options())
+        var floor = built.floors[0]
+        XCTAssertTrue(floor.openings.contains { $0.kind == .window })
+        let gone = ScanCorrection(target: .surface, id: id, original: "window", label: LiveLabels.notThere, x: 1.75, y: 1.5, z: 0)
+        XCTAssertTrue(floor.applyCorrection(gone, transform: built.transform))
+        XCTAssertFalse(floor.openings.contains { $0.kind == .window })
+        let ensuite = ScanCorrection(target: .room, id: nil, original: "room", label: "Ensuite", x: 5, y: 0.3, z: 1)
+        XCTAssertTrue(floor.applyCorrection(ensuite, transform: built.transform))
+        XCTAssertEqual(floor.room(containing: built.transform.apply(Point2(5, 1)))?.kind, .ensuite)
+    }
 }

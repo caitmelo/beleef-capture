@@ -104,8 +104,12 @@ public enum ScanCorrections {
     public static func label(for thing: LiveThing, in list: [ScanCorrection], axes: Int) -> String? {
         list.last { c in
             if let id = c.id, id == thing.id { return true }
-            let reach = thing.kind == .room ? 0.8 : 0.4
-            return c.axes == axes && c.original == thing.category && c.spot.distance(to: thing.spot) <= reach
+            guard c.axes == axes else { return false }
+            // A room is named from anywhere inside it (a name given by holding on its floor).
+            if thing.kind == .room {
+                return c.target == .room && abs(c.x - thing.x) <= thing.width / 2 && abs(c.z - thing.z) <= thing.depth / 2
+            }
+            return c.original == thing.category && c.spot.distance(to: thing.spot) <= 0.4
         }?.label
     }
 
@@ -291,6 +295,70 @@ extension Floor {
             changed += 1
         }
         return changed
+    }
+}
+
+extension Floor {
+    /// Applies a correction to a plan already built (an answer given on the review, after the plan was
+    /// made): names the room, swaps or removes the fixture, changes or removes the door or window.
+    /// `transform` takes the scan's axes onto this plan. Returns false when nothing here matched.
+    @discardableResult
+    public mutating func applyCorrection(_ c: ScanCorrection, transform: PlanTransform) -> Bool {
+        let at = transform.apply(c.spot)
+        let t = MarkCatalog.tidy(c.label)
+        switch c.target {
+        case .room:
+            return applyUserRoom(c.label, at: at)
+        case .object:
+            let near = icons.indices.filter { icons[$0].position.distance(to: at) <= 1.0 }
+                .min { icons[$0].position.distance(to: at) < icons[$1].position.distance(to: at) }
+            if c.removes {
+                guard let i = near else { return false }
+                icons.remove(at: i)
+                return true
+            }
+            if LiveLabels.roomPick(c.label).kind == .wir { applyUserRoom("Walk-in robe", at: at) }
+            guard let symbol = LiveLabels.symbol(forLabel: c.label) else {
+                if let i = near { icons.remove(at: i) }
+                addMark(label: c.label, at: at)
+                return true
+            }
+            if let i = near {
+                icons[i].symbol = symbol
+                icons[i].source = "user"
+            } else {
+                let base = FixtureSymbols.item(symbol)
+                var icon = PlacedIcon(symbol: symbol, position: at, rotation: 0, width: base?.width ?? 1, depth: base?.depth ?? 0.6)
+                icon.source = "user"
+                icons.append(icon)
+            }
+            return true
+        case .surface:
+            let hit = openings.indices.compactMap { i -> (Int, Double)? in
+                guard let p = center(of: openings[i]) else { return nil }
+                let d = p.distance(to: at)
+                return d <= 1.0 ? (i, d) : nil
+            }.min { $0.1 < $1.1 }?.0
+            if let b = c.beyond, ["balcony", "sunroom", "deck", "patio"].contains(t) {
+                if let i = hit, openings[i].kind == .window { openings[i].kind = .slidingDoor }
+                return applyUserRoom(c.label, at: transform.apply(b))
+            }
+            guard let i = hit else { return false }
+            switch t {
+            case "not there": openings.remove(at: i)
+            case "door": openings[i].kind = .door
+            case "sliding door", "glass door", "mirror wardrobe", "mirror robe": openings[i].kind = .slidingDoor
+            case "window", "just a window": openings[i].kind = .window
+            case "opening": openings[i].kind = .opening
+            case "glass wall":
+                let wall = openings[i].wallID
+                openings.remove(at: i)
+                if let w = walls.firstIndex(where: { $0.id == wall }) { walls[w].isGlass = true }
+            default: return false
+            }
+            if ["sliding door", "door", "mirror wardrobe", "mirror robe"].contains(t) { openings[i].sill = 0 }
+            return true
+        }
     }
 }
 

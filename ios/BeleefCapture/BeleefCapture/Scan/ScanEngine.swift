@@ -167,6 +167,50 @@ final class ScanSession: ObservableObject {
     /// "Next floor" / "Previous floor" from the floor pill.
     func stepFloor(up: Bool) { onStepFloor(up) }
 
+    // Live labels: what the room scanner sees, named over the camera. Tap one to correct it; when the
+    // scanner can't tell, one small question at a time. No AI and no network: RoomPlan's own live result.
+    @Published var correcting: LiveThing?
+    @Published var liveQuestion: LiveQuestion?
+    @Published var corrections: [ScanCorrection] = []
+    struct LiveAsk: Equatable {
+        var question: LiveQuestion
+        var axes: Int
+        var level: Int
+    }
+    /// Questions asked while scanning and never answered: asked once more on the review.
+    @Published var liveLeftovers: [LiveAsk] = []
+    /// How a point in the scan's first axes lands on the review's plan, and which axes those are.
+    var planTransform = PlanTransform()
+    var mainAxes = 0
+    var onCorrect: (LiveThing, String, String, Point2?) -> Void = { _, _, _, _ in }
+    var onLiveQuestionGone: () -> Void = {}
+    func correct(_ thing: LiveThing, as label: String, source: String = "tap", beyond: Point2? = nil) {
+        onCorrect(thing, label, source, beyond)
+    }
+    /// The question card was closed without an answer.
+    func skipLiveQuestion() {
+        liveQuestion = nil
+        onLiveQuestionGone()
+    }
+
+    /// An answer on the review to a question left from the scan: kept in the scan file (so every rebuild
+    /// has it) and applied to the plan being reviewed.
+    func answerLeftover(_ ask: LiveAsk, _ label: String) {
+        let c = ScanCorrection.of(ask.question.thing, label: label, axes: ask.axes, level: ask.level, source: "review",
+                                  beyond: ask.question.beyond)
+        ScanCorrections.record(c, into: &corrections)
+        liveLeftovers.removeAll { $0.question.id == ask.question.id }
+        if let json = scanJSON, let changed = ScanCorrections.adding(c, toScanJSON: json) {
+            scanJSON = changed
+            ScanViewController.savePending(json: changed, usdz: usdz)
+        }
+        guard ask.axes == mainAxes else { return }
+        let order = preview.indices.sorted { a, b in
+            (preview[a].level == ask.level ? 0 : 1) < (preview[b].level == ask.level ? 0 : 1)
+        }
+        for i in order where preview[i].applyCorrection(c, transform: planTransform) { break }
+    }
+
     // Press and hold on the camera view to label something.
     /// The mark just dropped, waiting for its name.
     @Published var labelling: UUID?
@@ -233,6 +277,7 @@ final class ScanSession: ObservableObject {
         // On disk straight away, so nothing is lost if the app closes before the home is saved.
         ScanViewController.savePending(json: json, usdz: usdz)
         let built = ScanParser.parse(json).map { PlanBuilder.build($0) }
+        planTransform = built?.transform ?? PlanTransform()
         var floors = built?.floors ?? []
         // The app finishes the plan itself, so every room has a size before anyone leaves the house.
         for i in floors.indices {
@@ -364,6 +409,14 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
 
     /// Records the yard while the phone is outside.
     private let yard = OutdoorRecorder()
+    /// The live labels over the camera, and the questions asked when the scanner can't tell.
+    private let labeller = LiveLabeller()
+    /// Seconds between reads of the room scanner's live result for the labels; nil is off (critical heat).
+    private var liveEvery: Double? = 0.5
+    private var lastLiveRead: CFTimeInterval = 0
+    private var lastAskCheck: CFTimeInterval = 0
+    /// Every live question asked, with the axes and floor it was asked on.
+    private var liveAsks: [ScanSession.LiveAsk] = []
     /// Things pressed and held on to label, and the part of the scan each belongs to.
     private var marks: [ScanMark] = []
     private var markParts: [UUID: Int] = [:]
@@ -538,6 +591,10 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         arView.session = arSession
         arView.scene.addAnchor(meshRoot)
         view.addSubview(arView)
+        labeller.overlay.frame = view.bounds
+        labeller.overlay.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        view.addSubview(labeller.overlay)
+        labeller.overlay.onTap = { [weak self] id in self?.tappedLabel(id) }
         roomSession.delegate = self
 
         session.onComplete = { [weak self] in self?.complete() }
@@ -559,6 +616,8 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         session.onShowLevel = { [weak self] level in self?.showLevel(level) }
         session.onMarkLabel = { [weak self] id, label in self?.labelMark(id, label) }
         session.onMarkRemove = { [weak self] id in self?.removeMark(id) }
+        session.onCorrect = { [weak self] thing, label, source, beyond in self?.correct(thing, label, source: source, beyond: beyond) }
+        session.onLiveQuestionGone = { [weak self] in self?.redrawLabels() }
         session.onRenameLevel = { [weak self] level, name in
             self?.tracker.customNames[level] = name
             self?.publishLevels()
@@ -638,7 +697,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
             parts.append(part)
         }
         Self.saveCheckpoint(list, parts: parts, levels: partLevels, axes: partAxes, heat: thermalLog, pose: lastGoodPose,
-                            floors: floorsSaved())
+                            floors: floorsSaved(), corrections: session.corrections)
     }
 
     /// The floors as they stand, for the safety copy: the tracker, each floor's pin and height, and
@@ -696,6 +755,8 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         session.map.loose = Self.loosePoints(in: walls)
         thermalLog = side?.heat ?? []
         lastGoodPose = side?.pose
+        // What the user corrected before the app closed still holds.
+        session.corrections = side?.corrections ?? []
         // Nothing saved is cleared when this scan starts writing.
         keepSafetyCopy = true
         session.video.keepEarlierVideo()
@@ -749,6 +810,8 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         session.heatLine = rules.line
         meshEvery = rules.meshEvery
         wireEvery = rules.wireEvery
+        liveEvery = rules.labelEvery
+        labeller.every = rules.labelEvery
         session.video.setFrameRate(rules.videoFPS)
         ScreenCare.dim((rules.dimScreen && running && !completing) || pausedAwake)
         let low = !rules.wireframe
@@ -1392,6 +1455,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
             return
         }
         marks[i].label = name
+        applyMarkLikeATap(i)
         markPins[id]?.text = "  \(name)  "
         markPins[id]?.sizeToFit()
         if session.labelling == id { session.labelling = nil }
@@ -1436,6 +1500,96 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
             } else {
                 pin.isHidden = true
             }
+        }
+    }
+
+    // MARK: Live labels
+
+    /// Moves the labels with the camera and asks about one thing when the scanner can't tell. Both are
+    /// throttled inside: at most twice a second, every 3 s when hot, never at critical.
+    private func tickLabels(_ frame: ARFrame, now: CFTimeInterval) {
+        guard session.outdoorMode == nil, !session.climbing, !session.betweenFloors else {
+            if !labeller.overlay.isEmpty { labeller.clearScreen() }
+            return
+        }
+        labeller.show(frame: frame, in: arView, corrections: session.corrections, axes: axes,
+                      asking: session.liveQuestion?.thing.id, now: now)
+        askIfUnsure(frame, now: now)
+    }
+
+    /// One question at a time, never over another card, at least 20 s apart and six in a scan at most.
+    private func askIfUnsure(_ frame: ARFrame, now: CFTimeInterval) {
+        guard liveEvery != nil, now - lastAskCheck >= 2 else { return }
+        lastAskCheck = now
+        guard session.liveQuestion == nil, session.correcting == nil, session.labelling == nil, session.floorQuestion == nil,
+              session.damagePrompt == nil, !session.floorDone, !session.trackingLost, session.outdoorMode == nil else { return }
+        let t = frame.camera.transform
+        let eye = Point2(Double(t.columns.3.x), Double(t.columns.3.z))
+        let forward = Point2(Double(-t.columns.2.x), Double(-t.columns.2.z))
+        guard let question = labeller.nextQuestion(eye: eye, forward: forward, corrections: session.corrections, axes: axes, now: now) else { return }
+        liveAsks.append(ScanSession.LiveAsk(question: question, axes: axes, level: session.level))
+        session.liveQuestion = question
+        redrawLabels()
+        // Not answered in 15 s: it goes quietly, and comes back once on the review.
+        let id = question.id
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 15_000_000_000)
+            guard let self, self.session.liveQuestion?.id == id else { return }
+            self.session.skipLiveQuestion()
+        }
+    }
+
+    private func redrawLabels() {
+        guard let frame = arSession.currentFrame else { return }
+        labeller.show(frame: frame, in: arView, corrections: session.corrections, axes: axes,
+                      asking: session.liveQuestion?.thing.id, now: CACurrentMediaTime(), force: true)
+    }
+
+    private func tappedLabel(_ id: UUID) {
+        guard running, session.labelling == nil, let thing = labeller.thing(id) else { return }
+        session.correcting = thing
+    }
+
+    /// The user said what something is: kept against RoomPlan's identifier and where it is, for the plan.
+    private func correct(_ thing: LiveThing, _ label: String, source: String, beyond: Point2?) {
+        let name = label.trimmingCharacters(in: .whitespacesAndNewlines)
+        session.correcting = nil
+        if session.liveQuestion?.thing.id == thing.id { session.liveQuestion = nil }
+        labeller.planner.settled.insert(thing.id)
+        defer { redrawLabels() }
+        guard !name.isEmpty else { return }
+        // "Yes, it's a sofa" only settles the question: there is nothing to change.
+        let furniture = ["bed", "sofa", "table", "chair", "television"]
+        if thing.kind == .object, furniture.contains(thing.category),
+           MarkCatalog.tidy(name) == MarkCatalog.tidy(LiveLabels.title(thing.category)) { return }
+        var far = beyond
+        if far == nil, thing.kind != .object, thing.kind != .room, let t = arSession.currentFrame?.camera.transform {
+            far = LiveAmbiguity.past(thing, eye: Point2(Double(t.columns.3.x), Double(t.columns.3.z)))
+        }
+        let c = ScanCorrection.of(thing, label: name, axes: axes, level: session.level, source: source, beyond: far)
+        ScanCorrections.record(c, into: &session.corrections)
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+    }
+
+    /// A name given by holding on something means the same as tapping its label: a room's name names the
+    /// room, a word on something the scanner sees corrects that thing. Anything else stays a mark.
+    private func applyMarkLikeATap(_ i: Int) {
+        let mark = marks[i]
+        let p = markParts[mark.id] ?? part
+        guard mark.outside != true, p < partAxes.count, partAxes[p] == axes else { return }
+        switch LiveLabels.meaning(ofMark: mark.label, at: Point2(mark.x, mark.z), things: labeller.things) {
+        case .room(let name):
+            let floorY = levelFloors[session.level].map { Double($0) } ?? (mark.y - 1.2)
+            let c = ScanCorrection(target: .room, id: nil, original: "room", label: name, x: mark.x, y: floorY + 0.3, z: mark.z,
+                                   axes: axes, level: session.level, source: "mark")
+            ScanCorrections.record(c, into: &session.corrections)
+            marks[i].kind = "room"
+            redrawLabels()
+        case .thing(let thing):
+            correct(thing, mark.label, source: "mark", beyond: nil)
+            marks[i].kind = "correction"
+        case .mark:
+            break
         }
     }
 
@@ -1571,7 +1725,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         let mainAxes = mainPart < partAxes.count ? partAxes[mainPart] : 0
         let labelled = marks.filter { mark in
             let p = markParts[mark.id] ?? 0
-            return !mark.label.isEmpty && p < partAxes.count && partAxes[p] == mainAxes
+            return !mark.label.isEmpty && mark.kind == "feature" && p < partAxes.count && partAxes[p] == mainAxes
         }
         notes["axes"] = mainAxes
         notes["trackedLevel"] = mainPart < partLevels.count ? partLevels[mainPart] : 0
@@ -1579,6 +1733,9 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         // walls' own heights and splits rooms that lie over each other.
         notes["levelsConfirmed"] = false
         if !labelled.isEmpty { notes["marks"] = labelled.map(\.json) }
+        // Corrections from every part, each with its own axes: applied when the plan is built.
+        if !session.corrections.isEmpty { notes["corrections"] = session.corrections.map(\.json) }
+        session.mainAxes = mainAxes
         let named = tracker.customNames.compactMap { level, name -> [String: Any]? in
             guard let height = tracker.heights[level], !name.isEmpty else { return nil }
             return ["floorY": height, "name": name]
@@ -1730,6 +1887,11 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
     }
 
     private func complete() {
+        // Questions asked while scanning and never answered come back once on the review.
+        session.liveQuestion = nil
+        session.correcting = nil
+        session.liveLeftovers = liveAsks.filter { !labeller.planner.settled.contains($0.question.thing.id) }
+        labeller.clearScreen()
         if roomResting {
             // The room scanner already stopped and saved its stretch when the camera lost its place.
             roomResting = false
@@ -2003,6 +2165,12 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
             }
             stretch = Self.stretchFacts(room, frame: frame)
         }
+        // The live labels read RoomPlan's result twice a second at most (every 3 s when hot, never at critical).
+        var snapshot: LiveSnapshot?
+        if let every = liveEvery, now - lastLiveRead >= every {
+            lastLiveRead = now
+            snapshot = LiveSnapshot.read(room)
+        }
         // The small map is redrawn at most once a second.
         var live: [ScanMap.Wall]?
         if now - lastMapAt >= ThermalPolicy.coolRedraw {
@@ -2014,6 +2182,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
             // While the camera doesn't know where it is, what the room scanner says is not shown or kept.
             if self.roomResting || self.session.trackingLost { return }
             self.session.wallCount = walls
+            if let snapshot { self.labeller.take(snapshot, axes: self.axes) }
             if let loose { self.session.looseEndCount = loose }
             if let near, near != self.session.nearby { self.session.nearby = near }
             if let stretch {
@@ -2059,6 +2228,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
                 let segs = Self.segments(of: room.walls)
                 await MainActor.run {
                     self.rooms.append(room)
+                    self.labeller.roomEnded(axes: self.axes)
                     self.session.savedRooms = self.rooms.count
                     self.roomParts.append(self.endingParts.isEmpty ? self.part : self.endingParts.removeFirst())
                     // Kept on the map when scanning carries on.
@@ -2503,6 +2673,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         trackingNormal = good
         // The room scanner is resting (lost place, or between floors): the camera is watched, nothing else.
         guard running, !roomResting else {
+            if !labeller.overlay.isEmpty { labeller.clearScreen() }
             tickPhone(frame, now: now)
             return
         }
@@ -2511,6 +2682,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
             if !wireEntities.isEmpty || !washEntities.isEmpty { clearMesh() }
             for e in savedEntities where e.isEnabled { e.isEnabled = false }
             for pin in markPins.values where !pin.isHidden { pin.isHidden = true }
+            if !labeller.overlay.isEmpty { labeller.clearScreen() }
             tickPhone(frame, now: now)
             return
         }
@@ -2528,6 +2700,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         yard.brightness = frame.lightEstimate.map { Double($0.ambientIntensity) }
         yard.tick(frame, now: now, session: session, tracking: trackingNormal)
         placePins(frame)
+        tickLabels(frame, now: now)
         showSavedRooms()
         if lowPower {
             // Only when the scan itself is paused for heat: the wireframe stays on at every other heat level.
@@ -2793,6 +2966,8 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         var pose: ScanPose?
         /// The floors (tracker, pins, heights), so a scan carried on keeps its floor names.
         var floors: ScanFloorsSaved?
+        /// What the user corrected while scanning (live labels, answers, held-on names).
+        var corrections: [ScanCorrection]?
     }
 
     nonisolated static func checkpointSide() -> CheckpointParts? {
@@ -2866,13 +3041,14 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
     }
 
     nonisolated static func saveCheckpoint(_ rooms: [CapturedRoom], parts: [Int] = [], levels: [Int] = [], axes: [Int]? = nil,
-                                           heat: [HeatLogEntry]? = nil, pose: ScanPose? = nil, floors: ScanFloorsSaved? = nil) {
+                                           heat: [HeatLogEntry]? = nil, pose: ScanPose? = nil, floors: ScanFloorsSaved? = nil,
+                                           corrections: [ScanCorrection]? = nil) {
         guard !rooms.isEmpty else { return }
         scanCheckpointQueue.async {
             forgetDiscarded()
             guard let data = try? JSONEncoder().encode(rooms) else { return }
             try? data.write(to: checkpointURL, options: .atomic)
-            if let side = try? JSONEncoder().encode(CheckpointParts(parts: parts, levels: levels, axes: axes, heat: heat, pose: pose, floors: floors)) {
+            if let side = try? JSONEncoder().encode(CheckpointParts(parts: parts, levels: levels, axes: axes, heat: heat, pose: pose, floors: floors, corrections: corrections)) {
                 try? side.write(to: checkpointPartsURL, options: .atomic)
             }
             try? FileManager.default.removeItem(at: usedMark)

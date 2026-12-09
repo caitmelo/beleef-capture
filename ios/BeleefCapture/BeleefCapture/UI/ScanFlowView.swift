@@ -297,8 +297,12 @@ struct ScanFlowView: View {
                     session.floorDone = false
                     if missing.isEmpty { session.complete() } else { finishCheck = true }
                 }, dismiss: { session.floorDone = false })
+            } else if let thing = session.correcting {
+                LiveFixCard(thing: thing, session: session)
             } else if let id = session.labelling {
                 labelBar(id)
+            } else if let question = session.liveQuestion {
+                LiveQuestionCard(question: question, session: session)
             } else if noting {
                 damageNoteCard
             } else if alsoInspect, let prompt = session.damagePrompt {
@@ -340,7 +344,7 @@ struct ScanFlowView: View {
                 // fit the room the scanner can tell the user is in.
                 coachPill(cue.text)
             } else if !holdHintSeen, session.wallCount >= 2 {
-                coachPill("Hold on anything to label it.")
+                coachPill("Tap a label to fix it. Hold on anything to name it.")
             }
             if let warning = session.warning, warning != session.coach, session.heat == .fine, !resting { coachPill(warning) }
             if session.walkBackFirst, !resting {
@@ -1186,6 +1190,8 @@ private struct ScanReview: View {
     @State private var answered = 0
     /// At most this many questions are asked; the app settles the rest itself.
     static let mostQuestions = 2
+    /// Questions left unanswered from the scan are asked once more, on top of those (three at most).
+    @State private var liveAllowance = 0
 
     /// Drawing problems that stop "Looks right": walls crossing, a part turned, rooms on top of each
     /// other, furniture far outside the walls.
@@ -1219,6 +1225,7 @@ private struct ScanReview: View {
         .onAppear {
             // Tidied before it is looked at: a part turned a few degrees, doubled walls, overshoots.
             tidyPreview()
+            liveAllowance = min(3, session.liveLeftovers.count)
         }
         .onChange(of: session.preview) { _, _ in tidyPreview() }
         .sheet(item: $fixing) { fix in
@@ -1276,18 +1283,56 @@ private struct ScanReview: View {
                 out.append(blockerQuestion(issue))
             }
         }
+        // What the scanner asked about and was never answered. Anything answered or corrected while
+        // scanning is already on the plan and isn't asked again.
+        for ask in session.liveLeftovers.prefix(3) {
+            out.append(leftoverQuestion(ask))
+        }
         for room in approximate {
             out.append(approximateQuestion(id: room.id, floor: room.floor, name: room.name))
         }
         if outsideDoors > 0, session.outdoorCount == 0, !saidNoOutdoor {
             out.append(outdoorQuestion)
         }
-        for row in meshChecks where row.needsAnswer {
+        for row in meshChecks where row.needsAnswer && !namedWhileScanning(row) {
             out.append(CheckQuestion.meshRow(row, keep: keepRow, remove: removeRow))
         }
         // Two at most in all, answered or skipped; Next lets the app answer the rest.
-        let room = max(0, Self.mostQuestions - answered - skipped.count)
+        let room = max(0, Self.mostQuestions + liveAllowance - answered - skipped.count)
         return out.filter { !skipped.contains($0.id) }.prefix(room).map(counted)
+    }
+
+    /// A question the scanner asked while scanning that was never answered, with its own answers.
+    private func leftoverQuestion(_ ask: ScanSession.LiveAsk) -> CheckQuestion {
+        let q = ask.question
+        let answers = q.choices.enumerated().map { pair in
+            CheckAnswer(title: pair.element, primary: pair.offset == 0, action: {
+                session.answerLeftover(ask, pair.element)
+                lastTidied = session.preview
+            })
+        }
+        var picture: CheckSpot?
+        if ask.axes == session.mainAxes,
+           let floor = session.preview.first(where: { $0.level == ask.level }) ?? session.preview.first {
+            picture = CheckSpot(floor: floor, at: session.planTransform.apply(q.beyond ?? q.thing.spot))
+        }
+        return CheckQuestion(id: q.id, text: q.text, detail: "Asked while you were scanning. Your answer goes on the plan.",
+                             answers: answers, spot: picture)
+    }
+
+    /// A room the user named while scanning is settled: the mesh's question about it isn't asked.
+    private func namedWhileScanning(_ row: PlanChecksBox.Row) -> Bool {
+        guard session.preview.indices.contains(row.floor),
+              let roomID = session.preview[row.floor].checks?.first(where: { $0.id == row.id })?.roomID else { return false }
+        let floor = session.preview[row.floor]
+        guard let room = floor.rooms.first(where: { $0.id == roomID }) else { return false }
+        let poly = floor.polygon(of: room)
+        guard poly.count >= 3 else { return false }
+        return session.corrections.contains { c in
+            guard c.axes == session.mainAxes else { return false }
+            let spots = [c.target == .room ? c.spot : nil, c.beyond].compactMap { $0 }
+            return spots.contains { Geometry.contains(poly, session.planTransform.apply($0)) }
+        }
     }
 
     /// The same question, its answers counted as they are tapped.
