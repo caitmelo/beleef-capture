@@ -219,6 +219,13 @@ extension ConditionReport {
     /// Written on a row of a filmed room that the video didn't show and nothing else could answer.
     public static let notSeenNote = "Not seen in video"
 
+    /// A row the video couldn't answer: "Not seen in video", not inspected, nothing ticked. Footage
+    /// filmed later (a second go) may still answer it.
+    public func isNotSeenPlaceholder(_ item: ReportItem) -> Bool {
+        let s = item.state(phase)
+        return !s.isChecked && s.comment == ConditionReport.notSeenNote && isNotInspected(item)
+    }
+
     /// After the video's findings are in: every row of a filmed room that is still blank gets an
     /// answer. A thing the home doesn't have is N/A. A row not seen takes the room's overall
     /// impression when that was clean and undamaged; otherwise it is "Not seen in video" (not

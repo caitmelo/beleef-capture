@@ -601,7 +601,8 @@ extension ConditionReport {
                 let item = out.rooms[r].items[i]
                 guard let fi = fr.items.first(where: { $0.id == item.id }) else { continue }
                 let mine = item.state(phase)
-                let handFilled = mine.isChecked || !mine.comment.trimmingCharacters(in: .whitespaces).isEmpty
+                let placeholder = current.isNotSeenPlaceholder(item)
+                let handFilled = !placeholder && (mine.isChecked || !mine.comment.trimmingCharacters(in: .whitespaces).isEmpty)
                 let was = br?.items.first { $0.id == item.id }?.state(phase)
                 let changedByVideo = was.map { $0 != fi.state(phase) } ?? true
                 guard !handFilled, changedByVideo else { continue }
@@ -616,6 +617,11 @@ extension ConditionReport {
                 }
                 if filled.isAIFilled(fi) { out.setAIFilled(true, item: item.id) }
                 if filled.isNotTested(fi) { out.setNotTested(true, item: item.id) }
+                if filled.isNotInspected(fi) {
+                    out.setNotInspected(true, item: item.id)
+                } else if placeholder {
+                    out.setNotInspected(false, item: item.id)
+                }
             }
         }
         // New bubbles the reading added.

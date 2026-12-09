@@ -151,6 +151,26 @@ final class InspectionFillTests: XCTestCase {
         XCTAssertEqual(r.completeRows(room: "Kitchen", impression: nil), 0, "nothing left to fill")
     }
 
+    func testASecondGoAnswersRowsTheFirstDidntSee() {
+        var r = twoRooms()
+        r.completeRows(room: "Kitchen", impression: nil)
+        let oven = r.rooms[0].items[2]
+        XCTAssertTrue(r.isNotSeenPlaceholder(oven))
+        XCTAssertEqual(r.leftCount(in: r.rooms[0]), 0)
+        XCTAssertEqual(r.roomStatus(r.rooms[0]), "All good", "not seen is an answer, not a row left")
+        // Back in the kitchen later: the oven was filmed this time.
+        r.apply([InspectionFinding(room: "Kitchen", item: "oven/griller", clean: false, undamaged: true, comment: "Grease on oven door")],
+                keepFilled: true)
+        let now = r.rooms[0].items[2]
+        XCTAssertEqual(now.start.clean, .no)
+        XCTAssertEqual(now.start.comment, "Grease on oven door")
+        XCTAssertFalse(r.isNotInspected(now))
+        // A row answered by hand is still never overwritten.
+        r.rooms[0].items[3].start = ItemState(clean: .yes, undamaged: .yes, working: .yes)
+        r.apply([InspectionFinding(room: "Kitchen", item: "lights/power points", clean: false)], keepFilled: true)
+        XCTAssertEqual(r.rooms[0].items[3].start.clean, .yes)
+    }
+
     func testTheReplyNamesWhatTheHomeDoesntHave() {
         let items = ["walls/picture hooks", "dishwasher", "oven/griller", "other"]
         let text = """

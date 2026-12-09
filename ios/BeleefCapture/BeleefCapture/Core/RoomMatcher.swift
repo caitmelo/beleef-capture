@@ -178,7 +178,8 @@ extension ConditionReport {
     /// "Not filmed". A room the video went into is never shown as untouched.
     public func roomStatus(_ room: ReportRoom) -> String {
         let bad = room.attentionCount(phase)
-        let unchecked = room.items.filter { !$0.state(phase).isChecked }.count
+        // "Not seen in video" (not inspected) is an answer, not a row left to do.
+        let unchecked = room.items.filter { !$0.state(phase).isChecked && !isNotInspected($0) }.count
         if bad > 0 { return "\(bad) to check" }
         if unchecked == 0 { return room.items.isEmpty ? (wasFilmed(room) ? "Filmed" : "Not checked") : "All good" }
         if unchecked == room.items.count {

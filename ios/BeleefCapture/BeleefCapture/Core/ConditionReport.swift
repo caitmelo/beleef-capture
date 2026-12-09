@@ -559,7 +559,13 @@ extension ConditionReport {
         for f in findings {
             guard let r = roomIndex(named: f.room), let i = itemIndex(named: f.item, inRoom: r) else { continue }
             var s = rooms[r].items[i].state(phase)
-            if keepFilled, s.isChecked || !s.comment.trimmingCharacters(in: .whitespaces).isEmpty { continue }
+            // "Not seen in video" from an earlier reading is a blank waiting for footage, not an answer.
+            let placeholder = isNotSeenPlaceholder(rooms[r].items[i])
+            if keepFilled, !placeholder, s.isChecked || !s.comment.trimmingCharacters(in: .whitespaces).isEmpty { continue }
+            if placeholder {
+                s.comment = ""
+                setNotInspected(false, item: rooms[r].items[i].id)
+            }
             matched += 1
             if isShortPeriodic {
                 // Many things land on the one room row: a "No" is never undone by a later "Yes",
