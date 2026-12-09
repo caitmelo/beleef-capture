@@ -18,6 +18,8 @@ struct EditPanel: View {
                     .font(.system(size: 13, weight: .semibold))
                     .kerning(0.4)
                     .foregroundStyle(Theme.muted)
+                // Plays the scan video where this was filmed, when the home has one.
+                WatchButton(model: model, panel: panel, title: title)
                 Spacer()
                 Button("Done") {
                     hideKeyboard()

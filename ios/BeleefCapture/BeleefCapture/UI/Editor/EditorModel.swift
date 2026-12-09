@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum EditorTool: String, CaseIterable, Identifiable {
-    case select, wall, measure, divider, section, door, window
+    case select, wall, measure, divider, section, door, window, opening
 
     var id: String { rawValue }
 
@@ -14,6 +14,7 @@ enum EditorTool: String, CaseIterable, Identifiable {
         case .section: return "Section"
         case .door: return "Door"
         case .window: return "Window"
+        case .opening: return "Opening"
         }
     }
 
@@ -26,6 +27,7 @@ enum EditorTool: String, CaseIterable, Identifiable {
         case .section: return "rectangle.dashed"
         case .door: return "door.left.hand.open"
         case .window: return "window.vertical.closed"
+        case .opening: return "rectangle.portrait"
         }
     }
 
@@ -38,6 +40,7 @@ enum EditorTool: String, CaseIterable, Identifiable {
         case .section: return "Drag a box over the area, such as the garage under the stairs. You can drag its corners afterwards."
         case .door: return "Tap a wall where the door goes."
         case .window: return "Tap a wall where the window goes."
+        case .opening: return "Tap a wall where the opening goes."
         }
     }
 }
@@ -66,7 +69,7 @@ enum EditorPanel: Equatable {
 
 /// Things you can add from the press-and-hold menu.
 enum AddKind {
-    case roomName, text, door, window, fixture(String)
+    case roomName, text, door, window, opening, fixture(String)
 }
 
 /// Holds one home while it is being edited. Every change goes through `edit`, which records undo
@@ -80,6 +83,8 @@ final class EditorModel: ObservableObject {
     @Published var selection: PlanSelection?
     /// The room whose part of the scan video is being watched.
     @Published var watchingRoom: RoomVideoTarget?
+    /// The moment of the scan video being watched for the selected thing.
+    @Published var watchingMoment: WatchMoment?
     /// True when the room's size (not its name) was the thing tapped: the size is ready to type over.
     var sizeTapped = false
     @Published var tool: EditorTool = .select {
@@ -797,9 +802,14 @@ final class EditorModel: ObservableObject {
     func add(_ kind: AddKind, at p: Point2, anchor: CGPoint) {
         showAddMenu = false
         switch kind {
-        case .door, .window:
+        case .door, .window, .opening:
             var newID: UUID?
-            let k: OpeningKind = { if case .door = kind { return .door } else { return .window } }()
+            let k: OpeningKind
+            switch kind {
+            case .door: k = .door
+            case .window: k = .window
+            default: k = .opening
+            }
             edit { newID = $0.addOpening(k, near: p, within: 1.2) }
             if let newID { openSoon(.opening(newID), anchor) } else { undoDiscard(); show("Hold closer to a wall to add a door or window.") }
         case .roomName:

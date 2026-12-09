@@ -23,8 +23,6 @@ private struct EditorContent: View {
     @State private var sheet: Sheet?
     /// Questions passed over with Skip.
     @State private var skippedChecks: Set<String> = []
-    /// The type bar is for people who want it: turned on under More › Advanced editing.
-    @AppStorage("editorShowsTypeBar") private var showTypeBar = false
     /// Export is the next page, pushed, with a back button to the plan.
     @State private var showExport = false
     @State private var showScanVideo = false
@@ -99,9 +97,6 @@ private struct EditorContent: View {
         model.apply(fix, to: issue, addAddress: { sheet = .details }, keepScanning: { addingRoom = true })
     }
 
-    /// The type bar shows when it was turned on under Advanced editing, or when it is asking something.
-    private var typeBarShown: Bool { showTypeBar || model.area != nil || model.help != nil }
-
     private var idle: Bool { model.tool == .select && model.panel == nil }
 
     private var questionShown: Bool {
@@ -147,12 +142,25 @@ private struct EditorContent: View {
         .padding(.bottom, 8)
         .padding(.top, 8)
         .frame(maxWidth: .infinity)
+        .overlay(alignment: .topTrailing) { addButton }
         .background {
-            if idle && (typeBarShown || questionShown) {
+            if idle {
                 Theme.paper
                     .overlay(alignment: .top) { Rectangle().fill(Theme.line).frame(height: 1) }
                     .ignoresSafeArea(edges: .bottom)
             }
+        }
+    }
+
+    /// The "+" floats just above the talk bar, bottom right, while nothing is selected.
+    @ViewBuilder private var addButton: some View {
+        if idle && !model.lassoing && model.area == nil {
+            AddMenuButton(model: model) {
+                commandFocused = false
+                sheet = .icons
+            }
+            .alignmentGuide(.top) { d in d[.bottom] + 10 }
+            .padding(.trailing, 16)
         }
     }
 
@@ -170,23 +178,22 @@ private struct EditorContent: View {
         if questionShown {
             CheckCard(questions: checkQuestions, skipped: $skippedChecks)
         }
-        if typeBarShown {
-            if let help = model.help {
-                HelpCard(model: model, help: help)
-            } else if commandFocused && command.isEmpty {
-                SuggestionChips(text: $command)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            if model.project.showInternalSize && model.help == nil {
-                Text(model.project.internalSizeText)
-                    .font(.system(size: 13, weight: .semibold).monospacedDigit())
-                    .foregroundStyle(Theme.ink)
-                    .lineLimit(1)
-                    .frame(maxWidth: .infinity, alignment: .trailing)
-                    .padding(.trailing, 6)
-            }
-            CommandBar(model: model, text: $command, focused: $commandFocused)
+        // The talk bar is always there while nothing is selected; a selection's panel takes its place.
+        if let help = model.help {
+            HelpCard(model: model, help: help)
+        } else if commandFocused && command.isEmpty {
+            SuggestionChips(text: $command)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
+        if model.project.showInternalSize && model.help == nil {
+            Text(model.project.internalSizeText)
+                .font(.system(size: 13, weight: .semibold).monospacedDigit())
+                .foregroundStyle(Theme.ink)
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.leading, 6)
+        }
+        CommandBar(model: model, text: $command, focused: $commandFocused)
     }
 
     @ViewBuilder private var toastView: some View {
@@ -273,6 +280,9 @@ private struct EditorContent: View {
         .fullScreenCover(item: $liningUp) { piece in
             AddRoomScan(model: model, waiting: piece) { liningUp = nil }
         }
+        .sheet(item: $model.watchingMoment) { moment in
+            ElementVideoSheet(projectID: model.project.id, moment: moment)
+        }
         .fullScreenCover(item: $model.watchingRoom) { target in
             RoomVideoScreen(project: model.project, floor: model.floor, roomID: target.roomID)
         }
@@ -325,7 +335,10 @@ private struct EditorContent: View {
             }
         }
         .onDisappear { model.saveNow() }
-        .onAppear { retryYard() }
+        .onAppear {
+            retryYard()
+            WatchTimes.shared.prepare(model.project)
+        }
         .onChange(of: net.cameBack) { _, _ in retryYard() }
     }
 
@@ -472,7 +485,6 @@ private struct EditorContent: View {
                     sheet = .icons
                 }
                 Button("Measure", systemImage: "ruler") { model.closePanel(); model.tool = .measure }
-                Toggle(isOn: $showTypeBar) { Label("Type bar", systemImage: "keyboard") }
             }
             Section {
                 Button("Straighten all walls", systemImage: "square.dashed") { model.straightenAll() }

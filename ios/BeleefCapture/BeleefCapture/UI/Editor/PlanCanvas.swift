@@ -466,7 +466,7 @@ final class PlanCanvasView: UIView, UIGestureRecognizerDelegate {
         switch model.tool {
         case .wall, .measure, .divider, .section:
             return .draw(start: snapPoint(p, floor: floor))
-        case .door, .window:
+        case .door, .window, .opening:
             return .pan(start: viewport.screen(p))
         case .select:
             // The grips of whatever is selected come first: the turn handle, a fixture's sides, then a wall's body.
@@ -633,8 +633,8 @@ final class PlanCanvasView: UIView, UIGestureRecognizerDelegate {
         let p = viewport.plan(g.location(in: self))
         let wasOpen = model.panel != nil
         // The door and window tools: one tap on a wall puts it there.
-        if model.tool == .door || model.tool == .window {
-            let kind: AddKind = model.tool == .door ? .door : .window
+        if model.tool == .door || model.tool == .window || model.tool == .opening {
+            let kind: AddKind = model.tool == .door ? .door : (model.tool == .window ? .window : .opening)
             model.tool = .select
             model.add(kind, at: p, anchor: g.location(in: self))
             setNeedsDisplay()

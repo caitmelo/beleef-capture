@@ -46,6 +46,9 @@
 		CC0E000200000000000000B1 /* CommercialReport.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0E000200000000000000A1 /* CommercialReport.swift */; };
 		CC0E000100000000000000B1 /* Commercial.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0E000100000000000000A1 /* Commercial.swift */; };
 		CC0F0001000000000000B0D1 /* LevelSteps.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0F0001000000000000A0D1 /* LevelSteps.swift */; };
+		DEBBADF67E09789045ACC8BE /* AddMenu.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDBBADF67E09789045ACC8BE /* AddMenu.swift */; };
+		DEAF3AB77C3E0C65AE2A1E12 /* WatchVideo.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDAF3AB77C3E0C65AE2A1E12 /* WatchVideo.swift */; };
+		DE36841D9B0B09C583B2233D /* ElementWatch.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD36841D9B0B09C583B2233D /* ElementWatch.swift */; };
 		DE45486925C9D077F2320AC0 /* LiveLabelCards.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD45486925C9D077F2320AC0 /* LiveLabelCards.swift */; };
 		DE563F56CDB53DF25D9F7B11 /* LiveLabelOverlay.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD563F56CDB53DF25D9F7B11 /* LiveLabelOverlay.swift */; };
 		DE1E20AB60F03D976CD60C00 /* ScanCorrections.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD1E20AB60F03D976CD60C00 /* ScanCorrections.swift */; };
@@ -258,6 +261,9 @@
 		CC0E000200000000000000A1 /* CommercialReport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "CommercialReport.swift"; path = "Core/CommercialReport.swift"; sourceTree = "<group>"; };
 		CC0E000100000000000000A1 /* Commercial.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "Commercial.swift"; path = "Core/Commercial.swift"; sourceTree = "<group>"; };
 		CC0F0001000000000000A0D1 /* LevelSteps.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "LevelSteps.swift"; path = "Core/LevelSteps.swift"; sourceTree = "<group>"; };
+		DDBBADF67E09789045ACC8BE /* AddMenu.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "AddMenu.swift"; path = "UI/Editor/AddMenu.swift"; sourceTree = "<group>"; };
+		DDAF3AB77C3E0C65AE2A1E12 /* WatchVideo.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "WatchVideo.swift"; path = "UI/Editor/WatchVideo.swift"; sourceTree = "<group>"; };
+		DD36841D9B0B09C583B2233D /* ElementWatch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ElementWatch.swift"; path = "Core/ElementWatch.swift"; sourceTree = "<group>"; };
 		DD45486925C9D077F2320AC0 /* LiveLabelCards.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "LiveLabelCards.swift"; path = "UI/LiveLabelCards.swift"; sourceTree = "<group>"; };
 		DD563F56CDB53DF25D9F7B11 /* LiveLabelOverlay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "LiveLabelOverlay.swift"; path = "Scan/LiveLabelOverlay.swift"; sourceTree = "<group>"; };
 		DD1E20AB60F03D976CD60C00 /* ScanCorrections.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ScanCorrections.swift"; path = "Core/ScanCorrections.swift"; sourceTree = "<group>"; };
@@ -491,6 +497,9 @@
 				CC0E000200000000000000A1 /* CommercialReport.swift */,
 				CC0E000100000000000000A1 /* Commercial.swift */,
 				CC0F0001000000000000A0D1 /* LevelSteps.swift */,
+				DDBBADF67E09789045ACC8BE /* AddMenu.swift */,
+				DDAF3AB77C3E0C65AE2A1E12 /* WatchVideo.swift */,
+				DD36841D9B0B09C583B2233D /* ElementWatch.swift */,
 				DD45486925C9D077F2320AC0 /* LiveLabelCards.swift */,
 				DD563F56CDB53DF25D9F7B11 /* LiveLabelOverlay.swift */,
 				DD1E20AB60F03D976CD60C00 /* ScanCorrections.swift */,
@@ -798,6 +807,9 @@
 				CC0E000200000000000000B1 /* CommercialReport.swift in Sources */,
 				CC0E000100000000000000B1 /* Commercial.swift in Sources */,
 				CC0F0001000000000000B0D1 /* LevelSteps.swift in Sources */,
+				DEBBADF67E09789045ACC8BE /* AddMenu.swift in Sources */,
+				DEAF3AB77C3E0C65AE2A1E12 /* WatchVideo.swift in Sources */,
+				DE36841D9B0B09C583B2233D /* ElementWatch.swift in Sources */,
 				DE45486925C9D077F2320AC0 /* LiveLabelCards.swift in Sources */,
 				DE563F56CDB53DF25D9F7B11 /* LiveLabelOverlay.swift in Sources */,
 				DE1E20AB60F03D976CD60C00 /* ScanCorrections.swift in Sources */,

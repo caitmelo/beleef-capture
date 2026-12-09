@@ -1,57 +1,99 @@
 import SwiftUI
 
-/// The type bar along the bottom of the editor: type a change in plain English and it happens.
+/// The talk bar along the bottom of the editor: type or say a change in plain English and it happens.
 /// The text and focus are owned by the editor, so the suggestions and the internal size line can sit
 /// in the same stack as the bar without ever overlapping it.
 struct CommandBar: View {
     @ObservedObject var model: EditorModel
     @Binding var text: String
     var focused: FocusState<Bool>.Binding
+    /// The phone's own speech recognition, the same as for notes while filming.
+    @StateObject private var speech = SpokenNoteTaker()
+
+    static let examples = "e.g. \u{2018}the kitchen wall is 3.2 m\u{2019}, \u{2018}remove the robe in bed 1\u{2019}"
 
     private var isEmpty: Bool { text.trimmingCharacters(in: .whitespaces).isEmpty }
 
+    private var prompt: String {
+        if speech.listening { return "Listening\u{2026}" }
+        return model.area != nil ? "What goes here?" : "Type or talk about an issue\u{2026}"
+    }
+
     var body: some View {
         HStack(spacing: 8) {
-            TextField(model.area != nil ? "What goes here?" : "Tap anything to edit, or type a change", text: $text)
+            field
+            micButton
+            sendButton
+        }
+        .padding(.leading, 18)
+        .padding(.trailing, 7)
+        .padding(.vertical, 7)
+        .frame(minHeight: 56)
+        .background(Color.white, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous).stroke(Color(white: 0.84)))
+        .shadow(color: .black.opacity(0.08), radius: 12, y: 4)
+        .onChange(of: speech.heard) { _, said in
+            if !said.isEmpty {
+                text = said.prefix(1).uppercased() + said.dropFirst()
+            } else if speech.listening, !isEmpty {
+                // A pause ended the sentence: stop and leave it in the bar to check and send.
+                speech.stop()
+            }
+        }
+        .onDisappear { speech.stop() }
+    }
+
+    private var field: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            TextField(prompt, text: $text)
                 .font(.system(size: 15))
                 .foregroundStyle(Theme.ink)
                 .focused(focused)
-                .submitLabel(.done)
+                .submitLabel(.send)
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)
                 .onSubmit(run)
-                .accessibilityLabel("Type a change to the plan")
-            // Everything that can be added: wall, divider, section, door, window, label, fixture.
-            Button {
-                focused.wrappedValue = false
-                model.toggleTools()
-            } label: {
-                Image(systemName: "plus")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(Theme.ink)
-                    .frame(width: 38, height: 38)
-                    .background(Color(white: 0.93), in: Circle())
+                .accessibilityLabel("Type or talk about an issue with the plan")
+            if isEmpty && model.area == nil && !speech.listening {
+                Text(Self.examples)
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.muted)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                    .accessibilityHidden(true)
             }
-            .accessibilityLabel("Add to the plan")
-            Button(action: run) {
-                Image(systemName: "arrow.up")
-                    .font(.system(size: 15, weight: .bold))
-                    .foregroundStyle(.white)
-                    .frame(width: 38, height: 38)
-                    .background(isEmpty ? Color(white: 0.74) : Theme.ink, in: Circle())
-            }
-            .disabled(isEmpty)
-            .accessibilityLabel("Do it")
         }
-        .padding(.leading, 18)
-        .padding(.trailing, 6)
-        .frame(height: 52)
-        .background(Color.white, in: Capsule())
-        .overlay(Capsule().stroke(Color(white: 0.84)))
-        .shadow(color: .black.opacity(0.08), radius: 12, y: 4)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var micButton: some View {
+        Button {
+            focused.wrappedValue = false
+            speech.toggle()
+        } label: {
+            Image(systemName: speech.listening ? "mic.fill" : "mic")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(speech.listening ? Color.white : Theme.ink)
+                .frame(width: 40, height: 40)
+                .background(speech.listening ? Color.red : Color(white: 0.93), in: Circle())
+        }
+        .accessibilityLabel(speech.listening ? "Stop listening" : "Talk")
+    }
+
+    private var sendButton: some View {
+        Button(action: run) {
+            Image(systemName: "arrow.up")
+                .font(.system(size: 15, weight: .bold))
+                .foregroundStyle(.white)
+                .frame(width: 40, height: 40)
+                .background(isEmpty ? Color(white: 0.74) : Theme.ink, in: Circle())
+        }
+        .disabled(isEmpty)
+        .accessibilityLabel("Send")
     }
 
     private func run() {
+        speech.stop()
         guard !isEmpty else { return }
         if model.run(text) {
             text = ""
