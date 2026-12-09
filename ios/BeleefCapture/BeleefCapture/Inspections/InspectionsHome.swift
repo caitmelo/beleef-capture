@@ -63,6 +63,8 @@ struct InspectionsHome: View {
     /// The agent being called, while the call screen is up.
     @State private var calling: CallTarget?
     @EnvironmentObject private var projects: ProjectStore
+    /// The property whose profile is open.
+    @State private var openProperty: PropertyRoute?
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -89,9 +91,11 @@ struct InspectionsHome: View {
                         // Newest first; every report for one address sits together.
                         LazyVStack(alignment: .leading, spacing: 12) {
                             ForEach(store.grouped(matching: search)) { group in
-                                if group.reports.count > 1 {
-                                    Text("\(group.address) · \(group.reports.count) reports")
-                                        .font(.footnote.weight(.semibold)).foregroundStyle(Theme.muted).padding(.top, 4)
+                                // Every address is a property: its header opens the profile and its timeline.
+                                if !group.address.isEmpty {
+                                    PropertyHeader(address: group.address, count: group.reports.count) {
+                                        openProperty = PropertyRoute(id: PropertyRecord.id(forAddress: group.address))
+                                    }
                                 }
                                 ForEach(group.reports) { report in
                                     Button { path.append(report.id) } label: { row(report) }
@@ -130,6 +134,14 @@ struct InspectionsHome: View {
             }
             .environmentObject(store)
         }
+        .fullScreenCover(item: $openProperty) { route in
+            NavigationStack { PropertyScreen(propertyID: route.id) }
+                .environmentObject(store)
+                .environmentObject(projects)
+        }
+        // Every report and floor plan is linked to its property (the first time, this links older reports too).
+        .onAppear { PropertyStore.shared.sync(reports: store.reports, plans: projects.projects) }
+        .onChange(of: store.reports.count) { _, _ in PropertyStore.shared.sync(reports: store.reports, plans: projects.projects) }
         .fullScreenCover(item: $calling) { target in
             CallAgentScreen(target: target) { calling = nil }
         }

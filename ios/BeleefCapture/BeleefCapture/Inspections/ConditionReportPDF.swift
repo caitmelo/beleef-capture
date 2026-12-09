@@ -365,51 +365,64 @@ enum ConditionReportPDF {
             }
         }
 
-        // MARK: Start against end
+        // MARK: Compared with ingoing
 
-        func changeHeader(m: CGFloat, xItem: CGFloat, xStart: CGFloat, xEnd: CGFloat, colW: CGFloat) {
-            draw("Room", in: CGRect(x: m, y: y, width: 120, height: 10), font: font(7.5, .semibold), color: grey)
-            draw("Item", in: CGRect(x: xItem, y: y, width: 170, height: 10), font: font(7.5, .semibold), color: grey)
-            draw("At START of tenancy", in: CGRect(x: xStart, y: y, width: colW, height: 10), font: font(7.5, .semibold), color: grey)
-            draw("At END of tenancy", in: CGRect(x: xEnd, y: y, width: colW, height: 10), font: font(7.5, .semibold), color: grey)
+        func changeHeader(m: CGFloat, xItem: CGFloat, xKind: CGFloat, xStart: CGFloat, xEnd: CGFloat, colW: CGFloat, start: String, end: String) {
+            draw("Room", in: CGRect(x: m, y: y, width: 105, height: 10), font: font(7.5, .semibold), color: grey)
+            draw("Item", in: CGRect(x: xItem, y: y, width: 120, height: 10), font: font(7.5, .semibold), color: grey)
+            draw("Change", in: CGRect(x: xKind, y: y, width: 90, height: 10), font: font(7.5, .semibold), color: grey)
+            draw(start, in: CGRect(x: xStart, y: y, width: colW, height: 10), font: font(7.5, .semibold), color: grey)
+            draw(end, in: CGRect(x: xEnd, y: y, width: colW, height: 10), font: font(7.5, .semibold), color: grey)
         }
 
-        /// For an outgoing report: every row that is worse than at the start, side by side.
+        /// For an outgoing report: compared with the ingoing report item by item (Comparison.swift),
+        /// a table of what changed, then the photos from both inspections side by side.
         mutating func comparison() {
             guard report.hasComparison else { return }
             let m = ConditionReportPDF.margin, w = ConditionReportPDF.page.width - 2 * m
             let red = UIColor(red: 0.70, green: 0.15, blue: 0.12, alpha: 1)
-            let rows = report.worseRows
-            let heading = "Start of tenancy against end"
+            let found = ComparisonSource.outgoingChanges(report)
+            let rows = found.changes
+            let outDate = Comparison.dateText(report.createdAt)
+            let startLabel = found.ingoing.map { "At ingoing, \(Comparison.dateText($0.date))" } ?? "At START of tenancy"
+            let endLabel = "At outgoing, \(outDate)"
+            let heading = "Compared with ingoing"
             newPage(heading)
-            draw("CHANGES SINCE THE START OF THE TENANCY", in: CGRect(x: m, y: y, width: w, height: 14), font: font(11, .bold))
-            y += 20
+            draw("COMPARED WITH THE INGOING REPORT", in: CGRect(x: m, y: y, width: w, height: 14), font: font(11, .bold))
+            y += 16
+            let intro = found.ingoing.map { "The ingoing report of \(Comparison.dateText($0.date)) against this outgoing inspection of \(outDate), room by room and item by item." }
+                ?? "The start of the tenancy as recorded on this report against the end, item by item."
+            draw(intro, in: CGRect(x: m, y: y, width: w, height: 12), font: font(8.5), color: grey)
+            y += 18
             if rows.isEmpty {
                 draw("No item is recorded as worse than at the start of the tenancy.", in: CGRect(x: m, y: y, width: w, height: 12), font: font(8.5))
                 return
             }
-            let xItem = m + 125, xStart = m + 300, xEnd = m + 300 + (w - 300) / 2
-            let colW = (w - 300) / 2 - 8
-            changeHeader(m: m, xItem: xItem, xStart: xStart, xEnd: xEnd, colW: colW)
+            let xItem = m + 108, xKind = m + 232, xStart = m + 330, xEnd = m + 330 + (w - 330) / 2
+            let colW = (w - 330) / 2 - 8
+            changeHeader(m: m, xItem: xItem, xKind: xKind, xStart: xStart, xEnd: xEnd, colW: colW, start: startLabel, end: endLabel)
             y += 12
             line(m, y, m + w, y, width: 0.8, color: ink)
             for row in rows {
-                let before = [row.item.start.words, row.item.start.comment].filter { !$0.isEmpty }.joined(separator: ". ")
-                let after = [row.item.end.words, row.item.end.comment].filter { !$0.isEmpty }.joined(separator: ". ")
-                let h = max(16, max(height(before, width: colW, font: font(8.5)), height(after, width: colW, font: font(8.5))) + 6)
+                let before = row.before.map { $0.text.isEmpty ? "Nothing written" : $0.text } ?? "Not recorded"
+                let after = row.after.text
+                let h = max(16, max(height(before, width: colW, font: font(8.5)), height(after, width: colW, font: font(8.5)),
+                                    height(row.summary, width: 90, font: font(8.5))) + 6)
                 if y + h > bottom {
                     newPage(heading)
-                    changeHeader(m: m, xItem: xItem, xStart: xStart, xEnd: xEnd, colW: colW)
+                    changeHeader(m: m, xItem: xItem, xKind: xKind, xStart: xStart, xEnd: xEnd, colW: colW, start: startLabel, end: endLabel)
                     y += 12
                 }
-                draw(row.room, in: CGRect(x: m, y: y + 2, width: 120, height: h), font: font(8.5, .semibold))
-                draw(row.item.title, in: CGRect(x: xItem, y: y + 2, width: 170, height: h), font: font(8.5))
-                draw(before.isEmpty ? "Not recorded" : before, in: CGRect(x: xStart, y: y + 2, width: colW, height: h), font: font(8.5))
-                draw(after, in: CGRect(x: xEnd, y: y + 2, width: colW, height: h), font: font(8.5, .semibold), color: red)
+                draw(row.area, in: CGRect(x: m, y: y + 2, width: 105, height: h), font: font(8.5, .semibold))
+                draw(row.item.map { $0.prefix(1).uppercased() + $0.dropFirst() } ?? "Whole area", in: CGRect(x: xItem, y: y + 2, width: 120, height: h), font: font(8.5))
+                draw(row.summary, in: CGRect(x: xKind, y: y + 2, width: 90, height: h), font: font(8.5, .semibold),
+                     color: row.kind.isDamage ? red : ink)
+                draw(before, in: CGRect(x: xStart, y: y + 2, width: colW, height: h), font: font(8.5))
+                draw(after, in: CGRect(x: xEnd, y: y + 2, width: colW, height: h), font: font(8.5, .semibold), color: row.kind.isDamage ? red : ink)
                 y += h
                 line(m, y, m + w, y)
             }
-            photoPairs()
+            photoPairs(rows)
         }
 
         // MARK: Area notes and spoken notes
@@ -576,36 +589,31 @@ enum ConditionReportPDF {
             }
         }
 
-        /// The start and end photos of each row that got worse, side by side.
-        mutating func photoPairs() {
+        /// The ingoing and outgoing photos of each item that got worse, side by side, with their dates.
+        mutating func photoPairs(_ rows: [Change]) {
             let m = ConditionReportPDF.margin, w = ConditionReportPDF.page.width - 2 * m
-            var pairs: [(String, UIImage?, UIImage?)] = []
-            for room in report.rooms {
-                for item in room.items where item.gotWorse {
-                    let found = report.comparisonPhotos(room: room, item: item)
-                    let before = found.before.flatMap { UIImage(contentsOfFile: InspectionStore.photoURL(report.id, $0.fileName).path) }.map { printable($0) }
-                    let after = found.after.flatMap { UIImage(contentsOfFile: InspectionStore.photoURL(report.id, $0.fileName).path) }.map { printable($0) }
-                    if before != nil || after != nil { pairs.append(("\(room.name) · \(item.title)", before, after)) }
-                }
-            }
+            let pairs = rows.filter { ($0.kind.isDamage || $0.kind == .cleaning) && !($0.after.photos.isEmpty && ($0.before?.photos.isEmpty ?? true)) }
             guard !pairs.isEmpty else { return }
             let cellW = (w - 24) / 2, cellH: CGFloat = 150
             for (n, pair) in pairs.enumerated() {
                 let slot = n % 6
-                if slot == 0 { newPage("Start of tenancy against end: photos") }
+                if slot == 0 { newPage("Compared with ingoing: photos") }
                 let x = m + CGFloat(slot % 2) * (cellW + 24)
                 let top = 62 + CGFloat(slot / 2) * (cellH + 16)
-                draw(pair.0, in: CGRect(x: x, y: top, width: cellW, height: 11), font: font(8.5, .semibold))
-                for (i, image) in [pair.1, pair.2].enumerated() {
+                draw("\(pair.title) · \(pair.summary)", in: CGRect(x: x, y: top, width: cellW, height: 11), font: font(8.5, .semibold))
+                for (i, side) in [pair.before, pair.after].enumerated() {
                     let frame = CGRect(x: x + CGFloat(i) * (cellW / 2 + 3), y: top + 14, width: cellW / 2 - 6, height: cellH - 30)
                     ctx.cgContext.setFillColor(UIColor(white: 0.95, alpha: 1).cgColor)
                     ctx.cgContext.fill(frame)
-                    if let image, image.size.width > 0, image.size.height > 0 {
-                        let s = min(frame.width / image.size.width, frame.height / image.size.height)
-                        let size = CGSize(width: image.size.width * s, height: image.size.height * s)
-                        image.draw(in: CGRect(x: frame.midX - size.width / 2, y: frame.midY - size.height / 2, width: size.width, height: size.height))
+                    if !measuring, let side, let photo = side.photos.first {
+                        autoreleasepool {
+                            if let image = UIImage(contentsOfFile: InspectionStore.photoURL(side.point.reportID, photo.fileName).path) {
+                                drawFitted(printable(image), in: frame)
+                            }
+                        }
                     }
-                    draw(i == 0 ? "At START" : "At END", in: CGRect(x: frame.minX, y: frame.maxY + 2, width: frame.width, height: 10), font: font(7), color: grey)
+                    let when = side.map { "\($0.point.label), \(Comparison.dateText($0.photos.first?.takenAt ?? $0.point.date))" } ?? (i == 0 ? "At START" : "At END")
+                    draw(when, in: CGRect(x: frame.minX, y: frame.maxY + 2, width: frame.width, height: 10), font: font(7), color: grey)
                 }
             }
         }

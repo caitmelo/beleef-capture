@@ -264,6 +264,10 @@ private struct ConditionReportContent: View {
     @State private var shareAfterSign = false
     /// The PDF shown before it is sent, with Email, Share and Edit.
     @State private var preview: ReportPreviewFile?
+    /// Share → Interactive page: set to make and share it (ReportWeb.swift).
+    @State private var shareWeb = false
+    /// The landlord's view of this report's tenancy (ChangesScreen.swift).
+    @State private var changesRoute: ChangesRoute?
     /// A periodic report is a routine report: areas, not rows; never sent to the tenant.
     private var routine: Bool { model.report.usesRoutineFormat }
     @Environment(\.scenePhase) private var scenePhase
@@ -392,6 +396,10 @@ private struct ConditionReportContent: View {
             if tenantHasSigned { DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { export() } }
         }
         .sheet(item: $shareFile) { file in ShareSheet(items: [file.url]) }
+        .reportWebShare(start: $shareWeb, store: model.store) { model.report }
+        .fullScreenCover(item: $changesRoute) { route in
+            NavigationStack { ChangesScreen(route: route) }.environmentObject(model.store)
+        }
         .fullScreenCover(item: $preview) { file in
             ReportPreviewSheet(file: file, model: model, make: routine ? documentMaker : nil)
         }
@@ -813,6 +821,10 @@ private struct ConditionReportContent: View {
                     if !routine { Toggle("Show tenant's answers", isOn: $showTenant) }
                     Button("Landlord summary (PDF)", systemImage: "doc.text") { exportSummary() }
                     Button("Damage summary (text for an email)", systemImage: "text.alignleft") { exportDamages() }
+                    Button("Changes since ingoing", systemImage: "arrow.left.arrow.right") {
+                        model.saveNow()
+                        changesRoute = ChangesRoute.of(model.report, store: model.store)
+                    }
                     if model.report.hasVideo {
                         // The walk-through with its room names and bubbles drawn in: plays anywhere, can't be edited.
                         Button(makingVideo ? "Making the video…" : "Share walkthrough video", systemImage: "film") { shareVideo() }
@@ -826,9 +838,20 @@ private struct ConditionReportContent: View {
                 }
                 .accessibilityLabel("More")
             }
-            Button { export() } label: {
-                Text(tenantMode ? "Share PDF" : "Send").font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
-                    .padding(.horizontal, 14).frame(height: 34).background(Theme.ink, in: Capsule())
+            if tenantMode {
+                Button { export() } label: {
+                    Text("Share PDF").font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
+                        .padding(.horizontal, 14).frame(height: 34).background(Theme.ink, in: Capsule())
+                }
+            } else {
+                // Share: the interactive page (opens in any browser, searchable) or the PDF.
+                Menu {
+                    Button("Interactive page", systemImage: "globe") { model.saveNow(); shareWeb = true }
+                    Button("PDF", systemImage: "doc.richtext") { export() }
+                } label: {
+                    Text("Share").font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
+                        .padding(.horizontal, 14).frame(height: 34).background(Theme.ink, in: Capsule())
+                }
             }
         }
         .padding(.horizontal, 10)

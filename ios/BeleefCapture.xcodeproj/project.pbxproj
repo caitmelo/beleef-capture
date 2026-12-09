@@ -46,6 +46,11 @@
 		CC0E000200000000000000B1 /* CommercialReport.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0E000200000000000000A1 /* CommercialReport.swift */; };
 		CC0E000100000000000000B1 /* Commercial.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0E000100000000000000A1 /* Commercial.swift */; };
 		CC0F0001000000000000B0D1 /* LevelSteps.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0F0001000000000000A0D1 /* LevelSteps.swift */; };
+		DE2A69F537056C44DF80D9D0 /* ReportWeb.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD2A69F537056C44DF80D9D0 /* ReportWeb.swift */; };
+		DEBF9D545073810C581EE438 /* PropertyScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDBF9D545073810C581EE438 /* PropertyScreen.swift */; };
+		DE0EB06593892886A18D38E8 /* ChangesScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD0EB06593892886A18D38E8 /* ChangesScreen.swift */; };
+		DE227BAA18D41605C206B2BD /* ChangeAIJudge.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD227BAA18D41605C206B2BD /* ChangeAIJudge.swift */; };
+		DEBF221A61A457B75BFC9EED /* PropertyStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDBF221A61A457B75BFC9EED /* PropertyStore.swift */; };
 		DE960C08624CFDB3F8D7ACF8 /* ReportWebPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD960C08624CFDB3F8D7ACF8 /* ReportWebPage.swift */; };
 		DE342722C97655EEB31A8072 /* InspectionExport.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD342722C97655EEB31A8072 /* InspectionExport.swift */; };
 		DE8E7A048627B9395C3DA238 /* Comparison.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD8E7A048627B9395C3DA238 /* Comparison.swift */; };
@@ -245,6 +250,11 @@
 		CC0E000200000000000000A1 /* CommercialReport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "CommercialReport.swift"; path = "Core/CommercialReport.swift"; sourceTree = "<group>"; };
 		CC0E000100000000000000A1 /* Commercial.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "Commercial.swift"; path = "Core/Commercial.swift"; sourceTree = "<group>"; };
 		CC0F0001000000000000A0D1 /* LevelSteps.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "LevelSteps.swift"; path = "Core/LevelSteps.swift"; sourceTree = "<group>"; };
+		DD2A69F537056C44DF80D9D0 /* ReportWeb.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ReportWeb.swift"; path = "Inspections/ReportWeb.swift"; sourceTree = "<group>"; };
+		DDBF9D545073810C581EE438 /* PropertyScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "PropertyScreen.swift"; path = "Inspections/PropertyScreen.swift"; sourceTree = "<group>"; };
+		DD0EB06593892886A18D38E8 /* ChangesScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ChangesScreen.swift"; path = "Inspections/ChangesScreen.swift"; sourceTree = "<group>"; };
+		DD227BAA18D41605C206B2BD /* ChangeAIJudge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ChangeAIJudge.swift"; path = "Inspections/ChangeAIJudge.swift"; sourceTree = "<group>"; };
+		DDBF221A61A457B75BFC9EED /* PropertyStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "PropertyStore.swift"; path = "Store/PropertyStore.swift"; sourceTree = "<group>"; };
 		DD960C08624CFDB3F8D7ACF8 /* ReportWebPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ReportWebPage.swift"; path = "Core/ReportWebPage.swift"; sourceTree = "<group>"; };
 		DD342722C97655EEB31A8072 /* InspectionExport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "InspectionExport.swift"; path = "Core/InspectionExport.swift"; sourceTree = "<group>"; };
 		DD8E7A048627B9395C3DA238 /* Comparison.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "Comparison.swift"; path = "Core/Comparison.swift"; sourceTree = "<group>"; };
@@ -465,6 +475,11 @@
 				CC0E000200000000000000A1 /* CommercialReport.swift */,
 				CC0E000100000000000000A1 /* Commercial.swift */,
 				CC0F0001000000000000A0D1 /* LevelSteps.swift */,
+				DD2A69F537056C44DF80D9D0 /* ReportWeb.swift */,
+				DDBF9D545073810C581EE438 /* PropertyScreen.swift */,
+				DD0EB06593892886A18D38E8 /* ChangesScreen.swift */,
+				DD227BAA18D41605C206B2BD /* ChangeAIJudge.swift */,
+				DDBF221A61A457B75BFC9EED /* PropertyStore.swift */,
 				DD960C08624CFDB3F8D7ACF8 /* ReportWebPage.swift */,
 				DD342722C97655EEB31A8072 /* InspectionExport.swift */,
 				DD8E7A048627B9395C3DA238 /* Comparison.swift */,
@@ -758,6 +773,11 @@
 				CC0E000200000000000000B1 /* CommercialReport.swift in Sources */,
 				CC0E000100000000000000B1 /* Commercial.swift in Sources */,
 				CC0F0001000000000000B0D1 /* LevelSteps.swift in Sources */,
+				DE2A69F537056C44DF80D9D0 /* ReportWeb.swift in Sources */,
+				DEBF9D545073810C581EE438 /* PropertyScreen.swift in Sources */,
+				DE0EB06593892886A18D38E8 /* ChangesScreen.swift in Sources */,
+				DE227BAA18D41605C206B2BD /* ChangeAIJudge.swift in Sources */,
+				DEBF221A61A457B75BFC9EED /* PropertyStore.swift in Sources */,
 				DE960C08624CFDB3F8D7ACF8 /* ReportWebPage.swift in Sources */,
 				DE342722C97655EEB31A8072 /* InspectionExport.swift in Sources */,
 				DE8E7A048627B9395C3DA238 /* Comparison.swift in Sources */,
