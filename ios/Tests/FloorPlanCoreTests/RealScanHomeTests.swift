@@ -107,9 +107,10 @@ final class RealScanHomeTests: XCTestCase {
         }
     }
 
-    /// 8 Short St, a two-storey house: printed for the CI log with each level's scan score.
+    /// 8 Short St, a two-storey house (`ShortSt.json`: the whole scan file as the phone saved it, with the LiDAR
+    /// mesh grid and every raw stretch; only RoomPlan's per-room copies and core models left out): printed for the CI log with each level's scan score.
     func testShortStPipelineOutput() throws {
-        let run = try FaithfulPlanTests.pipeline("ShortStFirstFloor", commercial: false)
+        let run = try FaithfulPlanTests.pipeline("ShortSt", commercial: false)
         Self.report("8 Short St", run)
         for f in run.project.floors {
             let s = f.scanScore
