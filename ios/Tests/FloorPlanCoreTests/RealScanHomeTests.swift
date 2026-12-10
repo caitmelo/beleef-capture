@@ -20,6 +20,15 @@ final class RealScanHomeTests: XCTestCase {
         Self.report("8 Asimus Cct", run)
     }
 
+    /// Single storey: the pantry's shelves are never stairs, and the pantry is named.
+    func testAsimusHasNoStairsAndAPantry() throws {
+        let run = try FaithfulPlanTests.pipeline("Asimus", commercial: false)
+        for f in run.project.floors {
+            XCTAssertFalse(f.icons.contains { $0.symbol.hasPrefix("stairs") }, "no stairs on \(f.name)")
+        }
+        XCTAssertTrue(run.project.floors.contains { f in f.rooms.contains { $0.name.contains("Pantry") } }, "a pantry")
+    }
+
     func testUhrigPipelineOutput() throws {
         let run = try FaithfulPlanTests.pipeline("UhrigRd", commercial: false)
         Self.report("5 Uhrig Rd", run)

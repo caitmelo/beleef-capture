@@ -547,6 +547,38 @@ public enum PlanBuilder {
     /// Rooms a flight of stairs is never drawn inside.
     static let noStairsKinds: Set<RoomKind> = [.bedroom, .wir, .ensuite, .bathroom, .wc, .laundry]
 
+    /// The small room (under 4 m², or a cupboard, robe or laundry) that "stairs" with a shelf's footprint stand
+    /// in, or across the doorway of (a door or opening in its walls within 0.6 m of the box). Nil when they are stairs.
+    static func shelvesRoom(for o: ScanObject, in floor: Floor) -> Room? {
+        guard StairShelves.shelfFootprint(width: o.width, depth: o.depth) else { return nil }
+        func small(_ r: Room) -> Bool {
+            let a = floor.area(of: r)
+            guard a > 0, !r.isSection, !r.isVoid, [.other, .storage, .wir, .laundry, .stairs].contains(r.kind) else { return false }
+            return StairShelves.isShelving(width: o.width, depth: o.depth, roomArea: a, smallKind: [.storage, .wir, .laundry].contains(r.kind))
+        }
+        if let r = floor.room(containing: o.center), small(r) { return r }
+        return doorwayRoom(for: o, in: floor, small: small)
+    }
+
+    /// The small room whose door or opening the box stands across: within 0.6 m of the box's footprint.
+    private static func doorwayRoom(for o: ScanObject, in floor: Floor, small: (Room) -> Bool) -> Room? {
+        let ax = Point2(cos(o.rotation), sin(o.rotation)), ay = Point2(-sin(o.rotation), cos(o.rotation))
+        func gap(_ p: Point2) -> Double {
+            let d = p - o.center
+            return hypot(max(abs(d.dot(ax)) - o.width / 2, 0), max(abs(d.dot(ay)) - o.depth / 2, 0))
+        }
+        var best: (room: Room, gap: Double)?
+        for r in floor.rooms where small(r) {
+            let mine = Set(floor.walls(of: r).map(\.id))
+            for op in floor.openings where op.kind != .window && mine.contains(op.wallID) {
+                guard let at = FaithfulGuard.position(of: op, in: floor) else { continue }
+                let g = gap(at)
+                if g < 0.6, g < (best?.gap ?? .infinity) { best = (r, g) }
+            }
+        }
+        return best?.room
+    }
+
     static func addStairs(to scan: inout ScanData) {
         let stories = scan.stories
         // One flight RoomPlan reported as two boxes end to end is one flight, with one arrow.
@@ -1077,6 +1109,10 @@ public enum PlanBuilder {
                 if share > 0.5 { dropped.insert(a.width * a.depth >= b.width * b.depth ? j : i) }
             }
         }
+        // Stairs can only be shelves when the walk stayed on one floor.
+        // The floor tracker must have kept a record (scans made before it never count).
+        let shelvesPossible = scan.stories.count <= 1 && scan.stairPaths.isEmpty && scan.pieces.allSatisfy { $0.pieceLevel == 0 }
+            && scan.capture.levelEvents.map { !StairShelves.changedLevel($0) } == true
         for (index, o) in objects.enumerated() {
             if dropped.contains(index) { continue }
             // What the user said it is: drawn as that, without second-guessing.
@@ -1093,9 +1129,28 @@ public enum PlanBuilder {
                 icon.confidence = 2
                 floor.icons.append(icon)
                 log.append("Drawn as the user said (\(floor.name)): \(said)")
+                // "Stairs" the user said are shelves: the small room they stand in is the pantry, not Stairs.
+                if o.category == "stairs", symbol == "pantry.builtin", let home = floor.room(containing: o.center),
+                   home.kind == .stairs || home.kind == .other, floor.area(of: home) < StairShelves.smallRoom * 2,
+                   let k = floor.rooms.firstIndex(where: { $0.id == home.id }) {
+                    floor.rooms[k].kind = .storage
+                    floor.rooms[k].name = "Pantry"
+                }
                 continue
             }
             guard var symbol = FixtureSymbols.symbol(forScanCategory: o.category) else { continue }
+            // Shelves RoomPlan read as stairs (8 Asimus Cct's pantry): a one-level walk, a shallow or short box,
+            // in or at the door of a small room. Drawn as shelves and the room named Pantry, before anything is
+            // checked against the scan, so the stairs rule never brings them back.
+            if symbol == "stairs", o.tag == nil, shelvesPossible, let home = PlanBuilder.shelvesRoom(for: o, in: floor) {
+                symbol = "pantry.builtin"
+                if let k = floor.rooms.firstIndex(where: { $0.id == home.id }), [.stairs, .other, .storage].contains(floor.rooms[k].kind) {
+                    floor.rooms[k].kind = .storage
+                    floor.rooms[k].name = "Pantry"
+                }
+                log.append(String(format: "Shelves, not stairs (%@): %.1f × %.1f m in a %.1f m² room, and the walk never changed floor",
+                                  floor.name, max(o.width, o.depth), min(o.width, o.depth), floor.area(of: home)))
+            }
             if symbol == "stairs", o.tag == "down" || o.tag == StairPieces.seenDown { symbol = "stairs.down" }
             if symbol == "stairs", o.tag == "spiral" { symbol = "stairs.spiral" }
             // Stairs never stand in a bedroom, robe or wet room: a guess of ours that lands in one (the top of a
