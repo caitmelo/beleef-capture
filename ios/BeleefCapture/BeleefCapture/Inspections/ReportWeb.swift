@@ -26,11 +26,13 @@ enum ReportWeb {
         return await Task.detached(priority: .userInitiated) { () -> Files? in
             var uris: [UUID: String] = [:]
             var reduced = false
-            // Everything but the photos takes about this much.
-            let base = ReportWebPage.html(export) { _ in nil }.utf8.count
+            // Everything but the photos' data takes about this much; each photo's data is written once
+            // for every place it is shown.
+            let base = ReportWebPage.html(export) { _ in "" }.utf8.count
+            let uses = ReportWebPage.photoUses(export)
             for (n, step) in ReportWeb.steps.enumerated() {
                 uris = ReportWeb.encode(export.photos, side: step.side, quality: step.quality, blur: blur)
-                let size = base + uris.values.reduce(0) { $0 + $1.utf8.count }
+                let size = base + uris.reduce(0) { $0 + $1.value.utf8.count * (uses[$1.key] ?? 0) }
                 reduced = n > 0
                 if size <= ReportWeb.budget { break }
             }
@@ -45,12 +47,24 @@ enum ReportWeb {
         }.value
     }
 
+    /// The photo's picture: from its report's photos folder, or, for a record carried over from
+    /// another report (an ingoing report's photo on the outgoing one), from the folder that has it.
+    static func image(_ p: ExportPhoto) -> UIImage? {
+        if let image = UIImage(contentsOfFile: InspectionStore.photoURL(p.reportID, p.fileName).path) { return image }
+        let folders = (try? FileManager.default.contentsOfDirectory(at: InspectionStore.root, includingPropertiesForKeys: nil)) ?? []
+        for folder in folders where folder.lastPathComponent != p.reportID.uuidString {
+            let url = folder.appendingPathComponent("photos", isDirectory: true).appendingPathComponent(p.fileName)
+            if FileManager.default.fileExists(atPath: url.path), let image = UIImage(contentsOfFile: url.path) { return image }
+        }
+        return nil
+    }
+
     /// Each photo as a data URI, made smaller. Photos that can't be read are left out.
     static func encode(_ photos: [ExportPhoto], side: CGFloat, quality: CGFloat, blur: Bool) -> [UUID: String] {
         var out: [UUID: String] = [:]
         for p in photos {
             autoreleasepool {
-                guard let image = UIImage(contentsOfFile: InspectionStore.photoURL(p.reportID, p.fileName).path) else { return }
+                guard let image = ReportWeb.image(p) else { return }
                 var small = ReportPhotoTools.fitted(image, side: side)
                 if blur { small = ReportPhotoTools.facesBlurred(small) }
                 guard let data = small.jpegData(compressionQuality: quality) else { return }

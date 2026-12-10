@@ -254,13 +254,27 @@ extension InspectionExport {
     /// The export of a report, with its property and the changes since the ingoing report.
     public static func make(report r: ConditionReport, property: PropertyRecord?, changes: [Change], now: Date = Date()) -> InspectionExport {
         var photos: [ExportPhoto] = []
-        var seen = Set<String>()
+        // One entry per file. Two records of the same file (a still used on two rows, a photo carried
+        // over from the ingoing report) share the first one's id, so every id a row lists is in `photos`.
+        var seen: [String: UUID] = [:]
+        var alias: [UUID: UUID] = [:]
         func add(_ p: ReportPhoto, reportID: UUID, areaKey: String?, itemKey: String?, label: String) {
             let key = reportID.uuidString + "/" + p.fileName
-            guard !seen.contains(key) else { return }
-            seen.insert(key)
+            if let first = seen[key] {
+                if first != p.id { alias[p.id] = first }
+                return
+            }
+            seen[key] = p.id
             photos.append(ExportPhoto(id: p.id, reportID: reportID, fileName: p.fileName, path: ExportPhoto.path(reportID: reportID, fileName: p.fileName),
                                       takenAt: p.takenAt, caption: p.caption, phase: p.phase, areaKey: areaKey, itemKey: itemKey, label: label))
+        }
+        func ids(_ list: [ReportPhoto]) -> [UUID] {
+            var out: [UUID] = []
+            for p in list {
+                let id = alias[p.id] ?? p.id
+                if !out.contains(id) { out.append(id) }
+            }
+            return out
         }
         let areaKeys = r.areaKeysByRoom
         var areas: [ExportArea] = []
@@ -276,11 +290,11 @@ extension InspectionExport {
                 let start = ExportState(item.start), end = ExportState(item.end)
                 items.append(ExportItem(key: key, id: item.id, name: item.name, start: start.isEmpty ? nil : start, end: end.isEmpty ? nil : end,
                                         notInspected: r.isNotInspected(item), notApplicable: r.isRowNotApplicable(item),
-                                        photoIDs: shown.map(\.id)))
+                                        photoIDs: ids(shown)))
             }
             for p in room.loosePhotos { add(p, reportID: r.id, areaKey: areaKey, itemKey: nil, label: room.name) }
             areas.append(ExportArea(key: areaKey, id: room.id, name: room.name, notApplicable: r.isNotApplicable(room), items: items,
-                                    photoIDs: room.loosePhotos.map(\.id)))
+                                    photoIDs: ids(room.loosePhotos)))
         }
         var routine: [ExportRoutineArea]?
         var recommendations: String?
@@ -290,7 +304,7 @@ extension InspectionExport {
                 let key = "area-" + (a.kind?.rawValue ?? ComparisonKeys.slug(a.name))
                 for p in a.photos { add(p, reportID: r.id, areaKey: key, itemKey: nil, label: a.name) }
                 return ExportRoutineArea(key: key, name: a.name, note: a.note, changed: a.changed, needsWork: a.needsWork,
-                                         bondClaim: a.bondClaim, notApplicable: a.notApplicable, photoIDs: a.photos.map(\.id))
+                                         bondClaim: a.bondClaim, notApplicable: a.notApplicable, photoIDs: ids(a.photos))
             }
             recommendations = r.routineRecommendations(views)
         }

@@ -113,11 +113,30 @@ public enum ReportWebPage {
 
     static func title(_ t: String) -> String { t.prefix(1).uppercased() + t.dropFirst() }
 
-    /// The whole page. `photo` gives a photo's data URI ("data:image/jpeg;base64,…"), or nil to leave
-    /// a grey box; each photo is stored once however many places show it.
+    /// The whole page. `photo` gives a photo's data URI ("data:image/jpeg;base64,…"), or nil when the
+    /// file can't be read: that photo is left off the page rather than shown as an empty box.
+    ///
+    /// Each picture's data is written straight into its <img src>, so the photos show without any
+    /// script: the iPhone's Files and Mail previews (Quick Look), Gmail and Outlook previews and Drive
+    /// open HTML with JavaScript off, and a page that filled its photos in from a script showed every
+    /// one as a grey box there. A photo shown in two places is written twice; `photoUses` counts them
+    /// so the phone can size the photos to fit the page's budget.
     public static func html(_ e: InspectionExport, photo: (ExportPhoto) -> String?) -> String {
-        var photoData: [String: String] = [:]
-        for p in e.photos { if let uri = photo(p) { photoData[p.id.uuidString] = uri } }
+        var data: [UUID: String] = [:]
+        for p in e.photos { if let uri = photo(p) { data[p.id] = uri } }
+        return page(e, Pics(data: data))
+    }
+
+    /// How many times each photo appears on the page.
+    public static func photoUses(_ e: InspectionExport) -> [UUID: Int] {
+        var all: [UUID: String] = [:]
+        for p in e.photos { all[p.id] = "" }
+        let ph = Pics(data: all)
+        _ = page(e, ph)
+        return ph.uses
+    }
+
+    static func page(_ e: InspectionExport, _ ph: Pics) -> String {
         let index = searchIndex(e)
         let hasChanges = !e.changes.isEmpty
         var body = "<div class=\"nav\"><div class=\"navin\"><img class=\"logo\" src=\"\(logo)\" alt=\"Beleef\"><div class=\"navr\">"
@@ -127,11 +146,10 @@ public enum ReportWebPage {
         body += "<div class=\"bar\"><label class=\"search\"><svg width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"#595959\" stroke-width=\"2\" stroke-linecap=\"round\"><circle cx=\"11\" cy=\"11\" r=\"7\"/><path d=\"m20 20-3.5-3.5\"/></svg>"
         body += "<input id=\"q\" type=\"search\" placeholder=\"Search the report: kitchen, scratch…\" autocomplete=\"off\">"
         body += "<span class=\"go\"><svg width=\"15\" height=\"15\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"#fff\" stroke-width=\"2.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M5 12h14M13 6l6 6-6 6\"/></svg></span></label><div id=\"count\"></div></div>"
-        body += "<main><section id=\"tab-report\" class=\"pane\">" + roomIndex(e) + reportBody(e) + applianceBody(e) + "</section>"
-        if hasChanges { body += "<section id=\"tab-changes\" class=\"pane\" hidden>" + changesBody(e) + "</section>" }
+        body += "<main><section id=\"tab-report\" class=\"pane\">" + roomIndex(e) + reportBody(e, ph) + applianceBody(e, ph) + "</section>"
+        if hasChanges { body += "<section id=\"tab-changes\" class=\"pane\" hidden>" + changesBody(e, ph) + "</section>" }
         body += "</main><div id=\"zoom\" hidden><img alt=\"\"><div id=\"zcap\"></div></div>"
         let indexJSON = scriptJSON(try? JSONEncoder().encode(index))
-        let photosJSON = scriptJSON(try? JSONSerialization.data(withJSONObject: photoData, options: [.sortedKeys]))
         let dataJSON = scriptJSON(e.json())
         return """
         <!DOCTYPE html>
@@ -142,7 +160,6 @@ public enum ReportWebPage {
         <style>\(fonts)\(css)</style></head>
         <body>\(body)
         <script type="application/json" id="beleef-index">\(indexJSON)</script>
-        <script type="application/json" id="beleef-photos">\(photosJSON)</script>
         <script type="application/json" id="beleef-data">\(dataJSON)</script>
         <script>\(script)</script>
         </body></html>
@@ -189,15 +206,25 @@ public enum ReportWebPage {
         return "<nav class=\"rooms\">" + links.map { "<a href=\"#\(areaDOMID($0.0))\">\(esc($0.1))</a>" }.joined() + "</nav>"
     }
 
-    static func img(_ id: UUID, _ e: InspectionExport) -> String {
-        let p = e.photos.first { $0.id == id }
-        let cap = p.map { [$0.label, $0.caption, $0.takenAt.map(Comparison.dateText) ?? ""].filter { !$0.isEmpty }.joined(separator: " · ") } ?? ""
-        return "<img class=\"ph\" data-p=\"\(id.uuidString)\" data-cap=\"\(esc(cap))\" alt=\"\(esc(cap))\" loading=\"lazy\">"
+    /// The photos' data while a page is written, and how many times each was put on it.
+    final class Pics {
+        let data: [UUID: String]
+        var uses: [UUID: Int] = [:]
+        init(data: [UUID: String]) { self.data = data }
     }
 
-    static func photos(_ ids: [UUID], _ e: InspectionExport) -> String {
-        guard !ids.isEmpty else { return "" }
-        return "<div class=\"photos\">" + ids.map { img($0, e) }.joined() + "</div>"
+    /// One photo with its data in `src`, or nothing when there is no data for it.
+    static func img(_ id: UUID, _ e: InspectionExport, _ ph: Pics) -> String {
+        guard let uri = ph.data[id], let p = e.photos.first(where: { $0.id == id }) else { return "" }
+        ph.uses[id, default: 0] += 1
+        let cap = [p.label, p.caption, p.takenAt.map(Comparison.dateText) ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
+        return "<img class=\"ph\" src=\"\(uri)\" data-p=\"\(id.uuidString)\" data-cap=\"\(esc(cap))\" alt=\"\(esc(cap))\">"
+    }
+
+    static func photos(_ ids: [UUID], _ e: InspectionExport, _ ph: Pics) -> String {
+        let tags = ids.map { img($0, e, ph) }.filter { !$0.isEmpty }
+        guard !tags.isEmpty else { return "" }
+        return "<div class=\"photos\">" + tags.joined() + "</div>"
     }
 
     static func ticks(_ s: ExportState?, heading: String) -> String {
@@ -213,7 +240,7 @@ public enum ReportWebPage {
         return out + "</div>"
     }
 
-    static func reportBody(_ e: InspectionExport) -> String {
+    static func reportBody(_ e: InspectionExport, _ ph: Pics) -> String {
         var s = ""
         if let routine = e.report.routineAreas {
             for a in routine where !a.notApplicable {
@@ -224,7 +251,7 @@ public enum ReportWebPage {
                 s += "<section class=\"area\" id=\"\(areaDOMID(a.key))\"><h2>\(esc(a.name))</h2>"
                 s += "<div class=\"item\" id=\"\(itemDOMID(a.key, "note"))\">"
                 if !flags.isEmpty { s += "<div class=\"flags\">" + flags.map { "<span class=\"badge\">\(esc($0))</span>" }.joined() + "</div>" }
-                s += "<p>\(esc(a.note))</p>" + photos(a.photoIDs, e) + "</div></section>"
+                s += "<p>\(esc(a.note))</p>" + photos(a.photoIDs, e, ph) + "</div></section>"
             }
             if let rec = e.report.recommendations, !rec.isEmpty {
                 s += "<section class=\"area\"><h2>Recommendations</h2><p class=\"pre\">\(esc(rec))</p></section>"
@@ -242,16 +269,16 @@ public enum ReportWebPage {
                 } else {
                     s += ticks(item.start, heading: "")
                 }
-                s += photos(item.photoIDs, e) + "</div>"
+                s += photos(item.photoIDs, e, ph) + "</div>"
             }
-            if !area.photoIDs.isEmpty { s += "<div class=\"item loose\">" + photos(area.photoIDs, e) + "</div>" }
+            if !area.photoIDs.isEmpty { s += "<div class=\"item loose\">" + photos(area.photoIDs, e, ph) + "</div>" }
             s += "</section>"
         }
         return s
     }
 
     /// One inspection's record of an appliance: what the plate and tags said, and its photos.
-    static func applianceUnit(_ u: ExportApplianceUnit?, heading: String, _ e: InspectionExport) -> String {
+    static func applianceUnit(_ u: ExportApplianceUnit?, heading: String, _ e: InspectionExport, _ ph: Pics) -> String {
         guard let u else { return "<div class=\"side\"><div class=\"muted small\">\(esc(heading))</div><p class=\"muted\">Not recorded</p></div>" }
         func from(_ field: String) -> String {
             switch u.sources[field] {
@@ -278,12 +305,12 @@ public enum ReportWebPage {
         }
         s += "</table>"
         if !u.notes.isEmpty { s += "<p>\(esc(u.notes))</p>" }
-        s += photos([u.platePhotoID, u.photoID].compactMap { $0 }, e)
+        s += photos([u.platePhotoID, u.photoID].compactMap { $0 }, e, ph)
         return s + "</div>"
     }
 
     /// The appliance register: each appliance, and on a later report the ingoing unit beside it.
-    static func applianceBody(_ e: InspectionExport) -> String {
+    static func applianceBody(_ e: InspectionExport, _ ph: Pics) -> String {
         guard let reg = e.report.appliances else { return "" }
         var s = "<section class=\"area\" id=\"\(areaDOMID("appliances"))\"><h2>Appliance register</h2>"
         if let d = reg.comparedDate {
@@ -297,26 +324,30 @@ public enum ReportWebPage {
                 let strong = status == .replaced || status == .missing
                 s += "<span class=\"badge \(strong ? "dmg" : "")\">\(esc(status.title))</span>"
                 s += "<div class=\"muted small\">\(esc(line.statusText))</div>"
-                s += "<div class=\"two\">" + applianceUnit(line.current, heading: "This inspection", e)
-                    + applianceUnit(line.ingoing, heading: "Ingoing" + (reg.comparedDate.map { ", " + Comparison.dateText($0) } ?? ""), e) + "</div>"
+                s += "<div class=\"two\">" + applianceUnit(line.current, heading: "This inspection", e, ph)
+                    + applianceUnit(line.ingoing, heading: "Ingoing" + (reg.comparedDate.map { ", " + Comparison.dateText($0) } ?? ""), e, ph) + "</div>"
             } else {
-                s += applianceUnit(line.current, heading: "Recorded at this inspection", e)
+                s += applianceUnit(line.current, heading: "Recorded at this inspection", e, ph)
             }
             s += "</div>"
         }
         return s + "</section>"
     }
 
-    static func side(_ c: ChangeSide?, _ heading: String, _ e: InspectionExport) -> String {
+    static func side(_ c: ChangeSide?, _ heading: String, _ e: InspectionExport, _ ph: Pics) -> String {
         guard let c else { return "<div class=\"side\"><div class=\"muted small\">\(esc(heading))</div><p class=\"muted\">Nothing recorded</p></div>" }
         var s = "<div class=\"side\"><div class=\"muted small\">\(esc(heading)): \(esc(c.point.label)), \(esc(Comparison.dateText(c.point.date)))</div>"
         s += "<p>\(esc(c.text.isEmpty ? "Nothing written" : c.text))</p>"
-        s += photos(c.photos.map(\.id), e)
+        // The same file may be listed under another record's id in the export (see InspectionExport.make).
+        let ids = c.photos.map { p in
+            e.photos.first { $0.id == p.id }?.id ?? e.photos.first { $0.reportID == c.point.reportID && $0.fileName == p.fileName }?.id ?? p.id
+        }
+        s += photos(ids, e, ph)
         if c.roomPhotos, !c.photos.isEmpty { s += "<div class=\"muted small\">Photos of the room</div>" }
         return s + "</div>"
     }
 
-    static func changesBody(_ e: InspectionExport) -> String {
+    static func changesBody(_ e: InspectionExport, _ ph: Pics) -> String {
         var s = "<div class=\"filters\">"
         for f in ChangeFilter.allCases {
             s += "<button class=\"f\(f == .all ? " on" : "")\" data-f=\"\(f.rawValue)\">\(esc(f.title))</button>"
@@ -335,8 +366,8 @@ public enum ReportWebPage {
             s += "<div class=\"muted small\">\(esc(c.betweenText(Comparison.dateText)))</div>"
             if c.baselineMissing { s += "<div class=\"muted small\">Not recorded at the earlier inspection.</div>" }
             if let why = c.aiReason { s += "<div class=\"muted small\">AI check: \(esc(why))</div>" }
-            s += "<div class=\"two\">" + side(c.before, "Before", e) + side(c.after, "After", e) + "</div>"
-            if let seen = c.firstSeen { s += "<div class=\"seen\">" + side(seen, "First seen", e) + "</div>" }
+            s += "<div class=\"two\">" + side(c.before, "Before", e, ph) + side(c.after, "After", e, ph) + "</div>"
+            if let seen = c.firstSeen { s += "<div class=\"seen\">" + side(seen, "First seen", e, ph) + "</div>" }
             s += "</div>"
         }
         if !lastArea.isEmpty { s += "</section>" }
@@ -394,9 +425,7 @@ public enum ReportWebPage {
 
     static let script = """
     (function(){
-    var P=JSON.parse(document.getElementById('beleef-photos').textContent||'{}');
     var I=JSON.parse(document.getElementById('beleef-index').textContent||'[]');
-    document.querySelectorAll('img.ph').forEach(function(im){var d=P[im.getAttribute('data-p')];if(d)im.src=d;});
     var tab='report',filt='all';
     function show(t){tab=t;document.querySelectorAll('.tab').forEach(function(b){b.classList.toggle('on',b.dataset.tab===t);});
     document.querySelectorAll('.pane').forEach(function(p){p.hidden=p.id!=='tab-'+t;});run();}
