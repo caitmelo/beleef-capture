@@ -34,6 +34,8 @@ struct ScanFlowView: View {
     @State private var placeLongitude: Double?
     @State private var line2 = ""
     @State private var saveFailed = false
+    /// The walk's video is being closed after the scan was approved.
+    @State private var closingVideo = false
     /// The agent wants an inspection report from this walk too.
     @AppStorage("scanInspectionKind") private var inspectKindRaw = ""
     private var alsoInspect: Bool { practiceDone == nil && !inspectKindRaw.isEmpty }
@@ -289,8 +291,9 @@ struct ScanFlowView: View {
             if case .paused = session.phase {
                 Color.black.opacity(0.55).ignoresSafeArea()
             } else if session.trackingLost {
-                // Lost its place: the picture dims so it is plain nothing is being added.
-                Color.black.opacity(0.45).ignoresSafeArea()
+                // Lost its place: the picture dims a little so it is plain nothing is being added. Never dark:
+                // the live picture is what helps the user point back where they were.
+                Color.black.opacity(0.25).ignoresSafeArea()
             }
         }
         .overlay { damageGlow }
@@ -378,6 +381,19 @@ struct ScanFlowView: View {
                 }
                 .animation(.easeInOut(duration: 0.2), value: session.savedTick)
                 Spacer()
+                if !resting, session.labelling == nil, session.outdoorMode == nil, session.tapAsk == nil, !noting {
+                    // The +: names what is in the middle of the camera. Outside it is how the pool, shed or
+                    // clothesline gets on the site plan.
+                    Button { session.nameMiddle() } label: {
+                        Image(systemName: "plus")
+                            .font(.system(size: 22, weight: .bold))
+                            .foregroundStyle(.black)
+                            .frame(width: 52, height: 52)
+                            .background(.white, in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Name what is in the middle of the screen")
+                }
                 if alsoInspect, !resting, session.damagePrompt == nil, !noting, session.labelling == nil, session.outdoorMode == nil {
                     // One tap: a photo of what the camera is on, for the report.
                     Button("Mark") { markDamage("") }
@@ -495,10 +511,10 @@ struct ScanFlowView: View {
         VStack(spacing: 10) {
             HStack(spacing: 2) {
                 // Drawing has stopped: it carries on once the camera sees where it stopped.
-                Text(CoachCopy.relocalize).font(.headline)
+                Text(ScanViewController.holdStillLine).font(.headline)
                 HelpDot(text: lostHelp)
             }
-            Text(CoachCopy.lost)
+            Text(CoachCopy.relocalize)
                 .font(.subheadline).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
             if session.canContinueFromHere {
                 Button("Continue from here") { session.continueFromHere() }.buttonStyle(PrimaryButton())
@@ -1086,12 +1102,23 @@ struct ScanFlowView: View {
             return
         }
         if !approved {
-            // Close the video of the walk before the camera goes, so it can become an inspection.
-            session.video.finish { _ in }
+            guard !closingVideo else { return }
+            closingVideo = true
             // The camera isn't needed any more.
             session.cancel()
             approved = true
+            // Close the video of the walk first, so the home takes the whole video and the camera's path
+            // (Watch in the editor, stairs from the video) and it can become an inspection.
+            session.video.finish { _ in
+                closingVideo = false
+                afterApprove()
+            }
+            return
         }
+        afterApprove()
+    }
+
+    private func afterApprove() {
         step = .address
         if quick != nil, editor == nil { quickFinish() }
     }
@@ -1365,7 +1392,7 @@ private struct ScanReview: View {
     /// Questions answered here, so no more than `mostQuestions` are ever put to the user.
     @State private var answered = 0
     /// At most this many questions are asked; the app settles the rest itself.
-    static let mostQuestions = 2
+    static let mostQuestions = SettledQuestions.most
     /// Questions left unanswered from the scan are asked once more, on top of those (three at most).
     @State private var liveAllowance = 0
 
@@ -1501,8 +1528,9 @@ private struct ScanReview: View {
         for row in meshChecks where row.needsAnswer && !namedWhileScanning(row) {
             out.append(CheckQuestion.meshRow(row, keep: keepRow, remove: removeRow))
         }
-        // Two at most in all, answered or skipped; Next lets the app answer the rest.
-        let room = max(0, Self.mostQuestions + liveAllowance - answered - skipped.count)
+        // Three at most in all (questions left from the scan included), answered or skipped; Next lets the
+        // app answer the rest, and anything still open is under More › Questions in the editor.
+        let room = max(0, Self.mostQuestions - answered - skipped.count)
         // A level that did not scan well is always asked about first, whatever else is open.
         return poorScanQuestions + out.filter { !skipped.contains($0.id) }.prefix(room).map(counted)
     }
@@ -1557,8 +1585,8 @@ private struct ScanReview: View {
            let floor = session.preview.first(where: { $0.level == ask.level }) ?? session.preview.first {
             picture = CheckSpot(floor: floor, at: session.planTransform.apply(q.beyond ?? q.thing.spot))
         }
-        return CheckQuestion(id: q.id, text: q.text, detail: "Asked while you were scanning. Your answer goes on the plan.",
-                             answers: answers, spot: picture)
+        // One short line and the choices: the picture shows which one.
+        return CheckQuestion(id: q.id, text: q.text, detail: nil, answers: answers, spot: picture)
     }
 
     /// A room the user named while scanning is settled: the mesh's question about it isn't asked.
@@ -1757,6 +1785,10 @@ private struct ScanReview: View {
                 if blockers.count >= left { accepted.insert(issue.id) }
             }
         }
+        // Settled here is settled for good: the editor never asks about it again. So is the mesh's question
+        // about a room the user named while scanning (nothing on the plan is changed for it).
+        let named = meshChecks.filter { $0.needsAnswer && namedWhileScanning($0) }.map { "mesh-\($0.id)" }
+        SettledQuestions.remember(accepted.union(named))
         let seconds = Int(Date().timeIntervalSince(openedAt).rounded())
         session.reviewNotes = ["Review: \(seconds) s, Skip tapped \(skipped.count) time\(skipped.count == 1 ? "" : "s"), "
             + "\(accepted.count) answered or settled on Next (\(settled) by the app), \(tidiedNotes.count) fixed before asking"]

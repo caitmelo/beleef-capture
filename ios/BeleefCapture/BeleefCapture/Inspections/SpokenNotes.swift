@@ -93,6 +93,7 @@ final class SpokenNoteTaker: ObservableObject {
             tearDown()
             return
         }
+        Self.listeners.insert(ObjectIdentifier(self))
         listening = true
         quickFails = 0
         listen()
@@ -180,6 +181,15 @@ final class SpokenNoteTaker: ObservableObject {
             engine.inputNode.removeTap(onBus: 0)
             tapInstalled = false
         }
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        Self.listeners.remove(ObjectIdentifier(self))
+        let session = AVAudioSession.sharedInstance()
+        try? session.setActive(false, options: .notifyOthersOnDeactivation)
+        // The record-only category is put back to the ordinary one: left as it was, the spoken coach
+        // (and any other sound) stayed silent for the rest of the app's life.
+        if session.category == .record, Self.listeners.isEmpty { try? session.setCategory(.ambient) }
     }
+
+    /// Note takers listening now (main thread only), so the coach knows the microphone is in use.
+    private static var listeners = Set<ObjectIdentifier>()
+    static var anyListening: Bool { !listeners.isEmpty }
 }

@@ -635,3 +635,23 @@ extension PlanChecksBox.Row {
         return typesSize ? "Type size" : "Keep"
     }
 }
+
+/// Questions about the plan that have been answered or settled (on the scan's review, or in the editor):
+/// never asked again, in this home or after it is reopened. Kept by the question's own id, which names the
+/// walls, rooms and items it is about.
+enum SettledQuestions {
+    /// At most this many questions are put to the user at once, on the review and in the editor. The rest
+    /// wait under More › Questions.
+    static let most = 3
+    private static let key = "settledPlanQuestions"
+
+    static var all: Set<String> { Set(UserDefaults.standard.stringArray(forKey: key) ?? []) }
+
+    static func remember(_ ids: Set<String>) {
+        guard !ids.isEmpty else { return }
+        var list = UserDefaults.standard.stringArray(forKey: key) ?? []
+        for id in ids where !list.contains(id) { list.append(id) }
+        if list.count > 600 { list.removeFirst(list.count - 600) }
+        UserDefaults.standard.set(list, forKey: key)
+    }
+}

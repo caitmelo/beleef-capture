@@ -915,6 +915,13 @@ struct InspectionRecordView: View {
                             .shadow(color: .white.opacity(0.8), radius: 14)
                             .frame(width: box.width * geo.size.width, height: box.height * geo.size.height)
                             .position(x: box.midX * geo.size.width, y: box.midY * geo.size.height)
+                        // The flag sits on the box's corner, so it is plain what was seen.
+                        Image(systemName: "flag.fill")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(.white)
+                            .frame(width: 26, height: 26)
+                            .background(Color(red: 0.85, green: 0.25, blue: 0.2), in: Circle())
+                            .position(x: box.minX * geo.size.width, y: box.minY * geo.size.height)
                     }
                 }
                 .ignoresSafeArea()
@@ -1328,33 +1335,12 @@ struct InspectionRecordView: View {
                 MarkNoteCard(what: recorder.markedWhat, room: recorder.room) { text in recorder.finishNote(text) }
                     .padding(.horizontal, 20)
             } else if recorder.cue == .damage {
-                // The same prompt as on a scan: move closer, then Mark keeps a still for the report.
-                VStack(alignment: .leading, spacing: 10) {
-                    Text(recorder.damageWhat.isEmpty ? "This looks damaged" : "This \(recorder.damageWhat.lowercased()) looks damaged")
-                        .font(.system(size: 15, weight: .semibold))
-                    Text(recorder.damageBox == nil ? "Move closer, then tap Mark to record it."
-                                                   : "Move closer so it fills the glowing box, then tap Mark to record it.")
-                        .font(.system(size: 13)).foregroundStyle(Color(white: 0.42))
-                        .fixedSize(horizontal: false, vertical: true)
-                    HStack(spacing: 8) {
-                        Button("Dismiss") { recorder.dismissDamage() }
-                            .font(.system(size: 15, weight: .semibold)).foregroundStyle(.black)
-                            .frame(maxWidth: .infinity, minHeight: 44)
-                            .overlay(Capsule().stroke(Color.black))
-                            .buttonStyle(.plain)
-                        Button("Mark") {
-                            recorder.markDamage()
-                            recorder.dismissDamage()
-                        }
-                        .font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .background(.black, in: Capsule())
-                        .buttonStyle(.plain)
-                    }
+                // A small flag, never a card: what the live check thinks is damaged. A still is already kept;
+                // one tap marks it for the report. It goes by itself, and filming never stops for it.
+                DamageFlag(what: recorder.damageWhat) {
+                    recorder.markDamage()
+                    recorder.dismissDamage()
                 }
-                .foregroundStyle(.black)
-                .padding(14)
-                .background(.white, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                 .padding(.horizontal, 20)
             } else if let kind = recorder.applianceCue, !recorder.paused {
                 // The plate is the evidence of the appliance's age: asked for once, on first sighting.
@@ -1618,5 +1604,34 @@ struct InspectionRecordView: View {
                 done(filled)
             }
         }
+    }
+}
+
+/// What the live check thinks is damaged, as a small flag at the bottom of the camera: tap it to mark it
+/// for the report. No buttons to dismiss: it goes by itself.
+private struct DamageFlag: View {
+    let what: String
+    let mark: () -> Void
+
+    var body: some View {
+        Button(action: mark) {
+            HStack(spacing: 8) {
+                Image(systemName: "flag.fill")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(Color(red: 0.85, green: 0.25, blue: 0.2))
+                Text(what.isEmpty ? "Looks damaged" : what.prefix(1).uppercased() + what.dropFirst())
+                    .font(.system(size: 14, weight: .semibold))
+                    .lineLimit(1)
+                Text("Tap to mark")
+                    .font(.system(size: 13))
+                    .foregroundStyle(Color(white: 0.4))
+            }
+            .foregroundStyle(.black)
+            .padding(.horizontal, 14)
+            .frame(minHeight: 40)
+            .background(.white, in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel((what.isEmpty ? "Looks damaged" : what) + ". Tap to mark it for the report")
     }
 }

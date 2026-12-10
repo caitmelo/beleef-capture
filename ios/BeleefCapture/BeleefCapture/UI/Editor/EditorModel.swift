@@ -546,7 +546,10 @@ final class EditorModel: ObservableObject {
     /// "worth a look" list. The app fixes the others itself.
     /// What the editor asks about: never the same kind of thing twice (one at a time; the next comes once it is
     /// settled), and at most two questions that don't block export. The rest the app has settled or lets be.
-    static func worthALook(_ all: [PlanIssue]) -> [PlanIssue] {
+    static func worthALook(_ found: [PlanIssue]) -> [PlanIssue] {
+        // Anything already answered or settled on the scan's review is never asked again here.
+        let settled = SettledQuestions.all
+        let all = found.filter { !settled.contains($0.id) }
         var kinds = Set<PlanIssue.Kind>()
         let blockers = all.filter(\.isBlocker).filter { kinds.insert($0.kind).inserted }
         let rank: [PlanIssue.Kind: Int] = [.oversizedRoom: 0, .areaMismatch: 1, .scaleOff: 2, .badRoomShape: 3, .overlappingRooms: 4,

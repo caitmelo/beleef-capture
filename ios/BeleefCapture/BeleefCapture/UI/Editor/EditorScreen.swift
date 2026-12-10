@@ -24,6 +24,10 @@ private struct EditorContent: View {
     @State private var sheet: Sheet?
     /// Questions passed over with Skip.
     @State private var skippedChecks: Set<String> = []
+    /// Questions that came up by themselves in this visit (at most `SettledQuestions.most`).
+    @State private var autoAsked: Set<String> = []
+    /// More › Questions was tapped: every question can be stepped through.
+    @State private var askAll = false
     /// The plan pack settings (layout, sizes, formats), pushed from More.
     @State private var showExport = false
     /// Done: the plan pack and the report from the same walk, ready to share.
@@ -93,7 +97,9 @@ private struct EditorContent: View {
             ]))
         }
         out += issueQuestions
-        for row in model.meshChecks where row.needsAnswerInEditor {
+        // Never one already answered (on the scan or its review).
+        let settled = SettledQuestions.all
+        for row in model.meshChecks where row.needsAnswerInEditor && !settled.contains("mesh-\(row.id)") {
             out.append(CheckQuestion.meshRow(row, keep: { model.resolveCheck($0, keep: true) },
                                              remove: { model.resolveCheck($0, keep: false) }))
         }
@@ -148,6 +154,8 @@ private struct EditorContent: View {
     private func stepQuestion() {
         let questions = checkQuestions
         guard !questions.isEmpty else { return }
+        // Asked for: every question is open to step through now, not only the first few.
+        askAll = true
         model.closePanel()
         model.tool = .select
         withAnimation(.easeInOut(duration: 0.15)) {
@@ -160,9 +168,17 @@ private struct EditorContent: View {
         }
     }
 
+    /// Questions come up by themselves only for the first few (`SettledQuestions.most`); the rest wait under
+    /// More › Questions about the plan. A level that must be rescanned is always shown.
     private var questionShown: Bool {
-        idle && !model.lassoing && model.area == nil && model.help == nil
-            && CheckCard.next(checkQuestions, skipped: skippedChecks) != nil
+        guard idle && !model.lassoing && model.area == nil && model.help == nil,
+              let next = CheckCard.next(checkQuestions, skipped: skippedChecks) else { return false }
+        return askAll || next.id.hasPrefix("rescan-") || autoAsked.contains(next.id) || autoAsked.count < SettledQuestions.most
+    }
+
+    /// The question on show now, to count it among the few asked by themselves.
+    private var shownQuestionID: String? {
+        questionShown ? CheckCard.next(checkQuestions, skipped: skippedChecks)?.id : nil
     }
 
     /// The plan, filling the screen.
@@ -534,6 +550,9 @@ private struct EditorContent: View {
         .onAppear {
             retryYard()
             WatchTimes.shared.prepare(model.project)
+        }
+        .onChange(of: shownQuestionID, initial: true) { _, id in
+            if let id { autoAsked.insert(id) }
         }
         .onChange(of: net.cameBack) { _, _ in retryYard() }
     }

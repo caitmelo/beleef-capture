@@ -162,6 +162,8 @@ final class ScanVideoRecorder {
     private var maxFPS = ThermalPolicy.planVideoFPS
     private var lastWritten: Double?
     private var skipNext = false
+    /// When the camera's picture went black, while it still is.
+    private var blackSince: TimeInterval?
 
     /// Starts, or carries on after a pause.
     func start(session: ARSession) {
@@ -286,6 +288,19 @@ final class ScanVideoRecorder {
         }
 
         let buffer = frame.capturedImage
+        // The camera restarting (a new room or floor, a new camera format) gives a few black frames:
+        // they are left out, so the video never flashes black. Their time is closed up like a pause.
+        // A room that is really dark stays in the video: only a second and a half of black is left out.
+        if Self.isBlack(buffer) {
+            let since = blackSince ?? stamp
+            blackSince = since
+            if stamp - since < 1.5 {
+                lastStamp = stamp
+                return
+            }
+        } else {
+            blackSince = nil
+        }
         if writer == nil, !startWriter(buffer) {
             failed = true
             return
@@ -306,7 +321,11 @@ final class ScanVideoRecorder {
             }
         }
 
-        if t - lastPose >= 0.5 {
+        // Where the camera was is only kept while it knows where it is: a camera finding its place
+        // (on the stairs, after a pause) would put the walk in the wrong spot.
+        var tracking = false
+        if case .normal = frame.camera.trackingState { tracking = true }
+        if tracking, t - lastPose >= 0.5 {
             lastPose = t
             let m = frame.camera.transform
             // Forward is the camera's −Z axis. Heading is clockwise from the scan's −Z, seen from above.
@@ -314,7 +333,7 @@ final class ScanVideoRecorder {
             sidecar.poses.append(RoomLocator.Pose(time: t, x: Double(m.columns.3.x), y: Double(m.columns.3.z), heading: atan2(fx, -fz),
                                                   height: Double(m.columns.3.y)))
         }
-        if t - lastCamera >= 0.1 {
+        if tracking, t - lastCamera >= 0.1 {
             lastCamera = t
             let m = frame.camera.transform
             func v(_ c: SIMD4<Float>) -> Vec3 { Vec3(Double(c.x), Double(c.y), Double(c.z)) }
@@ -340,6 +359,28 @@ final class ScanVideoRecorder {
             }
         }
         maybeCheck(buffer, time: t)
+    }
+
+    /// True when the camera's picture is all but black: 64 brightness samples from the middle of the
+    /// picture, a few microseconds of work. Only a picture with a brightness plane is read.
+    static func isBlack(_ buffer: CVPixelBuffer) -> Bool {
+        guard CVPixelBufferGetPlaneCount(buffer) >= 1 else { return false }
+        CVPixelBufferLockBaseAddress(buffer, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
+        guard let base = CVPixelBufferGetBaseAddressOfPlane(buffer, 0) else { return false }
+        let width = CVPixelBufferGetWidthOfPlane(buffer, 0), height = CVPixelBufferGetHeightOfPlane(buffer, 0)
+        let row = CVPixelBufferGetBytesPerRowOfPlane(buffer, 0)
+        guard width > 16, height > 16 else { return false }
+        let bytes = base.assumingMemoryBound(to: UInt8.self)
+        var total = 0
+        for i in 0..<8 {
+            for j in 0..<8 {
+                let x = width / 8 * i + width / 16
+                let y = height / 8 * j + height / 16
+                total += Int(bytes[y * row + x])
+            }
+        }
+        return total / 64 < 8
     }
 
     private func startWriter(_ buffer: CVPixelBuffer) -> Bool {

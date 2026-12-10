@@ -9,12 +9,27 @@ final class CoachSpeaker: NSObject, ObservableObject, AVSpeechSynthesizerDelegat
     static let shared = CoachSpeaker()
     static let onKey = "coachVoiceOn"
 
+    /// Set once this version has turned the coach on for everyone: a phone where it had been left off by
+    /// an older build starts with it on again. The speaker button still turns it off, and that is remembered.
+    static let turnedOnKey = "coachVoiceOnSince202612"
+
     /// The speaker button on the scan and filming screens. On unless turned off; remembered.
-    @Published var on = UserDefaults.standard.object(forKey: CoachSpeaker.onKey) as? Bool ?? true {
+    @Published var on = CoachSpeaker.startsOn() {
         didSet {
             UserDefaults.standard.set(on, forKey: Self.onKey)
             if !on { stop() }
         }
+    }
+
+    /// On for new installs, and on again once after this update; after that, whatever the user chose.
+    static func startsOn() -> Bool {
+        let defaults = UserDefaults.standard
+        if !defaults.bool(forKey: turnedOnKey) {
+            defaults.set(true, forKey: turnedOnKey)
+            defaults.set(true, forKey: onKey)
+            return true
+        }
+        return defaults.object(forKey: onKey) as? Bool ?? true
     }
 
     private let synth = AVSpeechSynthesizer()
@@ -77,8 +92,9 @@ final class CoachSpeaker: NSObject, ObservableObject, AVSpeechSynthesizerDelegat
     private func say(_ line: String) {
         guard !scheduler.userSpeaking, !synth.isSpeaking else { return }
         let session = AVAudioSession.sharedInstance()
-        // Spoken notes use the microphone with their own category; the coach never takes it from them.
-        guard session.category != .record else { return }
+        // Spoken notes use the microphone with their own category; the coach never takes it from them while
+        // they listen. (They put the category back when they stop, so the coach is never silenced for good.)
+        guard session.category != .record || !SpokenNoteTaker.anyListening else { return }
         do {
             try session.setCategory(.playback, mode: .voicePrompt, options: [.duckOthers, .mixWithOthers])
             try session.setActive(true)

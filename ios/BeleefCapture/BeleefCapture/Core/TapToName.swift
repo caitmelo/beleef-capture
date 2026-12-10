@@ -42,6 +42,8 @@ public enum TapName {
     public static let doorChoices = ["Swing door", "Sliding door", "Double doors", "Cavity slider", "Opening", "Wardrobe doors"]
     /// For a bare point: the things that decide what a room is.
     public static let pointChoices = ["Toilet", "Shower", "Bath", "Basin", "Oven", "Fridge", "Washer", "Stairs", "Shelves", "Built-in robe"]
+    /// For a bare point outside: what goes on the site plan.
+    public static let outsideChoices = ["Pool", "Shed", "Clothesline", "Water tank", "Garden bed", "Carport", "Gate", "Tap"]
     public static let joineryChoices = ["Kitchen cupboards", "Cupboard", "Built-in robe", "Walk-in robe", "Pantry", "Shelves"]
 
     /// Which list a tapped thing gets: walls and glass the surface list, doors and openings the door list.

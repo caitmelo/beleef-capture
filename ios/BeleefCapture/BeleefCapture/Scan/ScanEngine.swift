@@ -226,6 +226,9 @@ final class ScanSession: ObservableObject {
     /// "Something else…" on a bare point: a named mark, with the usual naming bar (type or say it).
     func tapSomethingElse(_ ask: TapAsk) { onTapSomethingElse(ask) }
     func cancelTap() { tapAsk = nil }
+    var onNameMiddle: () -> Void = {}
+    /// The + on the scan screen: names what is in the middle of the camera (inside or out).
+    func nameMiddle() { onNameMiddle() }
 
     /// "Marked as Pantry" for a couple of seconds.
     func confirm(_ answer: String) {
@@ -467,6 +470,19 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
     private var wireEntities: [ModelEntity] = []
     private var washEntities: [ModelEntity] = []
     private var displayLink: CADisplayLink?
+    /// The last good picture, held over the camera while it restarts (a new room or floor, a resume), so
+    /// the screen never goes black. Taken off as soon as the camera shows a picture again.
+    private let coverView = UIImageView()
+    private var coveredAt: CFTimeInterval?
+    private var coverStamp: TimeInterval = 0
+    private var coverTimer: Timer?
+    private var coverSaid = false
+    private lazy var coverContext = CIContext()
+    private var lastGoodPicture: UIImage?
+    private var lastGoodAt: CFTimeInterval = 0
+    private var blackSince: CFTimeInterval?
+    /// Said when the camera takes more than a moment to come back.
+    static let holdStillLine = "Hold still, finding your place"
     private var cachedTriangles: [LidarMesh.Triangle] = []
     private var lastWireAt: TimeInterval = 0
     private var lastWashAt: TimeInterval = 0
@@ -695,6 +711,13 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         arView.session = arSession
         arView.scene.addAnchor(meshRoot)
         view.addSubview(arView)
+        coverView.frame = view.bounds
+        coverView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        coverView.contentMode = .scaleAspectFill
+        coverView.clipsToBounds = true
+        coverView.isHidden = true
+        coverView.isUserInteractionEnabled = false
+        view.addSubview(coverView)
         labeller.overlay.frame = view.bounds
         labeller.overlay.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         view.addSubview(labeller.overlay)
@@ -758,6 +781,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         arView.addGestureRecognizer(tap)
         session.onTapAnswer = { [weak self] ask, answer in self?.answerTap(ask, answer) }
         session.onTapSomethingElse = { [weak self] ask in self?.tapSomethingElse(ask) }
+        session.onNameMiddle = { [weak self] in self?.nameMiddle() }
         session.place.start()
         // After a pause the camera must find its place again, so new rooms land where they belong.
         // Without this ARKit starts fresh axes and the next stretch would be laid crooked over the first.
@@ -1064,6 +1088,88 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         }
     }
 
+    /// Holds the camera's last good picture over the screen while the camera restarts. Comes off by
+    /// itself once a new, non-black picture arrives with the camera tracking (at most a few seconds).
+    private func coverCamera() {
+        guard coveredAt == nil else { return }
+        var picture: UIImage?
+        if let frame = arSession.currentFrame, !ScanVideoRecorder.isBlack(frame.capturedImage) {
+            coverStamp = frame.timestamp
+            picture = smallPicture(frame.capturedImage)
+        } else {
+            coverStamp = arSession.currentFrame?.timestamp ?? 0
+            picture = lastGoodPicture ?? session.lastView
+        }
+        guard let picture else { return }
+        coverView.layer.removeAllAnimations()
+        coverView.image = picture
+        coverView.alpha = 1
+        coverView.isHidden = false
+        coveredAt = CACurrentMediaTime()
+        coverSaid = false
+        coverTimer?.invalidate()
+        let timer = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.checkCover() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        coverTimer = timer
+    }
+
+    private func smallPicture(_ buffer: CVPixelBuffer) -> UIImage? {
+        let image = CIImage(cvPixelBuffer: buffer).oriented(.right)
+        let scale = 480 / max(image.extent.width, 1)
+        let small = image.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+        guard let cg = coverContext.createCGImage(small, from: small.extent) else { return nil }
+        return UIImage(cgImage: cg)
+    }
+
+    /// While scanning: a black picture from the camera (it restarted under us) is covered at once with the
+    /// last good one, kept small every couple of seconds (less often when warm).
+    private func watchForBlack(_ frame: ARFrame, tracking: Bool, now: CFTimeInterval) {
+        let black = ScanVideoRecorder.isBlack(frame.capturedImage)
+        if black {
+            // A room that is really dark is shown as it is: only a picture that has just gone black is covered.
+            let since = blackSince ?? now
+            blackSince = since
+            if coveredAt == nil, lastGoodPicture != nil, now - since < 1 { coverCamera() }
+            return
+        }
+        blackSince = nil
+        let every = session.heatLevel >= .serious ? 6.0 : 2.0
+        if tracking, coveredAt == nil, now - lastGoodAt >= every {
+            lastGoodAt = now
+            lastGoodPicture = smallPicture(frame.capturedImage)
+        }
+    }
+
+    private func checkCover() {
+        guard let since = coveredAt else { return }
+        let now = CACurrentMediaTime()
+        var back = false
+        if let frame = arSession.currentFrame, frame.timestamp > coverStamp + 0.05, !ScanVideoRecorder.isBlack(frame.capturedImage) {
+            if case .normal = frame.camera.trackingState { back = true }
+            // Finding its place after a resume: the live picture is better than a still one.
+            if case .limited(let why) = frame.camera.trackingState, case .relocalizing = why, now - since > 1.5 { back = true }
+        }
+        if !back, !coverSaid, now - since > 0.8 {
+            coverSaid = true
+            if session.coach.isEmpty || session.coach == CoachCopy.relocalize { session.coach = Self.holdStillLine }
+        }
+        // Never held for long: past a few seconds the live picture and its own card say what is going on.
+        // Held at least a third of a second, so a camera restarting just after the cover can't flash black.
+        if (back && now - since > 0.35) || now - since > 5 || cancelled { uncoverCamera() }
+    }
+
+    private func uncoverCamera() {
+        coverTimer?.invalidate()
+        coverTimer = nil
+        coveredAt = nil
+        if session.coach == Self.holdStillLine { session.coach = "" }
+        UIView.animate(withDuration: 0.2, animations: { self.coverView.alpha = 0 }, completion: { _ in
+            if self.coveredAt == nil { self.coverView.isHidden = true }
+        })
+    }
+
     /// The camera's picture just before a pause, upright and small.
     private func noteLastView() {
         guard let buffer = arSession.currentFrame?.capturedImage else { return }
@@ -1187,7 +1293,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         clearMesh()
         for pin in markPins.values { pin.isHidden = true }
         if session.outdoorMode != nil { finishOutdoor(nil) }
-        session.video.pause()
+        // The video carries on (the walk up the stairs is in it, with no skip); only the room scanner rests.
         stopRoom(pauseAR: false)
     }
 
@@ -1304,7 +1410,8 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         restartAfterEnd = true
         running = false
         stopDisplayLink()
-        session.video.pause()
+        // The video is not paused for a cut: the next room starts within a second, and a pause there is a skip.
+        coverCamera()
         stopRoom(pauseAR: false)
     }
 
@@ -1327,7 +1434,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         restartAfterEnd = true
         running = false
         stopDisplayLink()
-        session.video.pause()
+        coverCamera()
         stopRoom(pauseAR: false)
     }
     private var roomCuts: [[String: Any]] = []
@@ -1592,11 +1699,23 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
     /// What the finger is on: something the room scanner tracks (its box along the ray through the finger),
     /// else the LiDAR mesh there. Opens the card; ignored while any card is open or outside the scan.
     @objc private func tappedOnView(_ tap: UITapGestureRecognizer) {
-        guard tap.state == .ended, running, session.phase == .scanning, session.outdoorMode == nil,
+        guard tap.state == .ended else { return }
+        _ = askAbout(tap.location(in: arView))
+    }
+
+    /// The + on the scan screen: what is in the middle of the camera gets the same card as a tap. Nothing
+    /// there the scanner can see: a mark is dropped two metres out and named with the naming bar.
+    private func nameMiddle() {
+        let middle = CGPoint(x: arView.bounds.midX, y: arView.bounds.midY)
+        if !askAbout(middle) { dropMark(at: middle) }
+    }
+
+    /// "What's this?" for a point on the screen. False when the scan can't ask now or nothing is there.
+    private func askAbout(_ point: CGPoint) -> Bool {
+        guard running, session.phase == .scanning, session.outdoorMode == nil,
               session.tapAsk == nil, session.labelling == nil, session.correcting == nil, session.liveQuestion == nil,
               session.floorQuestion == nil || session.floorQuestionFolded, session.damagePrompt == nil, !session.floorDone,
-              !session.trackingLost, !session.betweenFloors else { return }
-        let point = tap.location(in: arView)
+              !session.trackingLost, !session.betweenFloors else { return false }
         var hit: TapHit?
         var current: String?
         if let ray = arView.ray(through: point), let thing = labeller.tapped(origin: ray.origin, direction: ray.direction) {
@@ -1606,10 +1725,13 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
             let c = found.worldTransform.columns.3
             hit = .point(x: Double(c.x), y: Double(c.y), z: Double(c.z))
         }
-        guard let landed = hit else { return }
+        guard let landed = hit else { return false }
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
-        session.tapAsk = ScanSession.TapAsk(hit: landed, menu: TapName.menu(for: landed),
-                                            choices: TapName.choices(for: landed, room: labeller.facts, current: current))
+        var choices = TapName.choices(for: landed, room: labeller.facts, current: current)
+        // Outside, a bare point is something in the yard: the pool, the shed, the clothesline.
+        if session.outside, case .point = landed { choices = TapChoices(choices: TapName.outsideChoices, guess: nil) }
+        session.tapAsk = ScanSession.TapAsk(hit: landed, menu: TapName.menu(for: landed), choices: choices)
+        return true
     }
 
     /// An answer on the tap card, stored the way a tapped label, a glass answer or a named mark is.
@@ -2040,6 +2162,9 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         } else if ARWorldTrackingConfiguration.supportsSceneReconstruction(.mesh) {
             world.sceneReconstruction = .mesh
         }
+        // Carrying on (a new room, a resume, Keep scanning): the camera may restart, so its last picture is
+        // held over the screen until it shows a picture again. Never a black screen.
+        if stretches > 0 { coverCamera() }
         // Keep the world origin when resuming, so new rooms line up with the old ones. Only when the
         // camera could not find its place does a new part start, with axes of its own.
         if breakOnNextStart {
@@ -2081,8 +2206,12 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
             partAxes.append(axes)
             arSession.run(world, options: [])
         } else {
-            if arWasStopped, let map = savedWorldMap {
-                // The camera was stopped: start it with its earlier map so it finds its place.
+            var tracking = false
+            if let frame = arSession.currentFrame, case .normal = frame.camera.trackingState { tracking = true }
+            if arWasStopped, !tracking, let map = savedWorldMap {
+                // The camera was stopped: start it with its earlier map so it finds its place. Not when it has
+                // already found its place by itself (back from a locked screen on the review): an old map
+                // would only send it looking again.
                 world.initialWorldMap = map
             }
             arSession.run(world, options: [])
@@ -2110,6 +2239,21 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         session.video.start(session: arSession)
         startDisplayLink()
         Task { @MainActor in self.session.phase = .scanning }
+        // A camera that gives no new picture after starting (seen once after "Keep scanning") is started again.
+        let startedStamp = arSession.currentFrame?.timestamp ?? 0
+        let thisStretch = stretches
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in
+            self?.checkCameraStarted(after: startedStamp, stretch: thisStretch)
+        }
+    }
+
+    private func checkCameraStarted(after stamp: TimeInterval, stretch: Int) {
+        guard running, !cancelled, !completing, stretch == stretches else { return }
+        let now = arSession.currentFrame?.timestamp ?? 0
+        guard now <= stamp else { return }
+        guard let config = arSession.configuration else { return }
+        logHeat(session.heatLevel.name, "camera gave no picture after starting: started it again")
+        arSession.run(config, options: [])
     }
 
     private func complete() {
@@ -2125,6 +2269,8 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
             session.betweenFloors = false
             clearLost()
             stopDisplayLink()
+            // The video kept recording while the room scanner rested.
+            session.video.pause()
             yard.save()
             if session.meshData == nil, let mesh = MeshArchive.capture(from: arSession) ?? MeshArchive.encode(cachedTriangles) { session.meshData = mesh }
             clearMesh()
@@ -2927,6 +3073,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         var good = false
         if case .normal = frame.camera.trackingState { good = true }
         trackingNormal = good
+        watchForBlack(frame, tracking: good, now: now)
         // The room scanner is resting (lost place, or between floors): the camera is watched, nothing else.
         guard running, !roomResting else {
             labeller.hide(session.betweenFloors ? "between floors" : "room scanner resting: finding its place", now: now)
@@ -2968,7 +3115,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
                 restartAfterEnd = true
                 running = false
                 stopDisplayLink()
-                session.video.pause()
+                coverCamera()
                 stopRoom(pauseAR: false)
                 return
             }
@@ -3114,10 +3261,13 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
            ARWorldTrackingConfiguration.supportsSceneReconstruction(.meshWithClassification) {
             askedForLabels = true
             config.sceneReconstruction.insert(.meshWithClassification)
+            if wantFormat { coverCamera() }
             arSession.run(config, options: [])
             return
         }
         if wantFormat {
+            // A new camera format restarts the camera: the last picture is held so it never flashes black.
+            coverCamera()
             arSession.run(config, options: [])
             logHeat(session.heatLevel.name, "camera format set to " + cameraFormatName)
             return

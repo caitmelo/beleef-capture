@@ -146,8 +146,9 @@ struct GlassQuestionCard: View {
 
     var body: some View {
         BigChoiceCard(icon: question.isGlass ? "square.split.2x1" : (question.isJoinery ? "cabinet" : "questionmark.circle"),
+                      // One short line and big choices: the outlined thing on the camera shows which one.
                       title: question.text,
-                      detail: "Point at it and choose what it is. The plan is drawn from your answer.",
+                      detail: nil,
                       choices: question.choices.filter { $0 != LiveGlass.notSure },
                       marked: question.isGlass ? nil : question.choices.first,
                       notSure: LiveGlass.notSure,
