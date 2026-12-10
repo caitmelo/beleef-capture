@@ -8,7 +8,7 @@
       "distribution": "store",
       "environment": "production",
       "env": {
-        "BUILD_NUMBER": "202612102334"
+        "BUILD_NUMBER": "202612110855"
       },
       "ios": {
         "image": "latest",
