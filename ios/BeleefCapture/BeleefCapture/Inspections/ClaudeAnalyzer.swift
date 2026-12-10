@@ -276,8 +276,10 @@ struct ClaudeAnalyzer: InspectionAnalyzer {
         guard !indexes.isEmpty else { return ([], nil, [], []) }
         content.append(.text(Self.prompt(room: room, kind: report.kind.rawValue, items: items, count: indexes.count,
                                          commercial: report.isCommercial, part: part, parts: parts)))
-        // Two to four sentences for every row: room for them all.
-        let text = try await ClaudeAPI.send(key: key, model: model, system: Self.system, parts: content, maxTokens: 8000, timeout: 180)
+        // Two to four sentences for every row, plus the appliances and their plates: room for them all.
+        // The reply only arrives once it is complete, so the wait must cover writing all of it: a kitchen
+        // with its appliances ran past 3 minutes, timed out, and the room was never read.
+        let text = try await ClaudeAPI.send(key: key, model: model, system: Self.system, parts: content, maxTokens: 12000, timeout: 480)
         return (FindingParser.findings(from: text, room: room, items: items, photoIndexes: indexes),
                 FindingParser.impression(from: text, items: items),
                 FindingParser.safety(from: text, room: room, photoIndexes: indexes),
