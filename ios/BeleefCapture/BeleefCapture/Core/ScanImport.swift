@@ -549,6 +549,27 @@ public enum PlanBuilder {
 
     static func addStairs(to scan: inout ScanData) {
         let stories = scan.stories
+        // One flight RoomPlan reported as two boxes end to end is one flight, with one arrow.
+        StairPieces.join(&scan.objects)
+        // A flight whose top is at its level's floor runs down from that level: drawn "DN" there, and drawn
+        // going up on the level below when nothing is there yet.
+        for i in scan.objects.indices where scan.objects[i].category == "stairs" && scan.objects[i].tag == nil {
+            let story = scan.objects[i].story
+            let bottoms = scan.surfaces.filter { $0.kind == .wall && $0.story == story }.map { $0.centerY - $0.height / 2 }.sorted()
+            guard !bottoms.isEmpty else { continue }
+            let floorY = bottoms[bottoms.count / 2]
+            guard StairPieces.goesDown(scan.objects[i], floorY: floorY) else { continue }
+            scan.objects[i].tag = StairPieces.seenDown
+            let o = scan.objects[i]
+            let below = scan.objects.contains { $0.category == "stairs" && $0.story == story - 1 && $0.center.distance(to: o.center) < 1.5 }
+            if stories.contains(story - 1), !below {
+                var foot = o
+                foot.story = story - 1
+                foot.tag = "up"
+                foot.centerY = nil
+                scan.objects.append(foot)
+            }
+        }
         for path in scan.stairPaths {
             guard let first = path.points.first, let last = path.points.last else { continue }
             let run = last - first
@@ -785,6 +806,19 @@ public enum PlanBuilder {
             log.append("Cupboards, not walls (\(floor.name)): \(n) wall\(n == 1 ? "" : "s") along tall storage")
         }
 
+        // A glass or part-height screen standing inside a bathroom is the shower's screen, not a wall: it is
+        // drawn as a thin line, so the bathroom stays one room (never glass the user named: that is a wall).
+        let screenIndices = ShowerScreens.find(walls: walls, objects: storyObjects,
+                                               openings: scan.surfaces.filter { $0.kind != .wall && $0.story == story },
+                                               usualHeight: usualHeight)
+        let screens = screenIndices.sorted().map { walls[$0] }
+        if !screens.isEmpty {
+            walls = walls.enumerated().filter { !screenIndices.contains($0.offset) }.map(\.element)
+            for sc in screens {
+                log.append(String(format: "Shower screen, not a wall (%@): %.1f m beside the toilet or bath", floor.name, sc.width))
+            }
+        }
+
         // Both faces of a wall, as scanned, for its thickness below.
         let scannedFaces = walls.filter { !$0.glass }.map { (a: $0.a, b: $0.b) }
         // The same stretch of wall scanned twice (a second pass, or both faces of a thin wall) is one wall.
@@ -950,10 +984,23 @@ public enum PlanBuilder {
             let inside = objects.filter { Geometry.contains(poly, $0.center) }.map(\.category)
             let section = sections.first { $0.userName == nil && Geometry.contains(poly, $0.center) }?.label
             var kind = roomKind(section: section, objects: inside, area: Geometry.area(poly))
+            // A big space with more than one of a kitchen, a lounge and a dining setting: "Kitchen / Living / Dining".
+            var openPlanName = ""
+            if [.living, .dining, .kitchen, .family, .other].contains(kind),
+               let open = ScanRoomNames.openPlanName(objects: inside, area: Geometry.area(poly)) {
+                kind = .living
+                openPlanName = open
+            }
+            let wet = ScanRoomNames.isWet(inside, area: Geometry.area(poly))
             // A small space with a flight of stairs in or against it, or with walls far taller than
-            // the rest (it runs up through two levels), is the stairs, never a cupboard.
-            if kind == .other || kind == .wir, Geometry.area(poly) < 9 {
-                let flight = objects.contains { $0.category == "stairs" && touches($0, poly) }
+            // the rest (it runs up through two levels), is the stairs, never a cupboard. A flight is in the
+            // room its middle stands in: the pocket beside it is not a second STAIRS.
+            if kind == .other || kind == .wir, Geometry.area(poly) < 9, !wet {
+                let flight = objects.contains { o in
+                    guard o.category == "stairs" else { return false }
+                    if Geometry.contains(poly, o.center) { return true }
+                    return touches(o, poly) && !ringPolys.contains { Geometry.contains($0, o.center) }
+                }
                 let typical = walls.map(\.height).sorted()
                 let usual = typical.isEmpty ? 2.7 : typical[typical.count / 2]
                 let tall = walls.contains { w in
@@ -966,13 +1013,14 @@ public enum PlanBuilder {
                 if !inside.contains("bed") && !inside.contains("toilet") && !inside.contains("bathtub") { kind = .balcony }
             }
             // A shallow pocket off a room is a cupboard, not an unexplained gap in the plan.
-            if kind == .other, let e = Geometry.orientedExtents(poly), e.width < 1.0, e.length <= 2.6, Geometry.area(poly) < 2.6 {
+            if kind == .other, !wet, let e = Geometry.orientedExtents(poly), e.width < 1.0, e.length <= 2.6, Geometry.area(poly) < 2.6 {
                 kind = .storage
             }
             // A narrow, path-like space is a hall or corridor, whatever chair or table stands in it (shape wins
             // over loose furniture; a wet room, kitchen, bedroom or stairs keeps its kind).
             let furnitureKinds: Set<RoomKind> = [.other, .dining, .living, .family, .study]
-            if furnitureKinds.contains(kind), let e = Geometry.orientedExtents(poly), e.width < 1.6, e.length > 2.5 * e.width {
+            // A toilet, bath or a basin in a small room makes it a wet room, never a hall.
+            if furnitureKinds.contains(kind), openPlanName.isEmpty, !wet, let e = Geometry.orientedExtents(poly), e.width < 1.6, e.length > 2.5 * e.width {
                 kind = .hallway
             }
             // A big room is never made from walls of different parts of the scan: that is how two
@@ -990,7 +1038,7 @@ public enum PlanBuilder {
             var facts = robeFacts(poly: poly, objects: objects, surfaces: storyOpenings, rings: ringPolys, sections: sections)
             facts.lowWalls = floor.lowWallShare(ofRing: ring) >= 0.35
             kind = RobeRules.kind(for: facts, proposed: kind)
-            var name = ""
+            var name = kind == .living ? openPlanName : ""
             // What the user named this room during the scan wins over every guess.
             if let said = sections.last(where: { $0.userName != nil && Geometry.contains(poly, $0.center) })?.userName {
                 let pick = LiveLabels.roomPick(said)
@@ -1012,6 +1060,8 @@ public enum PlanBuilder {
         for area in scan.outdoor where PlanBuilder.story(forFloorY: area.floorY, in: scan, fallback: area.story) == story {
             floor.addOutdoorArea(OutlineSquaring.square(area.points, axis: axis), kind: RoomKind(rawValue: area.kind) ?? .balcony)
         }
+        // A small room straight off the kitchen with joinery, a sink or a fridge: the butler's pantry.
+        floor.namePantries(objects: objects)
         floor.renumberRooms()
 
         // Doors open into rooms, not into the passage, and rest against the nearer side wall.
@@ -1046,11 +1096,11 @@ public enum PlanBuilder {
                 continue
             }
             guard var symbol = FixtureSymbols.symbol(forScanCategory: o.category) else { continue }
-            if symbol == "stairs", o.tag == "down" { symbol = "stairs.down" }
+            if symbol == "stairs", o.tag == "down" || o.tag == StairPieces.seenDown { symbol = "stairs.down" }
             if symbol == "stairs", o.tag == "spiral" { symbol = "stairs.spiral" }
             // Stairs never stand in a bedroom, robe or wet room: a guess of ours that lands in one (the top of a
             // flight copied up from the level below) is dropped. Stairs RoomPlan itself reported always stay.
-            if symbol.hasPrefix("stairs"), o.tag != nil, let k = floor.room(containing: o.center)?.kind, PlanBuilder.noStairsKinds.contains(k) { continue }
+            if symbol.hasPrefix("stairs"), o.tag != nil, o.tag != StairPieces.seenDown, let k = floor.room(containing: o.center)?.kind, PlanBuilder.noStairsKinds.contains(k) { continue }
             // Storage the scanner saw is built-in joinery (a robe in a bedroom, a cupboard elsewhere), but
             // only on evidence: against a wall, the right size, full height for a robe, and a scanner that
             // was sure enough. A bedside table or chest of drawers is never drawn as a robe.
@@ -1099,6 +1149,8 @@ public enum PlanBuilder {
                 floor.icons.append(icon)
             }
         }
+        // Shower screens: a thin line where the glass stands (part of the building, like the stairs).
+        for sc in screens { floor.icons.append(ShowerScreens.icon(for: sc)) }
         // The cars are drawn in the garage, as on a listing plan.
         if options.includeFixtures || options.includeFurniture { floor.parkCarsInGarages() }
         // A sunken lounge or raised platform is part of this level: note which rooms sit lower or
@@ -1387,11 +1439,26 @@ public enum PlanBuilder {
         return best?.0
     }
 
+    /// A room's kind from RoomPlan's word for it and what stands in it. What stands in it wins when the two
+    /// disagree: a toilet or bath makes a wet room, and a bed makes a bedroom only where no kitchen or dining
+    /// setting shares the space (Dylan's townhouse: the open kitchen, living and dining was "BED 1").
     static func roomKind(section: String?, objects: [String], area: Double) -> RoomKind {
         let has = Set(objects)
         if has.contains("toilet") && !has.contains("bathtub") && area < 2.6 { return .wc }
+        // A toilet or bath: a bathroom, whatever the scanner called the space. A toilet at the end of a big
+        // room is left to the powder-room split.
+        if (has.contains("toilet") || has.contains("bathtub")) && area < 15 {
+            return section == "laundryRoom" ? .laundry : .bathroom
+        }
+        let kitchen = ScanRoomNames.hasKitchen(objects, area: area)
+        let dining = ScanRoomNames.hasDining(objects)
+        let living = ScanRoomNames.hasLiving(objects)
+        if has.contains("bed") && !kitchen && !dining { return .bedroom }
         switch section {
-        case "bedroom": return .bedroom
+        case "bedroom":
+            // RoomPlan's word stands for an empty or plainly furnished bedroom, never for a space with a
+            // kitchen, a dining setting, or a big lounge in it.
+            if !kitchen && !dining && !(living && area >= 20) { return .bedroom }
         case "bathroom": return .bathroom
         case "kitchen": return .kitchen
         case "diningRoom": return .dining
@@ -1400,12 +1467,11 @@ public enum PlanBuilder {
         case "storage": return .wir
         default: break
         }
-        if has.contains("bed") { return .bedroom }
-        if has.contains("bathtub") || has.contains("toilet") { return .bathroom }
         if !has.isDisjoint(with: ["stove", "oven", "refrigerator", "dishwasher"]) { return .kitchen }
         if has.contains("washerDryer") { return .laundry }
-        if has.contains("sofa") || has.contains("television") || has.contains("fireplace") { return .living }
+        if living { return .living }
         if has.contains("table") { return .dining }
+        if kitchen { return .kitchen }
         if has.contains("stairs") { return .stairs }
         return .other
     }
@@ -1459,6 +1525,7 @@ public enum FixtureSymbols {
         Item(symbol: "toilet.fill", title: "Toilet", width: 0.4, depth: 0.7),
         Item(symbol: "bathtub.fill", title: "Bath", width: 1.7, depth: 0.75),
         Item(symbol: "shower.fill", title: "Shower", width: 0.9, depth: 0.9),
+        Item(symbol: "screen.glass", title: "Shower screen", width: 1.0, depth: 0.06),
         Item(symbol: "sink.fill", title: "Basin", width: 0.6, depth: 0.45),
         Item(symbol: "stove.fill", title: "Cooktop", width: 0.6, depth: 0.6),
         Item(symbol: "oven.fill", title: "Oven", width: 0.6, depth: 0.6),
@@ -1510,7 +1577,7 @@ public enum FixtureSymbols {
         "toilet.fill", "bathtub.fill", "shower.fill", "sink.fill", "stove.fill", "oven.fill", "refrigerator.fill",
         "dishwasher.fill", "washer.fill", "dryer.fill", "fireplace.fill", "stairs", "stairs.down", "steps.level", "garden.zen", "garden.indoor", "wine.wall", "water.feature", "bench.builtin", "bench.island", "sink.kitchen", "vanity.double", "bar.builtin", "skylight", "shape.rect", "shape.ellipse", "shape.line", "air.conditioner.horizontal.fill",
         "fan.ceiling.fill", "cabinet.fill", "robe.builtin", "pantry.builtin", "linen.builtin", "store.builtin", "joinery.builtin",
-        "landing.stair",
+        "landing.stair", "screen.glass",
     ]
 
     /// Built-in joinery: drawn as a light grey box with its name, not as loose furniture.
@@ -1547,7 +1614,7 @@ public enum FixtureSymbols {
                                                   "tree.fill", "location.north.fill",
                                                   "bench.builtin", "bench.island", "sink.kitchen", "bar.builtin",
                                                   "cabinet.fill", "robe.builtin", "pantry.builtin", "linen.builtin", "store.builtin",
-                                                  "joinery.builtin"]
+                                                  "joinery.builtin", "screen.glass"]
 
     /// Things the agent may want to hide: beds, sofas, tables, desks, cars.
     public static func isFurniture(_ symbol: String) -> Bool {

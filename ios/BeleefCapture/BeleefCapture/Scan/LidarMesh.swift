@@ -255,6 +255,35 @@ enum LidarMesh {
         return builder.descriptors
     }
 
+    /// Each wall as a solid panel, seen from both sides: the walls of a room that is done.
+    static func wallPanels(_ walls: [(transform: simd_float4x4, size: SIMD3<Float>)]) -> [MeshDescriptor] {
+        var builder = ChunkBuilder()
+        for w in walls {
+            let t = w.transform
+            let c = SIMD3<Float>(t.columns.3.x, t.columns.3.y, t.columns.3.z)
+            let x = simd_normalize(SIMD3<Float>(t.columns.0.x, t.columns.0.y, t.columns.0.z)) * (w.size.x / 2)
+            let y = simd_normalize(SIMD3<Float>(t.columns.1.x, t.columns.1.y, t.columns.1.z)) * (w.size.y / 2)
+            builder.add(positions: [c - x - y, c + x - y, c + x + y, c - x + y],
+                        indices: [0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2])
+        }
+        builder.flush()
+        return builder.descriptors
+    }
+
+    /// A flat fill over the floor of a room that is done, just above the floor at `y`. `triangles` index `outline`.
+    static func floorFill(_ outline: [SIMD2<Float>], triangles: [(Int, Int, Int)], y: Float) -> [MeshDescriptor] {
+        var builder = ChunkBuilder()
+        let lift = y + 0.01
+        for (i, j, k) in triangles where i < outline.count && j < outline.count && k < outline.count {
+            let a = SIMD3<Float>(outline[i].x, lift, outline[i].y)
+            let b = SIMD3<Float>(outline[j].x, lift, outline[j].y)
+            let c = SIMD3<Float>(outline[k].x, lift, outline[k].y)
+            builder.add(positions: [a, b, c], indices: [0, 1, 2, 0, 2, 1])
+        }
+        builder.flush()
+        return builder.descriptors
+    }
+
     /// The edges of each wall (foot, top and both ends), from its transform and size, lifted just
     /// off the floor so the foot line isn't hidden by it.
     static func wallOutline(transform t: simd_float4x4, width: Float, height: Float) -> [(SIMD3<Float>, SIMD3<Float>)] {

@@ -271,27 +271,38 @@ final class LiveLabelsTests: XCTestCase {
         XCTAssertFalse(picked.contains { $0.category == "bed" || $0.category == "sofa" })
     }
 
-    func testQuestionsOnlyWhenUnsure() {
-        let small = LiveRoomFacts(area: 4, perimeter: 8, categories: ["storage"], storageRun: 0.8, shortSide: 2)
-        let q = LiveAmbiguity.question(for: thing(.object, "storage", at: .zero, h: 2.2), room: small, eye: nil)
-        XCTAssertEqual(q?.choices, ["Walk-in robe", "Cupboard"])
-        // Sure of a sofa in a living room: no question.
-        let living = LiveRoomFacts(area: 20, perimeter: 18, categories: ["sofa"], shortSide: 4)
-        XCTAssertNil(LiveAmbiguity.question(for: thing(.object, "sofa", at: .zero), room: living, eye: nil))
-        // Unsure of it: asked.
-        XCTAssertNotNil(LiveAmbiguity.question(for: thing(.object, "sofa", at: .zero, confidence: 0), room: living, eye: nil))
-        // Full-height glass in a bedroom: mirrored robe doors?
-        let bedroom = LiveRoomFacts(area: 14, perimeter: 15, categories: ["bed"], shortSide: 3.5)
-        let glass = thing(.window, "window", at: Point2(0, -2), w: 1.8, h: 2.1, sill: 0)
-        XCTAssertEqual(LiveAmbiguity.question(for: glass, room: bedroom, eye: .zero)?.choices.first, "Mirror wardrobe")
-        // Wide glass in a living room: what's past it? The spot past it is on the far side from the phone.
-        let wide = LiveAmbiguity.question(for: thing(.window, "window", at: Point2(0, -2), w: 2.4, h: 2.1, sill: 0), room: living, eye: .zero)
-        XCTAssertEqual(wide?.choices, ["Balcony", "Sunroom", "Just a window"])
-        XCTAssertLessThan(wide?.beyond?.y ?? 0, -2.5)
-        // A small room off a bedroom with nothing in it yet: robe or ensuite?
-        let pocket = LiveRoomFacts(area: 4, perimeter: 8, offBedroom: true, shortSide: 2)
-        XCTAssertEqual(LiveAmbiguity.question(for: thing(.room, "unidentified", at: .zero), room: pocket, eye: nil)?.choices,
-                       ["Walk-in robe", "Ensuite"])
+    func testQuestionsOnlyWhenUnsureAndTheAIDisagreesAboutWhatNamesTheRoom() {
+        let living = LiveRoomFacts(area: 20, perimeter: 18, categories: ["sofa", "bed"], shortSide: 4)
+        // Never about furniture, cupboards, TVs or glass, however unsure, whatever the AI says (Dylan: "constantly popping up").
+        for category in ["sofa", "chair", "table", "storage", "television"] {
+            XCTAssertNil(LiveAmbiguity.question(for: thing(.object, category, at: .zero, confidence: 0), room: living, eye: nil, aiSays: "Bed"),
+                         category)
+        }
+        XCTAssertNil(LiveAmbiguity.question(for: thing(.window, "window", at: Point2(0, -2), w: 2.4, h: 2.1, confidence: 0, sill: 0),
+                                            room: living, eye: .zero, aiSays: "Glass door"))
+        XCTAssertNil(LiveAmbiguity.question(for: thing(.room, "bedroom", at: .zero, confidence: 0), room: living, eye: nil, aiSays: "Living"))
+        // A bed RoomPlan is sure of: never asked, even when the AI says lounge.
+        XCTAssertNil(LiveAmbiguity.question(for: thing(.object, "bed", at: .zero), room: living, eye: nil, aiSays: "Lounge"))
+        // Unsure, but nothing disagrees (no AI, or the AI says the same): decided quietly.
+        XCTAssertNil(LiveAmbiguity.question(for: thing(.object, "bed", at: .zero, confidence: 0), room: living, eye: nil))
+        XCTAssertNil(LiveAmbiguity.question(for: thing(.object, "bed", at: .zero, confidence: 0), room: living, eye: nil, aiSays: "Bed"))
+        XCTAssertNil(LiveAmbiguity.question(for: thing(.object, "sink", at: .zero, confidence: 0), room: living, eye: nil, aiSays: "Vanity"))
+        XCTAssertNil(LiveAmbiguity.question(for: thing(.object, "stove", at: .zero, confidence: 0), room: living, eye: nil, aiSays: "Cooktop"))
+        // Unsure and the AI says it is something else: asked, the AI's guess first.
+        let q = LiveAmbiguity.question(for: thing(.object, "bed", at: .zero, confidence: 0), room: living, eye: nil, aiSays: "Lounge")
+        XCTAssertEqual(q?.choices, ["Lounge", "Bed"])
+    }
+
+    func testOneQuestionARoom() {
+        var planner = LiveQuestionPlanner()
+        let room = UUID()
+        let qs = (0..<3).map { i in
+            LiveQuestion(id: "q\(i)", thing: thing(.object, "bed", at: Point2(Double(i), 0), confidence: 0), text: "What's this?", choices: ["A", "B"])
+        }
+        XCTAssertEqual(planner.next(qs, now: 0, room: room)?.id, "q0")
+        XCTAssertNil(planner.next(qs, now: 100, room: room), "one question in each room")
+        XCTAssertEqual(planner.next(qs, now: 100, room: UUID())?.id, "q1", "the next room may have one")
+        XCTAssertNil(planner.next(qs, now: 110, room: UUID()), "and never within 20 s of the last")
     }
 
     func testQuestionsAreRateLimited() {

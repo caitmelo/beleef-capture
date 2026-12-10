@@ -395,44 +395,28 @@ public struct LiveQuestion: Equatable, Sendable, Identifiable {
     }
 }
 
-/// When the scanner can't tell, the question to ask about one thing or the room. Nil when it is sure enough.
+/// When the scanner can't tell, the question to ask about one thing. Nil when nothing needs asking.
+///
+/// Asked only about the things that name a room on the plan (a bed, toilet, bath, cooktop or oven, basin,
+/// stairs, washer), only when RoomPlan is unsure of it AND the AI names it as something else. Never about
+/// chairs, tables, sofas, cupboards or TVs, glass, or the room itself: those are decided quietly, shown as a
+/// label the user can tap, and fixed on the plan afterwards if need be.
 public enum LiveAmbiguity {
-    public static func question(for thing: LiveThing, room: LiveRoomFacts, eye: Point2?) -> LiveQuestion? {
-        let id = "live-" + thing.id.uuidString
-        switch thing.kind {
-        case .room:
-            // A small room off a bedroom with no fittings and not plainly lined with robe: robe or ensuite?
-            guard room.area >= RobeRules.walkInMinimum, room.area < RobeRules.smallRoom, room.offBedroom,
-                  !room.hasFittings, !RobeRules.isWalkInRobe(room) else { return nil }
-            return LiveQuestion(id: id, thing: thing, text: "What's this room?", choices: ["Walk-in robe", "Ensuite"])
-        case .object:
-            if thing.category == "storage", room.area > 0, room.area < RobeRules.smallRoom, !room.hasFittings,
-               !(RobeRules.isWalkInRobe(room) && room.offBedroom) {
-                return LiveQuestion(id: id, thing: thing, text: "What's this?", choices: ["Walk-in robe", "Cupboard"])
-            }
-            if thing.confidence == 0 {
-                let word = LiveLabels.title(thing.category)
-                return LiveQuestion(id: id, thing: thing, text: "Is this a \(word.lowercased())?", choices: [word, LiveLabels.notThere])
-            }
-            return nil
-        case .window, .opening, .door:
-            if thing.isTallGlass {
-                // In a bedroom or robe, full-height glass is most often mirrored robe doors.
-                if room.categories.contains("bed") || room.storageRun > 0 || room.area < RobeRules.smallRoom {
-                    return LiveQuestion(id: id, thing: thing, text: "What's this glass?",
-                                        choices: ["Mirror wardrobe", "Glass door", "Window"], beyond: past(thing, eye: eye))
-                }
-                if thing.width >= 1.5 {
-                    return LiveQuestion(id: id, thing: thing, text: "What's past this glass?",
-                                        choices: ["Balcony", "Sunroom", "Just a window"], beyond: past(thing, eye: eye))
-                }
-            }
-            if thing.confidence == 0 {
-                let word = LiveLabels.title(thing.category)
-                return LiveQuestion(id: id, thing: thing, text: "Is this a \(word.lowercased())?", choices: [word, LiveLabels.notThere])
-            }
-            return nil
-        }
+    /// The only things ever asked about: they change what the room is called.
+    public static let namingCategories: Set<String> = ["bed", "toilet", "bathtub", "sink", "stove", "oven", "stairs", "washerDryer"]
+
+    public static func question(for thing: LiveThing, room: LiveRoomFacts, eye: Point2?, aiSays: String? = nil) -> LiveQuestion? {
+        guard thing.kind == .object, namingCategories.contains(thing.category), thing.confidence == 0 else { return nil }
+        guard let said = aiSays.map({ LiveLabelAI.canonical($0) ?? $0 }), disagrees(said, with: thing.category) else { return nil }
+        let word = LiveLabels.title(thing.category)
+        return LiveQuestion(id: "live-" + thing.id.uuidString, thing: thing, text: "What's this?", choices: [said, word])
+    }
+
+    /// True when a name means a different thing from RoomPlan's word ("Lounge" for a bed; not "Vanity" for a basin).
+    public static func disagrees(_ name: String, with category: String) -> Bool {
+        if MarkCatalog.tidy(name) == MarkCatalog.tidy(LiveLabels.title(category)) { return false }
+        if MarkCatalog.tidy(name) == MarkCatalog.tidy(LiveLabelAI.canonical(LiveLabels.title(category)) ?? "") { return false }
+        return LiveLabels.category(forLabel: name) != category
     }
 
     /// A spot a metre past a surface, on the side away from the phone.
@@ -444,25 +428,29 @@ public enum LiveAmbiguity {
     }
 }
 
-/// Keeps the live questions few and far between: one at a time, 20 s apart, six in a whole scan, never
-/// the same thing twice, never about something already answered or corrected.
+/// Keeps the live questions few and far between: one at a time, 20 s apart, one in each room, six in a
+/// whole scan, never the same thing twice, never about something already answered or corrected.
 public struct LiveQuestionPlanner: Equatable, Sendable {
     public static let gap = 20.0
     public static let most = 6
     public private(set) var asked: [LiveQuestion] = []
     public private(set) var lastAskedAt: Double?
+    /// The rooms (RoomPlan's room identifiers) already asked about: one question a room.
+    public private(set) var roomsAsked: Set<UUID> = []
     /// Things answered or corrected: never asked about.
     public var settled: Set<UUID> = []
 
     public init() {}
 
-    /// The next question to ask now, if any. Marks it asked.
-    public mutating func next(_ candidates: [LiveQuestion], now: Double) -> LiveQuestion? {
+    /// The next question to ask now, if any. Marks it asked, and its room.
+    public mutating func next(_ candidates: [LiveQuestion], now: Double, room: UUID? = nil) -> LiveQuestion? {
         guard asked.count < Self.most else { return nil }
+        if let room, roomsAsked.contains(room) { return nil }
         if let last = lastAskedAt, now - last < Self.gap { return nil }
         let done = Set(asked.map(\.thing.id))
         guard let pick = candidates.first(where: { !settled.contains($0.thing.id) && !done.contains($0.thing.id) }) else { return nil }
         asked.append(pick)
+        if let room { roomsAsked.insert(room) }
         lastAskedAt = now
         return pick
     }

@@ -519,7 +519,10 @@ extension Floor {
     public mutating func renumberRooms() {
         // Only rooms that are on the plan count: a hidden section or a void is not a second laundry.
         var counts: [RoomKind: Int] = [:]
-        for r in rooms where !r.isHiddenOnPlan && !r.isVoid && r.commercialKind == nil { counts[r.kind, default: 0] += 1 }
+        // A room with its own name ("Butler's Pantry", a kitchen kind) does not make the kitchen "Kitchen 1".
+        for r in rooms where !r.isHiddenOnPlan && !r.isVoid && r.commercialKind == nil && (r.name.isEmpty || PlanNames.isAutomatic(r.name)) {
+            counts[r.kind, default: 0] += 1
+        }
         var seen: [RoomKind: Int] = [:]
         // Number bedrooms biggest first, as listings do.
         let order = rooms.indices.sorted { area(of: rooms[$0]) > area(of: rooms[$1]) }

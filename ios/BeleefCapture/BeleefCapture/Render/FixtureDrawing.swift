@@ -138,6 +138,13 @@ enum FixtureDrawing {
             ctx.fill(r)
             ctx.stroke(r)
             text("BAR", in: r, ctx: ctx, color: color)
+        case "screen.glass":
+            // A shower screen: a fine double line where the glass stands, with a stop at each end. Never a wall.
+            let gap = max(lineWidth, min(h * 0.5, w * 0.02))
+            seg(CGPoint(x: r.minX, y: r.midY - gap / 2), CGPoint(x: r.maxX, y: r.midY - gap / 2))
+            seg(CGPoint(x: r.minX, y: r.midY + gap / 2), CGPoint(x: r.maxX, y: r.midY + gap / 2))
+            seg(CGPoint(x: r.minX, y: r.midY - gap), CGPoint(x: r.minX, y: r.midY + gap))
+            seg(CGPoint(x: r.maxX, y: r.midY - gap), CGPoint(x: r.maxX, y: r.midY + gap))
         case "skylight":
             // A window in the roof: a dashed outline with its name.
             ctx.saveGState()

@@ -200,14 +200,28 @@ struct ScanFlowView: View {
             .padding(.top, 8)
 
             if case .scanning = session.phase {
-                HStack(spacing: 2) {
-                    Text("Walk every room")
-                        .font(.system(size: 14, weight: .semibold))
-                    HelpDot(text: "Walk every room on every floor. Step onto balconies and into the yard as you go.", onDark: true)
+                Group {
+                    if session.roomDone {
+                        // The walls just closed round the user (they turn solid green over the camera): said once a room.
+                        Label("Room done", systemImage: "checkmark.circle.fill")
+                            .font(.system(size: 15, weight: .bold))
+                            .foregroundStyle(.black)
+                            .padding(.horizontal, 16)
+                            .frame(minHeight: 36)
+                            .background(Color(red: 0, green: 0.902, blue: 0.463), in: Capsule())
+                            .accessibilityLabel("Room done")
+                    } else {
+                        HStack(spacing: 2) {
+                            Text("Walk every room")
+                                .font(.system(size: 14, weight: .semibold))
+                            HelpDot(text: "Walk every room on every floor. Walls turn solid green when a room is done. Step onto balconies and into the yard as you go.", onDark: true)
+                        }
+                        .foregroundStyle(.white)
+                        .padding(.leading, 14).padding(.trailing, 4)
+                        .background(.black.opacity(0.55), in: Capsule())
+                    }
                 }
-                .foregroundStyle(.white)
-                .padding(.leading, 14).padding(.trailing, 4)
-                .background(.black.opacity(0.55), in: Capsule())
+                .animation(.easeInOut(duration: 0.2), value: session.roomDone)
                 .padding(.top, 10)
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 8) {

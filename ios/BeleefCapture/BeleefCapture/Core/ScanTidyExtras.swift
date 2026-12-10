@@ -132,7 +132,7 @@ extension Floor {
     /// meeting room. Only plain rectangular rooms over `minArea`. Returns how many were split.
     @discardableResult
     public mutating func separatePowderRooms(minArea: Double = 12) -> Int {
-        let wetSymbols: Set<String> = ["toilet.fill", "sink.fill", "vanity.double", "bathtub.fill", "shower.fill"]
+        let wetSymbols: Set<String> = ["toilet.fill", "sink.fill", "vanity.double", "bathtub.fill", "shower.fill", "screen.glass"]
         var made = 0
         for room in rooms where !room.isSection && !room.isVoid && !room.kind.isExternal {
             guard let current = rooms.first(where: { $0.id == room.id }) else { continue }

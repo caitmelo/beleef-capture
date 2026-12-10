@@ -419,7 +419,8 @@ extension Floor {
         var made: [String] = []
         let fittings: Set<String> = ["stove.fill", "oven.fill", "refrigerator.fill", "dishwasher.fill"]
         // One kitchen to a level: a second room with a fridge in it is not another kitchen.
-        guard !rooms.contains(where: { $0.kind == .kitchen && !$0.isSection }) else { return made }
+        // (A butler's pantry is named for itself: it is not the kitchen.)
+        guard !rooms.contains(where: { $0.kind == .kitchen && !$0.isSection && ($0.name.isEmpty || PlanNames.isAutomatic($0.name)) }) else { return made }
         for room in rooms where !room.kind.isExternal && !room.isSection && room.kind != .kitchen && !isWetOrAmenity(room) {
             guard room.name.isEmpty || PlanNames.isAutomatic(room.name) else { continue }
             let poly = polygon(of: room)

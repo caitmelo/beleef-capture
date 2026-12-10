@@ -40,7 +40,19 @@ house, so a walk through the yard can't scramble the plan. They are kept for the
   - Stairs RoomPlan reported are always drawn. Only a copy of our own (the top of a flight on the level
     above) is dropped when it lands in a bedroom or wet room.
   - A narrow, path-like space (under 1.6 m wide, 2.5 times as long) is a hall/corridor whatever chair
-    stands in it.
+    stands in it — never a room with a toilet, bath, or a basin in a small room (`ScanRoomNames.isWet`).
+  - What stands in a room beats RoomPlan's word for it (`roomKind`): a toilet or bath makes a wet room; a bed
+    makes a bedroom only with no kitchen or dining setting in the same space; RoomPlan's "bedroom" is not kept
+    for a space with a kitchen, a dining setting or a big lounge. A big space (20 m²+) with more than one of a
+    kitchen, lounge and dining setting is **Kitchen / Living / Dining** (or Living / Dining…), kind living.
+  - A glass, low-confidence, part-height or free-ended short wall standing inside a bathroom (toilet or bath
+    beside it, walls close across it both ways, nothing dry beside it, no door in it, never glass the user
+    named) is a **shower screen** (`ShowerScreens`): left out of the walls and drawn as a thin `screen.glass`
+    line, so the bathroom stays one room. This happens before the anchor, so the guard never sees a wall go.
+  - A small room (under 8 m²) opening straight into the kitchen with joinery, a sink or a fridge is the
+    **Butler's Pantry** (a plain **Pantry** under 2 m² with no sink).
+  - Stair boxes RoomPlan reported end to end, lined up, are one flight (`StairPieces`); a flight whose top is
+    at its level's floor is drawn going down (DN) there. A flight belongs to the room its middle stands in.
 - `completePlan` closes the gaps the scanner left (dashed, "assumed" walls).
 
 **The anchor.** The levels as built and closed (`PlanPipeline.closed`) are what every later step is

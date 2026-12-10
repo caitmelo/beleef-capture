@@ -252,7 +252,9 @@ extension Floor {
         for i in rooms.indices where rooms[i].commercial == nil {
             if rooms[i].isSection || rooms[i].isVoid { continue }
             let named = CommercialKind.kind(forName: rooms[i].name)
+            // Names the scan reading gave (an open-plan or pantry name) are the app's, not the user's.
             let userNamed = !rooms[i].name.isEmpty && !PlanNames.isAutomatic(rooms[i].name) && named == nil
+                && !ScanRoomNames.isReadName(rooms[i].name)
             if userNamed { continue }
             let kind: CommercialKind
             if let named {

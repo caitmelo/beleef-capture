@@ -297,10 +297,14 @@ final class LiveLabeller {
             if let hit = things.first(where: { ScanCorrections.label(for: $0, in: [c], axes: axes) != nil }) { planner.settled.insert(hit.id) }
             if let r = room, ScanCorrections.label(for: r, in: [c], axes: axes) != nil { planner.settled.insert(r.id) }
         }
-        var pool = LiveLabels.pick(things, eye: eye, forward: forward, reach: 3)
-        if let room { pool.append(room) }
-        let candidates = pool.compactMap { LiveAmbiguity.question(for: $0, room: f, eye: eye) }
-        return planner.next(candidates, now: now)
+        // Only things on screen that name the room, that RoomPlan is unsure of and the AI calls something
+        // else; one question a room. Everything else is decided quietly and shown as a label to tap.
+        let pool = LiveLabels.pick(things, eye: eye, forward: forward, reach: 3)
+        let candidates = pool.compactMap { t -> LiveQuestion? in
+            let c = ScanCorrections.correction(for: t, in: corrections, axes: axes)
+            return LiveAmbiguity.question(for: t, room: f, eye: eye, aiSays: c?.isAI == true ? c?.label : nil)
+        }
+        return planner.next(candidates, now: now, room: room?.id)
     }
 }
 
