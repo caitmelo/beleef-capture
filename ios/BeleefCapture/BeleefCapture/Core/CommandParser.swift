@@ -255,7 +255,7 @@ public enum CommandParser {
         let low = normalise(text)
 
         if let command = straightenCommand(low) { return command }
-        if let g = match(#"^(?:add|put|place|insert|new)\s+(?:a\s+|an\s+|the\s+)?(front\s+|entry\s+|back\s+|main\s+|side\s+)?(doors?|dor|windows?|windo)$"#, low) {
+        if let g = match(#"^(?:add|put|place|insert|new)\s+(?:a\s+|an\s+|the\s+|some\s+)?(front\s+|entry\s+|back\s+|main\s+|side\s+)?(?:new\s+|swinging\s+|swing\s+|hinged\s+|normal\s+)?(doors?|dor|windows?|windo)$"#, low) {
             return .addOpening(kind: g[1].hasPrefix("win") ? .window : .door, front: !g[0].isEmpty)
         }
         if match(#"^(?:add|new|insert)$"#, low) != nil { return .addMenu }
@@ -372,6 +372,56 @@ public enum CommandParser {
         if !named.isEmpty { return named }
         if let one = findRoom(query, in: floor) { return [one] }
         return []
+    }
+
+    /// Several changes typed in one message ("remove cupboards, remove stairs, add swinging doors"), as
+    /// one command each. Split at new lines, semicolons, commas (not "5,2") and full stops (not "5.2");
+    /// a part that isn't understood is split again at "and" or "then" when that gives commands that are.
+    /// A comma inside a command that takes a list ("split living into kitchen, dining and lounge", text
+    /// to add) stays with it. One command comes back as one part.
+    public static func pieces(_ raw: String) -> [String] {
+        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return [] }
+        let marked = text
+            .replacingOccurrences(of: #"\.(?=\s|$)"#, with: "\n", options: .regularExpression)
+            .replacingOccurrences(of: #";|(?<!\d),|,(?!\d)"#, with: "\n", options: .regularExpression)
+        func clean(_ s: Substring) -> String {
+            s.trimmingCharacters(in: .whitespaces)
+                .replacingOccurrences(of: #"^(?:and\s+then|and|then|also|plus)\s+"#, with: "", options: [.regularExpression, .caseInsensitive])
+                .trimmingCharacters(in: .whitespaces)
+        }
+        func known(_ s: String) -> Bool {
+            switch parse(s) {
+            case .unknown, .unknownItem: return false
+            default: return true
+            }
+        }
+        var parts: [String] = []
+        for chunk in marked.split(separator: "\n") {
+            let piece = clean(chunk)
+            guard !piece.isEmpty else { continue }
+            if let last = parts.last, !known(piece) {
+                switch parse(last + ", " + piece) {
+                case .split, .text:
+                    parts[parts.count - 1] = last + ", " + piece
+                    continue
+                default: break
+                }
+            }
+            parts.append(piece)
+        }
+        var out: [String] = []
+        for part in parts {
+            if known(part) {
+                out.append(part)
+                continue
+            }
+            let subs = part.replacingOccurrences(of: #"\s+(?:and\s+then|and|then|&)\s+"#, with: "\n",
+                                                 options: [.regularExpression, .caseInsensitive])
+                .split(separator: "\n").map { clean($0) }.filter { !$0.isEmpty }
+            if subs.count > 1, subs.contains(where: known) { out += subs } else { out.append(part) }
+        }
+        return out
     }
 
     /// "5.2" → 5.2 m; "5200" → 5.2 m (whole numbers of 100 or more are millimetres); "5,2" works too.
@@ -559,8 +609,11 @@ extension Floor {
         guard let item = CommandParser.catalogue[key] else { return 0 }
         let poly = roomID.flatMap { id in rooms.first { $0.id == id } }.map { polygon(of: $0) }
         let before = icons.count
+        // "Remove stairs" means the plan's stairs as well as a set of steps.
+        let stairs = key == "steps"
         icons.removeAll { icon in
-            icon.symbol == item.symbol && (poly.map { Geometry.contains($0, icon.position) } ?? true)
+            (icon.symbol == item.symbol || (stairs && icon.symbol.hasPrefix("stairs")))
+                && (poly.map { Geometry.contains($0, icon.position) } ?? true)
         }
         return before - icons.count
     }

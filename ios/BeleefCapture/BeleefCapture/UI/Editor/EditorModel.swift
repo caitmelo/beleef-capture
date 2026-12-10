@@ -903,11 +903,25 @@ final class EditorModel: ObservableObject {
     // MARK: Type bar
 
     /// Carries out what was typed. Returns true when it was understood, so the field can clear.
+    /// Several changes in one message ("remove cupboards, remove stairs, add swinging doors") are run
+    /// one by one, and the card under the plan says what each did.
     @discardableResult
     func run(_ text: String) -> Bool {
         help = nil
         // An area was just selected: the words say what goes there.
         if let done = runArea(text) { return done }
+        let parts = CommandParser.pieces(text)
+        if parts.count > 1 {
+            runSeveral(parts)
+            return true
+        }
+        return runOne(parts.first ?? text)
+    }
+
+    /// One command, as the type bar has always run it.
+    @discardableResult
+    private func runOne(_ text: String) -> Bool {
+        help = nil
         closePanel()
         let command = CommandParser.parse(text)
         // A room that isn't there: ask which one, and re-run the same sentence with the answer.
@@ -1071,6 +1085,65 @@ final class EditorModel: ObservableObject {
         return true
     }
 
+    /// Runs each part the type bar understands, in order (a door or window, which waits for a tap on a
+    /// wall, goes last), then says per part what was done and what wasn't understood. Parts it doesn't
+    /// understand go to the AI, when the app has it, to be put as the type bar's own commands.
+    private func runSeveral(_ parts: [String], readByAI: Bool = false) {
+        closePanel()
+        let waits: (String) -> Bool = { part in
+            if case .addOpening = CommandParser.parse(part) { return true }
+            return false
+        }
+        var lines: [String] = []
+        var unknown: [String] = []
+        for part in parts.filter({ !waits($0) }) + parts.filter(waits) {
+            switch CommandParser.parse(part) {
+            case .unknown, .unknownItem:
+                unknown.append(part)
+            default:
+                lines.append(runQuietly(part))
+            }
+        }
+        if !unknown.isEmpty, !readByAI, CommandAI.canAskClaude {
+            let quoted = unknown.map { "\"" + $0 + "\"" }.joined(separator: ", ")
+            report(lines, unknown: [], footer: "Working out: " + quoted + "…")
+            let rooms = floor.rooms.map(\.name).filter { !$0.isEmpty }
+            Task { @MainActor in
+                let commands = await CommandAI.commands(for: unknown.joined(separator: "\n"), rooms: rooms)
+                var more: [String] = []
+                for command in commands { more.append(self.runQuietly(command)) }
+                self.report(lines + more, unknown: commands.isEmpty ? unknown : [],
+                            footer: commands.isEmpty ? nil : "Read as: " + commands.joined(separator: "; "))
+            }
+            return
+        }
+        report(lines, unknown: unknown, footer: readByAI ? "Read as: " + parts.joined(separator: "; ") : nil)
+    }
+
+    /// Runs one understood command and returns what it did, in a line.
+    private func runQuietly(_ part: String) -> String {
+        toast = nil
+        help = nil
+        _ = runOne(part)
+        var said = help?.text ?? toast ?? "Done."
+        if said.hasSuffix(" Which room?") { said = String(said.dropLast(" Which room?".count)) }
+        help = nil
+        return "\(part): \(said)"
+    }
+
+    /// The card under the plan: one line per part, then what wasn't understood.
+    private func report(_ lines: [String], unknown: [String], footer: String?) {
+        var text = lines
+        if !unknown.isEmpty {
+            let quoted = unknown.map { "\"" + $0 + "\"" }.joined(separator: ", ")
+            text.append("Didn't understand: " + quoted + ". You can type things like:")
+        }
+        if let footer { text.append(footer) }
+        toast = nil
+        help = CommandHelp(text: text.joined(separator: "\n"),
+                           options: unknown.isEmpty ? [] : CommandParser.examples.map { CommandHelp.Option(label: $0, command: $0) })
+    }
+
     private var genericHelp: CommandHelp {
         CommandHelp(text: "I didn't understand that. You can type things like:",
                     options: CommandParser.examples.map { CommandHelp.Option(label: $0, command: $0) })
@@ -1080,6 +1153,21 @@ final class EditorModel: ObservableObject {
     /// something the type bar knows, and offer that to tap. It is never run without the tap.
     private func askForHelp(_ text: String) {
         let rooms = floor.rooms.map(\.name).filter { !$0.isEmpty }
+        // With the app's AI: the sentence is put as the type bar's own commands, which are then run. The
+        // AI never changes the plan itself; only those commands do.
+        if CommandAI.canAskClaude {
+            show("Working it out…")
+            Task { @MainActor in
+                let commands = await CommandAI.commands(for: text, rooms: rooms)
+                if self.toast == "Working it out…" { self.toast = nil }
+                if commands.isEmpty {
+                    self.help = self.genericHelp
+                } else {
+                    self.runSeveral(commands, readByAI: true)
+                }
+            }
+            return
+        }
         guard CommandAI.isAvailable else { help = genericHelp; return }
         show("Thinking…")
         Task { @MainActor in

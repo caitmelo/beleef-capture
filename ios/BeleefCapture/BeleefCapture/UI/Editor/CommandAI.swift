@@ -10,6 +10,45 @@ import FoundationModels
 /// Everything to do with the model is in this file. If it ever fails to build, delete the body of
 /// `isAvailable` and `rewrite` (return false and nil) and the rest of the app is unaffected.
 enum CommandAI {
+    /// The app's built-in Claude key is there and the phone is online.
+    static var canAskClaude: Bool { InspectionAI.key != nil && Connectivity.isOnline }
+
+    /// What was typed, put as the type bar's own commands by Claude, one per line. Only lines the type
+    /// bar understands come back; the app runs them, so the AI never edits the plan itself. Empty when
+    /// there is no key, no connection, or nothing fits.
+    static func commands(for text: String, rooms: [String]) async -> [String] {
+        guard let key = InspectionAI.key else { return [] }
+        let items = CommandParser.catalogue.keys.sorted().joined(separator: ", ")
+        let prompt = """
+        You turn a request about a floor plan into commands for a floor plan app. Reply with one command per \
+        line and nothing else: no numbering, quotes or explanation. Use only these command forms, filling in \
+        the parts in angle brackets:
+        \(CommandParser.forms.joined(separator: "\n"))
+        Rooms on this level: \(rooms.isEmpty ? "none named" : rooms.joined(separator: ", "))
+        Items: \(items)
+        "remove stairs" removes stairs. A swinging or hinged door is "add door". Leave out any part that no \
+        command can do. If nothing fits, reply NONE.
+        Request: \(text)
+        """
+        do {
+            let reply = try await ClaudeAPI.send(key: key, model: ClaudeAPI.liveModel, system: nil, parts: [.text(prompt)],
+                                                 maxTokens: 300, timeout: 20)
+            var out: [String] = []
+            for raw in reply.split(whereSeparator: \.isNewline) {
+                let line = raw.trimmingCharacters(in: CharacterSet(charactersIn: " \t\"'`.-*•"))
+                guard !line.isEmpty, line.uppercased() != "NONE", line.count < 100 else { continue }
+                switch CommandParser.parse(line) {
+                case .unknown, .unknownItem: continue
+                default: out.append(line)
+                }
+                if out.count >= 8 { break }
+            }
+            return out
+        } catch {
+            return []
+        }
+    }
+
     static var isAvailable: Bool {
         #if canImport(FoundationModels)
         if #available(iOS 26.0, *) {
