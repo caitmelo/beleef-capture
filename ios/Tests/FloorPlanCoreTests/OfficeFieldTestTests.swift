@@ -228,6 +228,12 @@ final class OfficeFieldTestTests: XCTestCase {
         var (g, _, _, _) = officeAndMeetingRoom(.opening)
         if let i = g.rooms.firstIndex(where: { g.area(of: $0) < 20 }) { g.rooms[i].kind = .bedroom }
         XCTAssertEqual(g.glassPartitions(floorToCeiling: []), 0, "never into a bedroom")
+
+        // An archway in a wall the scanner saw, beside a door (8 Asimus Cct's hall): stays an opening.
+        var (h, seen, arch, _) = officeAndMeetingRoom(.opening)
+        if let i = h.walls.firstIndex(where: { $0.id == seen }) { h.walls[i].scanConfidence = 2 }
+        XCTAssertEqual(h.glassPartitions(floorToCeiling: []), 0)
+        XCTAssertTrue(h.openings.contains { $0.id == arch })
     }
 
     // MARK: Export (item 15) and the area figure (item 4)

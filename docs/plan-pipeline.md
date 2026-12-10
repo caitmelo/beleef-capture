@@ -62,7 +62,7 @@ house, so a walk through the yard can't scramble the plan. They are kept for the
     **Butler's Pantry** (a plain **Pantry** under 2 m² with no sink).
   - Glass between two rooms is a **glass wall** (`glassPartitions`): on a wall with a room of 4 m²+ and 1.5 m+
     across on each side (never a bedroom, robe, wet room, laundry, store, stairs, garage or outdoor), covering 60%
-    of the wall, a window from the floor to door height (1.3 m+ wide), or an opening with a door between the same
+    of the wall, a window from the floor to door height (1.3 m+ wide), or an opening where the scanner saw no wall, with a door between the same
     two rooms right beside it (within 40 cm). The window or opening goes; the door stays a swing (glass) door.
   - Storage in an **office** (a room with 3+ swivel chairs), away from any sink, cooktop, oven, fridge or
     dishwasher (1.5 m), is not drawn as cupboards when it runs over 4 m, runs 2.5 m+ along 70% of the room, is a

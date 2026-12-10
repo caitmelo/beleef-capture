@@ -412,8 +412,8 @@ extension Floor {
     /// 4 m² and 1.5 m across on each side (never a bedroom, robe, wet room, laundry, store, stairs, garage or
     /// outdoor area), covering 60% of the wall or more:
     /// - a window from the floor to door height (`floorToCeiling`) at least 1.3 m wide, or
-    /// - an opening with a door between the same two rooms right beside it on the same line (within 40 cm): a
-    ///   partition the scanner saw through, with its door.
+    /// - an opening where the scanner saw no wall, with a door between the same two rooms right beside it on
+    ///   the same line (within 40 cm): a partition the scanner saw through, with its door.
     /// The wall becomes glass and the window or opening goes; the door stays, a swing door. `kept` are
     /// openings the user named. Returns how many walls were made glass.
     @discardableResult
@@ -436,7 +436,9 @@ extension Floor {
             var partition = false
             if o.kind == .window {
                 partition = floorToCeiling.contains(o.id) && o.width >= 1.3
-            } else if let c = center(of: o) {
+            } else if w.scanConfidence == nil, let c = center(of: o) {
+                // Only where the scanner saw no wall at all (it saw through the glass): an archway in a wall
+                // it did see stays an opening (8 Asimus Cct's hall).
                 let u = (b - a) / len
                 partition = doors.contains { d in
                     // A door between the same two rooms: the partition's own door.
