@@ -96,6 +96,90 @@ extension Floor {
         return made
     }
 
+    // MARK: Empty rooms
+
+    /// 8 Asimus Cct: an empty house, so RoomPlan named nothing and most rooms came out "ROOM". Only rooms with
+    /// nothing of a home's in them, still unnamed (kind other), are touched:
+    /// - 7–22 m², 2.4 m or more across, with a window: a bedroom when a door closes it off; a living space
+    ///   (Family, when the home already has a living room) when it opens off the rest only through a doorway.
+    /// - 2.5–10 m² with no window, a door out of the house (in a wall no other room is beside) and two or more
+    ///   other doors or doorways into rooms: the entry.
+    @discardableResult
+    public mutating func nameEmptyRooms() -> [String] {
+        var made: [String] = []
+        let furnished: Set<String> = ["bed.double.fill", "sofa.fill", "tv.fill", "toilet.fill", "bathtub.fill", "shower.fill", "sink.fill",
+                                      "sink.kitchen", "vanity.double", "stove.fill", "oven.fill", "refrigerator.fill", "dishwasher.fill",
+                                      "washer.fill", "dryer.fill", "table.furniture.fill", "chair.fill", "car.fill", "fireplace.fill",
+                                      "pantry.builtin", "stairs", "stairs.down", "stairs.spiral"]
+        var hasLiving = rooms.contains { $0.kind == .living || $0.kind == .family }
+        let doorKinds: [OpeningKind] = [.door, .doubleDoor, .slidingDoor]
+        for room in rooms where room.kind == .other && !room.isSection && !room.isVoid && (room.name.isEmpty || PlanNames.isAutomatic(room.name)) {
+            let size = area(of: room)
+            let poly = polygon(of: room)
+            guard poly.count >= 3, let e = Geometry.orientedExtents(poly) else { continue }
+            if icons.contains(where: { furnished.contains($0.symbol) && Geometry.contains(poly, $0.position) }) { continue }
+            let mine = Set(walls(of: room).filter { !$0.isDivider }.map(\.id))
+            let own = openings.filter { mine.contains($0.wallID) }
+            let windows = own.filter { $0.kind == .window }
+            let doors = own.filter { doorKinds.contains($0.kind) && !$0.isGlassDoor }
+            let ways = own.filter { $0.kind == .opening }
+            if size >= 7, size <= 22, min(e.length, e.width) >= 2.4, !windows.isEmpty {
+                if !doors.isEmpty {
+                    setKind(.bedroom, of: room.id)
+                    made.append("Bedroom")
+                } else if !ways.isEmpty {
+                    setKind(hasLiving ? .family : .living, of: room.id)
+                    made.append(hasLiving ? "Family" : "Living")
+                    hasLiving = true
+                }
+            } else if size >= 2.5, size <= 10, windows.isEmpty {
+                let out = own.filter { doorKinds.contains($0.kind) && rooms(besideWall: $0.wallID).count == 1 }
+                let inside = own.filter { $0.kind != .window && rooms(besideWall: $0.wallID).count >= 2 }
+                if !out.isEmpty, inside.count >= 2 {
+                    setKind(.entry, of: room.id)
+                    made.append("Entry")
+                }
+            }
+        }
+        if !made.isEmpty { renumberRooms() }
+        return made
+    }
+
+    // MARK: Studies
+
+    /// 5 Uhrig Rd: the small room with a desk came out "Dining 2" beside the open-plan dining. A dining room
+    /// under 9 m², closed off by walls (its doors and doorways 1.2 m wide or less), holding only desk-sized tables
+    /// (1.6 m or shorter) and two chairs at most, on a level that already has a bigger kitchen, dining or living
+    /// space, is a study.
+    @discardableResult
+    public mutating func nameStudies() -> [String] {
+        var made: [String] = []
+        let other: Set<String> = ["bed.double.fill", "sofa.fill", "tv.fill", "toilet.fill", "bathtub.fill", "shower.fill",
+                                  "sink.kitchen", "stove.fill", "oven.fill", "refrigerator.fill", "dishwasher.fill", "washer.fill"]
+        for room in rooms where room.kind == .dining && !room.isSection && !room.isVoid && (room.name.isEmpty || PlanNames.isAutomatic(room.name)) {
+            let size = area(of: room)
+            guard size >= 3, size < 9 else { continue }
+            let poly = polygon(of: room)
+            guard poly.count >= 3 else { continue }
+            let inside = icons.filter { Geometry.contains(poly, $0.position) }
+            if inside.contains(where: { other.contains($0.symbol) }) { continue }
+            let tables = inside.filter { $0.symbol.hasPrefix("table") }
+            let chairs = inside.filter { $0.symbol == "chair.fill" }
+            guard !tables.isEmpty, chairs.count <= 2, tables.allSatisfy({ max($0.width, $0.depth) <= 1.6 }) else { continue }
+            let mine = Set(walls(of: room).map(\.id))
+            let own = openings.filter { mine.contains($0.wallID) && $0.kind != .window }
+            guard !own.isEmpty, own.allSatisfy({ $0.width <= 1.2 }), walls(of: room).allSatisfy({ !$0.isDivider }) else { continue }
+            let bigger = rooms.contains { r in
+                r.id != room.id && [.kitchen, .dining, .living].contains(r.kind) && area(of: r) > size
+            }
+            guard bigger else { continue }
+            setKind(.study, of: room.id)
+            made.append("Study")
+        }
+        if !made.isEmpty { renumberRooms() }
+        return made
+    }
+
     // MARK: Shower cubicles
 
     /// A shower cubicle walled off inside a bathroom is not a cupboard. A tiny room that the scan
@@ -245,6 +329,8 @@ extension Floor {
     public mutating func applyScanAutoRules(isGroundLevel: Bool) -> [String] {
         var done: [String] = []
         done += detectGarages(isGroundLevel: isGroundLevel)
+        done += nameEmptyRooms()
+        done += nameStudies()
         done += nameEnsuitesAndRobes()
         let cubicles = fixShowerCubicles()
         if cubicles > 0 { done.append("Shower") }
