@@ -1719,6 +1719,18 @@ public enum RawStretches {
         /// How far this stretch was turned (degrees) to put it back where the LiDAR mesh saw it, when RoomPlan
         /// gave it in other axes (`fitToMesh`). Nil when it was left as it came.
         public var fittedTurn: Double? = nil
+        /// Share of its walls on the LiDAR mesh's walls (after `fitToMesh`). Nil when there is no mesh to check.
+        public var meshFit: Double? = nil
+        /// How far it was moved to join it on a door it shares with a placed stretch (`anchorOnDoors`), if it was.
+        public var doorAnchor: (degrees: Double, metres: Double)? = nil
+
+        public init(data: ScanData, level: Int?, part: Int?, ids: Set<UUID>, wallLength: Double) {
+            self.data = data
+            self.level = level
+            self.part = part
+            self.ids = ids
+            self.wallLength = wallLength
+        }
     }
 
     /// A stretch too small to join: under 2 m of wall, or two walls or fewer under 3 m.
@@ -1759,7 +1771,8 @@ public enum RawStretches {
 
     /// Makes `target` again from the raw stretches it came from when it disagrees with any of them by more than
     /// 5° or half a metre. Walls of glass the user marked and rooms the user named stay. Returns a note, or nil.
-    static func rejoin(_ target: inout ScanData, stretches: [Stretch], claimed: inout Set<Int>, name: String) -> String? {
+    static func rejoin(_ target: inout ScanData, stretches: [Stretch], claimed: inout Set<Int>, name: String,
+                       build: [Stretch]? = nil) -> String? {
         let mine = Set(target.surfaces.compactMap(\.identifier))
         let matched = stretches.indices.filter { !claimed.contains($0) && !stretches[$0].ids.isDisjoint(with: mine) }
         guard !matched.isEmpty else { return nil }
@@ -1785,10 +1798,12 @@ public enum RawStretches {
         var surfaces = target.surfaces.filter { $0.glass && $0.identifier == nil }
         var objects: [ScanObject] = []
         var sections = target.sections.filter { $0.userName != nil }
+        // Built from the stretches as joined on their shared doors, when that was done; decided on as they came.
+        let source = build ?? stretches
         for i in kept {
-            surfaces += stretches[i].data.surfaces
-            objects += stretches[i].data.objects
-            sections += stretches[i].data.sections
+            surfaces += source[i].data.surfaces
+            objects += source[i].data.objects
+            sections += source[i].data.sections
         }
         target.surfaces = surfaces
         target.objects = objects
@@ -1807,10 +1822,13 @@ public enum RawStretches {
         var claimed = Set<Int>()
         var notes: [String] = []
         if let grid = scan.meshGrid { notes += fitToMesh(&stretches, grid: grid) }
-        if let note = rejoin(&scan, stretches: stretches, claimed: &claimed, name: "Main part") { notes.append(note) }
+        // Then, only to refine: stretches the mesh does not place are joined on a door they share with one it does.
+        var anchored = stretches
+        notes += anchorOnDoors(&anchored)
+        if let note = rejoin(&scan, stretches: stretches, claimed: &claimed, name: "Main part", build: anchored) { notes.append(note) }
         for k in scan.pieces.indices {
             var piece = scan.pieces[k]
-            if let note = rejoin(&piece, stretches: stretches, claimed: &claimed, name: "Part \(k + 1)") {
+            if let note = rejoin(&piece, stretches: stretches, claimed: &claimed, name: "Part \(k + 1)", build: anchored) {
                 scan.pieces[k] = piece
                 notes.append(note)
             }
@@ -1951,6 +1969,7 @@ extension RawStretches {
             let pts = samples(stretches[i].data, step: 0.1)
             let s = score(pts, mapsFor(l).fine, angle: 0, pivot: .zero, shift: .zero)
             fits[i] = s
+            stretches[i].meshFit = s
             if s >= 0.6, let a = axis(stretches[i].data) { refAxes.append(a) }
         }
         guard !refAxes.isEmpty else { return [] }
@@ -2002,10 +2021,169 @@ extension RawStretches {
             stretches[i].data = moved(stretches[i].data, angle: sharp.angle, pivot: pivot, to: sharp.to)
             var turn = remainder(sharp.angle, 2 * Double.pi) / degree
             stretches[i].fittedTurn = turn
+            stretches[i].meshFit = sharp.score
             turn = abs(turn)
             let shift = sharp.to.distance(to: pivot)
             notes.append(String(format: "Stretch %d put back where the LiDAR mesh saw it (RoomPlan gave it turned %.0f° and %.1f m off; %.0f%% of its walls on the mesh, was %.0f%%)",
                                 i + 1, turn, shift, sharp.score * 100, before * 100))
+        }
+        return notes
+    }
+}
+
+// MARK: - Stretches joined on a shared door
+
+/// A door between two rooms is seen by the stretch of each room: the same width, in the same wall, from either
+/// side. When a stretch the LiDAR mesh does not place (or there is no mesh) holds such a door with a stretch that is
+/// placed, the door pair says how the two join: the door walls' directions give the turn, the door centres the
+/// move, and the two faces of the wall stay one wall's thickness apart. Used only to refine: it runs after
+/// `fitToMesh`, never moves a stretch the mesh placed, needs every door pair it finds to agree (within 5° and
+/// 15 cm), and keeps the move only when the stretch's walls then sit better on the placed ones.
+extension RawStretches {
+    public static let doorWidthMatch = 0.10
+    public static let doorReach = 0.6
+    public static let doorTurnLimit = 15.0
+    public static let wallThickness = 0.12
+
+    /// A rigid move: turned by `angle` (radians) about `pivot`, then moved so the pivot lands on `to`.
+    public struct Move: Equatable, Sendable {
+        public var angle: Double
+        public var pivot: Point2
+        public var to: Point2
+
+        public func apply(_ p: Point2) -> Point2 {
+            let c = cos(angle), s = sin(angle), d = p - pivot
+            return Point2(c * d.x - s * d.y + to.x, s * d.x + c * d.y + to.y)
+        }
+    }
+
+    static func doors(_ data: ScanData) -> [ScanSurface] {
+        data.surfaces.filter { $0.kind == .door || $0.kind == .opening }
+    }
+
+    /// The middle of the stretch's walls within 3 m of a door: which side of the door the stretch's room is on.
+    static func roomSide(of data: ScanData, near door: ScanSurface) -> Point2? {
+        let near = samples(data, step: 0.2).filter { $0.distance(to: door.center) < 3 && $0.distance(to: door.center) > 0.2 }
+        guard !near.isEmpty else { return nil }
+        return near.reduce(Point2.zero) { $0 + $1 } / Double(near.count)
+    }
+
+    /// The move that puts `moving`'s door onto `fixed`'s: the walls' directions give the turn (the smaller of the
+    /// two ways a line can be turned onto another), the centres the move, one wall's thickness apart when the two
+    /// stretches saw the door from opposite sides.
+    static func doorMove(fixed: ScanSurface, fixedData: ScanData, moving: ScanSurface, movingData: ScanData) -> Move {
+        var angle = atan2(fixed.axis.y, fixed.axis.x) - atan2(moving.axis.y, moving.axis.x)
+        angle = remainder(angle, Double.pi)
+        var move = Move(angle: angle, pivot: moving.center, to: fixed.center)
+        let n = fixed.axis.perpendicular
+        if let f = roomSide(of: fixedData, near: fixed), let m = roomSide(of: movingData, near: moving) {
+            let fs = (f - fixed.center).dot(n), ms = (move.apply(m) - fixed.center).dot(n)
+            if fs * ms < 0 { move.to = fixed.center + n * (ms > 0 ? wallThickness : -wallThickness) }
+        }
+        return move
+    }
+
+    /// Door pairs between a stretch and the placed ones: same kind, width within 10 cm, and, as joined now, centres
+    /// within 0.6 m and walls within 15°, or the walk of the stretch went through the placed door.
+    static func doorPairs(_ moving: Stretch, placed: [Stretch], walk: [Point2]?) -> [(fixed: ScanSurface, fixedData: ScanData, moving: ScanSurface)] {
+        var out: [(fixed: ScanSurface, fixedData: ScanData, moving: ScanSurface)] = []
+        let mine = doors(moving.data)
+        for p in placed {
+            for f in doors(p.data) {
+                let same = mine.filter { $0.kind == f.kind && abs($0.width - f.width) <= doorWidthMatch }
+                var hit: ScanSurface?
+                let close = same.filter { m in
+                    var d = abs(atan2(m.axis.cross(f.axis), m.axis.dot(f.axis))) * 180 / Double.pi
+                    if d > 90 { d = 180 - d }
+                    return m.center.distance(to: f.center) <= doorReach && d <= doorTurnLimit
+                }
+                if close.count == 1 {
+                    hit = close[0]
+                } else if close.isEmpty, same.count == 1, let path = walk, path.contains(where: { $0.distance(to: f.center) < 0.5 }) {
+                    // Walked through the placed door, and this stretch has one door of its size: that one.
+                    hit = same[0]
+                }
+                if let m = hit { out.append((f, p.data, m)) }
+            }
+        }
+        return out
+    }
+
+    /// How badly a stretch's walls sit on the placed walls: for each wall (0.8 m or longer) beside a placed wall
+    /// (within 10°, overlapping, under 0.5 m apart), the gap off either face of that wall plus a centimetre a
+    /// quarter-degree of turn. The mean, and how many walls were beside one. Nil mean when none were.
+    static func misfit(_ data: ScanData, against placed: [ScanSurface]) -> (mean: Double?, count: Int) {
+        var errs: [Double] = []
+        for w in data.surfaces where w.kind == .wall && w.width >= 0.8 {
+            var best: Double?
+            for p in placed where p.kind == .wall && p.width >= 0.5 {
+                var turn = abs(atan2(w.axis.cross(p.axis), w.axis.dot(p.axis))) * 180 / Double.pi
+                if turn > 90 { turn = 180 - turn }
+                guard turn <= 10 else { continue }
+                let n = p.axis.perpendicular
+                let gap = abs((w.center - p.center).dot(n))
+                guard gap < 0.5 else { continue }
+                let along = (w.center - p.center).dot(p.axis)
+                guard abs(along) < (p.width + w.width) / 2 - 0.1 else { continue }
+                let e = min(gap, abs(gap - wallThickness)) + turn * 0.04
+                best = min(best ?? e, e)
+            }
+            if let e = best { errs.append(e) }
+        }
+        return (errs.isEmpty ? nil : errs.reduce(0, +) / Double(errs.count), errs.count)
+    }
+
+    /// Joins stretches on shared doors (see above). `walks`: where the camera went during each stretch, in the
+    /// placed stretches' axes, when known. Returns a note for each stretch moved.
+    @discardableResult
+    public static func anchorOnDoors(_ stretches: inout [Stretch], walks: [Int: [Point2]] = [:]) -> [String] {
+        var notes: [String] = []
+        let usable = stretches.indices.filter { !isScrap(stretches[$0]) }
+        // Placed: what the mesh put or vouches for; with no mesh, the biggest stretch of each level and part.
+        var placed = Set(usable.filter { stretches[$0].fittedTurn != nil || (stretches[$0].meshFit ?? 0) >= 0.6 })
+        var groups: [String: [Int]] = [:]
+        for i in usable { groups["\(stretches[i].level ?? -1)/\(stretches[i].part ?? -1)", default: []].append(i) }
+        for (_, members) in groups where !members.contains(where: { placed.contains($0) }) {
+            if let big = members.max(by: { stretches[$0].wallLength < stretches[$1].wallLength }) { placed.insert(big) }
+        }
+        var changed = true
+        while changed {
+            changed = false
+            for i in usable where !placed.contains(i) {
+                let s = stretches[i]
+                let peers = usable.filter { placed.contains($0) && stretches[$0].level == s.level && stretches[$0].part == s.part }
+                let pairs = doorPairs(s, placed: peers.map { stretches[$0] }, walk: walks[i])
+                guard !pairs.isEmpty else { continue }
+                let moves = pairs.map { doorMove(fixed: $0.fixed, fixedData: $0.fixedData, moving: $0.moving, movingData: s.data) }
+                // Every pair must say the same: within 5° and 15 cm (where the stretch's middle lands).
+                let pts = samples(s.data, step: 0.3)
+                guard !pts.isEmpty else { continue }
+                let middle = pts.reduce(Point2.zero) { $0 + $1 } / Double(pts.count)
+                let lands = moves.map { $0.apply(middle) }
+                var agree = true
+                for a in moves.indices {
+                    for b in moves.indices where b > a {
+                        let turn = abs(remainder(moves[a].angle - moves[b].angle, 2 * Double.pi)) * 180 / Double.pi
+                        if turn > 5 || lands[a].distance(to: lands[b]) > 0.15 { agree = false }
+                    }
+                }
+                guard agree, let move = moves.first else { continue }
+                let degrees = abs(move.angle) * 180 / Double.pi, metres = move.apply(middle).distance(to: middle)
+                guard degrees >= 0.5 || metres >= 0.03 else { continue }
+                let fixedWalls = peers.flatMap { stretches[$0].data.surfaces.filter { $0.kind == .wall } }
+                let before = misfit(s.data, against: fixedWalls)
+                let after = moved(s.data, angle: move.angle, pivot: move.pivot, to: move.to)
+                let fit = misfit(after, against: fixedWalls)
+                // Only when the walls then sit better: closer than before, or beside placed walls where none were.
+                guard let now = fit.mean else { continue }
+                if let was = before.mean, now >= was - 0.01 || fit.count < before.count { continue }
+                stretches[i].data = after
+                stretches[i].doorAnchor = (degrees, metres)
+                placed.insert(i)
+                changed = true
+                notes.append(String(format: "Stretch %d joined on a door it shares with the next (turned %.0f° and moved %.2f m)",
+                                    i + 1, degrees, metres))
+            }
         }
         return notes
     }

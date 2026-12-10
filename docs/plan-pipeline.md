@@ -29,7 +29,12 @@ house, so a walk through the yard can't scramble the plan. They are kept for the
 
 - `ScanParser.parse` reads the joined structure, pieces and the raw stretches. `RawStretches.rejoin`
   rebuilds a part that StructureBuilder turned against its own raw stretches (the 8 Short St 31–35°
-  turn; keep this fix).
+  turn; keep this fix). Before that, `RawStretches.fitToMesh` puts a stretch RoomPlan gave in axes of its
+  own back on the LiDAR mesh (8 Asimus Cct). Then, only to refine, `RawStretches.anchorOnDoors` joins a
+  stretch the mesh does not place (or every stretch but the biggest, with no mesh) on a door it shares with a
+  placed one: same width (±10 cm), centres within 0.6 m and walls within 15° as joined (or the walk went
+  through it), the door walls give the turn and the centres the move, one wall's thickness apart. All its
+  door pairs must agree (5°, 15 cm) and its walls must then sit better on the placed walls, or it is left.
 - `PlanBuilder.build`: levels settled, pieces fitted, doubles from walking a room twice removed
   (`ScanDoubles.clean`), walls within a few degrees snapped to the house's axes, stairs added from the
   walk up them, then each level drawn: walls, doors and windows on their walls, rooms from the closed
@@ -38,7 +43,11 @@ house, so a walk through the yard can't scramble the plan. They are kept for the
     "Glass wall" and RoomPlan has since dropped that glass, a glass wall is drawn there, across to the walls
     either side (ScanCorrections.addGlassWall).
   - Stairs RoomPlan reported are always drawn. Only a copy of our own (the top of a flight on the level
-    above) is dropped when it lands in a bedroom or wet room.
+    above) is dropped when it lands in a bedroom or wet room. The one exception is shelves read as stairs
+    (`StairShelves`, 8 Asimus Cct's pantry): the floor tracker kept a record and the walk never changed floor
+    (stairs back on the same floor within 10 s don't count), the box is under 0.7 m deep or under a 1.8 m run,
+    and it stands in, or within 0.6 m of a door of, a room under 4 m² (or a cupboard, robe or laundry). It is
+    drawn as pantry shelves and the room named Pantry, before the anchor is taken.
   - A narrow, path-like space (under 1.6 m wide, 2.5 times as long) is a hall/corridor whatever chair
     stands in it — never a room with a toilet, bath, or a basin in a small room (`ScanRoomNames.isWet`).
   - What stands in a room beats RoomPlan's word for it (`roomKind`): a toilet or bath makes a wet room; a bed
@@ -102,9 +111,12 @@ Per level (`PlanPipeline.finishLevel`):
 7. **Commercial names** (`nameCommercialRooms`) — names only.
 
 For the whole home (`PlanPipeline.finishProject`): voids over stairs, the room rules
-(`applyScanAutoRules`, guarded per level), separate buildings, office names and furniture, doorless
+(`applyScanAutoRules`, guarded per level: garages; empty unnamed rooms — 7–22 m² with a window are a bedroom
+behind a door or a living space through a doorless opening, a windowless 2.5–10 m² room with a door out and
+two more ways in is the entry; a small closed-off dining room with only a desk is a study; ensuites and robes), separate buildings, office names and furniture, doorless
 rooms flagged (never removed), the leftover clean-up (`tidyScanLeftovers`, incl. the benchmark rules,
-guarded per level). Then `enforceGate` (no level may lose 30% of itself), the user's own room names
+guarded per level; a shallow space is a cupboard or robe, but a strip glazed along its outside wall behind
+glass doors is a balcony). Then `enforceGate` (no level may lose 30% of itself), the user's own room names
 from the scan, and room numbering.
 
 The same guard is used for: the stairs placed from the video, the editor's tidy, and the AI check's
@@ -141,4 +153,6 @@ line on the scan review with **Rescan this room** (no pop-up over the plan):
 
 `Tests/FloorPlanCoreTests/FaithfulPlanTests.swift` runs the real scans through the pipeline:
 `Fixtures/Belmore.json` (166 Belmore Rd, two-storey office) and `Fixtures/ShortStFirstFloor.json`
-(8 Short St, both floors).
+(8 Short St, both floors). `RealScanHomeTests.swift` runs `Fixtures/Asimus.json` (8 Asimus Cct, empty
+single-storey house) and `Fixtures/UhrigRd.json` (5 Uhrig Rd, apartment) and prints their plans to the CI log
+(lines starting `PLAN|`).
