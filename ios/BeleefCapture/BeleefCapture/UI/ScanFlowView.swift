@@ -1739,9 +1739,11 @@ private struct ScanReview: View {
     static let looksGood = "Looks good → Ready"
 
     private var summary: String {
-        let area = session.preview.reduce(0) { $0 + $1.internalArea }
+        // The same figure, worded the same, as the plan and the sheet show (NLA for an office, internal size for a home).
+        let head = Project.headlineArea(session.preview, commercial: PropertyType.remembered == .commercial)
         let levels = session.preview.count
-        return "\(roomCount) room\(roomCount == 1 ? "" : "s") on \(levels) level\(levels == 1 ? "" : "s"), about \(PlanNumbers.area(area)) inside."
+        let what = head.label == "Internal" ? "inside" : head.label
+        return "\(roomCount) room\(roomCount == 1 ? "" : "s") on \(levels) level\(levels == 1 ? "" : "s"), about \(PlanNumbers.area(head.area)) \(what)."
     }
 }
 
