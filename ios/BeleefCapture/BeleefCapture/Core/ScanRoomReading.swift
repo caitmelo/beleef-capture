@@ -141,6 +141,8 @@ public enum StairPieces {
         let v = small.center - big.center
         let vx = v.dot(ax), vy = v.dot(ay)
         guard abs(vx) <= (big.width + small.width) / 2 + gap, abs(vy) <= (big.depth + small.depth) / 2 + gap else { return nil }
+        // Out to one side and at another height: the turn of the flight (an L or U), not more of it.
+        if abs(vx) > max(0.35, big.width * 0.4), let bc = big.centerY, let sc = small.centerY, abs(bc - sc) >= 0.3 { return nil }
         let x0 = min(-big.width / 2, vx - small.width / 2), x1 = max(big.width / 2, vx + small.width / 2)
         let y0 = min(-big.depth / 2, vy - small.depth / 2), y1 = max(big.depth / 2, vy + small.depth / 2)
         var out = big
@@ -163,11 +165,13 @@ public enum StairPieces {
     /// A turn piece drawn mirrored left to right (the flight turns left as it climbs).
     public static let mirrored = "mirrored"
 
-    /// Stairs RoomPlan reported as a flight and a second, shorter box against one end of it, turned or set to
-    /// one side (an L or U turn: 8 Short St's flight with winders at the top). The flight's arrow is set to
-    /// climb towards the higher box, and that box becomes the turn: entered along the flight, left to the side
-    /// it stands out on (the walk up the stairs decides when it stands square in line). A single flight the walk
-    /// went up has its arrow set the way the walk climbed. Returns how many turns were found.
+    /// Stairs RoomPlan reported as a flight and a second, shorter box that turns with it. Against one end of the
+    /// flight (an L, or winders): the flight's arrow climbs towards the higher box, and that box becomes the
+    /// turn, entered along the flight and left to the side it stands out on (the walk decides when it stands in
+    /// line). Beside the flight, up to 1.2 m across and at another height (the run back of a U, 8 Short St): the
+    /// flight climbs towards the end the other run stands at when that run is higher, away from it when lower,
+    /// and the other run climbs back the other way. A single flight the walk went up has its arrow set the way
+    /// the walk climbed. Returns how many turning flights were found.
     @discardableResult
     public static func turning(_ objects: inout [ScanObject], paths: [ScanStairPath]) -> Int {
         var found = 0
@@ -183,7 +187,8 @@ public enum StairPieces {
                 main.rotation += .pi / 2
             }
             var u = Point2(sin(main.rotation), -cos(main.rotation))
-            var best: (index: Int, along: Double, side: Point2)?
+            // At an end of the flight (an L, or winders), or beside it (the run back of a U).
+            var best: (index: Int, along: Double, side: Point2, beside: Bool)?
             for t in order where t != m && !done.contains(t) && objects[t].story == main.story {
                 let o = objects[t]
                 guard max(o.width, o.depth) < main.depth else { continue }
@@ -194,9 +199,14 @@ public enum StairPieces {
                 let ax = Point2(cos(o.rotation), sin(o.rotation)), ay = Point2(-sin(o.rotation), cos(o.rotation))
                 let reachAlong = (abs(ax.dot(u)) * o.width + abs(ay.dot(u)) * o.depth) / 2
                 let reachSide = (abs(ax.dot(u.perpendicular)) * o.width + abs(ay.dot(u.perpendicular)) * o.depth) / 2
-                guard abs(along) >= main.depth / 2 - 0.2, abs(along) - reachAlong - main.depth / 2 <= 0.6,
-                      side.length <= main.width / 2 + reachSide + 0.6 else { continue }
-                if best == nil || abs(along) < abs(best!.along) { best = (t, along, side) }
+                let atEnd = abs(along) >= main.depth / 2 - 0.2 && abs(along) - reachAlong - main.depth / 2 <= 0.6
+                    && side.length <= main.width / 2 + reachSide + 0.6
+                let gap = side.length - main.width / 2 - reachSide
+                let beside = !atEnd && abs(along) <= main.depth / 2 + 0.2 && abs(along) >= 0.15 && gap >= -0.1 && gap <= 1.2
+                guard atEnd || beside else { continue }
+                if best == nil || (best!.beside && atEnd) || (best!.beside == beside && abs(along) < abs(best!.along)) {
+                    best = (t, along, side, beside)
+                }
             }
             guard let hit = best else { continue }
             let turn = objects[hit.index]
@@ -212,6 +222,19 @@ public enum StairPieces {
             if (hit.along > 0) != onTop {
                 main.rotation += .pi
                 u = -u
+            }
+            if hit.beside {
+                // A U: the other run climbs back the other way, side by side with this one.
+                var run = turn
+                let r = atan2(-u.x, u.y)
+                let ax0 = Point2(cos(turn.rotation), sin(turn.rotation)), ax = Point2(cos(r), sin(r))
+                if abs(ax0.dot(ax)) < 0.5 { (run.width, run.depth) = (run.depth, run.width) }
+                run.rotation = r
+                objects[hit.index] = run
+                objects[m] = main
+                done.formUnion([m, hit.index])
+                found += 1
+                continue
             }
             // The side the turn goes off to: where the box stands out, else the walk's last (or first) steps.
             var sideDir: Point2?

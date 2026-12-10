@@ -74,8 +74,11 @@ house, so a walk through the yard can't scramble the plan. They are kept for the
   - A flight with a shorter box against one end (within 0.6 m; turned, or standing out to one side) turns there
     (`StairPieces.turning`, 8 Short St's winders): the flight's arrow climbs towards the higher box, and that box
     is drawn as the turn (`stairs.turn`: treads fanning round the corner, the arrow bending to the side it
-    stands out on; mirrored for a left turn), on both levels, and as steps in 3D. A single flight the walk went
-    up has its arrow set the way the walk climbed.
+    stands out on; mirrored for a left turn), on both levels, and as steps in 3D. A higher (or lower) box beside
+    the flight, up to 1.2 m across, is the run back of a U (8 Short St): the flight climbs towards the end it
+    stands at (away from it when it is lower) and the run back climbs the other way. Boxes out to one side at
+    another height are never joined into one flight. A single flight the walk went up has its arrow set the way
+    the walk climbed.
   - Tall kitchen cupboards RoomPlan gave as a wall with no storage object (`TallCupboardWalls`), in a kitchen
     (a cooktop, oven, fridge or dishwasher within 2.5 m) and with no door or window in it: a 0.6–4 m wall
     0.25–0.7 m in front of a longer wall, joined to nothing at either end, goes; a 1–3 m wall from a corner to a

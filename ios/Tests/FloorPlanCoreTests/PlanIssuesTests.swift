@@ -52,6 +52,18 @@ final class PlanIssuesTests: XCTestCase {
         XCTAssertGreaterThan(out.dot(Point2(0, -1)), 0.99)
     }
 
+    func testTheRunBackOfAUClimbsTheOtherWay() {
+        // The higher box beside the flight, near its −y end: the flight climbs to −y, the other run back to +y.
+        var objects = [stairs(0, 0, width: 0.9, depth: 2.4, rotation: .pi, centerY: 0.6), stairs(1.6, -0.6, width: 1.0, depth: 1.0, centerY: 2.4)]
+        XCTAssertEqual(StairPieces.turning(&objects, paths: []), 1)
+        XCTAssertGreaterThan(up(objects[0]).dot(Point2(0, -1)), 0.99)
+        XCTAssertGreaterThan(up(objects[1]).dot(Point2(0, 1)), 0.99)
+        XCTAssertNil(objects[1].tag, "both runs are flights")
+        // Lined up boxes at one height are still one flight, joined.
+        var line = [stairs(0, 0, width: 0.9, depth: 1.2), stairs(0, -1.3, width: 0.9, depth: 1.2)]
+        XCTAssertEqual(StairPieces.join(&line), 1)
+    }
+
     func testTwoFlightsFarApartAreNotATurn() {
         var objects = [stairs(0, 0, width: 0.9, depth: 2.4, centerY: 0.6), stairs(4, -1.8, width: 1.0, depth: 1.0, centerY: 2.2)]
         XCTAssertEqual(StairPieces.turning(&objects, paths: []), 0)
@@ -136,19 +148,22 @@ final class PlanIssuesTests: XCTestCase {
 
     // MARK: The real scan
 
-    func testShortStStairsTurnAndTheKitchenCupboardsAreCupboards() throws {
+    func testShortStStairsTurnBackAndTheKitchenCupboardsAreCupboards() throws {
         let run = try FaithfulPlanTests.pipeline("ShortSt", commercial: false)
         let floors = run.project.floors
         guard let ground = floors.first(where: { $0.level == 0 }), let first = floors.first(where: { $0.level == 1 }) else {
             return XCTFail("both levels")
         }
-        // The stairs: a flight and the winders it turns at, never only a box.
-        guard let flight = ground.icons.first(where: { $0.symbol == "stairs" }),
-              let turn = ground.icons.first(where: { $0.symbol == "stairs.turn" }) else {
-            return XCTFail("a flight and its turn: \(ground.icons.map(\.symbol))")
+        // The stairs: RoomPlan saw the flight from the kitchen and, beside its top end and higher, the run back
+        // after the winders (a U). Two flights climbing opposite ways, never one box.
+        let flights = ground.icons.filter { $0.symbol.hasPrefix("stairs") }
+        XCTAssertEqual(flights.count, 2, "\(ground.icons.map(\.symbol))")
+        if flights.count == 2 {
+            let big = flights.max { $0.width * $0.depth < $1.width * $1.depth }!, small = flights.min { $0.width * $0.depth < $1.width * $1.depth }!
+            func climb(_ i: PlacedIcon) -> Point2 { Point2(sin(i.rotation), -cos(i.rotation)) }
+            XCTAssertGreaterThan((small.position - big.position).dot(climb(big)), 0, "the flight climbs towards the turn")
+            XCTAssertLessThan(climb(big).dot(climb(small)), -0.9, "the run back climbs the other way")
         }
-        let climb = Point2(sin(flight.rotation), -cos(flight.rotation))
-        XCTAssertGreaterThan((turn.position - flight.position).dot(climb), 0, "the arrow climbs towards the turn")
         // The tall cupboards beside the fridge are cupboards, not the room's wall.
         XCTAssertTrue(run.notes.contains { $0.contains("tall cupboards") }, "tall cupboards found")
         // No room left called ROOM.
