@@ -271,47 +271,80 @@ final class LiveLabelsTests: XCTestCase {
         XCTAssertFalse(picked.contains { $0.category == "bed" || $0.category == "sofa" })
     }
 
-    func testQuestionsOnlyWhenUnsureAndTheAIDisagreesAboutWhatNamesTheRoom() {
+    func testQuestionsOnlyWhenRoomPlanIsNotSureAndNeverAboutLooseFurniture() {
         let living = LiveRoomFacts(area: 20, perimeter: 18, categories: ["sofa", "bed"], shortSide: 4)
-        // Never about furniture, cupboards, TVs or glass, however unsure, whatever the AI says (Dylan: "constantly popping up").
-        for category in ["sofa", "chair", "table", "storage", "television"] {
-            XCTAssertNil(LiveAmbiguity.question(for: thing(.object, category, at: .zero, confidence: 0), room: living, eye: nil, aiSays: "Bed"),
+        // Never about the TV, fireplace, table, chairs, sofa, oven or cooktop, however unsure.
+        for category in ["sofa", "chair", "table", "television", "fireplace", "oven", "stove"] {
+            XCTAssertNil(LiveAutoAsk.question(for: thing(.object, category, at: .zero, confidence: 0), room: living, eye: nil, guess: "Bed"),
                          category)
         }
-        XCTAssertNil(LiveAmbiguity.question(for: thing(.window, "window", at: Point2(0, -2), w: 2.4, h: 2.1, confidence: 0, sill: 0),
-                                            room: living, eye: .zero, aiSays: "Glass door"))
-        XCTAssertNil(LiveAmbiguity.question(for: thing(.room, "bedroom", at: .zero, confidence: 0), room: living, eye: nil, aiSays: "Living"))
-        // A bed RoomPlan is sure of: never asked, even when the AI says lounge.
-        XCTAssertNil(LiveAmbiguity.question(for: thing(.object, "bed", at: .zero), room: living, eye: nil, aiSays: "Lounge"))
-        // Unsure, but nothing disagrees (no AI, or the AI says the same): decided quietly.
-        XCTAssertNil(LiveAmbiguity.question(for: thing(.object, "bed", at: .zero, confidence: 0), room: living, eye: nil))
-        XCTAssertNil(LiveAmbiguity.question(for: thing(.object, "bed", at: .zero, confidence: 0), room: living, eye: nil, aiSays: "Bed"))
-        XCTAssertNil(LiveAmbiguity.question(for: thing(.object, "sink", at: .zero, confidence: 0), room: living, eye: nil, aiSays: "Vanity"))
-        XCTAssertNil(LiveAmbiguity.question(for: thing(.object, "stove", at: .zero, confidence: 0), room: living, eye: nil, aiSays: "Cooktop"))
-        // Unsure and the AI says it is something else: asked, the AI's guess first.
-        let q = LiveAmbiguity.question(for: thing(.object, "bed", at: .zero, confidence: 0), room: living, eye: nil, aiSays: "Lounge")
-        XCTAssertEqual(q?.choices, ["Lounge", "Bed"])
+        // Rooms and walls are never asked about by themselves.
+        XCTAssertNil(LiveAutoAsk.question(for: thing(.room, "bedroom", at: .zero, confidence: 0), room: living, eye: nil))
+        XCTAssertNil(LiveAutoAsk.question(for: thing(.wall, "wall", at: .zero, confidence: 0), room: living, eye: nil))
+        // RoomPlan sure of it (high): never asked, whatever the AI says.
+        for category in ["bed", "storage", "toilet", "sink", "stairs"] {
+            XCTAssertNil(LiveAutoAsk.question(for: thing(.object, category, at: .zero, confidence: 2), room: living, eye: nil, guess: "Lounge"))
+        }
+        XCTAssertNil(LiveAutoAsk.question(for: thing(.door, "door", at: .zero, w: 0.82, h: 2.04, confidence: 2, sill: 0), room: living, eye: .zero))
+        // Low or medium: asked, whether or not anything disagrees.
+        XCTAssertNotNil(LiveAutoAsk.question(for: thing(.object, "bed", at: .zero, confidence: 0), room: living, eye: nil))
+        XCTAssertNotNil(LiveAutoAsk.question(for: thing(.object, "sink", at: .zero, confidence: 1), room: living, eye: nil))
+        XCTAssertNotNil(LiveAutoAsk.question(for: thing(.door, "door", at: .zero, w: 0.82, h: 2.04, confidence: 1, sill: 0), room: living, eye: .zero))
+        // Glass: always, even when RoomPlan is sure.
+        let glass = LiveAutoAsk.question(for: thing(.window, "window", at: Point2(0, -2), w: 2.4, h: 2.1, confidence: 2, sill: 0),
+                                         room: living, eye: .zero)
+        XCTAssertEqual(glass?.isGlass, true)
+        // The AI's name only decides which choice comes first.
+        let q = LiveAutoAsk.question(for: thing(.object, "bed", at: .zero, confidence: 0), room: living, eye: nil, guess: "Lounge")
+        XCTAssertEqual(q?.choices.first, "Sofa")
+        XCTAssertTrue(q?.choices.contains("Bed") == true)
+        XCTAssertEqual(LiveAutoAsk.question(for: thing(.object, "bed", at: .zero, confidence: 0), room: living, eye: nil)?.choices.first, "Bed")
     }
 
-    func testOneQuestionARoom() {
+    func testJoineryIsAskedWithTheJoineryChoices() {
+        let kitchen = LiveRoomFacts(area: 12, perimeter: 14, categories: ["stove", "storage"], section: "kitchen")
+        let q = LiveAutoAsk.question(for: thing(.object, "storage", at: .zero, confidence: 1), room: kitchen, eye: nil, guess: "Pantry")
+        XCTAssertEqual(q?.isJoinery, true)
+        XCTAssertEqual(q?.choices.first, "Pantry")
+        for word in TapName.joineryChoices { XCTAssertTrue(q?.choices.contains(word) == true, word) }
+    }
+
+    func testTheSameThingsSeenInTheSameOrderGiveTheSameQuestions() {
+        let room = LiveRoomFacts(area: 14, perimeter: 15, categories: ["bed", "storage"], section: "bedroom")
+        let things = [
+            thing(.object, "storage", at: Point2(1, 0), confidence: 1),
+            thing(.object, "television", at: Point2(2, 0), confidence: 0),
+            thing(.object, "bed", at: Point2(0, 1), confidence: 0),
+            thing(.object, "toilet", at: Point2(3, 0), confidence: 2),
+            thing(.door, "door", at: Point2(0, 3), w: 0.82, h: 2.04, confidence: 0, sill: 0),
+            thing(.object, "sink", at: Point2(4, 0), confidence: 1),
+        ]
+        let seen: [UUID: Double] = [things[0].id: 3, things[1].id: 1, things[2].id: 2, things[3].id: 0, things[4].id: 5, things[5].id: 9.5]
+        let first = LiveAutoAsk.candidates(things, firstSeen: seen, now: 10, room: room, eye: .zero)
+        let again = LiveAutoAsk.candidates(things.reversed(), firstSeen: seen, now: 10, room: room, eye: .zero)
+        XCTAssertEqual(first, again, "same input, same questions")
+        // In the order first seen; the TV (excluded) and the toilet (RoomPlan sure) never; the basin not yet (seen 0.5 s ago).
+        XCTAssertEqual(first.map(\.thing.id), [things[2].id, things[0].id, things[4].id])
+        XCTAssertEqual(LiveAutoAsk.candidates(things, firstSeen: seen, now: 11, room: room, eye: .zero).last?.thing.id, things[5].id)
+    }
+
+    func testOneQuestionAtATimeFifteenSecondsApart() {
         var planner = LiveQuestionPlanner()
-        let room = UUID()
         let qs = (0..<3).map { i in
             LiveQuestion(id: "q\(i)", thing: thing(.object, "bed", at: Point2(Double(i), 0), confidence: 0), text: "What's this?", choices: ["A", "B"])
         }
-        XCTAssertEqual(planner.next(qs, now: 0, room: room)?.id, "q0")
-        XCTAssertNil(planner.next(qs, now: 100, room: room), "one question in each room")
-        XCTAssertEqual(planner.next(qs, now: 100, room: UUID())?.id, "q1", "the next room may have one")
-        XCTAssertNil(planner.next(qs, now: 110, room: UUID()), "and never within 20 s of the last")
+        XCTAssertEqual(planner.next(qs, now: 0)?.id, "q0")
+        XCTAssertNil(planner.next(qs, now: 14), "never within 15 s of the last")
+        XCTAssertEqual(planner.next(qs, now: 15)?.id, "q1", "never the same thing twice")
     }
 
     func testQuestionsAreRateLimited() {
         var planner = LiveQuestionPlanner()
-        let qs = (0..<10).map { i in
+        let qs = (0..<14).map { i in
             LiveQuestion(id: "q\(i)", thing: thing(.object, "storage", at: Point2(Double(i), 0)), text: "What's this?", choices: ["A", "B"])
         }
         XCTAssertEqual(planner.next(qs, now: 0)?.id, "q0")
-        XCTAssertNil(planner.next(qs, now: 10), "at least 20 s apart")
+        XCTAssertNil(planner.next(qs, now: 10), "at least 15 s apart")
         planner.settled.insert(qs[1].thing.id)
         XCTAssertEqual(planner.next(qs, now: 21)?.id, "q2", "never about something already answered")
         var t = 21.0
@@ -321,6 +354,7 @@ final class LiveLabelsTests: XCTestCase {
             count += 1
         }
         XCTAssertEqual(count, LiveQuestionPlanner.most)
+        XCTAssertEqual(LiveQuestionPlanner.most, 10)
         planner.settled.insert(qs[0].thing.id)
         XCTAssertEqual(planner.unanswered.count, LiveQuestionPlanner.most - 1)
         XCTAssertFalse(planner.unanswered.contains { $0.id == "q0" })

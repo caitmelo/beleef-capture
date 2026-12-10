@@ -65,6 +65,9 @@ struct ScanFlowView: View {
     @FocusState private var markFocused: Bool
     @StateObject private var dictation = SpokenNoteTaker()
     @AppStorage("scanHoldHintSeen") private var holdHintSeen = false
+    /// "Tap anything to say what it is": shown (and said) once at the start of each scan.
+    @State private var tapHintShown = false
+    @State private var tapHintOn = false
     // Damage marked during an inspection scan.
     @State private var noting = false
     @State private var noteText = ""
@@ -106,8 +109,11 @@ struct ScanFlowView: View {
                 case .scanning, .paused:
                     scanningChrome
                         .overlay {
-                            // Glass: a card in the middle that must be answered. The scan carries on behind it.
-                            if let question = session.liveQuestion, question.isGlass {
+                            // A question (glass, joinery, anything the scanner isn't sure of) or what the user
+                            // tapped: a card in the middle. The scan carries on behind it.
+                            if let ask = session.tapAsk {
+                                TapNameCard(ask: ask, session: session)
+                            } else if let question = session.liveQuestion {
                                 GlassQuestionCard(question: question, session: session)
                             }
                         }
@@ -313,6 +319,12 @@ struct ScanFlowView: View {
             namedFlashUntil = Date().addingTimeInterval(4)
         }
         .onChange(of: session.wallCount) { _, count in
+            // The scan is under way: "Tap anything to say what it is", once a scan, for a few seconds.
+            if count >= 1, !tapHintShown {
+                tapHintShown = true
+                tapHintOn = true
+                DispatchQueue.main.asyncAfter(deadline: .now() + 6) { tapHintOn = false }
+            }
             if count >= 4 {
                 if session.level == 0 { groundDone = true } else { upperDone = true }
             }
@@ -349,8 +361,6 @@ struct ScanFlowView: View {
                 LiveFixCard(thing: thing, session: session)
             } else if let id = session.labelling {
                 labelBar(id)
-            } else if let question = session.liveQuestion, !question.isGlass {
-                LiveQuestionCard(question: question, session: session)
             } else if noting {
                 damageNoteCard
             } else if alsoInspect, let prompt = session.damagePrompt {
@@ -392,6 +402,11 @@ struct ScanFlowView: View {
                 TimelineView(.periodic(from: .now, by: 1)) { ctx in
                     if ctx.date < namedFlashUntil { coachPill(Self.namedLine) }
                 }
+            } else if let done = session.tapConfirm {
+                coachPill(done)
+            } else if tapHintOn {
+                // Once, at the start of each scan.
+                coachPill(CoachCopy.tapToName)
             } else if !session.coach.isEmpty {
                 coachPill(session.coach)
             } else if alsoInspect, let kind = applianceCue {
@@ -401,7 +416,7 @@ struct ScanFlowView: View {
                 // fit the room the scanner can tell the user is in.
                 coachPill(cue.text)
             } else if !holdHintSeen, session.wallCount >= 2 {
-                coachPill("Tap a label to fix it. Hold on anything to name it.")
+                coachPill("Tap anything to say what it is. Hold to add a name.")
             }
             if let warning = session.warning, warning != session.coach, session.heat == .fine, !resting { coachPill(warning) }
             if session.walkBackFirst, !resting {
@@ -460,6 +475,7 @@ struct ScanFlowView: View {
         if let banner = session.floorBanner { return banner.text }
         if session.floorDone { return CoachVoiceLines.floorDone(goUp: !(session.level > 0 || noStairs)) }
         if session.liveQuestion != nil { return CoachCopy.liveQuestion }
+        if tapHintOn { return CoachCopy.tapToName }
         if alsoInspect, session.damagePrompt != nil { return CaptureCoach.areaTip }
         if !session.coach.isEmpty { return session.coach }
         if alsoInspect, let cue = roomCue { return cue.text }

@@ -981,8 +981,12 @@ public enum PlanBuilder {
             default: kind = .opening
             }
             var glass = false
+            var pocket = false
             if let said = s.userLabel {
                 switch MarkCatalog.tidy(said) {
+                case "cavity slider", "pocket door":
+                    kind = .door
+                    pocket = true
                 case "sliding door": kind = .slidingDoor
                 case "glass door":
                     kind = s.width > 1.2 ? .slidingDoor : .door
@@ -1015,6 +1019,7 @@ public enum PlanBuilder {
             let sill = kind == .window ? max(0, s.centerY - s.height / 2) : 0
             var opening = Opening(wallID: w.id, kind: kind, offset: t, width: width, height: s.height, sill: sill)
             if glass { opening.isGlassDoor = true }
+            if pocket, kind == .door { opening.leaf = "pocket" }
             if kind == .window, s.height >= 1.8, (s.centerY - s.height / 2) - (w.baseHeight ?? 0) <= 0.3 { floorToCeiling.insert(opening.id) }
             if let c = s.confidence { openingConfidence[opening.id] = c }
             if s.userLabel != nil { userOpenings.insert(opening.id) }

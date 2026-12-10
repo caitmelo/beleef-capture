@@ -21,6 +21,8 @@ public enum CoachCopy {
     public static let liveQuestion = "What's this? Tap the card"
     public static let lost = "Hold still, then point back where you were"
     public static let finish = "Tap Finish scan when you're done"
+    /// Said once at the start of a scan: the user can name anything by tapping it.
+    public static let tapToName = "Tap anything to say what it is"
 }
 
 /// What the coach says out loud for each line on the screen: short, and never more than the screen says.
@@ -43,6 +45,7 @@ public enum CoachVoiceLines {
         CoachCopy.plain: "Keep the floor in view",
         CoachCopy.liveQuestion: "What's this? Tap the card",
         CoachCopy.lost: "Hold still, then point back where you were",
+        CoachCopy.tapToName: "Tap anything to say what it is",
         ScanCue.stepBack.rawValue: "Step back a little",
         ScanCue.glass.rawValue: "Glass ahead, walk along it slowly",
         ScanCue.dark.rawValue: "Turn on the lights",

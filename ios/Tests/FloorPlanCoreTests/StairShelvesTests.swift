@@ -101,24 +101,24 @@ final class StairShelvesTests: XCTestCase {
         XCTAssertNotEqual(LiveLabels.chipText(thing(1.2, 0.45), room: hall, corrected: nil, climbed: false), "Shelves")
     }
 
-    func testOneStairsOrShelvesQuestionOnlyWhenUnsure() {
+    func testStairsRoomPlanIsUnsureOfAreAskedWithShelvesOffered() {
         let pantry = LiveRoomFacts(area: 2.2, perimeter: 6, categories: ["stairs"])
-        let between = LiveRoomFacts(area: 5.5, perimeter: 9.5, categories: ["stairs"])
-        let hall = LiveRoomFacts(area: 14, perimeter: 16, categories: ["stairs"])
-        XCTAssertNil(LiveAmbiguity.question(for: thing(1.2, 0.45), room: pantry, eye: nil, climbed: false), "plainly shelves")
-        XCTAssertNil(LiveAmbiguity.question(for: thing(1.2, 0.45), room: hall, eye: nil, climbed: false), "plainly stairs")
-        XCTAssertNil(LiveAmbiguity.question(for: thing(1.0, 3.0), room: between, eye: nil, climbed: false), "a whole flight")
-        XCTAssertNil(LiveAmbiguity.question(for: thing(1.2, 0.45), room: between, eye: nil, climbed: true), "the phone went up")
-        guard let q = LiveAmbiguity.question(for: thing(1.2, 0.45), room: between, eye: nil, climbed: false) else { return XCTFail("asked") }
-        XCTAssertEqual(q.text, "Stairs or shelves?")
-        XCTAssertEqual(q.choices, ["Stairs", "Shelves"])
+        // RoomPlan only medium sure: asked once, with the chip's guess (Shelves, in a pantry) first.
+        guard let q = LiveAutoAsk.question(for: thing(1.2, 0.45), room: pantry, eye: nil,
+                                           guess: LiveLabels.chipText(thing(1.2, 0.45), room: pantry, corrected: nil, climbed: false))
+        else { return XCTFail("asked") }
+        XCTAssertEqual(q.choices.first, "Shelves")
+        XCTAssertTrue(q.choices.contains("Stairs"))
         XCTAssertEqual(LiveLabels.symbol(forLabel: "Shelves"), "pantry.builtin")
-        // It counts against the usual limits: one a room, 20 s apart.
+        // RoomPlan sure of them: never asked.
+        var sure = thing(1.2, 0.45)
+        sure.confidence = 2
+        XCTAssertNil(LiveAutoAsk.question(for: sure, room: pantry, eye: nil))
+        // It counts against the usual limits: 15 s apart.
         var planner = LiveQuestionPlanner()
-        let room = UUID()
-        XCTAssertNotNil(planner.next([q], now: 0, room: room))
-        let other = LiveAmbiguity.question(for: thing(1.1, 0.5), room: between, eye: nil, climbed: false)
-        XCTAssertNil(planner.next([other].compactMap { $0 }, now: 30, room: room), "one question a room")
-        XCTAssertNil(planner.next([other].compactMap { $0 }, now: 10, room: UUID()), "20 s apart")
+        XCTAssertNotNil(planner.next([q], now: 0))
+        let other = LiveAutoAsk.question(for: thing(1.1, 0.5), room: pantry, eye: nil)
+        XCTAssertNil(planner.next([other].compactMap { $0 }, now: 10), "15 s apart")
+        XCTAssertNotNil(planner.next([other].compactMap { $0 }, now: 15))
     }
 }

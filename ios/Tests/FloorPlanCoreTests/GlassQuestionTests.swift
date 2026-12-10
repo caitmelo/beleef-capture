@@ -2,7 +2,7 @@ import XCTest
 @testable import FloorPlanCore
 
 /// "When reading areas, especially glass … put a pop up where they have to choose what the element is":
-/// glass the scanner sees is asked about once, apart from the six other questions, at most one every 10 s,
+/// glass the scanner sees is asked about once, apart from the ten other questions, at most one every 10 s,
 /// and the answer goes on the plan as the user's own label.
 final class GlassQuestionTests: XCTestCase {
     private func thing(_ kind: LiveThing.Kind, width: Double, height: Double, sill: Double, x: Double = 0) -> LiveThing {
@@ -34,7 +34,7 @@ final class GlassQuestionTests: XCTestCase {
         XCTAssertNil(LiveGlass.label(forAnswer: LiveGlass.notSure))
     }
 
-    func testGlassQuestionsOnceEachOneEveryTenSecondsAndApartFromTheSix() {
+    func testGlassQuestionsOnceEachOneEveryTenSecondsAndApartFromTheOthers() {
         var planner = LiveQuestionPlanner()
         let panes = (0..<10).map { thing(.window, width: 1.5, height: 2.4, sill: 0, x: Double($0)) }
         let asks = panes.compactMap { LiveGlass.question(for: $0, eye: Point2(0, 0)) }
@@ -44,7 +44,7 @@ final class GlassQuestionTests: XCTestCase {
         // Answered or corrected glass is never asked about.
         planner.settled.insert(panes[2].id)
         XCTAssertEqual(planner.nextGlass(asks, now: 20)?.thing.id, panes[3].id)
-        // More than six in a scan, and the other questions still have all six of theirs.
+        // Any number in a scan, and the other questions still have all ten of theirs.
         var t = 30.0
         for _ in 0..<6 {
             XCTAssertNotNil(planner.nextGlass(asks, now: t))

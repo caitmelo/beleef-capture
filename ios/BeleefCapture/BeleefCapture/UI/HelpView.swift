@@ -2,7 +2,7 @@ import SwiftUI
 
 // MARK: - How to scan
 
-/// The three steps shown before the first scan (once, skippable) and always in Settings → Help.
+/// The steps shown before the first scan (once, skippable) and always in Settings → Help.
 struct ScanGuideCards: View {
     private struct Card: Identifiable {
         var id: Int
@@ -18,6 +18,8 @@ struct ScanGuideCards: View {
              detail: "Walk slowly along the walls with the iPhone pointed at them. On each floor, end back at the pin. The app says Floor done when you get there."),
         Card(id: 3, symbol: "stairs", title: "Go upstairs: the app starts the new floor itself",
              detail: "No buttons. A banner says Now scanning First floor (tap Undo if it's wrong). No need to walk back down: finish upstairs."),
+        Card(id: 4, symbol: "hand.tap", title: "Tap anything to say what it is",
+             detail: "While scanning, tap a cupboard, door, glass or anything else on the screen and pick what it is. The plan is drawn from your answer."),
     ]
 
     var body: some View {

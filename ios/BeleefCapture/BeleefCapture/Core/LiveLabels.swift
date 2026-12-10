@@ -8,7 +8,7 @@ import Foundation
 
 /// One thing RoomPlan sees while scanning, in the scan's own axes.
 public struct LiveThing: Equatable, Sendable, Identifiable {
-    public enum Kind: String, Codable, Sendable { case object, door, window, opening, room }
+    public enum Kind: String, Codable, Sendable { case object, door, window, opening, room, wall }
     /// RoomPlan's identifier for it (a room's own identifier for a room).
     public var id: UUID
     public var kind: Kind
@@ -212,6 +212,7 @@ public enum LiveLabels {
         switch thing.kind {
         case .room: return roomChoices
         case .door, .window, .opening: return openingChoices
+        case .wall: return TapName.surfaceChoices
         case .object:
             if thing.category == "storage" { return storageChoices }
             if thing.category == ScanCorrection.added {
@@ -242,6 +243,8 @@ public enum LiveLabels {
         switch thing.kind {
         case .room:
             return title(thing.category)
+        case .wall:
+            return "Wall"
         case .door:
             return thing.width >= 1.4 ? "Double door" : "Door"
         case .window, .opening:
@@ -291,6 +294,7 @@ public enum LiveLabels {
         case "robe", "walk in robe", "mirror wardrobe", "mirror robe", "wardrobe", "wir", "bir", "built in robe": return "robe.builtin"
         case "linen", "linen cupboard": return "linen.builtin"
         case "pantry", "shelves", "shelf", "shelving": return "pantry.builtin"
+        case "kitchen cupboards", "kitchen joinery", "joinery", "kitchen cabinets": return "joinery.builtin"
         case "cupboard", "cupboards", "storage", "cabinet": return "cabinet.fill"
         case "lounge", "sofa", "couch": return "sofa.fill"
         case "armchair": return "chair.fill"
@@ -308,7 +312,7 @@ public enum LiveLabels {
     public static func category(forLabel label: String) -> String? {
         let t = MarkCatalog.tidy(label)
         let table: [(String, [String])] = [
-            ("storage", ["robe", "walk in robe", "linen", "pantry", "cupboard", "cupboards", "mirror wardrobe", "mirror robe", "wardrobe",
+            ("storage", ["robe", "walk in robe", "built in robe", "kitchen cupboards", "kitchen joinery", "joinery", "linen", "pantry", "cupboard", "cupboards", "mirror wardrobe", "mirror robe", "wardrobe",
                          "storage", "store", "shelves", "shelf", "shelving"]),
             ("bed", ["bed"]), ("sofa", ["sofa", "couch", "lounge"]), ("table", ["table", "dining table", "coffee table", "desk"]),
             ("chair", ["chair", "armchair"]),
@@ -386,7 +390,7 @@ public struct LiveQuestion: Equatable, Sendable, Identifiable {
     public var id: String
     public var thing: LiveThing
     public var text: String
-    /// The answers, best first. The UI adds "Something else".
+    /// The answers, best first. The card adds "Not sure".
     public var choices: [String]
     /// For glass: a spot just past it, named by the answer (a balcony, a sunroom).
     public var beyond: Point2?
@@ -401,6 +405,8 @@ public struct LiveQuestion: Equatable, Sendable, Identifiable {
 
     /// A question about glass: a card in the middle of the screen that must be answered.
     public var isGlass: Bool { id.hasPrefix(LiveGlass.idPrefix) }
+    /// A question about joinery (a cupboard, robe, pantry or shelves).
+    public var isJoinery: Bool { !isGlass && thing.kind == .object && thing.category == "storage" }
 }
 
 /// Glass the scanner sees (a window that reaches the floor, a very wide window, a very wide door) can
@@ -447,31 +453,8 @@ public enum LiveGlass {
     }
 }
 
-/// When the scanner can't tell, the question to ask about one thing. Nil when nothing needs asking.
-///
-/// Asked only about the things that name a room on the plan (a bed, toilet, bath, cooktop or oven, basin,
-/// stairs, washer), only when RoomPlan is unsure of it AND the AI names it as something else. Never about
-/// chairs, tables, sofas, cupboards or TVs, glass, or the room itself: those are decided quietly, shown as a
-/// label the user can tap, and fixed on the plan afterwards if need be.
+/// Helpers for the questions asked while scanning. Which things are asked about is `LiveAutoAsk`'s fixed rule.
 public enum LiveAmbiguity {
-    /// The only things ever asked about: they change what the room is called.
-    public static let namingCategories: Set<String> = ["bed", "toilet", "bathtub", "sink", "stove", "oven", "stairs", "washerDryer"]
-
-    public static func question(for thing: LiveThing, room: LiveRoomFacts, eye: Point2?, aiSays: String? = nil,
-                                climbed: Bool? = nil) -> LiveQuestion? {
-        // "Stairs" the phone never climbed: shelves when it is plainly so (shown as "Shelves", nothing asked);
-        // when only one of the signs is there, one question: stairs or shelves?
-        if thing.kind == .object, thing.category == "stairs", climbed == false,
-           !StairShelves.isShelving(width: thing.width, depth: thing.depth, roomArea: room.area, smallKind: false),
-           StairShelves.mightBeShelving(width: thing.width, depth: thing.depth, roomArea: room.area) {
-            return LiveQuestion(id: "live-" + thing.id.uuidString, thing: thing, text: "Stairs or shelves?", choices: ["Stairs", "Shelves"])
-        }
-        guard thing.kind == .object, namingCategories.contains(thing.category), thing.confidence == 0 else { return nil }
-        guard let said = aiSays.map({ LiveLabelAI.canonical($0) ?? $0 }), disagrees(said, with: thing.category) else { return nil }
-        let word = LiveLabels.title(thing.category)
-        return LiveQuestion(id: "live-" + thing.id.uuidString, thing: thing, text: "What's this?", choices: [said, word])
-    }
-
     /// True when a name means a different thing from RoomPlan's word ("Lounge" for a bed; not "Vanity" for a basin).
     public static func disagrees(_ name: String, with category: String) -> Bool {
         if MarkCatalog.tidy(name) == MarkCatalog.tidy(LiveLabels.title(category)) { return false }
@@ -488,29 +471,26 @@ public enum LiveAmbiguity {
     }
 }
 
-/// Keeps the live questions few and far between: one at a time, 20 s apart, one in each room, six in a
-/// whole scan, never the same thing twice, never about something already answered or corrected.
+/// Keeps the live questions few and far between: one at a time, 15 s apart, ten in a whole scan (glass apart),
+/// never the same thing twice, never about something already answered or corrected.
 public struct LiveQuestionPlanner: Equatable, Sendable {
-    public static let gap = 20.0
-    public static let most = 6
+    public static let gap = 15.0
+    public static let most = 10
     public private(set) var asked: [LiveQuestion] = []
     public private(set) var lastAskedAt: Double?
-    /// The rooms (RoomPlan's room identifiers) already asked about: one question a room.
-    public private(set) var roomsAsked: Set<UUID> = []
     /// Things answered or corrected: never asked about.
     public var settled: Set<UUID> = []
 
     public init() {}
 
-    /// The next question to ask now, if any. Marks it asked, and its room.
-    public mutating func next(_ candidates: [LiveQuestion], now: Double, room: UUID? = nil) -> LiveQuestion? {
+    /// The next question (not glass) to ask now, if any: the first in the list not asked, answered or
+    /// corrected yet. Marks it asked.
+    public mutating func next(_ candidates: [LiveQuestion], now: Double) -> LiveQuestion? {
         guard asked.count < Self.most else { return nil }
-        if let room, roomsAsked.contains(room) { return nil }
         if let last = lastAskedAt, now - last < Self.gap { return nil }
         let done = Set(asked.map(\.thing.id))
-        guard let pick = candidates.first(where: { !settled.contains($0.thing.id) && !done.contains($0.thing.id) }) else { return nil }
+        guard let pick = candidates.first(where: { !$0.isGlass && !settled.contains($0.thing.id) && !done.contains($0.thing.id) }) else { return nil }
         asked.append(pick)
-        if let room { roomsAsked.insert(room) }
         lastAskedAt = now
         return pick
     }
@@ -518,7 +498,7 @@ public struct LiveQuestionPlanner: Equatable, Sendable {
     /// Questions asked and never answered: shown once more in the review.
     public var unanswered: [LiveQuestion] { (asked + glassAsked).filter { !settled.contains($0.thing.id) } }
 
-    // Glass: a question for every piece of glass, apart from the six above and with no room limit,
+    // Glass: a question for every piece of glass, apart from the ten above,
     // but at most one every 10 s.
     public static let glassGap = 10.0
     public private(set) var glassAsked: [LiveQuestion] = []

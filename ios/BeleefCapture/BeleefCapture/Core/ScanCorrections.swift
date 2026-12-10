@@ -251,6 +251,11 @@ public enum ScanCorrections {
             addGlassWall(c, to: &scan)
             return
         }
+        // A door, window, opening or balustrade the user said is in a plain wall (tapped on the wall itself).
+        if hits.isEmpty, !c.removes, c.original == "wall", c.axes == axes {
+            addInWall(c, to: &scan)
+            return
+        }
         guard !hits.isEmpty else { return }
         if c.removes {
             let gone = Set(hits)
@@ -263,7 +268,7 @@ public enum ScanCorrections {
             var s = scan.surfaces[i]
             s.userLabel = c.label
             switch t {
-            case "door", "sliding door", "glass door", "double door", "glass swing door":
+            case "door", "sliding door", "glass door", "double door", "glass swing door", "cavity slider":
                 s.kind = .door
             case "sliding glass door":
                 // Drawn as a sliding glass door: the plan builder knows it by that name.
@@ -282,7 +287,7 @@ public enum ScanCorrections {
                 s.glass = true
                 s.height = min(s.height, 1.0)
                 s.centerY = bottom + s.height / 2
-            case "mirror wardrobe", "mirror robe", "robe", "wardrobe":
+            case "mirror wardrobe", "mirror robe", "robe", "wardrobe", "wardrobe doors":
                 // Mirrored sliding robe doors: a solid wall with sliding doors in it, and the robe behind.
                 s.kind = .door
                 s.userLabel = "Sliding door"
@@ -303,6 +308,59 @@ public enum ScanCorrections {
             scan.sections.append(ScanSectionMark(label: "user", center: b, story: s.story,
                                                  centerY: s.centerY - s.height / 2, userName: c.label))
         }
+    }
+
+    /// What the user said is in a plain wall they tapped: a window, a door of some kind or an opening is put
+    /// in the nearest wall (within 50 cm) at the tapped spot, at its usual size; a balustrade makes that wall
+    /// low glass. Nothing happens when no wall of this part runs there.
+    static func addInWall(_ c: ScanCorrection, to scan: inout ScanData) {
+        let t = MarkCatalog.tidy(c.label)
+        let walls = scan.surfaces.indices.filter { i in
+            let w = scan.surfaces[i]
+            return w.kind == .wall && abs(w.centerY - c.y) <= w.height / 2 + 0.3
+        }
+        func gap(_ i: Int) -> Double { Geometry.distance(from: c.spot, toSegment: scan.surfaces[i].a, scan.surfaces[i].b) }
+        guard let near = walls.min(by: { gap($0) < gap($1) }), gap(near) <= 0.5 else { return }
+        let w = scan.surfaces[near]
+        let base = w.centerY - w.height / 2
+        if t == "balustrade" || t == "glass balustrade" {
+            scan.surfaces[near].glass = true
+            scan.surfaces[near].height = min(w.height, 1.0)
+            scan.surfaces[near].centerY = base + scan.surfaces[near].height / 2
+            scan.surfaces[near].userLabel = c.label
+            return
+        }
+        let kind: ScanSurface.Kind
+        var width = 0.82, height = 2.04, sill = 0.0
+        switch t {
+        case "window", "just a window":
+            kind = .window
+            width = 1.2
+            height = 1.2
+            sill = 0.9
+        case "door", "glass swing door", "cavity slider", "glass door":
+            kind = .door
+        case "double door":
+            kind = .door
+            width = 1.64
+        case "sliding door", "sliding glass door":
+            kind = .door
+            width = 2.1
+        case "opening":
+            kind = .opening
+            width = 0.9
+        default:
+            return
+        }
+        width = min(width, w.width)
+        height = min(height, w.height)
+        let along = min(max(Geometry.projectedOffset(of: c.spot, onto: w.a, w.b), width / 2), max(width / 2, w.width - width / 2))
+        var s = ScanSurface(kind: kind, center: w.a + w.axis * along, axis: w.axis, width: width, height: height,
+                            centerY: base + sill + height / 2, story: w.story)
+        s.piece = w.piece
+        s.confidence = 2
+        s.userLabel = c.label
+        scan.surfaces.append(s)
     }
 
     /// A glass wall where the user said there is one and the scan has no surface left. When a wall of this part

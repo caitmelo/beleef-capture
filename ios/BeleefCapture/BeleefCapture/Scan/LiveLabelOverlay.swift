@@ -10,6 +10,8 @@ import os
 /// no pixels, only the objects, doors, windows and openings RoomPlan already found.
 struct LiveSnapshot {
     var things: [LiveThing]
+    /// The room's walls, for a tap on a plain wall ("Tap anything to say what it is"). No chips.
+    var walls: [LiveThing] = []
     var box: (min: Point2, max: Point2)?
     var section: String?
     var roomID: UUID
@@ -50,7 +52,8 @@ struct LiveSnapshot {
         things += room.doors.map { make($0.identifier, .door, "door", $0.transform, $0.dimensions, $0.confidence) }
         things += room.windows.map { make($0.identifier, .window, "window", $0.transform, $0.dimensions, $0.confidence) }
         things += room.openings.map { make($0.identifier, .opening, "opening", $0.transform, $0.dimensions, $0.confidence) }
-        return LiveSnapshot(things: things, box: box, section: room.sections.first.map { sectionName($0.label) },
+        let walls = room.walls.map { make($0.identifier, .wall, "wall", $0.transform, $0.dimensions, $0.confidence) }
+        return LiveSnapshot(things: things, walls: walls, box: box, section: room.sections.first.map { sectionName($0.label) },
                             roomID: room.identifier, floorY: floorY)
     }
 
@@ -96,6 +99,9 @@ final class LiveLabeller {
     private lazy var aiKey: String? = InspectionAI.key
     /// The room being scanned.
     private(set) var things: [LiveThing] = []
+    private(set) var walls: [LiveThing] = []
+    /// When each thing was first seen (seconds on the scan's clock): the order things are asked about in.
+    private var firstSeen: [UUID: Double] = [:]
     private(set) var facts: LiveRoomFacts?
     private(set) var room: LiveThing?
     private var roomGuess: RoomKind = .other
@@ -121,6 +127,9 @@ final class LiveLabeller {
     /// Takes in the room scanner's latest view of the room being scanned.
     func take(_ snapshot: LiveSnapshot, axes: Int) {
         things = snapshot.things
+        walls = snapshot.walls
+        let now = CACurrentMediaTime()
+        for t in things where firstSeen[t.id] == nil { firstSeen[t.id] = now }
         let offBedroom = snapshot.box.map { box in
             earlierRooms.contains { $0.kind == .bedroom && $0.axes == axes && Self.touching($0.box, box) }
         } ?? false
@@ -146,6 +155,7 @@ final class LiveLabeller {
         earlierRooms.append((r, roomGuess, box, axes))
         if earlierRooms.count > 40 { earlierRooms.removeFirst(earlierRooms.count - 40) }
         things = []
+        walls = []
         room = nil
         facts = nil
     }
@@ -190,6 +200,7 @@ final class LiveLabeller {
     /// The thing a label is for: in the room being scanned, the room itself, or an earlier room.
     func thing(_ id: UUID) -> LiveThing? {
         if let hit = things.first(where: { $0.id == id }) { return hit }
+        if let wall = walls.first(where: { $0.id == id }) { return wall }
         if let r = room, r.id == id { return r }
         if let extra = aiExtras.first(where: { $0.thing.id == id }) { return extra.thing }
         return earlierRooms.first { $0.thing.id == id }?.thing
@@ -297,24 +308,37 @@ final class LiveLabeller {
         return rect.intersection(screen.insetBy(dx: -20, dy: -20))
     }
 
-    /// The question to ask now, if any: about something on screen the scanner can't tell, or the room.
+    /// The question to ask now, if any, by `LiveAutoAsk`'s fixed rule: glass always (once each), anything
+    /// else RoomPlan is not sure of that isn't loose furniture, in the order first seen. Only things in front
+    /// of the phone (within 4 m), so "Point at it" makes sense. The AI's or chip's name only orders the choices.
     func nextQuestion(eye: Point2, forward: Point2, corrections: [ScanCorrection], axes: Int, now: CFTimeInterval) -> LiveQuestion? {
         guard let f = facts else { return nil }
-        for c in corrections where c.axes == axes {
-            if let hit = things.first(where: { ScanCorrections.label(for: $0, in: [c], axes: axes) != nil }) { planner.settled.insert(hit.id) }
+        for c in corrections where c.axes == axes && !c.isAI {
+            if let hit = things.first(where: { ScanCorrections.userCorrection(for: $0, in: [c], axes: axes) != nil }) { planner.settled.insert(hit.id) }
             if let r = room, ScanCorrections.label(for: r, in: [c], axes: axes) != nil { planner.settled.insert(r.id) }
         }
-        // Glass in front of the phone: what it is, asked once for each piece, apart from the other questions.
-        let glass = LiveLabels.pick(things, eye: eye, forward: forward, reach: 4).compactMap { LiveGlass.question(for: $0, eye: eye) }
-        if let ask = planner.nextGlass(glass, now: now) { return ask }
-        // Only things on screen that name the room, that RoomPlan is unsure of and the AI calls something
-        // else; one question a room. Everything else is decided quietly and shown as a label to tap.
-        let pool = LiveLabels.pick(things, eye: eye, forward: forward, reach: 3)
-        let candidates = pool.compactMap { t -> LiveQuestion? in
-            let c = ScanCorrections.correction(for: t, in: corrections, axes: axes)
-            return LiveAmbiguity.question(for: t, room: f, eye: eye, aiSays: c?.isAI == true ? c?.label : nil, climbed: climbed)
+        let inView = LiveLabels.pick(things, eye: eye, forward: forward, reach: 4, most: 40)
+        var guesses: [UUID: String] = [:]
+        for t in inView {
+            guesses[t.id] = ScanCorrections.label(for: t, in: corrections, axes: axes)
+                ?? LiveLabels.chipText(t, room: f, corrected: nil, climbed: climbed)
         }
-        return planner.next(candidates, now: now, room: room?.id)
+        let candidates = LiveAutoAsk.candidates(inView, firstSeen: firstSeen, now: now, room: f, eye: eye, guesses: guesses)
+        if let ask = planner.nextGlass(candidates, now: now) { return ask }
+        return planner.next(candidates, now: now)
+    }
+
+    /// What a tap on the camera lands on: the nearest box of something tracked (an object, door, window,
+    /// opening or wall of the room being scanned) along the ray through the finger. Nil: ask the mesh.
+    func tapped(origin: SIMD3<Float>, direction: SIMD3<Float>) -> LiveThing? {
+        let o = [Double(origin.x), Double(origin.y), Double(origin.z)]
+        let d = [Double(direction.x), Double(direction.y), Double(direction.z)]
+        return TapHitTest.pick(origin: o, direction: d, things: things + walls)
+    }
+
+    /// The name a thing has now, for the top of the tap card: the user's or the AI's, else the chip's.
+    func currentName(_ thing: LiveThing, corrections: [ScanCorrection], axes: Int) -> String? {
+        ScanCorrections.label(for: thing, in: corrections, axes: axes)
     }
 }
 

@@ -113,7 +113,7 @@ public enum LiveLabelAI {
     /// thing names only to things. Rooms are never named by the model.
     public static func fits(_ name: String, _ thing: LiveThing) -> Bool {
         switch thing.kind {
-        case .room: return false
+        case .room, .wall: return false
         case .door, .window, .opening: return surfaceNames.contains(name)
         case .object: return !surfaceNames.contains(name) || name == "Mirror wardrobe"
         }

@@ -195,6 +195,50 @@ final class ScanSession: ObservableObject {
         if liveQuestion?.id == question.id { liveQuestion = nil }
     }
 
+    /// The answer to a question the app asked by itself (not glass): stored the same way as a tap on the thing.
+    /// "Not sure" only settles it, so it is not asked again.
+    func answerQuestion(_ question: LiveQuestion, _ answer: String) {
+        if question.isGlass {
+            answerGlass(question, answer)
+        } else {
+            switch TapName.stored(answer, for: .thing(question.thing)) {
+            case .label(let label): correct(question.thing, as: label, source: "question", beyond: question.beyond)
+            case .keep, .mark(_): correct(question.thing, as: "", source: "question")
+            }
+        }
+        if liveQuestion?.id == question.id { liveQuestion = nil }
+        if MarkCatalog.tidy(answer) != MarkCatalog.tidy(TapName.notSure) { confirm(answer) }
+    }
+
+    // "Tap anything to say what it is": the card for what was tapped, and a short "Marked as …" after.
+    struct TapAsk: Equatable, Identifiable {
+        var id = UUID()
+        var hit: TapHit
+        var menu: TapName.Menu
+        var choices: TapChoices
+    }
+    @Published var tapAsk: TapAsk?
+    @Published var tapConfirm: String?
+    var onTapAnswer: (TapAsk, String) -> Void = { _, _ in }
+    var onTapSomethingElse: (TapAsk) -> Void = { _ in }
+    /// A choice (or a typed name) for what was tapped.
+    func answerTap(_ ask: TapAsk, _ answer: String) { onTapAnswer(ask, answer) }
+    /// "Something else…" on a bare point: a named mark, with the usual naming bar (type or say it).
+    func tapSomethingElse(_ ask: TapAsk) { onTapSomethingElse(ask) }
+    func cancelTap() { tapAsk = nil }
+
+    /// "Marked as Pantry" for a couple of seconds.
+    func confirm(_ answer: String) {
+        let words = answer.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !words.isEmpty else { return }
+        let line = MarkCatalog.tidy(words) == MarkCatalog.tidy(LiveLabels.notThere) ? "Removed" : "Marked as " + words
+        tapConfirm = line
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 2_500_000_000)
+            if self?.tapConfirm == line { self?.tapConfirm = nil }
+        }
+    }
+
     /// The question card was closed without an answer.
     func skipLiveQuestion() {
         liveQuestion = nil
@@ -208,6 +252,13 @@ final class ScanSession: ObservableObject {
         var label = answer
         if ask.question.isGlass {
             guard let said = LiveGlass.label(forAnswer: answer) else {
+                liveLeftovers.removeAll { $0.question.id == ask.question.id }
+                return
+            }
+            label = said
+        } else {
+            // The same words as a tap on the thing; "Not sure" changes nothing.
+            guard case .label(let said) = TapName.stored(answer, for: .thing(ask.question.thing)) else {
                 liveLeftovers.removeAll { $0.question.id == ask.question.id }
                 return
             }
@@ -700,6 +751,13 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         let hold = UILongPressGestureRecognizer(target: self, action: #selector(heldOnView(_:)))
         hold.minimumPressDuration = 0.4
         arView.addGestureRecognizer(hold)
+        // Tap anything to say what it is. Only taps that reach the camera view: buttons, pills, cards and
+        // label chips on top take their own. A hold is still a hold.
+        let tap = UITapGestureRecognizer(target: self, action: #selector(tappedOnView(_:)))
+        tap.require(toFail: hold)
+        arView.addGestureRecognizer(tap)
+        session.onTapAnswer = { [weak self] ask, answer in self?.answerTap(ask, answer) }
+        session.onTapSomethingElse = { [weak self] ask in self?.tapSomethingElse(ask) }
         session.place.start()
         // After a pause the camera must find its place again, so new rooms land where they belong.
         // Without this ARKit starts fresh axes and the next stretch would be laid crooked over the first.
@@ -1505,19 +1563,78 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
     }
 
     private func dropMark(at point: CGPoint) {
-        guard running, session.outdoorMode == nil, session.labelling == nil,
-              let frame = arSession.currentFrame, let world = worldPoint(under: point) else { return }
+        guard running, session.outdoorMode == nil, session.labelling == nil, session.tapAsk == nil,
+              let world = worldPoint(under: point), let id = makeMark(at: world, screen: point) else { return }
+        session.labelling = id
+        refreshMarkDots()
+    }
+
+    /// A mark at a point in the home, with its still and its pin: what holding on the camera drops, and what
+    /// a tapped point becomes once named. Nil without a camera frame.
+    private func makeMark(at world: SIMD3<Float>, screen point: CGPoint?) -> UUID? {
+        guard let frame = arSession.currentFrame else { return nil }
         let id = UUID()
         let photo = ScanMarkFiles.save(frame.capturedImage, id: id)
         let mark = ScanMark(id: id, x: Double(world.x), y: Double(world.y), z: Double(world.z), level: session.level,
                             photo: photo, time: CACurrentMediaTime() - scanBegan, outside: session.outside ? true : nil)
         marks.append(mark)
         markParts[id] = part
-        ScanMarkFiles.ripple(in: view, at: point)
+        if let p = point { ScanMarkFiles.ripple(in: view, at: p) }
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         let pin = ScanMarkFiles.pin()
         view.addSubview(pin)
         markPins[id] = pin
+        return id
+    }
+
+    // MARK: Tap anything to say what it is
+
+    /// What the finger is on: something the room scanner tracks (its box along the ray through the finger),
+    /// else the LiDAR mesh there. Opens the card; ignored while any card is open or outside the scan.
+    @objc private func tappedOnView(_ tap: UITapGestureRecognizer) {
+        guard tap.state == .ended, running, session.phase == .scanning, session.outdoorMode == nil,
+              session.tapAsk == nil, session.labelling == nil, session.correcting == nil, session.liveQuestion == nil,
+              session.floorQuestion == nil || session.floorQuestionFolded, session.damagePrompt == nil, !session.floorDone,
+              !session.trackingLost, !session.betweenFloors else { return }
+        let point = tap.location(in: arView)
+        var hit: TapHit?
+        var current: String?
+        if let ray = arView.ray(through: point), let thing = labeller.tapped(origin: ray.origin, direction: ray.direction) {
+            hit = .thing(thing)
+            current = labeller.currentName(thing, corrections: session.corrections, axes: axes)
+        } else if let found = arView.raycast(from: point, allowing: .estimatedPlane, alignment: .any).first {
+            let c = found.worldTransform.columns.3
+            hit = .point(x: Double(c.x), y: Double(c.y), z: Double(c.z))
+        }
+        guard let landed = hit else { return }
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        session.tapAsk = ScanSession.TapAsk(hit: landed, menu: TapName.menu(for: landed),
+                                            choices: TapName.choices(for: landed, room: labeller.facts, current: current))
+    }
+
+    /// An answer on the tap card, stored the way a tapped label, a glass answer or a named mark is.
+    private func answerTap(_ ask: ScanSession.TapAsk, _ answer: String) {
+        session.tapAsk = nil
+        let words = answer.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !words.isEmpty else { return }
+        switch (ask.hit, TapName.stored(words, for: ask.hit)) {
+        case (.thing(let thing), .label(let label)):
+            correct(thing, label, source: "tap", beyond: nil)
+        case (.thing(let thing), _):
+            // Already right ("Wall" on a wall): settled, nothing stored.
+            correct(thing, "", source: "tap", beyond: nil)
+        case (.point(let x, let y, let z), _):
+            guard let id = makeMark(at: SIMD3<Float>(Float(x), Float(y), Float(z)), screen: nil) else { return }
+            labelMark(id, words)
+        }
+        session.confirm(words)
+    }
+
+    /// "Something else…" on a bare point: the mark is dropped there and named with the usual naming bar.
+    private func tapSomethingElse(_ ask: ScanSession.TapAsk) {
+        session.tapAsk = nil
+        guard case .point(let x, let y, let z) = ask.hit,
+              let id = makeMark(at: SIMD3<Float>(Float(x), Float(y), Float(z)), screen: nil) else { return }
         session.labelling = id
         refreshMarkDots()
     }
@@ -1614,11 +1731,11 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         askIfUnsure(frame, now: now)
     }
 
-    /// One question at a time, never over another card, at least 20 s apart and six in a scan at most.
+    /// One question at a time, never over another card, at least 15 s apart and ten in a scan at most (glass apart).
     private func askIfUnsure(_ frame: ARFrame, now: CFTimeInterval) {
         guard liveEvery != nil, now - lastAskCheck >= 2 else { return }
         lastAskCheck = now
-        guard session.liveQuestion == nil, session.correcting == nil, session.labelling == nil, session.floorQuestion == nil,
+        guard session.liveQuestion == nil, session.correcting == nil, session.labelling == nil, session.tapAsk == nil, session.floorQuestion == nil,
               session.damagePrompt == nil, !session.floorDone, !session.trackingLost, session.outdoorMode == nil else { return }
         let t = frame.camera.transform
         let eye = Point2(Double(t.columns.3.x), Double(t.columns.3.z))
@@ -1632,10 +1749,10 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
             UINotificationFeedbackGenerator().notificationOccurred(.warning)
             return
         }
-        // Not answered in 15 s: it goes quietly, and comes back once on the review.
+        // Not answered in 20 s: it goes quietly, and comes back once on the review.
         let id = question.id
         Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: 15_000_000_000)
+            try? await Task.sleep(nanoseconds: 20_000_000_000)
             guard let self, self.session.liveQuestion?.id == id else { return }
             self.session.skipLiveQuestion()
         }
