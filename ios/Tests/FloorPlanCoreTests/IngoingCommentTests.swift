@@ -191,10 +191,10 @@ final class IngoingCommentTests: XCTestCase {
     }
 
     func testPhotosAreCompressedToStayEmailable() {
-        XCTAssertEqual(PhotoCompression.settings(photoCount: 100).side, 1280)
+        XCTAssertEqual(PhotoCompression.settings(photoCount: 100).side, 1200)
         XCTAssertEqual(PhotoCompression.settings(photoCount: 100).quality, 0.6)
-        XCTAssertLessThan(PhotoCompression.settings(photoCount: 470).side, 1280)
-        XCTAssertGreaterThanOrEqual(PhotoCompression.settings(photoCount: 2000).side, 800)
+        XCTAssertLessThan(PhotoCompression.settings(photoCount: 470).side, 1200)
+        XCTAssertGreaterThanOrEqual(PhotoCompression.settings(photoCount: 2000).side, PhotoCompression.smallestSide)
         // A reference-sized report (about 470 photos, 137 pages) stays under 25 MB.
         XCTAssertLessThan(PhotoCompression.estimatedBytes(photoCount: 470, pages: 137), 25_000_000)
         XCTAssertEqual(PhotoCompression.sizeText(18_400_000), "about 18 MB")

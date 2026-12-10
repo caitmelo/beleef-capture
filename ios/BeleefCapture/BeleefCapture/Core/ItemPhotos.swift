@@ -12,17 +12,18 @@ import Foundation
 public enum ItemPhotoQuota {
     /// At least this many photos an area when the footage has them (the reference's smallest area has 17).
     public static let minPerArea = 17
-    /// The aim, as near the reference's average as the footage allows.
-    public static let target = 30
-    /// Never more than this in an area.
-    public static let maxPerArea = 40
+    /// The aim, as near the reference's average (about 35 an area) as the footage allows.
+    public static let target = 36
+    /// Never more than this in an area (close-ups of every item included).
+    public static let maxPerArea = 70
 
-    /// Photos the AI's own picks for a row may give it: walls and cupboards have the most to show.
+    /// Photos the AI's own picks for a row may give it: three to six an item, walls up to ten.
     public static func want(forKey key: String) -> Int {
         switch key {
-        case "walls", "cupboards": return 8
-        case "floor", "robes", "benchtops", "shower", "windows": return 4
-        default: return 3
+        case "walls": return 10
+        case "cupboards", "robes": return 6
+        case "floor", "benchtops", "shower", "windows": return 5
+        default: return 4
         }
     }
 
@@ -91,7 +92,7 @@ extension PhotoPlanner {
         guard !pool.isEmpty else { return out }
         var total = existing
         func count(_ item: ItemPhotoRequest) -> Int { item.have + (out[item.id]?.count ?? 0) }
-        func room2x(_ item: ItemPhotoRequest) -> Bool { count(item) < 2 * ItemPhotoQuota.want(forKey: item.key) }
+        func room2x(_ item: ItemPhotoRequest) -> Bool { count(item) < ItemPhotoQuota.most(forKey: item.key) }
         func take(_ f: PhotoCandidate, for item: ItemPhotoRequest) -> Bool {
             guard total < cap, !isDuplicate(f) else { return false }
             claim(f.index)
@@ -245,24 +246,33 @@ extension ConditionReport {
 public enum PhotoCompression {
     /// The whole report's photos should fit in about this many bytes.
     public static let budget = 22_000_000
-    /// Longest side and JPEG quality for `count` photos: 1280 px at 0.6 up to about 150 photos,
-    /// smaller past that (never under 800 px).
+    /// Never printed smaller than this on the long side.
+    public static let smallestSide = 520.0
+
+    /// Longest side and JPEG quality for `count` photos: 1200 px at 0.6 while the whole report fits
+    /// the budget that way (a photo is printed a quarter of a page), then quality 0.5 and a smaller
+    /// side until it does: about 760 px for 400 photos, so a reference-sized report stays under 25 MB.
     public static func settings(photoCount count: Int) -> (side: Double, quality: Double) {
-        guard count > 150 else { return (1280, 0.6) }
-        let side = max(800, min(1280, (1280 * (150 / Double(count)).squareRoot()).rounded()))
-        return (side, 0.55)
+        if Double(count) * bytesPerPhoto(side: 1200, quality: 0.6) <= Double(budget) { return (1200, 0.6) }
+        var side = 1200.0
+        while side > smallestSide, Double(count) * bytesPerPhoto(side: side, quality: 0.5) > Double(budget) { side -= 20 }
+        return (max(side, smallestSide), 0.5)
     }
 
-    /// About how many bytes one photo takes at these settings (a 16:9 picture, about 0.1 bytes a pixel at q 0.6).
+    /// Longest side and quality for a frame from the video printed small beside a bubble or a note.
+    public static let notePicture = (side: 900.0, quality: 0.55)
+
+    /// About how many bytes one photo takes at these settings: a 4:3 picture, at about 0.145 bytes a
+    /// pixel at quality 0.6 as measured on real walk-through stills (video frames are noisy).
     public static func bytesPerPhoto(side: Double, quality: Double) -> Double {
-        let pixels = side * side * 9 / 16
-        return pixels * (0.04 + 0.1 * quality)
+        let pixels = side * side * 3 / 4
+        return pixels * (0.03 + 0.19 * quality)
     }
 
-    /// The report's likely size in bytes: the photos, and about 60 KB a page for everything else.
+    /// The report's likely size in bytes: the photos, and about 15 KB a page for everything else.
     public static func estimatedBytes(photoCount count: Int, pages: Int) -> Double {
         let s = settings(photoCount: count)
-        return Double(count) * bytesPerPhoto(side: s.side, quality: s.quality) + Double(pages) * 60_000
+        return Double(count) * bytesPerPhoto(side: s.side, quality: s.quality) + Double(pages) * 15_000
     }
 
     /// "About 18 MB".

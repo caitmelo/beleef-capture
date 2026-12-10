@@ -114,6 +114,14 @@ enum ConditionReportPDF {
             return ReportPhotoTools.compressed(shown, side: CGFloat(s.side), quality: CGFloat(s.quality))
         }
 
+        /// A frame from the video as it is printed small beside a bubble or a note: faces blurred when
+        /// asked, and compressed to a JPEG so the report stays small enough to email.
+        func notePicture(_ raw: UIImage) -> UIImage {
+            let shown = edge.blurFaces == true ? ReportPhotoTools.facesBlurred(raw) : raw
+            return ReportPhotoTools.compressed(shown, side: CGFloat(PhotoCompression.notePicture.side) * 0.67,
+                                               quality: CGFloat(PhotoCompression.notePicture.quality))
+        }
+
         /// Draws a picture centred in a frame, keeping its shape.
         func drawFitted(_ image: UIImage, in frame: CGRect) {
             guard image.size.width > 0, image.size.height > 0 else { return }
@@ -198,7 +206,7 @@ enum ConditionReportPDF {
                     newPage("Ingoing report supplied: \(name)")
                     if measuring { continue }
                     autoreleasepool {
-                        if let image = UIImage(contentsOfFile: url.path) { drawFitted(ReportPhotoTools.fitted(image, side: 1800), in: area) }
+                        if let image = UIImage(contentsOfFile: url.path) { drawFitted(ReportPhotoTools.compressed(image, side: 1600, quality: 0.6), in: area) }
                     }
                 }
             }
@@ -530,8 +538,9 @@ enum ConditionReportPDF {
                     c.setFillColor(UIColor(white: 0.95, alpha: 1).cgColor)
                     c.fill(frame)
                     var shownIn = frame
-                    if let generator, let rawFrame = PinFrames.frameNow(generator, at: area.time), rawFrame.size.width > 0, rawFrame.size.height > 0 {
-                        let image = edge.blurFaces == true ? ReportPhotoTools.facesBlurred(rawFrame) : rawFrame
+                    if !measuring, let generator, let rawFrame = PinFrames.frameNow(generator, at: area.time), rawFrame.size.width > 0, rawFrame.size.height > 0 {
+                        // A video frame printed small: compressed like the photos, never the raw frame (about 1 MB each).
+                        let image = notePicture(rawFrame)
                         let s = min(frame.width / image.size.width, frame.height / image.size.height)
                         let size = CGSize(width: image.size.width * s, height: image.size.height * s)
                         shownIn = CGRect(x: frame.midX - size.width / 2, y: frame.midY - size.height / 2, width: size.width, height: size.height)
@@ -635,7 +644,7 @@ enum ConditionReportPDF {
             rows.append(("Electricity meter reading", c.electricity.notApplicable ? "Not applicable" : reading("electricity", c.electricity.reading), c.electricity.photo))
             rows.append(("Gas meter reading", c.gas.notApplicable ? "Not applicable" : reading("gas", c.gas.reading), c.gas.photo))
             for (label, value, photo) in rows {
-                let image = photo.flatMap { UIImage(contentsOfFile: InspectionStore.photoURL(report.id, $0).path) }
+                let image = photo.flatMap { UIImage(contentsOfFile: InspectionStore.photoURL(report.id, $0).path) }.map { ReportPhotoTools.compressed($0, side: 600, quality: 0.6) }
                 let h: CGFloat = image == nil ? max(14, height(value, width: w - 290, font: font(8.5)) + 6) : 76
                 if y + h > bottom { newPage("Checks") }
                 draw(label, in: CGRect(x: m, y: y + 2, width: 280, height: h), font: font(8.5, .semibold))
@@ -972,8 +981,8 @@ enum ConditionReportPDF {
                 c.fill(frame)
                 // The picture, and where on the page it landed.
                 var shownIn = frame
-                if let generator, let raw = PinFrames.frameNow(generator, at: pin.time), raw.size.width > 0, raw.size.height > 0 {
-                    let image = edge.blurFaces == true ? ReportPhotoTools.facesBlurred(raw) : raw
+                if !measuring, let generator, let raw = PinFrames.frameNow(generator, at: pin.time), raw.size.width > 0, raw.size.height > 0 {
+                    let image = notePicture(raw)
                     let s = min(frame.width / image.size.width, frame.height / image.size.height)
                     let size = CGSize(width: image.size.width * s, height: image.size.height * s)
                     shownIn = CGRect(x: frame.midX - size.width / 2, y: frame.midY - size.height / 2, width: size.width, height: size.height)

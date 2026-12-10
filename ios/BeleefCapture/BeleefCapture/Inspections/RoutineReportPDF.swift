@@ -361,7 +361,7 @@ enum RoutineReportPDF {
                 }
                 table.drawRow(line, ctx.cgContext, x: m, y: y) { p in
                     guard !measuring, let loaded = InspectionStore.image(id, p) else { return nil }
-                    let small = ReportPhotoTools.fitted(loaded, side: 600)
+                    let small = ReportPhotoTools.compressed(loaded, side: 600, quality: 0.6)
                     return blur ? ReportPhotoTools.facesBlurred(small) : small
                 }
                 y += h

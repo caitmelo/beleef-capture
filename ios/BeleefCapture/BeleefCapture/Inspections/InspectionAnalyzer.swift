@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import ImageIO
 import UIKit
@@ -550,6 +551,7 @@ enum InspectionAnalysis {
         planner.window = 1.0
         var aims: [Int: String] = [:]
         for f in frames { if let a = f.aim { aims[f.index] = a } }
+        let closeUps = CloseUpSource(report: id)
         for r in report.rooms.indices {
             let room = report.rooms[r]
             guard !report.isNotApplicable(room), frames.contains(where: { $0.room == room.name }) else { continue }
@@ -562,12 +564,14 @@ enum InspectionAnalysis {
                                                  name: item.name, boxes: said.map(FrameBoxes.of) ?? []))
             }
             let existing = room.loosePhotos.filter { $0.phase == phase }.count + requests.reduce(0) { $0 + $1.have }
-            let plan = planner.planItemPhotos(room: room.name, items: requests, aims: aims, existing: existing)
-            for (itemID, indexes) in plan {
-                guard let i = report.rooms[r].items.firstIndex(where: { $0.id == itemID }) else { continue }
-                for index in indexes {
+            // Each item's photos, close-ups cropped to its box; rows in the area's order.
+            let plan = planner.planItemShots(room: room.name, items: requests, aims: aims, existing: existing)
+            for item in requests {
+                guard let shots = plan[item.id], let i = report.rooms[r].items.firstIndex(where: { $0.id == item.id }) else { continue }
+                for shot in shots {
+                    let index = shot.index
                     guard let frame = frames.first(where: { $0.index == index }),
-                          let image = UIImage(contentsOfFile: InspectionStore.frameURL(id, index).path),
+                          let image = closeUps.image(index: index, time: frame.time, crop: shot.crop),
                           var p = InspectionStore.addPhoto(image, to: id, time: frame.time, phase: phase) else { continue }
                     if let spot = positions[index] {
                         p.planX = spot.x
@@ -577,8 +581,8 @@ enum InspectionAnalysis {
                     p.seenRoom = seen[index]?.room
                     p.seenView = seen[index]?.view
                     if frame.placed == true { p.placedRoom = frame.room }
-                    // The row's name is shown on it only when it was checked against the picture.
-                    p.labelCheck = (planner.labelVerdicts[index] ?? .unsure).rawValue
+                    // Only shots whose row name was checked against the picture are planned.
+                    p.labelCheck = shot.verdict.rawValue
                     report.rooms[r].items[i].photos.append(p)
                 }
             }
@@ -614,6 +618,56 @@ enum InspectionAnalysis {
                 report.rooms[r].loosePhotos.append(p)
             }
         }
+    }
+}
+
+/// The pictures for row photos: a saved still whole, or cropped to an item's box. A close-up is cut
+/// from the walk-through video's own frame at that moment when the video is there and sharper than
+/// the still (stills from a scan are 1280 px at most), otherwise from the still.
+final class CloseUpSource {
+    let id: UUID
+    private lazy var generator: AVAssetImageGenerator? = {
+        let url = InspectionStore.videoURL(id)
+        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+        let g = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+        g.appliesPreferredTrackTransform = true
+        g.maximumSize = .zero
+        // The crop is the AI's box on the still: the same frame, not one a moment either side.
+        g.requestedTimeToleranceBefore = CMTime(seconds: 0.02, preferredTimescale: 600)
+        g.requestedTimeToleranceAfter = CMTime(seconds: 0.02, preferredTimescale: 600)
+        return g
+    }()
+
+    init(report id: UUID) { self.id = id }
+
+    func image(index: Int, time: Double, crop: [Double]?) -> UIImage? {
+        guard let still = UIImage(contentsOfFile: InspectionStore.frameURL(id, index).path) else { return nil }
+        guard let crop else { return still }
+        var source = still
+        let stillSide = max(still.size.width * still.scale, still.size.height * still.scale)
+        if stillSide < 1500, let g = generator,
+           let cg = try? g.copyCGImage(at: CMTime(seconds: time, preferredTimescale: 600), actualTime: nil),
+           Double(max(cg.width, cg.height)) > Double(stillSide) * 1.2,
+           abs(Double(cg.width) / Double(cg.height) - Double(still.size.width / still.size.height)) < 0.05 {
+            source = UIImage(cgImage: cg)
+        }
+        return Self.cropped(source, to: crop) ?? Self.cropped(still, to: crop)
+    }
+
+    /// The picture cut to `crop` (fractions of the upright picture).
+    static func cropped(_ image: UIImage, to crop: [Double]) -> UIImage? {
+        let upright: UIImage
+        if image.imageOrientation == .up {
+            upright = image
+        } else {
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 1
+            upright = UIGraphicsImageRenderer(size: image.size, format: format).image { _ in image.draw(at: .zero) }
+        }
+        guard let cg = upright.cgImage,
+              let r = CloseUp.pixelRect(crop, width: Double(cg.width), height: Double(cg.height)),
+              let cut = cg.cropping(to: CGRect(x: r.x, y: r.y, width: r.width, height: r.height)) else { return nil }
+        return UIImage(cgImage: cut)
     }
 }
 
