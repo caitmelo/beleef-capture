@@ -19,4 +19,9 @@ final class RealScanHomeTests: XCTestCase {
         let run = try FaithfulPlanTests.pipeline("Asimus", commercial: false)
         Self.report("8 Asimus Cct", run)
     }
+
+    func testUhrigPipelineOutput() throws {
+        let run = try FaithfulPlanTests.pipeline("UhrigRd", commercial: false)
+        Self.report("5 Uhrig Rd", run)
+    }
 }
