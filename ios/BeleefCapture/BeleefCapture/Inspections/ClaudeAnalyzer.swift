@@ -42,7 +42,10 @@ enum ClaudeAPI {
     /// One request, one answer. Returns the text of the reply.
     static func send(key: String, model: String, system: String?, parts: [Part], maxTokens: Int, timeout: TimeInterval) async throws -> String {
         guard let deadline = AnalysisDeadline.current else {
-            return try await sendOnce(key: key, model: model, system: system, parts: parts, maxTokens: maxTokens, timeout: timeout)
+            // No run limit: the request still can't take longer than twice its own timeout (URLSession's timeout
+            // only counts silence, so a slow trickle could otherwise hold it open for a very long time).
+            return try await sendOnce(key: key, model: model, system: system, parts: parts, maxTokens: maxTokens, timeout: timeout,
+                                      hardLimit: timeout * 2)
         }
         // Inside a report run with a time limit: each call gets at most what is left, and a call that fails
         // for a passing reason (timed out, busy) is tried once more if there is time.

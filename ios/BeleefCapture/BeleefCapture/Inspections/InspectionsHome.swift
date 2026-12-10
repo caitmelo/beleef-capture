@@ -68,6 +68,8 @@ struct InspectionsHome: View {
     @State private var scanProblem: String?
     /// The scan a report was last being made from, so Retry can use it again.
     @State private var lastScan: Project?
+    /// Which preparation the card is showing, so "Stop waiting" can let go of an old one.
+    @State private var prepJob: UUID?
     @State private var making = false
     @StateObject private var prep = PrepProgress()
     /// The filming-permission tick, asked once for each new inspection before the camera opens.
@@ -252,10 +254,16 @@ struct InspectionsHome: View {
         prep.begin()
         let chosen = kind
         let meter = prep
+        let job = UUID()
+        prepJob = job
         Task { @MainActor in
+            // Only takes stills and saves the report; the AI reading happens on the report itself.
             let report = await ScanInspection.make(from: home, kind: chosen, inspections: store) { value, step in
                 DispatchQueue.main.async { meter.advance(value, step: step) }
             }
+            if let report { ScanReads.shared.start(report.id, inspections: store) }
+            // A job the user stopped waiting for no longer touches the card.
+            guard prepJob == job else { return }
             making = false
             if let report {
                 scanProblem = nil
@@ -283,6 +291,14 @@ struct InspectionsHome: View {
             }
             if making {
                 PrepProgressView(prep: prep)
+                // The card is never held: the user can stop waiting and choose another scan. If a report was
+                // already saved it is in Reports below, and its video keeps being read there.
+                Button("Stop waiting") {
+                    prepJob = nil
+                    making = false
+                }
+                .font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.ink)
+                .frame(maxWidth: .infinity, minHeight: 40)
             } else if let problem = scanProblem, let home = lastScan {
                 // The scan's video had no stills to read: say so plainly, with a way to try again or pick another.
                 Text(problem).font(.footnote).foregroundStyle(Color(uiColor: PlanRenderer.gapRed))

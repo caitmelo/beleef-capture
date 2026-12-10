@@ -21,7 +21,7 @@ final class InspectionStore: ObservableObject {
         readingPending = true
         Task { @MainActor in
             defer { self.readingPending = false }
-            for id in self.reports.filter({ $0.analysisPending != nil && !$0.isLocked }).map(\.id) {
+            for id in self.reports.filter({ $0.analysisPending != nil && $0.analysisPending != ScanInspection.readingReason && !$0.isLocked }).map(\.id) {
                 guard Connectivity.isOnline, !self.openReports.contains(id),
                       let report = self.report(id), let pending = PendingAnalysis.load(id) else { continue }
                 let (filled, _) = await InspectionAnalysis.run(report: report, frames: pending.frames, server: self.analysisServer,
@@ -68,6 +68,12 @@ final class InspectionStore: ObservableObject {
     init() {
         reload()
         recoverInterrupted()
+        // A report saved as "Reading the video…" whose reading stopped when the app closed: offer Retry.
+        for r in reports where r.analysisPending == ScanInspection.readingReason {
+            var x = r
+            x.analysisPending = "Reading the video stopped before it finished. Tap Retry to read it again."
+            save(x)
+        }
     }
 
     /// A report whose filming was cut short (the app closed, the battery died) keeps the video and

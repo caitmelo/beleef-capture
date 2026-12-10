@@ -5,7 +5,7 @@ import UIKit
 /// Makes a condition report from the video of a floor plan scan, so the home is only walked once.
 enum ScanInspection {
     /// Longest the AI may spend filling a report from a scan's video.
-    static let reportTimeLimit: TimeInterval = 180
+    static let reportTimeLimit: TimeInterval = 600
 
     /// Stills from the scan's video, each placed in a room by where the camera stood on the plan.
     struct Extracted {
@@ -109,19 +109,6 @@ enum ScanInspection {
         let track = walkTrack(for: project)
         if let track, let data = try? JSONEncoder().encode(track) { try? data.write(to: InspectionStore.trackURL(id), options: .atomic) }
 
-        // The whole AI reading gets a time limit, so the screen can never spin for many minutes: whatever was
-        // read by then is kept, and the report says which rooms are still to be read, with a Retry button.
-        let (filled, note) = await InspectionAnalysis.run(report: report, frames: extracted.frames, server: inspections.analysisServer,
-                                                          positions: extracted.positions, homeID: project.id, track: track,
-                                                          timeLimit: ScanInspection.reportTimeLimit,
-                                                          progress: { message in
-            guard let tell = tell else { return }
-            // Rooms take 25–95%; the analysis's own words say which room it is on. -1: words only.
-            let value = ReportHandoff.fraction(for: message)
-            Task { @MainActor in tell(value ?? -1, message) }
-        })
-        progress?(0.95, "Finishing the report…")
-        var report2 = filled
         // Damage recorded with Mark during the scan goes on its row, in the room it was seen in.
         for damage in extracted.damage {
             let frame = extracted.frames.min { abs($0.time - damage.time) < abs($1.time - damage.time) }
@@ -129,22 +116,62 @@ enum ScanInspection {
             var fresh: ReportPhoto?
             if let frame, abs(frame.time - damage.time) <= 1.5,
                let image = UIImage(contentsOfFile: InspectionStore.frameURL(id, frame.index).path) {
-                fresh = InspectionStore.addPhoto(image, to: id, time: frame.time, phase: report2.phase)
+                fresh = InspectionStore.addPhoto(image, to: id, time: frame.time, phase: report.phase)
                 if let spot = extracted.positions[frame.index] {
                     fresh?.planX = spot.x
                     fresh?.planY = spot.y
                     fresh?.homeID = project.id
                 }
             }
-            let before = report2
-            report2.applyDamage(damage, room: frame?.room ?? fallback, photo: fresh)
+            let before = report
+            report.applyDamage(damage, room: frame?.room ?? fallback, photo: fresh)
             // A still that wasn't needed (the same moment was already there) is not left on disk.
-            if let fresh, report2.photoCount == before.photoCount { try? FileManager.default.removeItem(at: InspectionStore.photoURL(id, fresh.fileName)) }
+            if let fresh, report.photoCount == before.photoCount { try? FileManager.default.removeItem(at: InspectionStore.photoURL(id, fresh.fileName)) }
         }
-        inspections.save(report2)
-        if let note { UserDefaults.standard.set(note, forKey: "inspectionNote-\(filled.id.uuidString)") }
-        progress?(1, "Done")
-        return report2
+        // The report is saved and opened now, before the AI reads the video, so the Inspections card is never
+        // held by a spinner. The reading runs on its own (see `read`), with a time limit, and the report shows
+        // its progress and a Retry button if it fails.
+        report.analysisPending = ScanInspection.readingReason
+        inspections.save(report)
+        PendingAnalysis.save(PendingAnalysis(frames: extracted.frames, positions: extracted.positions, homeID: project.id), for: id)
+        progress?(1, "Opening the report…")
+        return report
+    }
+
+    /// Shown on the report while its video is being read.
+    static let readingReason = "Reading the video to fill in the report…"
+
+    /// Reads the scan's video and fills the saved report. Safe to call again (Retry): rows already filled
+    /// stay. Always ends: the whole reading has a time limit, and rooms not read are kept for Retry.
+    @MainActor
+    static func read(_ id: UUID, inspections: InspectionStore, progress: ((Double, String) -> Void)? = nil) async {
+        guard var report = inspections.report(id), let pending = PendingAnalysis.load(id), !pending.frames.isEmpty else {
+            // Nothing to read: don't leave the "Reading…" note on the report.
+            if var r = inspections.report(id), r.analysisPending == ScanInspection.readingReason {
+                r.analysisPending = nil
+                inspections.save(r)
+            }
+            return
+        }
+        let before = report
+        let tell = progress
+        let (filled, note) = await InspectionAnalysis.run(report: report, frames: pending.frames, server: inspections.analysisServer,
+                                                          positions: pending.positions, homeID: pending.homeID,
+                                                          track: InspectionStore.track(id), keepFilled: true,
+                                                          timeLimit: ScanInspection.reportTimeLimit,
+                                                          progress: { message in
+            guard let tell = tell else { return }
+            let value = ReportHandoff.fraction(for: message)
+            Task { @MainActor in tell(value ?? -1, message) }
+        })
+        // Anything typed while the video was being read stays: only rows still empty take the new answers.
+        report = inspections.report(id) ?? report
+        var merged = ConditionReport.merging(filled, onto: report, since: before)
+        if merged.analysisPending == ScanInspection.readingReason {
+            merged.analysisPending = note ?? "The video couldn't be read. Tap Retry to try again."
+        }
+        inspections.save(merged)
+        if let note { UserDefaults.standard.set(note, forKey: "inspectionNote-\(id.uuidString)") }
     }
 
     /// The middle of a room on the plan, in plan metres.
@@ -326,6 +353,26 @@ struct PlanDot: View {
                 .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .accessibilityLabel("Where this photo was taken on the floor plan")
             }
+        }
+    }
+}
+
+/// The reports whose video is being read right now, so the report screen can show it is working (not a
+/// failure with Retry), and so a reading left over from a previous launch is recognised as interrupted.
+@MainActor
+final class ScanReads: ObservableObject {
+    static let shared = ScanReads()
+    @Published private(set) var running: Set<UUID> = []
+
+    func isRunning(_ id: UUID) -> Bool { running.contains(id) }
+
+    /// Starts reading a report's video unless it is already being read. Always ends within the time limit.
+    func start(_ id: UUID, inspections: InspectionStore) {
+        guard !running.contains(id) else { return }
+        running.insert(id)
+        Task { @MainActor in
+            await ScanInspection.read(id, inspections: inspections)
+            self.running.remove(id)
         }
     }
 }

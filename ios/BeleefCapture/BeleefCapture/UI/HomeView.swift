@@ -439,6 +439,7 @@ struct HomeView: View {
                     report = made
                 }
             }
+            if let report { ScanReads.shared.start(report.id, inspections: inspections) }
             guard handoff.homeID == home else { return }
             handoff.preparing = false
             if let report {

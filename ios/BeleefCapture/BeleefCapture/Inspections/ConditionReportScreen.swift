@@ -116,7 +116,7 @@ final class ReportModel: ObservableObject {
 
     /// Reads the video now, for a report that is still waiting. Rows already filled in are kept.
     func analyseNow() {
-        guard !analysing, report.analysisPending != nil, !report.isLocked else { return }
+        guard !analysing, !ScanReads.shared.isRunning(report.id), report.analysisPending != nil, !report.isLocked else { return }
         guard let pending = PendingAnalysis.load(id) else {
             report.analysisPending = nil
             return
@@ -298,6 +298,7 @@ private struct ConditionReportContent: View {
     private var routine: Bool { model.report.usesRoutineFormat }
     @Environment(\.scenePhase) private var scenePhase
     @ObservedObject private var net = Connectivity.shared
+    @ObservedObject private var scanReads = ScanReads.shared
 
     private var tenantSlot: SignatureSlot? { SignatureSlot.slots(for: model.phase).last }
     private var tenantHasSigned: Bool { tenantSlot.map { model.report[keyPath: $0.path].isSigned } ?? false }
@@ -418,6 +419,12 @@ private struct ConditionReportContent: View {
         // Leaving the app saves at once, whatever the timer was doing.
         .onChange(of: scenePhase) { _, phase in if phase != .active { model.saveNow() } }
         .onChange(of: net.cameBack) { _, _ in model.analyseNow() }
+        // The scan's video was read in the background: take its answers into this open report (rows typed
+        // here in the meantime stay), so a later save from this screen doesn't write over them.
+        .onChange(of: scanReads.running) { before, now in
+            guard before.contains(model.id), !now.contains(model.id), let stored = model.store.report(model.id) else { return }
+            model.setQuietly(ConditionReport.merging(stored, onto: model.report, since: model.report))
+        }
         // The tenant's "Sign and share": the PDF is offered once the signature sheet has gone.
         .onChange(of: signing) { _, slot in
             guard slot == nil, shareAfterSign else { return }
@@ -899,7 +906,7 @@ private struct ConditionReportContent: View {
             Text(routine ? routineSummary : r.summary).font(.system(size: 20, weight: .bold))
             Text(summaryDetail).font(.footnote).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
             // Why the video wasn't read, in the card itself rather than over the form, with a way to read it now.
-            if model.analysing {
+            if model.analysing || scanReads.isRunning(r.id) {
                 HStack(spacing: 8) {
                     ProgressView().tint(Theme.ink)
                     Text("Reading the video…").font(.footnote.weight(.medium))
