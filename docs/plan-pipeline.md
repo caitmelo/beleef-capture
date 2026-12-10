@@ -1,0 +1,128 @@
+# The plan pipeline
+
+How a scan becomes the floor plan, and what each automatic step may and may not change.
+
+The rule over everything: **the plan matches what the scanner saw.** RoomPlan (and Apple's
+StructureBuilder, which joins the room captures) is the truth. The app may tidy that drawing, never
+rewrite it. Code: `Core/PlanPipeline.swift` (the steps, in order) and `Core/FaithfulGuard.swift`
+(the check run on every step).
+
+## 1. Capture (Scan/ScanEngine.swift, Core/StretchRules.swift)
+
+One ARSession for the whole walk. RoomPlan runs in short *stretches* on it; each stretch is ended with
+`stop(pauseARSession: false)` and the next starts straight away in the same axes, with no question and
+no pop-up. A stretch ends by itself when:
+
+| Cue | Limit | Why |
+| --- | --- | --- |
+| Time | 180 s | Apple advises against single scans over about 5 minutes |
+| Walk spread | 8 m | RoomPlan stops itself on spaces much over 9 m |
+| Box of the stretch's walls | 9 m a side | Apple documents one room scan up to about 30 × 30 ft |
+| Out through a door | 1.2 m past the door, outside the room's walls | one stretch per room |
+| Outside / back inside | camera sees open sky, no new walls, daylight | the yard never joins the house |
+| `exceedSceneSizeLimit`, `deviceTooHot` | — | saved and carried on (three in a row pauses) |
+
+Stretches captured outside are kept apart (`outdoorStretches` in the scan file) and never joined with the
+house, so a walk through the yard can't scramble the plan. They are kept for the site plan.
+
+## 2. Build (Core/ScanImport.swift: ScanParser, RawStretches, PlanBuilder)
+
+- `ScanParser.parse` reads the joined structure, pieces and the raw stretches. `RawStretches.rejoin`
+  rebuilds a part that StructureBuilder turned against its own raw stretches (the 8 Short St 31–35°
+  turn; keep this fix).
+- `PlanBuilder.build`: levels settled, pieces fitted, doubles from walking a room twice removed
+  (`ScanDoubles.clean`), walls within a few degrees snapped to the house's axes, stairs added from the
+  walk up them, then each level drawn: walls, doors and windows on their walls, rooms from the closed
+  rings named from RoomPlan's section labels, the objects inside and the room's shape.
+  - Walls keep RoomPlan's confidence (`Wall.scanConfidence`). Glass walls are walls.
+  - Stairs RoomPlan reported are always drawn. Only a copy of our own (the top of a flight on the level
+    above) is dropped when it lands in a bedroom or wet room.
+  - A narrow, path-like space (under 1.6 m wide, 2.5 times as long) is a hall/corridor whatever chair
+    stands in it.
+- `completePlan` closes the gaps the scanner left (dashed, "assumed" walls).
+
+**The anchor.** The levels as built and closed (`PlanPipeline.closed`) are what every later step is
+checked against (`FaithfulAnchor`): the walls the scanner was sure of (medium/high confidence, 0.5 m or
+longer), the doors, windows and openings, the stairs, a point inside each room, and the room count.
+
+## 3. The guard (Core/FaithfulGuard.swift)
+
+Every step below runs on a copy. The copy is kept only if it adds none of these breaks:
+
+| A step may not… | Measured as |
+| --- | --- |
+| remove or move a scanned wall | 60% of the wall still has a wall within 35 cm, turned 16° or less |
+| join two spaces a wall separates | two rooms of the anchor land in one room |
+| take away stairs | fewer stair symbols than the anchor |
+| take away a door, window or opening | none of the same sort within 60 cm |
+| change the room count beyond the scan | fewer rooms than the anchor, or more than one extra |
+
+A step that breaks a rule is put back whole and the scan's notes get
+`Kept as scanned (First Floor): the review settle would have joined two spaces a wall keeps apart`.
+Breaks that were already there (or made by the user's own edits) are never blamed on the next step.
+
+What steps **may** do: square walls that are nearly square (Polycam-style: main direction from the
+longest walls, smallest movement, walls meant to be angled left alone), set items flush and square to
+the walls, move or trim items that overlap (stairs never lose; fixtures win over storage), close short
+gaps, name rooms.
+
+## 4. The steps, in order (Core/PlanPipeline.swift)
+
+Per level (`PlanPipeline.finishLevel`):
+
+1. **Inside/outside pass** (MeshGridPass) — balconies, glass, voids from the LiDAR mesh. Guarded.
+2. **Scan repair** (`repairScan`, FloorRepair) — squaring, drifted parts, junk diagonals, fake rooms,
+   stairs joined, missing ensuite. Guarded; if put back, only *squaring the walls*, *squaring the
+   items* and *joining the stairs* are tried, each guarded.
+3. **Powder room split** (`separatePowderRooms`) — a toilet at the end of a big room. Guarded.
+4. **Open-plan split** (`tidyOpenPlan`) — names kitchen/dining/living zones with dividers, never walls.
+   Guarded.
+5. **Review tidy** (`tidyForQuality`, PlanTidy) — turned parts, near-square walls, doubled walls
+   (within 20 cm), overshoots, slivers, stray walls. Guarded; if put back, only straightening (5°).
+6. **Review settle** (`settleForReview`, PlanQuality) — items scanned twice, item overlaps, yard over
+   the house, spurs, `mergeDoubleWalls` (an outside wall seen twice, 45 cm or less apart, never a
+   corridor side: two walls 0.7–1.6 m apart are a corridor), room seen twice, strays. Guarded; if put
+   back, only the item doubles and overlaps.
+7. **Commercial names** (`nameCommercialRooms`) — names only.
+
+For the whole home (`PlanPipeline.finishProject`): voids over stairs, the room rules
+(`applyScanAutoRules`, guarded per level), separate buildings, office names and furniture, doorless
+rooms flagged (never removed), the leftover clean-up (`tidyScanLeftovers`, incl. the benchmark rules,
+guarded per level). Then `enforceGate` (no level may lose 30% of itself), the user's own room names
+from the scan, and room numbering.
+
+The same guard is used for: the stairs placed from the video, the editor's tidy, and the AI check's
+fixes (each against the anchors rebuilt from the saved scan).
+
+The scan review shows the plan exactly as the pipeline left it; it runs no clean-up of its own.
+
+## 5. Room names
+
+Scored by what stands in the room **and** its shape:
+
+- narrow and path-like → Hallway / **Corridor**
+- stairs in a small room → **Stairs**
+- small room with a toilet or basin → **Powder Room** (Amenities with more than one toilet)
+- a large space (25 m² or more, or most of the level) is never named for one fixture: with desks,
+  tables or chairs it is an **Open Plan Office**; a kitchen corner in it gets a small **Kitchenette**
+  zone label, not the room's name
+- one or two tables with four or more chairs → **Meeting Room** (Boardroom over 20 m²)
+- a small room with a cooktop, or a sink and fridge → **Kitchenette**
+
+Stairs stay stairs: the old rule that turned a short "stair" into a cupboard or robe is gone.
+
+## 6. The quality flag (`PlanFlag`)
+
+Before the plan is shown it is checked, never silently fixed. The first of these is shown as one calm
+line on the scan review with **Rescan this room** (no pop-up over the plan):
+
+- 3 or more rooms with no name ("ROOM")
+- walls that cross
+- 2 or more rooms the app had to estimate
+- more than 25% of a level's walls dashed (filled in by the app)
+
+## 7. Tests
+
+`Tests/FloorPlanCoreTests/FaithfulPlanTests.swift` runs the real scans through the pipeline:
+`Fixtures/Belmore.json` (166 Belmore Rd, two-storey office) and `Fixtures/ShortStFirstFloor.json`
+(8 Short St, both floors).

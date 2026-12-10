@@ -268,6 +268,8 @@ final class ScanSession: ObservableObject {
     var enteredSizes: [String: (width: Double, depth: Double)] = [:]
     /// How the review went (time, Skips, what the app settled), kept in the scan's notes.
     var reviewNotes: [String] = []
+    /// What the automatic steps did to the plan, and every step put back because it would undo the scan.
+    var pipelineNotes: [String] = []
 
     func complete() { onComplete() }
     func resume() { onResume() }
@@ -280,14 +282,14 @@ final class ScanSession: ObservableObject {
         ScanViewController.savePending(json: json, usdz: usdz)
         let built = ScanParser.parse(json).map { PlanBuilder.build($0) }
         planTransform = built?.transform ?? PlanTransform()
-        var floors = built?.floors ?? []
-        // The app finishes the plan itself, so every room has a size before anyone leaves the house.
+        // The app finishes the plan itself, so every room has a size before anyone leaves the house. Every
+        // automatic step is checked against what the scanner saw (FaithfulGuard); a step that would undo it
+        // is put back and noted.
+        let commercial = PropertyType.remembered == .commercial
+        let out = built.map { PlanPipeline.finish($0, commercial: commercial) }
+        var floors = out?.floors ?? []
+        pipelineNotes = out?.notes ?? []
         for i in floors.indices {
-            floors[i].completePlan()
-            // What the LiDAR mesh saw settles inside from outside: balconies, glass, voids.
-            built?.applyMesh(to: &floors[i])
-            // Square walls, parts that drifted turned back, no fake rooms, stairs joined: before anything is shown.
-            floors[i].repairScan()
             // Rooms named while scanning keep the user's name, whatever the mesh thought.
             built?.applyUserRooms(to: &floors[i])
             // A size typed on the review survives scanning a bit more.
@@ -298,10 +300,6 @@ final class ScanSession: ObservableObject {
                     floors[i].confirmRoom(room.id)
                 }
             }
-        }
-        // An office scan is checked with office names, as the plan will have them.
-        if PropertyType.remembered == .commercial {
-            for i in floors.indices { floors[i].nameCommercialRooms() }
         }
         preview = floors
         phase = preview.isEmpty ? .failed("No walls were read. Resume and walk the edge of each room.") : .review
@@ -467,6 +465,15 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
     /// The part each stretch that is being ended belongs to, in order. The room scanner hands a
     /// stretch back a moment after it is stopped, by which time a new part may have begun.
     private var endingParts: [Int] = []
+    /// Whether each stretch being ended was captured outside, in the same order as `endingParts`.
+    private var endingOutdoor: [Bool] = []
+    /// Whether the stretch now running began with the phone outside.
+    private var stretchOutdoor = false
+    /// Stretches captured outside (indexes into `rooms`): kept apart from the house so a walk through the
+    /// yard can never scramble the plan. Saved with the scan for the site plan.
+    private var outdoorRooms = Set<Int>()
+    /// Whether the phone was outside at the last frame, to cut the stretch when it goes out or comes in.
+    private var wasOutside = false
     private var keepSafetyCopy = false
     private var lostSince: CFTimeInterval?
     private var lastTrackingProblem: CFTimeInterval = 0
@@ -1006,6 +1013,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
     /// Stops the room scanner, noting which part the stretch it hands back belongs to.
     private func stopRoom(pauseAR: Bool) {
         endingParts.append(part)
+        endingOutdoor.append(stretchOutdoor)
         roomSession.stop(pauseARSession: pauseAR)
     }
 
@@ -1924,6 +1932,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         arWasStopped = false
         yard.blocked = saidInside
         stretchBegan = CACurrentMediaTime()
+        stretchOutdoor = session.outside
         lostSince = nil
         if !altimeterOn, CMAltimeter.isRelativeAltitudeAvailable() {
             // The barometer keeps track of the floor when the camera loses its place on the stairs.
@@ -2295,6 +2304,9 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
                     self.labeller.roomEnded(axes: self.axes)
                     self.session.savedRooms = self.rooms.count
                     self.roomParts.append(self.endingParts.isEmpty ? self.part : self.endingParts.removeFirst())
+                    if self.endingOutdoor.isEmpty ? self.stretchOutdoor : self.endingOutdoor.removeFirst() {
+                        self.outdoorRooms.insert(self.rooms.count - 1)
+                    }
                     // Kept on the map when scanning carries on.
                     self.earlierSegments.append(contentsOf: segs)
                     self.earlierSpots.append(contentsOf: Self.stretchFacts(room, frame: nil).objects)
@@ -2324,9 +2336,17 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
 
     /// Joins every stretch of the walk into one structure, then writes JSON and USDZ.
     private func exportStructure() async {
-        let everything = await MainActor.run { self.rooms }
-        let parts = await MainActor.run { self.roomParts }
+        let allRooms = await MainActor.run { self.rooms }
+        let allParts = await MainActor.run { self.roomParts }
+        let outside = await MainActor.run { self.outdoorRooms }
         let levels = await MainActor.run { self.partLevels }
+        // Stretches captured outside are a part of their own that never joins the house (kept for the site
+        // plan). Only when nothing was captured inside are they used at all.
+        let indoor = allRooms.indices.filter { !outside.contains($0) }
+        let keepAll = indoor.isEmpty
+        let everything = keepAll ? allRooms : indoor.map { allRooms[$0] }
+        let parts = keepAll ? allParts : indoor.map { $0 < allParts.count ? allParts[$0] : 0 }
+        let outdoorStretches: [CapturedRoom] = keepAll ? [] : outside.sorted().filter { $0 < allRooms.count }.map { allRooms[$0] }
         guard !everything.isEmpty else {
             await MainActor.run { self.session.phase = .failed("Nothing was scanned yet. Resume and walk a wall.") }
             return
@@ -2355,6 +2375,14 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
             raw.append(["part": part, "level": part < levels.count ? levels[part] : 0, "room": object])
         }
         notes["rawStretches"] = raw
+        if !outdoorStretches.isEmpty {
+            var yard: [[String: Any]] = []
+            for room in outdoorStretches {
+                guard let data = try? encoder.encode(room), let object = try? JSONSerialization.jsonObject(with: data) else { continue }
+                yard.append(["room": object])
+            }
+            notes["outdoorStretches"] = yard
+        }
         notes["appBuild"] = ScanPackage.appBuild
         notes["deviceModel"] = ProblemReport.deviceModel
         let joinedMain = await ScanViewController.joinRobustly(captured)
@@ -2700,7 +2728,9 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
             return ("insufficientFeatures", "Too little to see here. Saved — step back so the floor and furniture are in view.", true)
         }
         if text.contains("hot") || text.contains("thermal") {
-            return ("thermal", CoachCopy.hot, false)
+            // deviceTooHot: the stretch so far is saved and the next one starts on the same camera session.
+            // The heat watch rests the scan by itself if the phone keeps warming.
+            return ("deviceTooHot", "The phone is warm. Saved — carrying on.", true)
         }
         return ("other", "The scanner stopped. Saved — carrying on.", true)
     }
@@ -2764,6 +2794,23 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         yard.blocked = saidInside || session.climbing || now - lastTrackingProblem < 8
         yard.brightness = frame.lightEstimate.map { Double($0.ambientIntensity) }
         yard.tick(frame, now: now, session: session, tracking: trackingNormal)
+        // Out of the house or back in: the stretch is cut there, with no question asked, so a capture is
+        // all inside or all outside. Outside captures never join the house's walls.
+        if session.outside != wasOutside {
+            wasOutside = session.outside
+            if running, !roomResting, !completing, now - stretchBegan > 2 {
+                roomCuts.append(["t": Int(scanStartedAt.map { Date().timeIntervalSince($0) } ?? 0), "why": "\(StretchWatch.Cut.outdoors)"])
+                pendingTick = nil
+                quietRestart = true
+                keepSafetyCopy = true
+                restartAfterEnd = true
+                running = false
+                stopDisplayLink()
+                session.video.pause()
+                stopRoom(pauseAR: false)
+                return
+            }
+        }
         placePins(frame)
         tickLabels(frame, now: now)
         showSavedRooms()

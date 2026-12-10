@@ -45,3 +45,9 @@ jobs:
         run: |
           set -o pipefail
           swift test 2>&1 | tee test.log | grep -E "error:|failed|Executed|passed after" | tail -150
+      - name: Upload test log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-log
+          path: ios/test.log

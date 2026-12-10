@@ -150,4 +150,84 @@ final class FaithfulPlanTests: XCTestCase {
         f.applyBenchmarkRules()
         XCTAssertEqual(f.icons.filter { $0.symbol.hasPrefix("stairs") }.count, 1)
     }
+
+    // MARK: Names by shape and contents
+
+    func testAWholeOfficeFloorIsNeverNamedForItsKitchen() {
+        var c = RoomContents()
+        c.tables = 7; c.chairs = 18; c.cooktops = 2; c.sinks = 1; c.largestTable = 1.8
+        XCTAssertEqual(CommercialNaming.kind(area: 95, contents: c, shape: (length: 13, width: 7.3), floorShare: 0.95), .openPlan)
+        XCTAssertEqual(CommercialKind.openPlan.title, "Open Plan Office")
+        // A kitchen corner in a small room is still a kitchenette.
+        var tea = RoomContents()
+        tea.cooktops = 1; tea.sinks = 1
+        XCTAssertEqual(CommercialNaming.kind(area: 8, contents: tea, shape: (length: 3.2, width: 2.5), floorShare: 0.1), .kitchenette)
+    }
+
+    func testANarrowSpaceIsACorridorAndASmallWetRoomAPowderRoom() {
+        var chair = RoomContents()
+        chair.chairs = 1
+        XCTAssertEqual(CommercialNaming.kind(area: 7, contents: chair, shape: (length: 6, width: 1.2), floorShare: 0.1), .corridor)
+        var wc = RoomContents()
+        wc.toilets = 1; wc.sinks = 1
+        XCTAssertEqual(CommercialNaming.kind(area: 3, contents: wc, shape: (length: 2, width: 1.5), floorShare: 0.05), .powderRoom)
+        XCTAssertEqual(CommercialKind.powderRoom.title, "Powder Room")
+        XCTAssertEqual(CommercialKind.fireStairs.title, "Stairs")
+        // An empty small room is never a powder room.
+        XCTAssertNotEqual(CommercialNaming.kind(area: 3, contents: RoomContents(), shape: (length: 2, width: 1.5), floorShare: 0.05), .powderRoom)
+    }
+
+    func testTheKitchenCornerOfAnOpenPlanOfficeIsAZoneLabel() {
+        var f = Floor(name: "First Floor", level: 1)
+        walls(&f, rect(0, 0, 12, 8))
+        f.adoptNewRooms()
+        for k in 0..<6 { f.icons.append(PlacedIcon(symbol: "table.furniture.fill", position: Point2(2 + Double(k), 4), width: 1.2, depth: 0.8)) }
+        for k in 0..<10 { f.icons.append(PlacedIcon(symbol: "chair.fill", position: Point2(1 + Double(k), 5), width: 0.5, depth: 0.5)) }
+        f.icons.append(PlacedIcon(symbol: "stove.fill", position: Point2(11, 0.5), width: 0.6, depth: 0.6))
+        f.icons.append(PlacedIcon(symbol: "refrigerator.fill", position: Point2(10, 0.5), width: 0.7, depth: 0.7))
+        f.nameCommercialRooms()
+        XCTAssertEqual(f.rooms.first?.commercial, .openPlan)
+        XCTAssertEqual(f.rooms.first?.name, "Open Plan Office")
+        XCTAssertEqual(f.labels.filter { $0.text == "Kitchenette" }.count, 1)
+        f.nameCommercialRooms()
+        XCTAssertEqual(f.labels.filter { $0.text == "Kitchenette" }.count, 1, "added once")
+    }
+
+    // MARK: Room by room, within Apple's limits
+
+    func testACaptureWhoseWallsPassNineMetresIsCut() {
+        var w = StretchWatch()
+        let room = (min: Point2(0, 0), max: Point2(9.2, 4))
+        XCTAssertEqual(w.check(camera: Point2(2, 2), doors: [], room: room, seconds: 40), .big)
+        var v = StretchWatch()
+        XCTAssertEqual(v.check(camera: Point2(2, 2), doors: [], room: (min: Point2(0, 0), max: Point2(6, 4)), seconds: 40), .keepGoing)
+    }
+
+    // MARK: The quality flag
+
+    func testTheFlagNamesOneProblemAndFixesNothing() {
+        var good = Floor(name: "Ground Floor")
+        walls(&good, rect(0, 0, 4, 4))
+        walls(&good, rect(4, 0, 8, 4))
+        good.adoptNewRooms()
+        for i in good.rooms.indices { good.rooms[i].kind = .bedroom }
+        XCTAssertNil(PlanFlag.issue([good]))
+
+        var crossed = good
+        let a = Vertex(position: Point2(1, -1)), b = Vertex(position: Point2(3, 5))
+        crossed.vertices += [a, b]
+        crossed.walls.append(Wall(start: a.id, end: b.id))
+        let before = crossed
+        XCTAssertEqual(PlanFlag.issue([crossed])?.text, "Walls cross on the ground floor")
+        XCTAssertEqual(crossed, before)
+
+        var unnamed = Floor(name: "First Floor", level: 1)
+        walls(&unnamed, rect(0, 0, 4, 4))
+        walls(&unnamed, rect(4, 0, 8, 4))
+        walls(&unnamed, rect(8, 0, 12, 4))
+        unnamed.adoptNewRooms()
+        for i in unnamed.rooms.indices { unnamed.rooms[i].kind = .other; unnamed.rooms[i].name = "" }
+        XCTAssertEqual(PlanFlag.issue([unnamed])?.text, "3 rooms on the first floor have no name")
+    }
 }
+

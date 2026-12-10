@@ -323,6 +323,12 @@ final class ProjectStore: ObservableObject {
 
     nonisolated static func projectURL(_ id: UUID) -> URL { folder(id).appendingPathComponent("project.json") }
     nonisolated static func scanURL(_ id: UUID) -> URL { folder(id).appendingPathComponent("scan.json") }
+
+    /// What the saved scan of a home gave on each level, for the faithful-to-scan guard. Empty without a scan.
+    nonisolated static func faithfulAnchors(_ id: UUID) -> [Int: FaithfulAnchor] {
+        guard let data = try? Data(contentsOf: scanURL(id)), let scan = ScanParser.parse(data) else { return [:] }
+        return PlanPipeline.anchors(PlanBuilder.build(scan))
+    }
     nonisolated static func modelURL(_ id: UUID) -> URL { folder(id).appendingPathComponent("model.usdz") }
     nonisolated static func meshURL(_ id: UUID) -> URL { folder(id).appendingPathComponent("mesh.bin") }
     nonisolated static func siteURL(_ id: UUID) -> URL { folder(id).appendingPathComponent("site.jpg") }
@@ -542,34 +548,23 @@ final class ProjectStore: ObservableObject {
         var closures: [Double] = []
         var probe = built.floors
         for i in probe.indices { probe[i].completePlan(log: &closures) }
-        if let floors, !floors.isEmpty { built.floors = floors }
-        guard !built.floors.isEmpty else { return nil }
-        // Every room gets a size: the app closes what the scanner left open and marks those rooms.
+        let commercial = PropertyType.remembered == .commercial
+        // Every automatic step is checked against what the scan gave (FaithfulGuard): the review's floors
+        // already went through the same steps, so they are taken as they are.
+        var faithfulNotes: [String] = []
         var openPlan: [String] = []
-        // A copy to read the mesh grid from while the floors are being changed.
-        let meshPass = built
-        // The plan as the scan first gives it, closed into rooms: nothing after may leave a level worse than this.
-        var rawBase = built.floors
-        for i in rawBase.indices where !rawBase[i].walls.isEmpty {
-            rawBase[i].completePlan()
-            rawBase[i].repairScan()
+        let anchors: [Int: FaithfulAnchor]
+        if let floors, !floors.isEmpty {
+            built.floors = floors
+            anchors = PlanPipeline.anchors(PlanBuilder.build(scan))
+        } else {
+            let out = PlanPipeline.finish(built, commercial: commercial)
+            built.floors = out.floors
+            anchors = out.anchors
+            faithfulNotes = out.notes
+            openPlan = out.openPlan
         }
-        for i in built.floors.indices {
-            built.floors[i].completePlan()
-            meshPass.applyMesh(to: &built.floors[i])
-            // Square walls, parts that drifted turned back, no fake rooms, stairs joined, a missing ensuite looked for.
-            built.floors[i].repairScan()
-            // A toilet and basin at one end of a big room become their own powder room.
-            built.floors[i].separatePowderRooms()
-            // A big kitchen, dining and living space gets its own names and sizes, with no wall drawn.
-            openPlan += built.floors[i].tidyOpenPlan(commercial: PropertyType.remembered == .commercial)
-        }
-        for (i, _) in PlanGate.review(built.floors, against: rawBase) where built.floors.indices.contains(i) { built.floors[i] = rawBase[i] }
-        // Without the review's floors (a rebuilt copy), the review's own pass: doubles from walking a room
-        // twice, a room seen twice, a yard over the house, lines into the yard.
-        if floors == nil || floors?.isEmpty == true {
-            for i in built.floors.indices where !built.floors[i].walls.isEmpty { built.floors[i].settleForReview() }
-        }
+        guard !built.floors.isEmpty else { return nil }
         // What the plan looks like before the automatic steps: they may never take away more than 30% of a level.
         let checkpoint = built.floors
         var project = Project(
@@ -595,27 +590,19 @@ final class ProjectStore: ObservableObject {
         project.scanDiagnostic = record
         // A part of the scan that couldn't be placed waits to be lined up by hand.
         project.loosePieces = built.loosePieces.isEmpty ? nil : built.loosePieces
-        project.markVoidsOverStairs()
-        // Garages, ensuites, robes, shower cubicles and made-up fixtures: offline, no taps.
-        _ = project.applyScanAutoRules()
         // The AI check runs by itself once there is signal.
         project.aiCheck = .pending
-        // A granny flat or studio that stands apart from the house becomes its own building.
-        project.separateBuildings()
         // Offices, shops and warehouses: office room names, office furniture and the lettable-area wording.
-        if PropertyType.remembered == .commercial {
-            project.setProperty(.commercial)
-            project.applyCommercialIfNeeded()
-        }
-        // A room nothing leads into may be a reflection: offered as keep or remove, never removed here.
+        if commercial { project.setProperty(.commercial) }
+        // Voids, room rules, separate buildings, office names and leftovers: each checked against the scan.
+        PlanPipeline.finishProject(&project, anchors: anchors, log: &faithfulNotes)
         for i in project.floors.indices {
-            project.floors[i].flagDoorlessRooms()
-            // Wall ends that nearly meet are joined, loose bits cleared and fixtures squared to the walls:
-            // the app settles these itself, and the AI check settles whatever is left.
-            project.floors[i].tidyScanLeftovers()
             // A locked or dark room behind an open wall end: asked once, added by hand in one tap.
             // With an AI key the AI looks at each open end first and asks only about what it can't settle.
             if !InspectionAI.hasKey { project.floors[i].flagUnscannedSpaces() }
+        }
+        if !faithfulNotes.isEmpty {
+            project.scanDiagnostic?.notes = (project.scanDiagnostic?.notes ?? []) + faithfulNotes
         }
         // The quality gate: any level the automatic steps made worse goes back, then a gentler pass is tried.
         project.enforceGate(against: checkpoint)
@@ -666,25 +653,14 @@ final class ProjectStore: ObservableObject {
         let original = project
         let built = PlanBuilder.build(scan)
         guard !built.floors.isEmpty else { return nil }
-        project.floors = built.floors
         var closures: [Double] = []
-        var rawBase = built.floors
-        for i in rawBase.indices where !rawBase[i].walls.isEmpty {
-            rawBase[i].completePlan()
-            rawBase[i].repairScan()
-        }
-        for i in project.floors.indices where !project.floors[i].walls.isEmpty {
-            project.floors[i].completePlan(log: &closures)
-            built.applyMesh(to: &project.floors[i])
-            // Rebuild fixes the drift too, not only redraws it: the same repair as a new scan.
-            project.floors[i].repairScan()
-            project.floors[i].separatePowderRooms()
-            _ = project.floors[i].tidyOpenPlan(commercial: project.isCommercial)
-        }
-        for (i, _) in PlanGate.review(project.floors, against: rawBase) where project.floors.indices.contains(i) { project.floors[i] = rawBase[i] }
-        // The review's own pass, as after a new scan: doubles from walking a room twice, a room seen
-        // twice, a yard over the house, lines into the yard.
-        for i in project.floors.indices where !project.floors[i].walls.isEmpty { project.floors[i].settleForReview() }
+        var probe = built.floors
+        for i in probe.indices where !probe[i].walls.isEmpty { probe[i].completePlan(log: &closures) }
+        // Rebuild runs the same guarded steps as a new scan: nothing may undo what the scanner saw.
+        let out = PlanPipeline.finish(built, commercial: project.isCommercial)
+        project.floors = out.floors
+        let anchors = out.anchors
+        var faithfulNotes = out.notes
         // Balconies and decks are never lost to a rebuild: any the plan had and the rebuild has nothing for come back.
         Self.keepOutdoorAreas(&project, from: original)
         // What the plan looks like before the automatic steps, for the quality gate.
@@ -700,20 +676,18 @@ final class ProjectStore: ObservableObject {
         // The same finishing steps as a new scan: voids, separate buildings, office naming,
         // rooms nothing leads into offered as keep or remove, a sound model and one run of room numbers.
         // Stairs go where the video shows the camera climbing; a flight it never climbed is taken away.
-        Self.applyVideoStairs(&project)
-        project.markVoidsOverStairs()
-        _ = project.applyScanAutoRules()
+        _ = project.faithfulStep("the stairs from the video", anchors: anchors, log: &faithfulNotes) { (p: inout Project) -> Int in
+            Self.applyVideoStairs(&p).count
+        }
         project.aiCheck = .pending
-        project.separateBuildings()
-        project.applyCommercialIfNeeded()
+        PlanPipeline.finishProject(&project, anchors: anchors, log: &faithfulNotes)
         for i in project.floors.indices {
-            project.floors[i].flagDoorlessRooms()
-            // Wall ends that nearly meet are joined, loose bits cleared and fixtures squared to the walls:
-            // the app settles these itself, and the AI check settles whatever is left.
-            project.floors[i].tidyScanLeftovers()
             // A locked or dark room behind an open wall end: asked once, added by hand in one tap.
             // With an AI key the AI looks at each open end first and asks only about what it can't settle.
             if !InspectionAI.hasKey { project.floors[i].flagUnscannedSpaces() }
+        }
+        if !faithfulNotes.isEmpty {
+            project.scanDiagnostic?.notes = (project.scanDiagnostic?.notes ?? []) + faithfulNotes
         }
         project.enforceGate(against: checkpoint)
         // Rooms the user named while scanning keep that name through every rebuild.
@@ -761,7 +735,13 @@ final class ProjectStore: ObservableObject {
                                        consent: original.filmingConsent) else { return nil }
         ScanPackage.copyExtras(from: Self.folder(id), to: Self.folder(copy.id))
         copy.site = original.site
-        Self.applyVideoStairs(&copy)
+        if let scan = ScanParser.parse(data) {
+            var notes: [String] = []
+            _ = copy.faithfulStep("the stairs from the video", anchors: PlanPipeline.anchors(PlanBuilder.build(scan)), log: &notes) {
+                (p: inout Project) -> Int in Self.applyVideoStairs(&p).count
+            }
+            if !notes.isEmpty { copy.scanDiagnostic?.notes = (copy.scanDiagnostic?.notes ?? []) + notes }
+        }
         // The original's balconies and decks, where the rebuilt copy has nothing for them.
         Self.keepOutdoorAreas(&copy, from: original)
         // A rebuilt copy is never emptier than the original without saying so: it isn't made at all.

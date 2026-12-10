@@ -28,14 +28,14 @@ public enum AreaBasis: String, Codable, CaseIterable, Identifiable, Sendable {
 public enum CommercialKind: String, Codable, CaseIterable, Identifiable, Sendable {
     case office, openPlan, boardroom, meetingRoom, reception, waiting, kitchenette, breakout
     case comms, store, print, amenities, accessibleWC, lift, lobby, fireStairs, plant
-    case showroom, warehouse, retail, corridor, terrace
+    case showroom, warehouse, retail, corridor, terrace, powderRoom
 
     public var id: String { rawValue }
 
     public var title: String {
         switch self {
         case .office: return "Office"
-        case .openPlan: return "Open Plan"
+        case .openPlan: return "Open Plan Office"
         case .boardroom: return "Boardroom"
         case .meetingRoom: return "Meeting Room"
         case .reception: return "Reception"
@@ -49,13 +49,14 @@ public enum CommercialKind: String, Codable, CaseIterable, Identifiable, Sendabl
         case .accessibleWC: return "Accessible WC"
         case .lift: return "Lift"
         case .lobby: return "Lobby"
-        case .fireStairs: return "Fire Stairs"
+        case .fireStairs: return "Stairs"
         case .plant: return "Plant"
         case .showroom: return "Showroom"
         case .warehouse: return "Warehouse"
         case .retail: return "Retail"
         case .corridor: return "Corridor"
         case .terrace: return "Terrace"
+        case .powderRoom: return "Powder Room"
         }
     }
 
@@ -76,13 +77,14 @@ public enum CommercialKind: String, Codable, CaseIterable, Identifiable, Sendabl
         case .fireStairs: return .stairs
         case .corridor: return .hallway
         case .terrace: return .balcony
+        case .powderRoom: return .wc
         }
     }
 
     /// Common areas and services, left out of the net lettable area unless the user says otherwise.
     public var excludedFromNLAByDefault: Bool {
         switch self {
-        case .lift, .fireStairs, .plant, .amenities, .accessibleWC, .lobby, .corridor: return true
+        case .lift, .fireStairs, .plant, .amenities, .accessibleWC, .powderRoom, .lobby, .corridor: return true
         default: return false
         }
     }
@@ -102,14 +104,15 @@ public enum CommercialKind: String, Codable, CaseIterable, Identifiable, Sendabl
         switch n {
         case "meeting", "meeting rm", "conference", "conference room": return .meetingRoom
         case "board room", "board": return .boardroom
-        case "open plan office", "open office", "workspace": return .openPlan
+        case "open plan", "open office", "workspace": return .openPlan
         case "kitchen", "tea room", "tea point", "staff kitchen": return .kitchenette
         case "comms", "server room", "server", "data room": return .comms
         case "storage", "storeroom", "store room": return .store
         case "print", "utility", "print room", "copy room": return .print
         case "toilets", "bathroom", "bathrooms", "wc", "male", "female": return .amenities
         case "accessible", "accessible toilet", "disabled wc", "dda": return .accessibleWC
-        case "stairs", "fire stair", "stair": return .fireStairs
+        case "fire stairs", "fire stair", "stair", "staircase": return .fireStairs
+        case "powder", "powder rm", "toilet": return .powderRoom
         case "hall", "hallway", "passage": return .corridor
         case "balcony", "balcony/terrace": return .terrace
         case "foyer", "entry": return .lobby
@@ -157,15 +160,37 @@ public enum CommercialNaming {
     /// What a room in commercial premises most likely is, from its size and what stands in it.
     /// Never a bedroom, bathroom or living room.
     public static func kind(area: Double, contents c: RoomContents) -> CommercialKind {
+        kind(area: area, contents: c, shape: nil, floorShare: 0)
+    }
+
+    /// What a room most likely is, scored by what stands in it and by its shape (the way Polycam does it): a
+    /// narrow, path-like space is a corridor whatever stands in it; a small room is a powder room only with a
+    /// toilet or basin in it; a large space (or most of the level) is never named for one fixture: with desks
+    /// or chairs it is an open plan office, and a kitchen corner in it is a kitchenette zone, not its name.
+    /// `shape` is the room's long and short side in metres; `floorShare` its share of the level's floor.
+    public static func kind(area: Double, contents c: RoomContents, shape: (length: Double, width: Double)?,
+                            floorShare: Double) -> CommercialKind {
         if c.stairs > 0 && area < 25 { return .fireStairs }
-        if c.toilets > 0 { return c.toilets == 1 && area < 7 ? .accessibleWC : .amenities }
-        if c.sinks > 0 && c.fridges > 0 && c.cooktops == 0 { return .kitchenette }
-        if c.cooktops > 0 { return .kitchenette }
         let surfaces = c.tables + c.desks
+        let large = area >= 25 || (floorShare >= 0.6 && area >= 15)
+        if !large {
+            if c.toilets > 0 { return c.toilets == 1 && area < 7 ? .powderRoom : .amenities }
+            if c.sinks > 0, area < 7, c.fridges == 0, c.cooktops == 0 { return .powderRoom }
+        } else if c.toilets > 1 {
+            return .amenities
+        }
+        if let shape, shape.width > 0, shape.width <= 1.8, shape.length >= max(3, shape.width * 2.5), c.toilets == 0 {
+            return .corridor
+        }
+        if !large {
+            if c.sinks > 0 && c.fridges > 0 && c.cooktops == 0 { return .kitchenette }
+            if c.cooktops > 0 { return .kitchenette }
+        }
         // One big table with seats round it is a room for meeting in.
-        if surfaces >= 1 && surfaces <= 2 && c.chairs >= 4 && c.largestTable >= 1.6 {
+        if surfaces >= 1 && surfaces <= 2 && c.chairs >= 4 && c.largestTable >= 1.6 && area <= 45 {
             return area > 20 ? .boardroom : .meetingRoom
         }
+        if large && (surfaces >= 3 || c.chairs >= 6 || c.cooktops > 0 || c.fridges > 0) { return .openPlan }
         if surfaces >= 3 && area >= 25 { return .openPlan }
         if surfaces >= 1 && area < 25 { return c.chairs >= 4 ? .meetingRoom : .office }
         if c.sofas > 0 && surfaces == 0 { return area < 30 ? .waiting : .breakout }
@@ -216,6 +241,7 @@ extension Floor {
 
     /// Gives every room a commercial kind and name. A room the user already named or set is left alone.
     public mutating func nameCommercialRooms() {
+        let total = rooms.filter { !$0.isSection && !$0.isVoid && !$0.kind.isExternal }.reduce(0.0) { $0 + area(of: $1) }
         for i in rooms.indices where rooms[i].commercial == nil {
             if rooms[i].isSection || rooms[i].isVoid { continue }
             let named = CommercialKind.kind(forName: rooms[i].name)
@@ -229,11 +255,32 @@ extension Floor {
             } else if rooms[i].kind == .stairs {
                 kind = .fireStairs
             } else {
-                kind = CommercialNaming.kind(area: area(of: rooms[i]), contents: contents(of: rooms[i]))
+                let poly = polygon(of: rooms[i])
+                let shape = Geometry.orientedExtents(poly).map { (length: $0.length, width: $0.width) }
+                let here = area(of: rooms[i])
+                kind = CommercialNaming.kind(area: here, contents: contents(of: rooms[i]), shape: shape,
+                                             floorShare: total > 0 ? here / total : 0)
             }
             setCommercial(kind, at: i)
         }
         renumberCommercialRooms()
+        labelKitchenZones()
+    }
+
+    /// A kitchen corner inside an open plan office: a small "Kitchenette" zone label by the appliances, never
+    /// the whole room's name. Added once.
+    mutating func labelKitchenZones() {
+        let kitchen: Set<String> = ["stove.fill", "oven.fill", "refrigerator.fill", "sink.kitchen", "dishwasher.fill"]
+        for room in rooms where room.commercial == .openPlan {
+            let poly = polygon(of: room)
+            guard poly.count >= 3 else { continue }
+            let spots = icons.filter { kitchen.contains($0.symbol) && Geometry.contains(poly, $0.position) }.map(\.position)
+            guard !spots.isEmpty else { continue }
+            let at = spots.reduce(Point2(0, 0), +) / Double(spots.count)
+            let title = CommercialKind.kitchenette.title
+            if labels.contains(where: { $0.text.caseInsensitiveCompare(title) == .orderedSame && Geometry.contains(poly, $0.position) }) { continue }
+            labels.append(TextLabel(text: title, position: at, size: 0.2))
+        }
     }
 
     /// Sets one room's commercial kind. Its name is cleared so the numbering gives it a fresh one.

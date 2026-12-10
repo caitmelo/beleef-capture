@@ -1088,7 +1088,11 @@ struct ScanFlowView: View {
         ProjectStore.adoptScanMarks(for: project.id)
         let asMade = made
         ScanMarkImporter.apply(scanJSON: json, to: &made)
-        ProjectStore.applyVideoStairs(&made)
+        var kept: [String] = []
+        _ = made.faithfulStep("the stairs from the video", anchors: ProjectStore.faithfulAnchors(made.id), log: &kept) {
+            (p: inout Project) -> Int in ProjectStore.applyVideoStairs(&p).count
+        }
+        session.reviewNotes += kept
         if !session.reviewNotes.isEmpty {
             var record = made.scanDiagnostic ?? ScanDiagnostic()
             record.notes = (record.notes ?? []) + session.reviewNotes
@@ -1277,19 +1281,11 @@ private struct ScanReview: View {
         session.preview.flatMap { PlanQuality.check($0) }.filter { $0.isBlocker && !accepted.contains($0.id) }
     }
 
+    /// The plan was already finished by the same guarded steps as every home (PlanPipeline): nothing more is
+    /// run here, so the review shows exactly what the scan gave. What those steps did is kept for the notes.
     private func tidyPreview() {
         guard session.preview != lastTidied else { return }
-        var floors = session.preview
-        var notes: [String] = []
-        for i in floors.indices { notes += floors[i].tidyForQuality(atBuild: true) }
-        // What the review used to ask about and the app can settle: short gaps, items outside the
-        // rooms, a room seen twice, small overlaps, lines out past the plan.
-        for i in floors.indices { notes += floors[i].settleForReview() }
-        if !notes.isEmpty, floors != session.preview {
-            beforeTidy = session.preview
-            session.preview = floors
-            tidiedNotes = notes
-        }
+        tidiedNotes = session.pipelineNotes
         lastTidied = session.preview
     }
 
@@ -1325,6 +1321,22 @@ private struct ScanReview: View {
                 }
             }
             Text(summary).font(.footnote).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
+            // Flagged, never silently fixed: one calm line naming the problem, and a rescan of that room.
+            if let flag = PlanFlag.issue(session.preview) {
+                HStack(spacing: 8) {
+                    Text(flag.text).font(.footnote.weight(.semibold)).foregroundStyle(Theme.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                    Button("Rescan this room") {
+                        session.coach = "Walk that room again, slowly, along every wall"
+                        keepScanning()
+                    }
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Theme.ink)
+                    .underline()
+                }
+                .padding(.top, 2)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 20)

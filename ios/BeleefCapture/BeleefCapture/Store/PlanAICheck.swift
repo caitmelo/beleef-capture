@@ -248,7 +248,12 @@ final class PlanAICheck: ObservableObject {
         guard let store, var project = store.project(id) else { return }
         var before = project
         before.aiCheck = AICheck(state: .undone, at: Date())
-        let done = project.applyAIFixes(reply.fixes)
+        // The AI's fixes are checked against the scan like every automatic step: never undo what the scanner saw.
+        var kept: [String] = []
+        let done = project.faithfulStep("the AI check", anchors: ProjectStore.faithfulAnchors(id), log: &kept) {
+            (p: inout Project) -> [String] in p.applyAIFixes(reply.fixes)
+        }
+        if !kept.isEmpty { project.scanDiagnostic?.notes = (project.scanDiagnostic?.notes ?? []) + kept }
         project.aiCheck = AICheck(state: .checked, at: Date(), fixes: done, doubts: reply.doubts, fresh: true)
         if !done.isEmpty { keepBefore(before) }
         store.save(project)

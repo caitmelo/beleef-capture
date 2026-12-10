@@ -969,7 +969,10 @@ public enum PlanBuilder {
             if kind == .other, let e = Geometry.orientedExtents(poly), e.width < 1.0, e.length <= 2.6, Geometry.area(poly) < 2.6 {
                 kind = .storage
             }
-            if kind == .other, let e = Geometry.orientedExtents(poly), e.width < 1.6, e.length > 2.5 * e.width {
+            // A narrow, path-like space is a hall or corridor, whatever chair or table stands in it (shape wins
+            // over loose furniture; a wet room, kitchen, bedroom or stairs keeps its kind).
+            let furnitureKinds: Set<RoomKind> = [.other, .dining, .living, .family, .study]
+            if furnitureKinds.contains(kind), let e = Geometry.orientedExtents(poly), e.width < 1.6, e.length > 2.5 * e.width {
                 kind = .hallway
             }
             // A big room is never made from walls of different parts of the scan: that is how two

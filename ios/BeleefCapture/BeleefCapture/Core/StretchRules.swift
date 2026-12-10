@@ -12,6 +12,8 @@ public struct StretchWatch: Equatable, Sendable {
         case long
         /// The capture is getting close to the room scanner's size limit.
         case big
+        /// The phone went outside, or came back in: outdoor captures are kept apart from the house.
+        case outdoors
     }
 
     /// The longest one capture runs before it is saved and the next starts.
@@ -19,6 +21,9 @@ public struct StretchWatch: Equatable, Sendable {
     /// The widest one capture's walk may spread, in metres, before it is cut. The room scanner
     /// stops itself on spaces much over about 9 m across.
     public static let maxSpan: Double = 8
+    /// The widest the walls of one capture may spread before it is cut: Apple documents one room scan for
+    /// spaces up to about 30 × 30 ft (9 m).
+    public static let maxRoomSide: Double = 9
     /// A capture this young is never cut: the first seconds only find the room.
     public static let minSeconds: Double = 20
 
@@ -48,6 +53,7 @@ public struct StretchWatch: Equatable, Sendable {
         guard seconds >= Self.minSeconds else { return .keepGoing }
         if seconds >= Self.maxSeconds { return .long }
         if span >= Self.maxSpan { return .big }
+        if let room, max(room.max.x - room.min.x, room.max.y - room.min.y) >= Self.maxRoomSide { return .big }
         // Through the door and clear of the room: past the door by a metre, and outside the room's walls.
         // A room is only left once enough of it is known: a box under 1.5 m a side is a scrap of wall.
         if let door = doorway, door.distance(to: camera) > 1.2, let room,

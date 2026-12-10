@@ -220,3 +220,44 @@ extension Project {
         return result
     }
 }
+
+// MARK: - The quality flag
+
+/// Before the plan is shown it is checked, never silently fixed: too many rooms with no name, walls that
+/// cross, rooms the app had to guess, or too much wall filled in by the app. The first problem found is
+/// shown as one calm line on the plan screen with "Rescan this room".
+public enum PlanFlag {
+    public struct Issue: Equatable, Sendable {
+        /// The plain line, e.g. "3 rooms have no name".
+        public var text: String
+        /// The level it is on.
+        public var floorID: UUID
+        /// The room to rescan, when one room stands out.
+        public var roomName: String?
+    }
+
+    /// The first issue on any level, or nil when the plan is fine.
+    public static func issue(_ floors: [Floor]) -> Issue? {
+        for f in floors where !f.walls.isEmpty {
+            if let text = issue(f) { return Issue(text: text.line, floorID: f.id, roomName: text.room) }
+        }
+        return nil
+    }
+
+    static func issue(_ f: Floor) -> (line: String, room: String?)? {
+        let real = f.rooms.filter { !$0.isSection && !$0.isVoid && !$0.isOutdoorArea }
+        let unnamed = real.filter { $0.kind == .other && $0.name.trimmingCharacters(in: .whitespaces).isEmpty && $0.commercial == nil }
+        if unnamed.count >= 3 { return ("\(unnamed.count) rooms on the \(f.name.lowercased()) have no name", nil) }
+        let score = f.scanScore
+        if score.crossingWalls > 0 { return ("Walls cross on the \(f.name.lowercased())", nil) }
+        if score.approximateRooms.count >= 2 {
+            return ("\(score.approximateRooms.count) rooms on the \(f.name.lowercased()) are estimates", score.approximateRooms.first)
+        }
+        let walls = f.walls.filter { !$0.isDivider }
+        let dashed = walls.filter(\.isAssumed).count
+        if walls.count >= 4, Double(dashed) > 0.25 * Double(walls.count) {
+            return ("Much of the \(f.name.lowercased()) is dashed: the scanner didn't see those walls", nil)
+        }
+        return nil
+    }
+}

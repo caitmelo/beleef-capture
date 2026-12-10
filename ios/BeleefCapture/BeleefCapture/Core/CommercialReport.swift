@@ -61,7 +61,7 @@ extension ConditionReport {
         case .openPlan?, .showroom?, .warehouse?, .retail?, .breakout?: return "Open plan"
         case .boardroom?, .meetingRoom?: return "Meeting rooms"
         case .kitchenette?: return "Kitchenette"
-        case .amenities?, .accessibleWC?: return "Amenities"
+        case .amenities?, .accessibleWC?, .powderRoom?: return "Amenities"
         case .comms?, .plant?: return "Comms room"
         case .store?, .print?, .lift?, .fireStairs?, .corridor?: return "Store"
         case .terrace?: return "External / signage"

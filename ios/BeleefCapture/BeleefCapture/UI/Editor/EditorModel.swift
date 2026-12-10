@@ -209,7 +209,11 @@ final class EditorModel: ObservableObject {
     /// The AI's answer, put on the plan as it is now. One undo step takes every fix back.
     func adoptAIResult(_ reply: AIPlanReply) {
         var after = project
-        let done = after.applyAIFixes(reply.fixes)
+        // Checked against the scan like every automatic step: the AI never undoes what the scanner saw.
+        var kept: [String] = []
+        let done = after.faithfulStep("the AI check", anchors: ProjectStore.faithfulAnchors(project.id), log: &kept) {
+            (p: inout Project) -> [String] in p.applyAIFixes(reply.fixes)
+        }
         after.aiCheck = AICheck(state: .checked, at: Date(), fixes: done, doubts: reply.doubts, fresh: false)
         if !done.isEmpty {
             var before = project
@@ -252,7 +256,11 @@ final class EditorModel: ObservableObject {
     @discardableResult
     func tidyForQuality(atBuild: Bool) -> Int {
         var tidiedProject = project
-        let done = tidiedProject.tidyForQuality(atBuild: atBuild)
+        // Checked against the scan: a tidy may square walls and set items flush, never undo what the scanner saw.
+        var kept: [String] = []
+        let done = tidiedProject.faithfulStep("the tidy", anchors: ProjectStore.faithfulAnchors(project.id), log: &kept) {
+            (p: inout Project) -> [String] in p.tidyForQuality(atBuild: atBuild)
+        }
         guard !done.isEmpty, tidiedProject != project else { return 0 }
         record()
         project = tidiedProject
