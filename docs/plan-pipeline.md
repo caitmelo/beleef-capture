@@ -34,7 +34,9 @@ house, so a walk through the yard can't scramble the plan. They are kept for the
   (`ScanDoubles.clean`), walls within a few degrees snapped to the house's axes, stairs added from the
   walk up them, then each level drawn: walls, doors and windows on their walls, rooms from the closed
   rings named from RoomPlan's section labels, the objects inside and the room's shape.
-  - Walls keep RoomPlan's confidence (`Wall.scanConfidence`). Glass walls are walls.
+  - Walls keep RoomPlan's confidence (`Wall.scanConfidence`). Glass walls are walls: when the user said
+    "Glass wall" and RoomPlan has since dropped that glass, a glass wall is drawn there, across to the walls
+    either side (ScanCorrections.addGlassWall).
   - Stairs RoomPlan reported are always drawn. Only a copy of our own (the top of a flight on the level
     above) is dropped when it lands in a bedroom or wet room.
   - A narrow, path-like space (under 1.6 m wide, 2.5 times as long) is a hall/corridor whatever chair
@@ -53,9 +55,9 @@ Every step below runs on a copy. The copy is kept only if it adds none of these 
 | --- | --- |
 | remove or move a scanned wall | 60% of the wall still has a wall within 35 cm, turned 16° or less |
 | join two spaces a wall separates | two rooms of the anchor land in one room |
-| take away stairs | fewer stair symbols than the anchor |
+| take away or carry off stairs | fewer stair symbols than the anchor, or a flight more than 1 m from where it was scanned |
 | take away a door, window or opening | none of the same sort within 60 cm |
-| change the room count beyond the scan | fewer rooms than the anchor, or more than one extra |
+| change the room count beyond the scan | fewer spaces than the anchor, or more than one extra (an open-plan space split only by dividers counts once) |
 
 A step that breaks a rule is put back whole and the scan's notes get
 `Kept as scanned (First Floor): the review settle would have joined two spaces a wall keeps apart`.
@@ -73,8 +75,10 @@ Per level (`PlanPipeline.finishLevel`):
 1. **Inside/outside pass** (MeshGridPass) — balconies, glass, voids from the LiDAR mesh. Guarded.
 2. **Scan repair** (`repairScan`, FloorRepair) — squaring, drifted parts, junk diagonals, fake rooms,
    stairs joined, missing ensuite. Guarded; if put back, only *squaring the walls*, *squaring the
-   items* and *joining the stairs* are tried, each guarded.
-3. **Powder room split** (`separatePowderRooms`) — a toilet at the end of a big room. Guarded.
+   items*, *joining the stairs* and *looking for an ensuite* are tried, each guarded.
+3. **Powder room split** (`separatePowderRooms`) — a toilet at the end of a big room gets a divider, but
+   never one that puts a table, chair or desk in the powder room; failing that, the corner the fixtures
+   stand in becomes a Powder Room zone. Guarded.
 4. **Open-plan split** (`tidyOpenPlan`) — names kitchen/dining/living zones with dividers, never walls.
    Guarded.
 5. **Review tidy** (`tidyForQuality`, PlanTidy) — turned parts, near-square walls, doubled walls

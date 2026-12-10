@@ -70,6 +70,62 @@ final class FaithfulPlanTests: XCTestCase {
         Self.emit("SHORTST NOTES\n" + run.notes.joined(separator: "\n"))
     }
 
+    /// The smallest room or zone holding `p`.
+    static func place(_ f: Floor, _ p: Point2) -> Room? {
+        f.rooms.filter { !$0.isVoid && Geometry.contains(f.polygon(of: $0), p) }.min { f.area(of: $0) < f.area(of: $1) }
+    }
+
+    func testBelmoreMatchesWhatTheScannerSaw() throws {
+        let run = try Self.pipeline("Belmore", commercial: true)
+        let floors = run.project.floors
+        guard let ground = floors.first(where: { $0.level == 0 }), let first = floors.first(where: { $0.level == 1 }) else {
+            return XCTFail("both levels")
+        }
+        // Stairs on both floors, never turned into cupboards.
+        XCTAssertTrue(ground.icons.contains { $0.symbol.hasPrefix("stairs") }, "stairs on the ground floor")
+        XCTAssertTrue(first.icons.contains { $0.symbol.hasPrefix("stairs") }, "stairs on the first floor")
+        XCTAssertFalse(run.notes.contains { $0.contains("stair that was too small") })
+        // The meeting room (the big table) and the powder room (the toilet) are not one room.
+        guard let table = ground.icons.filter({ $0.symbol.hasPrefix("table") }).max(by: { $0.width * $0.depth < $1.width * $1.depth }),
+              let toilet = ground.icons.first(where: { $0.symbol == "toilet.fill" }) else { return XCTFail("table and toilet") }
+        let meeting = Self.place(ground, table.position), powder = Self.place(ground, toilet.position)
+        XCTAssertNotNil(meeting)
+        XCTAssertNotNil(powder)
+        XCTAssertNotEqual(meeting?.id, powder?.id, "meeting room and powder room stay separate")
+        XCTAssertTrue(meeting?.commercial == .meetingRoom || meeting?.commercial == .boardroom, "\(meeting?.name ?? "-")")
+        XCTAssertTrue(powder?.kind == .wc || powder?.commercial == .powderRoom, "\(powder?.name ?? "-")")
+        // The corridor is kept and named.
+        XCTAssertTrue(floors.contains { f in f.rooms.contains { $0.commercial == .corridor } }, "a corridor")
+        // The first floor is an office, with a kitchenette corner: never all "Kitchenette".
+        XCTAssertFalse(first.rooms.contains { $0.commercial == .kitchenette && first.area(of: $0) > 20 })
+        let biggest = first.rooms.filter { !$0.isSection }.max { first.area(of: $0) < first.area(of: $1) }
+        XCTAssertEqual(biggest?.commercial, .openPlan)
+        // As many rooms as the scan's walls make, level by level.
+        for f in floors {
+            guard let raw = run.raw.first(where: { $0.level == f.level }) else { continue }
+            XCTAssertEqual(FaithfulGuard.spaceCount(f), FaithfulGuard.spaceCount(raw), f.name)
+        }
+    }
+
+    func testShortStMatchesTheScanAndIsNotTurned() throws {
+        let run = try Self.pipeline("ShortStFirstFloor", commercial: false)
+        let floors = run.project.floors
+        XCTAssertEqual(Set(floors.map(\.level)), [0, 1])
+        for f in floors {
+            XCTAssertTrue(f.icons.contains { $0.symbol.hasPrefix("stairs") }, "stairs on \(f.name)")
+            guard let raw = run.raw.first(where: { $0.level == f.level }) else { continue }
+            XCTAssertEqual(FaithfulGuard.spaceCount(f), FaithfulGuard.spaceCount(raw), f.name)
+        }
+        // The old 31° turn of the first floor (fixed by RawStretches.rejoin) stays fixed.
+        guard let first = floors.first(where: { $0.level == 1 }), let main = PlanQuality.mainDirection(first) else { return XCTFail("first floor") }
+        let worst = first.walls.filter { !$0.isDivider }.compactMap { first.repairTurn($0, main: main) }.map(abs).max() ?? 0
+        XCTAssertLessThan(worst, 5)
+        if let ground = floors.first(where: { $0.level == 0 }), let g = PlanQuality.mainDirection(ground) {
+            let d = abs(PlanQuality.turn(main, from: g))
+            XCTAssertLessThan(d, 5, "both floors square with each other")
+        }
+    }
+
     // MARK: The guard on made-up plans
 
     private func walls(_ f: inout Floor, _ pts: [Point2], closed: Bool = true) {
@@ -142,6 +198,7 @@ final class FaithfulPlanTests: XCTestCase {
         walls(&f, rect(0, 5.2, 10, 9.2))
         f.adoptNewRooms()
         let count = f.walls.count
+        XCTAssertEqual(FaithfulGuard.spaceCount(f), 2)
         XCTAssertEqual(f.mergeDoubleWalls(), 0)
         XCTAssertEqual(f.walls.count, count)
         XCTAssertTrue(PlanQuality.duplicateWalls(f).isEmpty)

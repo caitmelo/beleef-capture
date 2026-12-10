@@ -69,6 +69,7 @@ public enum PlanPipeline {
                 return n == 0 ? [] : [n == 1 ? "Squared 1 item to the walls" : "Squared \(n) items to the walls"]
             }
             _ = step("joining the stairs") { (f: inout Floor) -> [String] in f.attachStairs() }
+            _ = step("looking for an ensuite") { (f: inout Floor) -> [String] in f.findMissingEnsuite() }
         }
         // A toilet and basin at one end of a big room become their own powder room.
         _ = step("the powder room split") { (f: inout Floor) -> [String] in

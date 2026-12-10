@@ -245,6 +245,12 @@ public enum ScanCorrections {
         let exact = scan.surfaces.indices.filter { c.id != nil && scan.surfaces[$0].kind != .wall && scan.surfaces[$0].identifier == c.id }
         let hits = !exact.isEmpty ? exact
             : scan.surfaces.indices.filter { scan.surfaces[$0].kind != .wall && matchesSurface(scan.surfaces[$0], c, axes: axes) }
+        // "Glass wall" on glass RoomPlan has since dropped (it often loses a window at the end of a stretch):
+        // the user saw a wall there, so it is one. Glass partitions are walls.
+        if hits.isEmpty, !c.removes, MarkCatalog.tidy(c.label) == "glass wall", c.axes == axes {
+            addGlassWall(c, to: &scan)
+            return
+        }
         guard !hits.isEmpty else { return }
         if c.removes {
             let gone = Set(hits)
@@ -290,6 +296,55 @@ public enum ScanCorrections {
             scan.sections.append(ScanSectionMark(label: "user", center: b, story: s.story,
                                                  centerY: s.centerY - s.height / 2, userName: c.label))
         }
+    }
+
+    /// A glass wall where the user said there is one and the scan has no surface left. When a wall of this part
+    /// already runs there (within 50 cm, square to the glass's facing) that wall is made glass; otherwise a
+    /// glass wall is drawn across, from the wall on one side to the wall on the other (or 1.5 m wide).
+    static func addGlassWall(_ c: ScanCorrection, to scan: inout ScanData) {
+        guard let beyond = c.beyond, beyond.distance(to: c.spot) > 0.05 else { return }
+        let facing = (beyond - c.spot).normalized
+        let along = facing.perpendicular
+        // Walls standing at the height the glass was seen, on this part.
+        let walls = scan.surfaces.indices.filter { i in
+            let w = scan.surfaces[i]
+            return w.kind == .wall && c.y >= w.centerY - w.height / 2 - 0.3 && c.y <= w.centerY + w.height / 2 + 0.3
+        }
+        guard let near = walls.min(by: {
+            Geometry.distance(from: c.spot, toSegment: scan.surfaces[$0].a, scan.surfaces[$0].b)
+                < Geometry.distance(from: c.spot, toSegment: scan.surfaces[$1].a, scan.surfaces[$1].b)
+        }), Geometry.distance(from: c.spot, toSegment: scan.surfaces[near].a, scan.surfaces[near].b) < 10 else { return }
+        if Geometry.distance(from: c.spot, toSegment: scan.surfaces[near].a, scan.surfaces[near].b) <= 0.5,
+           abs(scan.surfaces[near].axis.cross(along)) < 0.26 {
+            scan.surfaces[near].glass = true
+            scan.surfaces[near].userLabel = c.label
+            return
+        }
+        // How far the glass runs each way before it meets a wall.
+        func reach(_ dir: Point2) -> Double? {
+            var best: Double?
+            for i in walls {
+                let w = scan.surfaces[i]
+                let e = w.b - w.a
+                let denom = dir.cross(e)
+                guard abs(denom) > 1e-6 else { continue }
+                let t = (w.a - c.spot).cross(e) / denom
+                let u = (w.a - c.spot).cross(dir) / denom
+                guard t > 0.05, t < 10, u >= -0.05, u <= 1.05 else { continue }
+                if best == nil || t < best! { best = t }
+            }
+            return best
+        }
+        let plus = reach(along) ?? 0.75, minus = reach(-along) ?? 0.75
+        let a = c.spot - along * minus, b = c.spot + along * plus
+        let host = scan.surfaces[near]
+        var glass = ScanSurface(kind: .wall, center: (a + b) / 2, axis: along, width: a.distance(to: b),
+                                height: host.height, centerY: host.centerY, story: host.story)
+        glass.glass = true
+        glass.confidence = 2
+        glass.piece = host.piece
+        glass.userLabel = c.label
+        scan.surfaces.append(glass)
     }
 
     /// The rooms the user named, where they land on the built plan.

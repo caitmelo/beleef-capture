@@ -29,9 +29,11 @@ public struct FaithfulAnchor: Hashable, Sendable {
     public var openings: [OpeningMark] = []
     /// Flights of stairs drawn on the level.
     public var stairs = 0
+    /// Where each flight stands.
+    public var stairSpots: [Point2] = []
     /// A point inside each real room (not a section, void or outdoor area).
     public var rooms: [Point2] = []
-    /// `PlanGate.realRoomCount` of the level as built.
+    /// Spaces on the level as built (`FaithfulGuard.spaceCount`).
     public var realRooms = 0
 
     public init(_ floor: Floor) {
@@ -47,8 +49,9 @@ public struct FaithfulAnchor: Hashable, Sendable {
             openings.append(OpeningMark(group: group, at: at))
         }
         stairs = FaithfulGuard.stairCount(floor)
+        stairSpots = floor.icons.filter { FaithfulGuard.isStairs($0.symbol) }.map(\.position)
         rooms = FaithfulGuard.realRooms(floor).compactMap { FaithfulGuard.insidePoint(of: $0, in: floor) }
-        realRooms = PlanGate.realRoomCount(floor)
+        realRooms = FaithfulGuard.spaceCount(floor)
     }
 
     /// Anchors for every level of a build, by level number. Each level is closed into rooms first, as the
@@ -71,6 +74,34 @@ public enum FaithfulGuard {
     public static let wallCover = 0.6
     /// A door or window is still there when one of the same sort sits within this distance.
     public static let openingReach = 0.6
+    /// Stairs may be set flush or squared, never carried further than this.
+    public static let stairReach = 1.0
+
+    /// Rooms on the level counted as spaces: real rooms (no slivers, sections, voids or outdoor areas), with
+    /// the parts of an open-plan space split only by dividers counted once. The number the scan's walls give.
+    public static func spaceCount(_ floor: Floor) -> Int {
+        let rooms = floor.rooms.filter { room in
+            guard !room.isSection, !room.isVoid, !room.isOutdoorArea else { return false }
+            let poly = floor.polygon(of: room)
+            guard poly.count >= 3, let e = Geometry.orientedExtents(poly) else { return false }
+            return Geometry.area(poly) >= 1 && e.width >= 0.8
+        }
+        guard !rooms.isEmpty else { return 0 }
+        var parent = Array(rooms.indices)
+        func root(_ i: Int) -> Int {
+            var r = i
+            while parent[r] != r { r = parent[r] }
+            return r
+        }
+        let dividers = rooms.map { r in Set(floor.walls(of: r).filter(\.isDivider).map(\.id)) }
+        for i in rooms.indices {
+            for j in rooms.indices where j > i && !dividers[i].isDisjoint(with: dividers[j]) {
+                let a = root(i), b = root(j)
+                if a != b { parent[a] = b }
+            }
+        }
+        return Set(rooms.indices.map(root)).count
+    }
 
     static func group(_ kind: OpeningKind) -> String { kind == .window ? "window" : "passage" }
 
@@ -145,6 +176,10 @@ public enum FaithfulGuard {
             }
         }
         if stairCount(floor) < anchor.stairs { out.insert("stairs") }
+        let flights = floor.icons.filter { isStairs($0.symbol) }.map(\.position)
+        for (i, spot) in anchor.stairSpots.enumerated() where !flights.contains(where: { $0.distance(to: spot) <= stairReach }) {
+            out.insert("stairs moved \(i)")
+        }
         let rooms = realRooms(floor).map { r -> (room: Room, poly: [Point2], area: Double) in
             let poly = floor.polygon(of: r)
             return (r, poly, Geometry.area(poly))
@@ -154,7 +189,7 @@ public enum FaithfulGuard {
             guard let h = home(of: p, rooms: rooms) else { continue }
             if let j = seen[h] { out.insert("merge \(j) \(i)") } else { seen[h] = i }
         }
-        let count = PlanGate.realRoomCount(floor)
+        let count = spaceCount(floor)
         if count < anchor.realRooms { out.insert("fewer rooms") }
         if count > anchor.realRooms + 1 { out.insert("more rooms") }
         return out
@@ -167,6 +202,7 @@ public enum FaithfulGuard {
         if walls > 0 { parts.append(walls == 1 ? "moved or removed a scanned wall" : "moved or removed \(walls) scanned walls") }
         if keys.contains(where: { $0.hasPrefix("merge ") }) { parts.append("joined two spaces a wall keeps apart") }
         if keys.contains("stairs") { parts.append("taken away stairs") }
+        if keys.contains(where: { $0.hasPrefix("stairs moved") }) { parts.append("moved stairs away from where they were scanned") }
         let doors = keys.filter { $0.hasPrefix("passage ") }.count
         if doors > 0 { parts.append(doors == 1 ? "taken away a door or opening" : "taken away \(doors) doors or openings") }
         let windows = keys.filter { $0.hasPrefix("window ") }.count

@@ -148,6 +148,13 @@ extension Floor {
             let tx = wet.map { $0.position.x + max($0.width, $0.depth) / 2 }.max() ?? hiX
             let fy = wet.map { $0.position.y - max($0.width, $0.depth) / 2 }.min() ?? loY
             let ty = wet.map { $0.position.y + max($0.width, $0.depth) / 2 }.max() ?? hiY
+            // What belongs to the rest of the room (a meeting table, chairs, a desk) never ends up in the powder room.
+            let dry = icons.filter { !wetSymbols.contains($0.symbol) && Geometry.contains(poly, $0.position)
+                && !FixtureSymbols.isBuiltIn($0.symbol) && !$0.symbol.hasPrefix("stairs") }.map(\.position)
+            func clear(_ a: Point2, _ b: Point2) -> Bool {
+                let x0 = min(a.x, b.x), x1 = max(a.x, b.x), y0 = min(a.y, b.y), y1 = max(a.y, b.y)
+                return !dry.contains { $0.x > x0 && $0.x < x1 && $0.y > y0 && $0.y < y1 }
+            }
             // A cut across the room, past the fixtures and a door's width from them, leaving a real room on the far side.
             func cut(_ lo: Double, _ hi: Double, _ from: Double, _ to: Double) -> Double? {
                 let span = hi - lo
@@ -163,15 +170,35 @@ extension Floor {
             }
             var line: (Point2, Point2)?
             var smallest = Double.greatestFiniteMagnitude
-            if let c = cut(loX, hiX, fx, tx) {
+            let wetMid = Point2((fx + tx) / 2, (fy + ty) / 2)
+            if let c = cut(loX, hiX, fx, tx), clear(Point2(wetMid.x < c ? loX : c, loY), Point2(wetMid.x < c ? c : hiX, hiY)) {
                 let part = min(c - loX, hiX - c) * (hiY - loY)
                 if part < smallest { smallest = part; line = (Point2(c, loY), Point2(c, hiY)) }
             }
-            if let c = cut(loY, hiY, fy, ty) {
+            if let c = cut(loY, hiY, fy, ty), clear(Point2(loX, wetMid.y < c ? loY : c), Point2(hiX, wetMid.y < c ? c : hiY)) {
                 let part = min(c - loY, hiY - c) * (hiX - loX)
                 if part < smallest { smallest = part; line = (Point2(loX, c), Point2(hiX, c)) }
             }
-            guard let line, let split = splitRoom(current.id, from: line.0, to: line.1) else { continue }
+            guard let line else {
+                // No clean cut across: the powder room is the corner the fixtures stand in, drawn as a zone.
+                var x0 = fx - 0.4, x1 = tx + 0.4, y0 = fy - 0.4, y1 = ty + 0.4
+                if x0 - loX < 1.2 { x0 = loX }
+                if hiX - x1 < 1.2 { x1 = hiX }
+                if y0 - loY < 1.2 { y0 = loY }
+                if hiY - y1 < 1.2 { y1 = hiY }
+                x0 = max(x0, loX); x1 = min(x1, hiX); y0 = max(y0, loY); y1 = min(y1, hiY)
+                let size = (x1 - x0) * (y1 - y0)
+                guard size >= 1.5, size <= 8, clear(Point2(x0, y0), Point2(x1, y1)),
+                      !rooms.contains(where: { $0.isSection && Geometry.contains(polygon(of: $0), wetMid) }),
+                      let id = addSection(from: Point2(x0, y0), to: Point2(x1, y1), name: "Powder Room"),
+                      let i = rooms.firstIndex(where: { $0.id == id }) else { continue }
+                rooms[i].kind = .wc
+                rooms[i].showSize = true
+                rooms[i].countInInternal = true
+                made += 1
+                continue
+            }
+            guard let split = splitRoom(current.id, from: line.0, to: line.1) else { continue }
             for id in split.rooms {
                 guard let part = rooms.first(where: { $0.id == id }) else { continue }
                 let inside = polygon(of: part)

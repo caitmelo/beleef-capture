@@ -150,6 +150,8 @@ public struct RoomContents: Sendable, Equatable {
     public var stairs = 0
     public var sofas = 0
     public var storage = 0
+    /// Televisions and screens: a meeting room's wall screen.
+    public var screens = 0
     /// The biggest table's longer side, in metres.
     public var largestTable = 0.0
 
@@ -187,7 +189,8 @@ public enum CommercialNaming {
             if c.cooktops > 0 { return .kitchenette }
         }
         // One big table with seats round it is a room for meeting in.
-        if surfaces >= 1 && surfaces <= 2 && c.chairs >= 4 && c.largestTable >= 1.6 && area <= 45 {
+        let seated = c.chairs >= 4 || (c.chairs >= 2 && c.screens > 0)
+        if surfaces >= 1 && surfaces <= 2 && seated && c.largestTable >= 1.6 && area <= 45 {
             return area > 20 ? .boardroom : .meetingRoom
         }
         if large && (surfaces >= 3 || c.chairs >= 6 || c.cooktops > 0 || c.fridges > 0) { return .openPlan }
@@ -217,7 +220,9 @@ extension Floor {
         let poly = polygon(of: room)
         var c = RoomContents()
         guard poly.count >= 3 else { return c }
-        for icon in icons where Geometry.contains(poly, icon.position) {
+        // What stands in a zone of its own (a powder room drawn in a corner) belongs to that zone.
+        let zones = room.isSection ? [] : rooms.filter { $0.isSection && $0.id != room.id }.map { polygon(of: $0) }.filter { $0.count >= 3 }
+        for icon in icons where Geometry.contains(poly, icon.position) && !zones.contains(where: { Geometry.contains($0, icon.position) }) {
             switch icon.symbol {
             case "table.furniture.fill", "table.meeting":
                 c.tables += 1
@@ -232,6 +237,7 @@ extension Floor {
             case "toilet.fill": c.toilets += 1
             case "stairs", "stairs.down": c.stairs += 1
             case "sofa.fill": c.sofas += 1
+            case "tv.fill", "tv.wall": c.screens += 1
             case "cabinet.fill", "store.builtin", "joinery.builtin", "robe.builtin", "pantry.builtin", "linen.builtin": c.storage += 1
             default: break
             }
