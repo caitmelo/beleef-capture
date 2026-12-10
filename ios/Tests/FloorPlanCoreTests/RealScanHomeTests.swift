@@ -107,6 +107,18 @@ final class RealScanHomeTests: XCTestCase {
         }
     }
 
+    /// 8 Short St, a two-storey house: printed for the CI log with each level's scan score.
+    func testShortStPipelineOutput() throws {
+        let run = try FaithfulPlanTests.pipeline("ShortStFirstFloor", commercial: false)
+        Self.report("8 Short St", run)
+        for f in run.project.floors {
+            let s = f.scanScore
+            FaithfulPlanTests.emit("  score \(f.name): \(s.points) angled \(s.angledWalls) crossing \(s.crossingWalls) fake \(s.fakeRooms) looseStairs \(s.looseStairs) guessed \(String(format: "%.2f", s.guessedShare)) openEnds \(s.openEnds) reasons \(s.reasons)")
+            let issues = PlanQuality.check(f).map { "\($0.isBlocker ? "BLOCKER" : "note") \($0.kind.rawValue): \($0.text)" }
+            FaithfulPlanTests.emit(issues.map { "  issue \($0)" }.joined(separator: "\n"))
+        }
+    }
+
     func testUhrigPipelineOutput() throws {
         let run = try FaithfulPlanTests.pipeline("UhrigRd", commercial: false)
         Self.report("5 Uhrig Rd", run)
