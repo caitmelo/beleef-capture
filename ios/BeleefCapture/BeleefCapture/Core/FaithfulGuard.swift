@@ -261,3 +261,13 @@ public enum PlanFlag {
         return nil
     }
 }
+
+extension Project {
+    /// Adds lines to the scan's notes (what the automatic steps did and what was put back).
+    public mutating func addScanNotes(_ lines: [String]) {
+        guard !lines.isEmpty else { return }
+        var record = scanDiagnostic ?? ScanDiagnostic()
+        record.notes = (record.notes ?? []) + lines
+        scanDiagnostic = record
+    }
+}

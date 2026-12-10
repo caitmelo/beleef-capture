@@ -51,18 +51,23 @@ final class FaithfulPlanTests: XCTestCase {
         return (raw, project, notes)
     }
 
+    /// Lines the CI log keeps ("PLAN|" is let through its filter), to read what the pipeline made of a real scan.
+    static func emit(_ text: String) {
+        for line in text.split(separator: "\n", omittingEmptySubsequences: false) { print("PLAN| " + line) }
+    }
+
     func testPrintBelmore() throws {
         let run = try Self.pipeline("Belmore", commercial: true)
-        print("BELMORE RAW\n" + run.raw.map { Self.describe($0, walls: true) }.joined())
-        print("BELMORE FINAL\n" + run.project.floors.map { Self.describe($0, walls: true) }.joined())
-        print("BELMORE NOTES\n" + run.notes.joined(separator: "\n"))
+        Self.emit("BELMORE RAW\n" + run.raw.map { Self.describe($0, walls: true) }.joined())
+        Self.emit("BELMORE FINAL\n" + run.project.floors.map { Self.describe($0, walls: true) }.joined())
+        Self.emit("BELMORE NOTES\n" + run.notes.joined(separator: "\n"))
     }
 
     func testPrintShortSt() throws {
         let run = try Self.pipeline("ShortStFirstFloor", commercial: false)
-        print("SHORTST RAW\n" + run.raw.map { Self.describe($0, walls: true) }.joined())
-        print("SHORTST FINAL\n" + run.project.floors.map { Self.describe($0) }.joined())
-        print("SHORTST NOTES\n" + run.notes.joined(separator: "\n"))
+        Self.emit("SHORTST RAW\n" + run.raw.map { Self.describe($0, walls: true) }.joined())
+        Self.emit("SHORTST FINAL\n" + run.project.floors.map { Self.describe($0) }.joined())
+        Self.emit("SHORTST NOTES\n" + run.notes.joined(separator: "\n"))
     }
 
     // MARK: The guard on made-up plans

@@ -601,9 +601,7 @@ final class ProjectStore: ObservableObject {
             // With an AI key the AI looks at each open end first and asks only about what it can't settle.
             if !InspectionAI.hasKey { project.floors[i].flagUnscannedSpaces() }
         }
-        if !faithfulNotes.isEmpty {
-            project.scanDiagnostic?.notes = (project.scanDiagnostic?.notes ?? []) + faithfulNotes
-        }
+        project.addScanNotes(faithfulNotes)
         // The quality gate: any level the automatic steps made worse goes back, then a gentler pass is tried.
         project.enforceGate(against: checkpoint)
         // Rooms the user named while scanning keep that name, whatever the automatic steps thought.
@@ -686,9 +684,7 @@ final class ProjectStore: ObservableObject {
             // With an AI key the AI looks at each open end first and asks only about what it can't settle.
             if !InspectionAI.hasKey { project.floors[i].flagUnscannedSpaces() }
         }
-        if !faithfulNotes.isEmpty {
-            project.scanDiagnostic?.notes = (project.scanDiagnostic?.notes ?? []) + faithfulNotes
-        }
+        project.addScanNotes(faithfulNotes)
         project.enforceGate(against: checkpoint)
         // Rooms the user named while scanning keep that name through every rebuild.
         for i in project.floors.indices { built.applyUserRooms(to: &project.floors[i]) }
@@ -740,7 +736,7 @@ final class ProjectStore: ObservableObject {
             _ = copy.faithfulStep("the stairs from the video", anchors: PlanPipeline.anchors(PlanBuilder.build(scan)), log: &notes) {
                 (p: inout Project) -> Int in Self.applyVideoStairs(&p).count
             }
-            if !notes.isEmpty { copy.scanDiagnostic?.notes = (copy.scanDiagnostic?.notes ?? []) + notes }
+            copy.addScanNotes(notes)
         }
         // The original's balconies and decks, where the rebuilt copy has nothing for them.
         Self.keepOutdoorAreas(&copy, from: original)
