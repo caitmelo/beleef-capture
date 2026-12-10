@@ -405,9 +405,9 @@ public enum ReportWebPage {
     h1{font-size:clamp(34px,6vw,60px);line-height:1.05;font-weight:600;letter-spacing:-.025em;margin:22px 0 14px}
     .sub{font-size:clamp(17px,2.4vw,22px);line-height:1.45;color:#595959;margin:0 auto;max-width:640px}
     .facts{margin-top:14px;font-size:14px;color:#595959}
-.front{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px 18px;margin:16px 0 0}
-.front div{border-top:1px solid #e5e5e5;padding-top:8px}.front dt{font-size:12px;color:#595959}.front dd{margin:2px 0 0;font-size:15px;font-weight:500}
-.refer{font-size:13px;color:#595959;margin:4px 0 8px}
+    .front{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px 18px;margin:16px 0 0}
+    .front div{border-top:1px solid #e5e5e5;padding-top:8px}.front dt{font-size:12px;color:#595959}.front dd{margin:2px 0 0;font-size:15px;font-weight:500}
+    .refer{font-size:13px;color:#595959;margin:4px 0 8px}
     .timeline{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin:26px 0 0}
     .pt{border:1px solid #e6e6e6;border-radius:9999px;padding:8px 16px;font-size:14px;background:#fff}.pt small{color:#595959;margin-left:4px}
     .pt.on{background:#000;color:#fff;border-color:#000}.pt.on small{color:#bdbdbd}.arrow{display:none}

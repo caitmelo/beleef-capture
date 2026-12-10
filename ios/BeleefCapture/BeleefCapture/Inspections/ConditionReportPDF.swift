@@ -569,23 +569,29 @@ enum ConditionReportPDF {
 
             init(outgoing: Bool, left m: CGFloat, right r: CGFloat) {
                 item = m
+                let t = RefColumns.tickW
                 if outgoing {
-                    ticks = m + 118
-                    comment = ticks + 4 * RefColumns.tickW + 4
+                    let tickX = m + 118, commentX = tickX + 4 * t + 4
+                    let agreeX = commentX + 196 + 4, tenantX = agreeX + 30
+                    let endCommentX = tenantX + 4 + 4 * t + 4
+                    ticks = tickX
+                    comment = commentX
                     commentW = 196
-                    agree = comment + commentW + 4
-                    tenant = agree + 30
+                    agree = agreeX
+                    tenant = tenantX
                     tenantW = 0
-                    endTicks = tenant + 4
-                    endComment = tenant + 4 + 4 * RefColumns.tickW + 4
-                    endCommentW = r - (endComment ?? r)
+                    endTicks = tenantX + 4
+                    endComment = endCommentX
+                    endCommentW = r - endCommentX
                 } else {
-                    ticks = m + 150
-                    comment = ticks + 4 * RefColumns.tickW + 8
+                    let tickX = m + 150, commentX = tickX + 4 * t + 8
+                    let agreeX = commentX + 300 + 8, tenantX = agreeX + 40
+                    ticks = tickX
+                    comment = commentX
                     commentW = 300
-                    agree = comment + commentW + 8
-                    tenant = agree + 40
-                    tenantW = r - tenant
+                    agree = agreeX
+                    tenant = tenantX
+                    tenantW = r - tenantX
                     endTicks = nil
                     endComment = nil
                     endCommentW = 0

@@ -627,7 +627,7 @@ enum InspectionAnalysis {
 final class CloseUpSource {
     let id: UUID
     private lazy var generator: AVAssetImageGenerator? = {
-        let url = InspectionStore.videoURL(id)
+        let url = InspectionStore.videoURL(self.id)
         guard FileManager.default.fileExists(atPath: url.path) else { return nil }
         let g = AVAssetImageGenerator(asset: AVURLAsset(url: url))
         g.appliesPreferredTrackTransform = true
