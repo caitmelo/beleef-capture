@@ -225,12 +225,12 @@ struct StartSheet: View {
         }
     }
 
-    /// The kind worked out from the address, with the alternatives a tap away.
+    /// All three kinds, always: the one worked out from the address is picked, the others a tap away.
     private var kindSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Inspection").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.muted)
             HStack(spacing: 8) {
-                ForEach([guess.kind] + guess.alternatives) { k in
+                ForEach([InspectionKind.ingoing, .outgoing, .periodic]) { k in
                     ChoiceBox(title: k.title, on: kind == k) { picked = k }
                 }
             }
