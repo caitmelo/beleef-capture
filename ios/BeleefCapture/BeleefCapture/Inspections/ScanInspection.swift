@@ -382,16 +382,31 @@ struct PlanDot: View {
 final class ScanReads: ObservableObject {
     static let shared = ScanReads()
     @Published private(set) var running: Set<UUID> = []
+    /// How far each report's reading is, for the ring on the report itself.
+    private(set) var meters: [UUID: PrepProgress] = [:]
 
     func isRunning(_ id: UUID) -> Bool { running.contains(id) }
+
+    /// The progress of a report being read, made on first ask so a screen can show it from the start.
+    func meter(_ id: UUID) -> PrepProgress {
+        if let m = meters[id] { return m }
+        let m = PrepProgress()
+        m.begin()
+        meters[id] = m
+        return m
+    }
 
     /// Starts reading a report's video unless it is already being read. Always ends within the time limit.
     func start(_ id: UUID, inspections: InspectionStore) {
         guard !running.contains(id) else { return }
         running.insert(id)
+        let m = PrepProgress()
+        m.begin()
+        meters[id] = m
         Task { @MainActor in
-            await ScanInspection.read(id, inspections: inspections)
+            await ScanInspection.read(id, inspections: inspections) { value, step in m.advance(value, step: step) }
             self.running.remove(id)
+            self.meters[id] = nil
         }
     }
 }

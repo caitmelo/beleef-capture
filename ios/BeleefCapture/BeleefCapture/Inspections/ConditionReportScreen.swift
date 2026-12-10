@@ -104,6 +104,8 @@ final class ReportModel: ObservableObject {
     @Published var savedAt: Date?
     /// The video is being read right now.
     @Published var analysing = false
+    /// How far "Analyse now" / "Read the rest" has got.
+    let meter = PrepProgress()
     /// A quiet line after the video was read later, e.g. "Filled in from the video".
     @Published var analysedNote: String?
 
@@ -123,6 +125,8 @@ final class ReportModel: ObservableObject {
         }
         analysing = true
         analysedNote = nil
+        meter.begin()
+        let meter = self.meter
         saveNow()
         let before = report
         let server = store.analysisServer
@@ -130,7 +134,11 @@ final class ReportModel: ObservableObject {
             let (filled, _) = await InspectionAnalysis.run(report: before, frames: pending.frames, server: server,
                                                            positions: pending.positions, homeID: pending.homeID,
                                                            track: InspectionStore.track(before.id), keepFilled: true,
-                                                           timeLimit: ScanInspection.reportTimeLimit)
+                                                           timeLimit: ScanInspection.reportTimeLimit,
+                                                           progress: { message in
+                let value = ReportHandoff.fraction(for: message)
+                DispatchQueue.main.async { meter.advance(value ?? -1, step: message) }
+            })
             // Anything typed while the video was being read stays: only rows still empty take the new answers.
             self.setQuietly(ConditionReport.merging(filled, onto: self.report, since: before))
             self.analysing = false
@@ -145,6 +153,8 @@ final class ReportModel: ObservableObject {
         guard !analysing, !rest.isEmpty, !report.isLocked, let pending = PendingAnalysis.load(id) else { return }
         analysing = true
         analysedNote = nil
+        meter.begin()
+        let meter = self.meter
         saveNow()
         let before = report
         let server = store.analysisServer
@@ -152,7 +162,11 @@ final class ReportModel: ObservableObject {
             let (filled, _) = await InspectionAnalysis.run(report: before, frames: pending.frames, server: server,
                                                            positions: pending.positions, homeID: pending.homeID,
                                                            track: InspectionStore.track(before.id), keepFilled: true, onlyRooms: rest,
-                                                           timeLimit: ScanInspection.reportTimeLimit)
+                                                           timeLimit: ScanInspection.reportTimeLimit,
+                                                           progress: { message in
+                let value = ReportHandoff.fraction(for: message)
+                DispatchQueue.main.async { meter.advance(value ?? -1, step: message) }
+            })
             let merged = ConditionReport.merging(filled, onto: self.report, since: before)
             self.setQuietly(merged)
             self.analysing = false
@@ -907,12 +921,13 @@ private struct ConditionReportContent: View {
             Text(routine ? routineSummary : r.summary).font(.system(size: 20, weight: .bold))
             Text(summaryDetail).font(.footnote).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
             // Why the video wasn't read, in the card itself rather than over the form, with a way to read it now.
-            if model.analysing || scanReads.isRunning(r.id) {
-                HStack(spacing: 8) {
-                    ProgressView().tint(Theme.ink)
-                    Text("Reading the video…").font(.footnote.weight(.medium))
-                }
-                .padding(.top, 2)
+            if scanReads.isRunning(r.id) {
+                // The same ring as everywhere else: how far, which step, and about how long is left.
+                PrepProgressView(prep: scanReads.meter(r.id), title: "Filling in the report from the video…")
+                    .padding(.top, 6)
+            } else if model.analysing {
+                PrepProgressView(prep: model.meter, title: "Filling in the report from the video…")
+                    .padding(.top, 6)
             } else if let waiting = r.analysisPending ?? note, !locked {
                 let offline = waiting == PendingAnalysis.offlineReason
                 Text(offline && net.state != .offline ? "The video hasn't been read yet." : waiting)
@@ -956,6 +971,9 @@ private struct ConditionReportContent: View {
             return r.analysis == "server" || r.analysis == "claude"
                 ? "The notes were written from the video. Check each area, then preview and send to the landlord."
                 : "Write a short note for each area, or mark it N/A. Then preview and send to the landlord."
+        }
+        if model.analysing || scanReads.isRunning(r.id) {
+            return "The video is being read now. Rows fill in as each room is done; anything you type is kept."
         }
         if r.analysis == "server" || r.analysis == "claude" {
             return "\(r.checkedCount) of \(r.itemCount) items filled in from the video. Check each one before you sign."
