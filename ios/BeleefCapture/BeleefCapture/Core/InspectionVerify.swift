@@ -174,12 +174,13 @@ extension PhotoPlanner {
     public func bestFrame(item: String, room: String, boxes: [FrameBox]) -> (index: Int, verdict: LabelVerdict)? {
         var best: (index: Int, verdict: LabelVerdict, score: Double)?
         for b in boxes {
-            guard let f = frames.first(where: { $0.index == b.frame }), f.room == room, isGood(f), fits(f, room), !isDuplicate(f) else { continue }
+            guard let f = frames.first(where: { $0.index == b.frame }), belongs(f, room), isGood(f), fits(f, room), !isDuplicate(f) else { continue }
             let v = LabelSanity.verdict(item: item, box: b, aim: f.aim, view: f.view)
             guard v != .rejected else { continue }
             let s = FrameScore.score(box: b.box, sharpness: sharpnessRatio(f), roll: f.roll)
             guard s >= 0 else { continue }
-            let rank = s + (v == .verified ? 10 : 0)
+            // Verified first; among those, a still without people's faces before one with them.
+            let rank = s + (v == .verified ? 10 : 0) - (f.quality?.hasFaces == true ? 5 : 0)
             if best == nil || rank > best!.score { best = (f.index, v, rank) }
         }
         return best.map { ($0.index, $0.verdict) }

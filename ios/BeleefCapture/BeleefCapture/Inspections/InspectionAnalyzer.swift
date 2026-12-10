@@ -1,6 +1,7 @@
 import Foundation
 import ImageIO
 import UIKit
+import Vision
 
 /// A still kept from the walk-through.
 struct KeyFrame: Codable, Sendable {
@@ -23,6 +24,8 @@ struct KeyFrame: Codable, Sendable {
     var guess: String? = nil
     /// Where the camera pointed: "floor", "walls" or "ceiling", from the phone's tilt.
     var aim: String? = nil
+    /// The level the phone was on (index in level order), from a scan's camera height. Nil when unknown.
+    var level: Int? = nil
 }
 
 /// Turns the walk-through into entries on the condition report.
@@ -250,6 +253,9 @@ enum InspectionAnalysis {
                            label: seen[$0.index]?.room, view: seen[$0.index]?.view, placed: $0.placed == true,
                            aim: $0.aim, roll: $0.roll)
         })
+        // Fire and services has no stills of its own: its rows take stills from any room.
+        let filmedRooms = Set(frames.map(\.room))
+        planner.buildingWide = Set(report.rooms.map(\.name).filter { FrameSampling.isBuildingWide($0) && !filmedRooms.contains($0) })
         claimExisting(report, frames: frames, planner: &planner)
         let readable = frames.filter { f in f.marked || (qualities[f.index]?.isUsable ?? true) }
 
@@ -452,8 +458,11 @@ enum InspectionAnalysis {
         let names = report.frameRooms(filmed: sorted.map(\.room), chosen: sorted.map { $0.chosen == true },
                                       labels: sorted.map { labels[$0.index] ?? ($0.chosen == true ? nil : $0.guess) },
                                       things: sorted.map { things[$0.index] ?? [] })
+        // A still keeps the room the camera stood in, and never goes to a room on another level.
+        let locked = FrameRoomLock.apply(assigned: names, original: sorted.map(\.room), placed: sorted.map { $0.placed == true },
+                                         levels: sorted.map(\.level))
         var byIndex: [Int: String] = [:]
-        for (i, f) in sorted.enumerated() { byIndex[f.index] = names[i] }
+        for (i, f) in sorted.enumerated() { byIndex[f.index] = locked[i] }
         return frames.map { f in
             var g = f
             g.room = byIndex[f.index] ?? f.room
@@ -634,7 +643,24 @@ enum FrameMeasure {
             context.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
             return true
         }
-        return drawn ? FrameQuality.measure(gray: pixels, width: w, height: h) : nil
+        guard drawn else { return nil }
+        var q = FrameQuality.measure(gray: pixels, width: w, height: h)
+        q.faces = faces(url)
+        return q
+    }
+
+    /// How many people's faces are in the still, so a picture of the room without people is chosen
+    /// before one with them. Nil when it couldn't be looked at.
+    static func faces(_ url: URL) -> Int? {
+        let options = [kCGImageSourceCreateThumbnailFromImageAlways: true,
+                       kCGImageSourceCreateThumbnailWithTransform: true,
+                       kCGImageSourceThumbnailMaxPixelSize: 640] as CFDictionary
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, options) else { return nil }
+        let request = VNDetectFaceRectanglesRequest()
+        guard (try? VNImageRequestHandler(cgImage: cg, options: [:]).perform([request])) != nil else { return nil }
+        // A face smaller than this is someone far off in the background, not a picture of a person.
+        return (request.results ?? []).filter { $0.boundingBox.width * $0.boundingBox.height >= 0.004 }.count
     }
 }
 

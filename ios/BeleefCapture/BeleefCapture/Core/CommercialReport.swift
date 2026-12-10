@@ -85,9 +85,27 @@ extension ConditionReport {
         rooms.insert(ReportRoom(name: name, items: rows.map { ReportItem(name: $0) }), at: before)
     }
 
-    /// Template sections no room on the plan took: left off a report made from a scan.
-    public mutating func dropUnusedCommercialSections() {
+    /// Template sections no room on the plan took: left off a report made from a scan. `keeping`:
+    /// the sections the plan's rooms were given, kept even when a room's name is a template's
+    /// ("Kitchenette", "Amenities").
+    public mutating func dropUnusedCommercialSections(keeping: Set<String> = []) {
         let unused: Set<String> = ["Reception", "Open plan", "Offices", "Meeting rooms", "Kitchenette", "Amenities", "Comms room", "Store"]
-        rooms.removeAll { unused.contains($0.name) }
+        let kept = Set(keeping.map(ConditionReport.normalise))
+        rooms.removeAll { unused.contains($0.name) && !kept.contains(ConditionReport.normalise($0.name)) }
+    }
+
+    /// A section name for a room on the plan that no other room has taken: the room's own name, or,
+    /// when another room already has it, the name with its level ("Open plan office – First floor"),
+    /// or a number ("Office 2"). `taken` holds names already given, as `normalise` gives them.
+    public static func distinctAreaName(_ name: String, levelName: String, taken: Set<String>) -> String {
+        guard taken.contains(normalise(name)) else { return name }
+        let level = levelName.trimmingCharacters(in: .whitespaces)
+        if !level.isEmpty {
+            let withLevel = name + " \u{2013} " + level.prefix(1).uppercased() + level.dropFirst().lowercased()
+            if !taken.contains(normalise(withLevel)) { return withLevel }
+        }
+        var n = 2
+        while taken.contains(normalise("\(name) \(n)")) { n += 1 }
+        return "\(name) \(n)"
     }
 }

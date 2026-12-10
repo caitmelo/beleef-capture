@@ -46,6 +46,7 @@
 		CC0E000200000000000000B1 /* CommercialReport.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0E000200000000000000A1 /* CommercialReport.swift */; };
 		CC0E000100000000000000B1 /* Commercial.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0E000100000000000000A1 /* Commercial.swift */; };
 		CC0F0001000000000000B0D1 /* LevelSteps.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0F0001000000000000A0D1 /* LevelSteps.swift */; };
+		DECF10BE704B8A7711B87761 /* StillRooms.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDCF10BE704B8A7711B87761 /* StillRooms.swift */; };
 		DE08ECE94BA2365CC9C676A0 /* ScanRoomReading.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD08ECE94BA2365CC9C676A0 /* ScanRoomReading.swift */; };
 		DE01BD8B6BCAC18235E3FBD4 /* RoomClosure.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD01BD8B6BCAC18235E3FBD4 /* RoomClosure.swift */; };
 		DEB699F9471805F794BA7ED0 /* AppliancePDF.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDB699F9471805F794BA7ED0 /* AppliancePDF.swift */; };
@@ -281,6 +282,7 @@
 		CC0E000200000000000000A1 /* CommercialReport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "CommercialReport.swift"; path = "Core/CommercialReport.swift"; sourceTree = "<group>"; };
 		CC0E000100000000000000A1 /* Commercial.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "Commercial.swift"; path = "Core/Commercial.swift"; sourceTree = "<group>"; };
 		CC0F0001000000000000A0D1 /* LevelSteps.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "LevelSteps.swift"; path = "Core/LevelSteps.swift"; sourceTree = "<group>"; };
+		DDCF10BE704B8A7711B87761 /* StillRooms.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "StillRooms.swift"; path = "Core/StillRooms.swift"; sourceTree = "<group>"; };
 		DD08ECE94BA2365CC9C676A0 /* ScanRoomReading.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ScanRoomReading.swift"; path = "Core/ScanRoomReading.swift"; sourceTree = "<group>"; };
 		DD01BD8B6BCAC18235E3FBD4 /* RoomClosure.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "RoomClosure.swift"; path = "Core/RoomClosure.swift"; sourceTree = "<group>"; };
 		DDB699F9471805F794BA7ED0 /* AppliancePDF.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "AppliancePDF.swift"; path = "Inspections/AppliancePDF.swift"; sourceTree = "<group>"; };
@@ -537,6 +539,7 @@
 				CC0E000200000000000000A1 /* CommercialReport.swift */,
 				CC0E000100000000000000A1 /* Commercial.swift */,
 				CC0F0001000000000000A0D1 /* LevelSteps.swift */,
+				DDCF10BE704B8A7711B87761 /* StillRooms.swift */,
 				DD08ECE94BA2365CC9C676A0 /* ScanRoomReading.swift */,
 				DD01BD8B6BCAC18235E3FBD4 /* RoomClosure.swift */,
 				DDB699F9471805F794BA7ED0 /* AppliancePDF.swift */,
@@ -867,6 +870,7 @@
 				CC0E000200000000000000B1 /* CommercialReport.swift in Sources */,
 				CC0E000100000000000000B1 /* Commercial.swift in Sources */,
 				CC0F0001000000000000B0D1 /* LevelSteps.swift in Sources */,
+				DECF10BE704B8A7711B87761 /* StillRooms.swift in Sources */,
 				DE08ECE94BA2365CC9C676A0 /* ScanRoomReading.swift in Sources */,
 				DE01BD8B6BCAC18235E3FBD4 /* RoomClosure.swift in Sources */,
 				DEB699F9471805F794BA7ED0 /* AppliancePDF.swift in Sources */,

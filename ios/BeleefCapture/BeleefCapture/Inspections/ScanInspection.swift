@@ -55,11 +55,17 @@ enum ScanInspection {
                 if let r = report.roomIndex(named: target.name) { claimed.insert(ConditionReport.normalise(report.rooms[r].name)) }
             }
         }
+        // Section names already given to a plan room, so two rooms never share one section.
+        var taken = Set<String>()
+        let levelled = project.floors.count > 1
         for floor in project.floors {
             for room in floor.rooms {
                 if report.isCommercial {
-                    // An office plan: each room gets its own section with office rows.
-                    let title = room.name.isEmpty ? (room.commercial?.title ?? "Office") : room.name
+                    // An office plan: each room gets its own section with office rows. A second room of
+                    // the same name (the first floor's open plan office) is a section of its own.
+                    let plain = room.name.isEmpty ? (room.commercial?.title ?? "Office") : room.name
+                    let title = ConditionReport.distinctAreaName(plain, levelName: levelled ? floor.name : "", taken: taken)
+                    taken.insert(ConditionReport.normalise(title))
                     report.ensureCommercialRoom(named: title, kind: room.commercial)
                     names[room.id] = report.roomIndex(named: title).map { report.rooms[$0].name } ?? title
                     continue
@@ -82,7 +88,7 @@ enum ScanInspection {
                 if let spot, let r = report.roomIndex(named: name) { report.setRoomCentre(report.rooms[r].id, x: spot.x, y: spot.y) }
             }
         }
-        if report.isCommercial, ingoing == nil { report.dropUnusedCommercialSections() }
+        if report.isCommercial, ingoing == nil { report.dropUnusedCommercialSections(keeping: Set(names.values)) }
         let fallback = report.rooms.first?.name ?? "General"
         let id = report.id
         let home = project
@@ -244,9 +250,12 @@ enum ScanInspection {
         let scale = home.calibrationScale
         // The phone's height picks the level, so a room upstairs is never taken for the one under it.
         let poses = sidecar.posesWithHeights
-        let floorHeights = sidecar.floors ?? []
+        // The saved floor heights, or, when they don't match the levels, the ones the phone's heights show.
+        let floorHeights = RoomLocator.usableFloorHeights(saved: sidecar.floors ?? [], levels: home.floors.count,
+                                                          poseHeights: poses.compactMap(\.height))
 
         var lastRoom = fallback
+        var lastLevel: Int?
         var taken = 0
         for (time, marked) in times {
             taken += 1
@@ -258,17 +267,27 @@ enum ScanInspection {
             do { try data.write(to: InspectionStore.frameURL(reportID, index), options: .atomic) } catch { continue }
             // The room the phone was standing in at that moment: inside its outline on the plan. In a
             // doorway or on the stairs the room before carries on.
+            // A room on another level never carries on: upstairs, a still outside every room's outline
+            // (a doorway, the top of the stairs) goes to the nearest room on that level.
             var placed = false
+            var level: Int?
             if let pose = RoomLocator.pose(at: time, in: poses) {
                 let spot = pose.point * scale
                 out.positions[index] = spot
-                if let hit = RoomLocator.roomStoodIn(at: spot, height: pose.height, floors: home.floors, floorHeights: floorHeights),
+                if let hit = RoomLocator.stillRoom(at: spot, height: pose.height, floors: home.floors, floorHeights: floorHeights),
                    let name = roomNames[hit.room.id] {
-                    lastRoom = name
-                    placed = true
+                    level = hit.level
+                    if hit.inside {
+                        lastRoom = name
+                        lastLevel = hit.level
+                        placed = true
+                    } else if let l = hit.level, lastLevel != l {
+                        lastRoom = name
+                        lastLevel = l
+                    }
                 }
             }
-            out.frames.append(KeyFrame(index: index, time: time, room: lastRoom, marked: marked, chosen: true, placed: placed))
+            out.frames.append(KeyFrame(index: index, time: time, room: lastRoom, marked: marked, chosen: true, placed: placed, level: level))
         }
         return out
     }

@@ -172,7 +172,7 @@ struct ClaudeAnalyzer: InspectionAnalyzer {
     """
 
     static func prompt(room: String, kind: String, items: [String], count: Int, commercial: Bool = false,
-                       part: Int = 1, parts: Int = 1, examples: String? = nil) -> String {
+                       part: Int = 1, parts: Int = 1, examples: String? = nil, wholeBuilding: Bool = false) -> String {
         let style = examples ?? (commercial ? "" : ReferenceLibrary.promptBlock(items: items))
         let premises = commercial ? "These are commercial premises (an office, shop or warehouse), not a home. " : ""
         let share = parts > 1 ? " They are part \(part) of \(parts) of this room's footage; the other parts are read separately." : ""
@@ -196,6 +196,7 @@ struct ClaudeAnalyzer: InspectionAnalyzer {
         - "seen": false when the item is in none of these photos. Then give only {"item": "...", "seen": false, "present": true} and nothing else.
         - "present": false only when the photos show enough of the room to be sure the home doesn't have the thing (no dishwasher, no bath, no pool, no blinds or curtains). List those rows in "absent" too. Otherwise true.
         - Only say clean or undamaged is false when a photo clearly shows dirt, a stain, mould, a scuff, a crack, a chip, a hole or something broken. Shadows and reflections are not damage.
+        - The ticks are about the row's item ITSELF. Things lying on, against or in front of it (loose cables or cords across a floor, furniture, boxes, bins, personal belongings, rubbish) are not damage to it: never set "undamaged" false for them, and don't call the item loose or damaged because of them. Mention them in the comment only as what they are ("cables lie across the floor").
         - "working" is only for things that work: lights, switches, fans, taps, appliances, locks, blinds, doors and windows. Say true only when a photo shows it working (a light that is on, a blind that is drawn), false when it is visibly broken, otherwise null. For walls, floors, ceilings, skirting boards and other surfaces it is always null.
         - "uncertain": true only when a seen item is mostly hidden or too dark or blurred to judge at all. Then leave clean and undamaged null and say why in the comment. Otherwise false.
         - "other": anything worth noting that has no row of its own; if there is nothing, answer it from the room as a whole with comment "".
@@ -204,9 +205,9 @@ struct ClaudeAnalyzer: InspectionAnalyzer {
         - "defects": the kinds of defect you can SEE on the item, from this list only: \(DefectType.promptWords.joined(separator: ", ")). Give ["none visible"] when there are none. Never list a defect you cannot see.
         - "comment": 2 to 4 short sentences in plain third person, about the item only. Never write "I", and never mention photos, the video or the camera. Say what is visible and where ("near the skirting", "beside the window"), count things where you can ("2 ceiling light fittings", "6 picture hooks"), name each defect by its kind, and end with an overall judgement ("structurally intact", "appears clean and in good condition"). Every defect in "defects" must be named in the comment, and the comment must name no defect that is not in "defects". When there is no defect, say the item appears clean and in good condition. Never leave a clause empty or end a list with a comma. For an item not seen, give no comment.
         - Ticks must agree with the defects: a stain, mould, marks or dirt means "clean": false; a scratch, scuff, chip, crack, peeling, hole, dent, tear, missing part or broken part means "undamaged": false; not working means "working": false.
-        - "photos": the numbers of EVERY photo that shows the item, best first. "frameIndex" is the first of them.
+        - "photos": the numbers of EVERY photo that shows the item, best first. "frameIndex" is the first of them. The best photo shows the item itself clearly: for walls, floors and ceilings a good stretch of that surface, not furniture, a plant or a person in front of it. Put photos with people in them last, after every photo without people that shows the item.
         - "confidence": "low" when the item is small, far away, dark or partly hidden in every photo that shows it, so a defect could be missed; otherwise "high".
-        - This is the \(room) only. Describe only what is in this room, and never name another room in a comment: write "Doorway frame clean", not "Bedroom doorway frame clean"; "Ceiling clean", not "Living area ceiling clean". Ignore anything seen through a doorway into another room.
+        \(wholeBuilding ? Self.wholeBuildingRule(room) : Self.oneRoomRule(room))
         - "frameIndex": the number of the photo that shows the item best: sharp, straight (not tilted), and with the item filling a good part of it.
         - "box": where the item ITSELF is in the frameIndex photo, as [x, y, width, height] in fractions of the photo from the top left. "boxes": the item's box in every photo in "photos" where it is clearly visible; leave out a photo where it isn't. Box only the item named by the row, never something that looks like it: lights and smoke alarms are on the ceiling or high on a wall, floors and floor coverings are the floor at the bottom of the photo, blinds and curtains hang at a window, doors are tall door-shaped panels. A mirror is not a light, a toy is not a door, a toaster is not a floor covering. If you can't box the item exactly, give null and "confidence": "low".
         - "safety": every smoke alarm (smoke detector) you can see, once each even if several photos show it, with the photo that shows it best, where it is in a few words and whether its indicator light is visibly on; and every water, electricity or gas meter, with its reading only when every digit can be read clearly (otherwise null). "sure": false when it might be something else (a sensor, a light, a sprinkler). Give empty lists when there are none.
@@ -217,6 +218,15 @@ struct ClaudeAnalyzer: InspectionAnalyzer {
         - "service": a service tag or sticker, with the last service date and who did it as written; "safetyCheck": a gas or electrical safety check sticker, with its date and who did it. Copy dates exactly as written. null when there is none.
         \(style.isEmpty ? "" : "\n" + style)
         """
+    }
+
+    static func oneRoomRule(_ room: String) -> String {
+        "- This is the \(room) only. Describe only what is in this room, and never name another room in a comment: write \"Doorway frame clean\", not \"Bedroom doorway frame clean\"; \"Ceiling clean\", not \"Living area ceiling clean\". Ignore anything seen through a doorway into another room."
+    }
+
+    /// For an area of the whole building (Fire and services): the photos come from every room.
+    static func wholeBuildingRule(_ room: String) -> String {
+        "- \(room) covers the whole building, and these photos come from all of its rooms and levels. Answer each row from wherever it appears: exit signs, emergency lights, fire extinguishers, hose reels, smoke detectors, sprinklers, switchboards, meters, alarm panels and keypads, card readers and security cameras anywhere in the building. Say where each is in a few words (\"exit sign above the entry door\", \"smoke detector on the first-floor ceiling\") and count them where you can. A row is seen when any photo shows such a thing."
     }
 
     func analyse(frames: [KeyFrame], report: ConditionReport) async throws -> [InspectionFinding] {
@@ -256,6 +266,12 @@ struct ClaudeAnalyzer: InspectionAnalyzer {
                       progress: ((String) -> Void)? = nil) async -> RoomsResult {
         var result = RoomsResult(findings: [], note: nil, read: [], unread: [], impressions: [:])
         var counts: [(room: String, stills: Int)] = []
+        // A building-wide area (Fire and services) has no footage of its own: it is read from stills of
+        // every room, so exit signs, extinguishers and smoke detectors seen anywhere are answered.
+        let filmedRooms = Set(frames.map(\.room))
+        let wideNames = Set(report.rooms.filter { room in
+            FrameSampling.isBuildingWide(room.name) && !filmedRooms.contains(room.name) && !report.isNotApplicable(room)
+        }.map(\.name))
         for room in report.rooms {
             if let only, !only.contains(room.name) { continue }
             counts.append((room.name, frames.filter { $0.room == room.name }.count))
@@ -263,6 +279,9 @@ struct ClaudeAnalyzer: InspectionAnalyzer {
         // Fewer stills a room when there are many rooms, so every room filmed is read in one go.
         let filmed = max(1, counts.filter { $0.stills > 0 }.count)
         let perRoom = FrameSampling.perRoom(filmedRooms: filmed)
+        for (k, c) in counts.enumerated() where c.stills == 0 {
+            if wideNames.contains(c.room) { counts[k].stills = min(frames.count, perRoom) }
+        }
         let plan = ConditionReport.roomsWithinBudget(counts, perRoom: perRoom, budget: Self.stillBudget)
         result.unread = plan.unread
         // Every room's batches go out together (a few at a time) instead of room after room, so reading the
@@ -274,8 +293,10 @@ struct ClaudeAnalyzer: InspectionAnalyzer {
         }
         var jobs: [RoomJob] = []
         for room in report.rooms where plan.read.contains(room.name) {
-            let mine = frames.filter { $0.room == room.name }
-            let picked = Set(FrameSampling.sample(mine.map { (index: $0.index, time: $0.time, marked: $0.marked) }, cap: perRoom))
+            let everywhere = wideNames.contains(room.name)
+            let mine = everywhere ? frames : frames.filter { $0.room == room.name }
+            let list = mine.map { (index: $0.index, time: $0.time, marked: $0.marked) }
+            let picked = Set(everywhere ? FrameSampling.buildingWideSample(list, cap: perRoom) : FrameSampling.sample(list, cap: perRoom))
             let chosen = mine.filter { picked.contains($0.index) }.sorted { $0.time < $1.time }
             guard !chosen.isEmpty else { continue }
             jobs.append(RoomJob(room: room, chosen: chosen, batches: FrameSampling.batches(chosen)))
@@ -294,7 +315,7 @@ struct ClaudeAnalyzer: InspectionAnalyzer {
             if AnalysisDeadline.passed { return Outcome(flat: f, reply: nil, error: AnalysisDeadline.Expired()) }
             do {
                 let reply = try await readBatch(job.batches[f.k], room: job.room.name, items: job.room.items.map(\.name), report: report,
-                                                part: f.k + 1, parts: f.parts)
+                                                part: f.k + 1, parts: f.parts, wholeBuilding: wideNames.contains(job.room.name))
                 let n = await counter.next()
                 progress?("Read \(min(n, flat.count)) of \(flat.count) batches across \(roomCount) rooms…")
                 return Outcome(flat: f, reply: reply, error: nil)
@@ -310,8 +331,11 @@ struct ClaudeAnalyzer: InspectionAnalyzer {
             for o in mine {
                 if let reply = o.reply {
                     found += reply.findings
-                    result.safety += reply.safety
-                    result.appliances += reply.appliances
+                    // A building-wide area sees the same smoke alarms and appliances as the rooms they are in.
+                    if !wideNames.contains(job.room.name) {
+                        result.safety += reply.safety
+                        result.appliances += reply.appliances
+                    }
                     if let i = reply.impression { impressions.append(i) }
                     anyRead = true
                 } else if let error = o.error, !(error is CancellationError) {
@@ -335,7 +359,7 @@ struct ClaudeAnalyzer: InspectionAnalyzer {
 
     /// One request: a batch of a room's stills and every row of its form.
     private func readBatch(_ batch: [KeyFrame], room: String, items: [String], report: ConditionReport,
-                           part: Int, parts: Int) async throws -> (findings: [InspectionFinding], impression: RoomImpression?, safety: [SafetySighting], appliances: [ApplianceSighting]) {
+                           part: Int, parts: Int, wholeBuilding: Bool = false) async throws -> (findings: [InspectionFinding], impression: RoomImpression?, safety: [SafetySighting], appliances: [ApplianceSighting]) {
         var content: [ClaudeAPI.Part] = []
         var indexes: [Int] = []
         for f in batch {
@@ -346,7 +370,7 @@ struct ClaudeAnalyzer: InspectionAnalyzer {
         }
         guard !indexes.isEmpty else { return ([], nil, [], []) }
         content.append(.text(Self.prompt(room: room, kind: report.kind.rawValue, items: items, count: indexes.count,
-                                         commercial: report.isCommercial, part: part, parts: parts)))
+                                         commercial: report.isCommercial, part: part, parts: parts, wholeBuilding: wholeBuilding)))
         // Two to four sentences for every row, plus the appliances and their plates: room for them all.
         // The reply only arrives once it is complete, so the wait must cover writing all of it: a kitchen
         // with its appliances ran past 3 minutes, timed out, and the room was never read.

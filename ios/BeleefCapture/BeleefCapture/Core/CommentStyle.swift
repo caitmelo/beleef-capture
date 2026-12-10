@@ -60,8 +60,13 @@ public enum DefectReader {
         (#"\bstain(?:s|ed|ing)?\b"#, .stain),
         (#"\b(?:marks?|marked|spots?|smudges?|scuffs)\b"#, .marks),
         (#"\b(?:dirt|dirty|dust|dusty|grime|grimy|grease|greasy|cobwebs?|residue|soiled|grubby)\b"#, .dirt),
-        (#"\b(?:broken|damaged|cracked|loose|bent|gouge[sd]?|burns?|burnt)\b"#, .broken),
+        (#"\b(?:broken|damaged|cracked|bent|gouge[sd]?|burns?|burnt)\b"#, .broken),
+        // "Loose" is damage to a loose handle or tile, not to the floor under loose cables.
+        (#"\bloose\b(?!\s+(?:\w+\s+)?"# + DefectReader.lyingAbout + #")"#, .broken),
     ]
+
+    /// Things that lie about on or in front of an item: "loose" with these is no defect of the item.
+    static let lyingAbout = #"(?:cables?|cords?|leads?|wires?|wiring|items?|objects?|papers?|boxes|rolls?|rugs?|mats?|furniture|belongings|rubbish|debris|toys?|bags?|clothes|clothing|stock|chairs?)\b"#
 
     /// Words that, earlier in the same clause, say the defects after them are not there.
     static let negation = #"\b(?:no|not|without|free of|free from|nor|none|nothing|never|any signs? of)\b"#
@@ -181,6 +186,23 @@ public enum CommentCleaner {
 /// Makes a finding's ticks agree with what it says: every defect named (in the comment or in the
 /// AI's list) puts its tick to N. A tick is never turned to Y here.
 public enum TickConsistency {
+    /// "Undamaged N" is only for damage to the item itself. When no damage is named for it (by the AI
+    /// or in the comment), the comment says the item is intact, and what it does mention is something
+    /// lying on or in front of it ("loose cables lie across the floor"), the N was for those things: Y.
+    public static func clutterIsNotDamage(_ f: InspectionFinding) -> InspectionFinding {
+        guard f.undamaged == false, let c = f.comment else { return f }
+        let listed = (f.defects ?? []).compactMap { DefectType(word: $0) }
+        guard !listed.contains(where: { $0.tick == .undamaged }), !DefectReader.defects(in: c).contains(where: { $0.tick == .undamaged }),
+              DefectReader.ticks(c).undamaged == true,
+              c.lowercased().range(of: #"\b(?:loose|lying|lie|lies|left|stored|placed|sits?|sitting|across|on the floor)\b[^.]*\b"# + DefectReader.lyingAbout,
+                                   options: .regularExpression) != nil
+                || c.lowercased().range(of: #"\b"# + DefectReader.lyingAbout + #"[^.]*\b(?:lie|lies|lying|across|on the floor|left|stored|placed)\b"#,
+                                        options: .regularExpression) != nil else { return f }
+        var out = f
+        out.undamaged = true
+        return out
+    }
+
     public static func apply(_ f: InspectionFinding, itemName: String? = nil) -> InspectionFinding {
         var out = f
         var defects = Set((f.defects ?? []).compactMap { DefectType(word: $0) })

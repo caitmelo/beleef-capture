@@ -73,7 +73,7 @@ extension PhotoPlanner {
     /// right for those rows, so only blurred, tilted and dark ones are left out; the AI's label may
     /// only veto a still it says is of another kind of area.
     public func usableForItem(_ f: PhotoCandidate, room: String) -> Bool {
-        guard f.room == room else { return false }
+        guard belongs(f, room) else { return false }
         var g = f
         if let v = f.photoView, [.ceiling, .wall, .floor, .unknown].contains(v) { g.view = nil }
         guard isGood(g) else { return false }
@@ -100,13 +100,22 @@ extension PhotoPlanner {
             return true
         }
         // A row's picks, best still first when the AI boxed the item; otherwise in the AI's order.
+        // A still where the AI boxed the item comes before one it only listed, and one with people's
+        // faces in it after every other still of the item.
         func ranked(_ item: ItemPhotoRequest) -> [Int] {
-            guard !item.boxes.isEmpty else { return item.asked }
             func score(_ i: Int) -> Double {
                 guard let f = frames.first(where: { $0.index == i }) else { return -2 }
-                return FrameScore.score(box: item.boxes.first { $0.frame == i }?.box, sharpness: sharpnessRatio(f), roll: f.roll)
+                let box = item.boxes.first { $0.frame == i }?.box
+                var s = item.boxes.isEmpty ? 0 : FrameScore.score(box: box, sharpness: sharpnessRatio(f), roll: f.roll)
+                if box != nil { s += 1 }
+                if f.quality?.hasFaces == true { s -= 3 }
+                return s
             }
-            return item.asked.sorted { score($0) > score($1) }
+            let order = Dictionary(item.asked.enumerated().map { ($0.element, $0.offset) }, uniquingKeysWith: { a, _ in a })
+            return item.asked.sorted { a, b in
+                let sa = score(a), sb = score(b)
+                return sa != sb ? sa > sb : (order[a] ?? 0) < (order[b] ?? 0)
+            }
         }
         // 1. The stills the AI said show each row, up to the row's share: the best first (sharp, level,
         //    the item filling the picture), never one whose box is somewhere the item can't be.
@@ -121,19 +130,36 @@ extension PhotoPlanner {
                 if take(best, for: item) { labelVerdicts[best.index] = best.index == index ? verdict : .unsure }
             }
         }
+        // 1b. A row the AI saw but that has no photo yet (its still went to another row first) shares
+        //     that still: every row that was seen has a photo. A still with its box somewhere the item
+        //     can't be is never used.
+        for item in items where count(item) == 0 {
+            for index in ranked(item) {
+                guard total < cap, let f = frames.first(where: { $0.index == index }), usableForItem(f, room: room) else { continue }
+                let verdict: LabelVerdict = item.boxes.isEmpty ? .unsure : self.verdict(item: item.name, frame: index, boxes: item.boxes)
+                if verdict == .rejected { continue }
+                out[item.id, default: []].append(index)
+                total += 1
+                // The still keeps the better of its verdicts (it is one picture on two rows).
+                if labelVerdicts[index] != .verified { labelVerdicts[index] = verdict }
+                break
+            }
+        }
         // 2. Walls, floor and ceiling without a photo: a still that shows that surface (by where the
         //    camera pointed); walls take any good wide view. Other rows get a photo only from the AI's
         //    own picks: better none than the oven's name on a picture of the fridge.
         for item in items where count(item) == 0 && item.isSurface {
-            let fitting = pool.filter { !isDuplicate($0) && ItemPhotoQuota.itemKey(view: $0.view, aim: aims[$0.index]) == item.key }
-            let wide = item.key == "walls" ? pool.filter { !isDuplicate($0) && ($0.photoView == nil || $0.photoView == .wide) } : []
-            if let f = fitting.first ?? wide.first, take(f, for: item) { labelVerdicts[f.index] = .verified }
+            let fitting = pool.filter { !isDuplicate($0) && $0.quality?.hasFaces != true && ItemPhotoQuota.itemKey(view: $0.view, aim: aims[$0.index]) == item.key }
+            let wide = item.key == "walls" ? pool.filter { !isDuplicate($0) && $0.quality?.hasFaces != true && ($0.photoView == nil || $0.photoView == .wide) } : []
+            // A wide view only shows the walls in passing (a sofa, a plant): its name is checked by hand.
+            if let f = fitting.first { if take(f, for: item) { labelVerdicts[f.index] = .verified } } else if let f = wide.first, take(f, for: item) { labelVerdicts[f.index] = .unsure }
         }
         // 3. Up to the area's share: the stills furthest in time from those already used, each to the
         //    surface it shows (walls when it shows the room), never past twice a row's share. A close-up
         //    goes to the row whose own picks are a moment away, unchecked; otherwise it is left out.
         while total < target {
-            let left = pool.filter { !isDuplicate($0) }
+            // Extra views never have people in them.
+            let left = pool.filter { !isDuplicate($0) && $0.quality?.hasFaces != true }
             let mine = used.filter { $0.room == room }.map(\.time)
             guard let next = left.max(by: { a, b in
                 (mine.map { abs($0 - a.time) }.min() ?? .infinity) < (mine.map { abs($0 - b.time) }.min() ?? .infinity)
@@ -150,13 +176,15 @@ extension PhotoPlanner {
                 }
                 continue
             }
-            let key = ItemPhotoQuota.itemKey(view: next.view, aim: aims[next.index]) ?? "walls"
+            let shown = ItemPhotoQuota.itemKey(view: next.view, aim: aims[next.index])
+            let key = shown ?? "walls"
             guard let item = items.first(where: { $0.key == key && room2x($0) }) ?? items.first(where: { $0.key == "walls" && room2x($0) }) else {
                 claim(next.index)
                 continue
             }
             if !take(next, for: item) { break }
-            labelVerdicts[next.index] = .verified
+            // Named only when the still was aimed at that surface; a general view of the room is checked by hand.
+            labelVerdicts[next.index] = shown == item.key ? .verified : .unsure
         }
         return out
     }

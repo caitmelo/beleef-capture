@@ -15,6 +15,11 @@ public struct FrameQuality: Codable, Equatable, Sendable {
     public var sharpness: Double
     /// A difference hash: two views of the same thing differ in only a few bits.
     public var hash: UInt64
+    /// How many people's faces are in the still. Nil when not looked for.
+    public var faces: Int? = nil
+
+    /// The still shows someone's face: used only when no other still shows the item.
+    public var hasFaces: Bool { (faces ?? 0) > 0 }
 
     public init(mean: Double, spread: Double, sharpness: Double, hash: UInt64) {
         self.mean = mean
@@ -287,6 +292,14 @@ public struct PhotoPlanner: Sendable {
     private var typicalSharpness: [String: Double] = [:]
     /// Still index → how sure the row it was given to is of it (see `LabelVerdict`).
     public var labelVerdicts: [Int: LabelVerdict] = [:]
+    /// Areas of the whole building (Fire and services) with no stills of their own: their rows may
+    /// take a still from any room.
+    public var buildingWide: Set<String> = []
+
+    /// The still may go on a row of `room`: it was taken there, or the area is the whole building.
+    public func belongs(_ f: PhotoCandidate, _ room: String) -> Bool {
+        f.room == room || buildingWide.contains(room)
+    }
 
     public init(frames: [PhotoCandidate]) {
         self.frames = frames.sorted { $0.time < $1.time }
@@ -324,7 +337,8 @@ public struct PhotoPlanner: Sendable {
 
     /// The AI's label for the still, when there is one, agrees with the room it would go in.
     public func fits(_ f: PhotoCandidate, _ room: String) -> Bool {
-        PhotoPlacement.agrees(label: f.label, view: f.view, with: room, placed: f.placed)
+        if buildingWide.contains(room) { return f.photoView.map { $0.isGood || $0 == .ceiling || $0 == .wall } ?? true }
+        return PhotoPlacement.agrees(label: f.label, view: f.view, with: room, placed: f.placed)
     }
 
     /// The best still of the front of the property: one the AI called the front, a good picture and
@@ -349,11 +363,14 @@ public struct PhotoPlanner: Sendable {
     public mutating func pick(near index: Int, room: String, reach: Double = 6) -> Int? {
         let asked = frames.first { $0.index == index }
         let t = asked?.time ?? 0
-        let inRoom = asked.map { $0.room == room } ?? false
+        let inRoom = asked.map { belongs($0, room) } ?? false
         let choices = frames.filter { f in
-            f.room == room && isGood(f) && fits(f, room) && !isDuplicate(f) && (!inRoom || abs(f.time - t) <= reach)
+            belongs(f, room) && isGood(f) && fits(f, room) && !isDuplicate(f) && (!inRoom || abs(f.time - t) <= reach)
         }
+        // A still without people first, when one shows the moment; then the nearest in time.
         guard let best = choices.min(by: { a, b in
+            let fa = a.quality?.hasFaces == true ? 1 : 0, fb = b.quality?.hasFaces == true ? 1 : 0
+            if fa != fb { return fa < fb }
             let da = abs(a.time - t) - (a.index == index ? 0.01 : 0), db = abs(b.time - t) - (b.index == index ? 0.01 : 0)
             return da < db
         }) else { return nil }

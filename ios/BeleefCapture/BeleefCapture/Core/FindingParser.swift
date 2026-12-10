@@ -246,7 +246,7 @@ public enum FindingParser {
             let boxes = itemBoxes(row, photoIndexes: photoIndexes, sure: finding.lowConfidence != true, frame: frame, box: finding.box)
             finding.itemBoxes = boxes.isEmpty ? nil : boxes
             // A defect named means its tick is N.
-            out.append(TickConsistency.apply(finding, itemName: item))
+            out.append(TickConsistency.clutterIsNotDamage(TickConsistency.apply(finding, itemName: item)))
         }
         return out
     }
@@ -303,7 +303,7 @@ public enum FindingParser {
         }
 
         if undamaged == nil {
-            if has(#"\b(damage\w*|broken|crack\w*|chip\w*|scuff\w*|holes?|dent\w*|torn|tears?|scratch\w*|missing|peeling|loose|bent|split|gouge\w*|burns?)\b"#) {
+            if has(#"\b(damage\w*|broken|crack\w*|chip\w*|scuff\w*|holes?|dent\w*|torn|tears?|scratch\w*|missing|peeling|loose(?!\s+(?:\w+\s+)?(?:cables?|cords?|leads?|wires?|items?|objects?|boxes|rugs?|mats?|furniture|belongings|rubbish|debris))|bent|split|gouge\w*|burns?)\b"#) {
                 undamaged = false
             } else if has(#"\b(intact|undamaged|good condition|good order|sound|well maintained)\b"#) {
                 undamaged = true
