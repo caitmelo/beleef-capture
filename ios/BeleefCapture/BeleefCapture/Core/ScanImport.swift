@@ -992,6 +992,9 @@ public enum PlanBuilder {
                     glass = true
                 case "double door": kind = .doubleDoor
                 case "door": kind = .door
+                case "glass swing door":
+                    kind = .door
+                    glass = true
                 default: break
                 }
             }

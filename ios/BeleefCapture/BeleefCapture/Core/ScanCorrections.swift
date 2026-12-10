@@ -263,7 +263,7 @@ public enum ScanCorrections {
             var s = scan.surfaces[i]
             s.userLabel = c.label
             switch t {
-            case "door", "sliding door", "glass door", "double door":
+            case "door", "sliding door", "glass door", "double door", "glass swing door":
                 s.kind = .door
             case "sliding glass door":
                 // Drawn as a sliding glass door: the plan builder knows it by that name.
@@ -275,6 +275,13 @@ public enum ScanCorrections {
             case "glass wall":
                 s.kind = .wall
                 s.glass = true
+            case "balustrade", "glass balustrade":
+                // A glass balustrade: a low glass wall at the edge, so the area it edges is a balcony.
+                let bottom = s.centerY - s.height / 2
+                s.kind = .wall
+                s.glass = true
+                s.height = min(s.height, 1.0)
+                s.centerY = bottom + s.height / 2
             case "mirror wardrobe", "mirror robe", "robe", "wardrobe":
                 // Mirrored sliding robe doors: a solid wall with sliding doors in it, and the robe behind.
                 s.kind = .door

@@ -103,7 +103,14 @@ struct ScanFlowView: View {
             switch step {
             case .capture:
                 switch session.phase {
-                case .scanning, .paused: scanningChrome
+                case .scanning, .paused:
+                    scanningChrome
+                        .overlay {
+                            // Glass: a card in the middle that must be answered. The scan carries on behind it.
+                            if let question = session.liveQuestion, question.isGlass {
+                                GlassQuestionCard(question: question, session: session)
+                            }
+                        }
                 case .processing: processing
                 case .review:
                     // The 3D scan is always shown to be checked before anything is made from it.
@@ -342,7 +349,7 @@ struct ScanFlowView: View {
                 LiveFixCard(thing: thing, session: session)
             } else if let id = session.labelling {
                 labelBar(id)
-            } else if let question = session.liveQuestion {
+            } else if let question = session.liveQuestion, !question.isGlass {
                 LiveQuestionCard(question: question, session: session)
             } else if noting {
                 damageNoteCard
@@ -1518,11 +1525,16 @@ private struct ScanReview: View {
     /// A question the scanner asked while scanning that was never answered, with its own answers.
     private func leftoverQuestion(_ ask: ScanSession.LiveAsk) -> CheckQuestion {
         let q = ask.question
-        let answers = q.choices.enumerated().map { pair in
+        var answers = q.choices.enumerated().map { pair in
             CheckAnswer(title: pair.element, primary: pair.offset == 0, action: {
                 session.answerLeftover(ask, pair.element)
                 lastTidied = session.preview
             })
+        }
+        if q.isGlass {
+            answers.append(CheckAnswer(title: LiveGlass.notSure, small: true, action: {
+                session.answerLeftover(ask, LiveGlass.notSure)
+            }))
         }
         var picture: CheckSpot?
         if ask.axes == session.mainAxes,

@@ -189,6 +189,12 @@ final class ScanSession: ObservableObject {
     func correct(_ thing: LiveThing, as label: String, source: String = "tap", beyond: Point2? = nil) {
         onCorrect(thing, label, source, beyond)
     }
+    /// The answer to a glass question: the plan takes it as the user's label; "Not sure" only settles it.
+    func answerGlass(_ question: LiveQuestion, _ answer: String) {
+        correct(question.thing, as: LiveGlass.label(forAnswer: answer) ?? "", source: "glass", beyond: question.beyond)
+        if liveQuestion?.id == question.id { liveQuestion = nil }
+    }
+
     /// The question card was closed without an answer.
     func skipLiveQuestion() {
         liveQuestion = nil
@@ -197,7 +203,16 @@ final class ScanSession: ObservableObject {
 
     /// An answer on the review to a question left from the scan: kept in the scan file (so every rebuild
     /// has it) and applied to the plan being reviewed.
-    func answerLeftover(_ ask: LiveAsk, _ label: String) {
+    func answerLeftover(_ ask: LiveAsk, _ answer: String) {
+        // A glass answer means the plan's word for it ("Sliding door" is a sliding glass door); "Not sure" changes nothing.
+        var label = answer
+        if ask.question.isGlass {
+            guard let said = LiveGlass.label(forAnswer: answer) else {
+                liveLeftovers.removeAll { $0.question.id == ask.question.id }
+                return
+            }
+            label = said
+        }
         let c = ScanCorrection.of(ask.question.thing, label: label, axes: ask.axes, level: ask.level, source: "review",
                                   beyond: ask.question.beyond)
         ScanCorrections.record(c, into: &corrections)
@@ -1612,6 +1627,11 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         liveAsks.append(ScanSession.LiveAsk(question: question, axes: axes, level: session.level))
         session.liveQuestion = question
         redrawLabels()
+        // Glass must be answered (or "Not sure"): its card stays until then.
+        if question.isGlass {
+            UINotificationFeedbackGenerator().notificationOccurred(.warning)
+            return
+        }
         // Not answered in 15 s: it goes quietly, and comes back once on the review.
         let id = question.id
         Task { @MainActor [weak self] in

@@ -398,6 +398,53 @@ public struct LiveQuestion: Equatable, Sendable, Identifiable {
         self.choices = choices
         self.beyond = beyond
     }
+
+    /// A question about glass: a card in the middle of the screen that must be answered.
+    public var isGlass: Bool { id.hasPrefix(LiveGlass.idPrefix) }
+}
+
+/// Glass the scanner sees (a window that reaches the floor, a very wide window, a very wide door) can
+/// be a glass wall, a sliding or swing glass door, a window or a balustrade, and the plan is drawn very
+/// differently for each. The user is asked, once for each piece of glass, with big choices; the answer
+/// goes into the plan as the user's own label, as "Mark glass" and a tapped label do.
+public enum LiveGlass {
+    public static let idPrefix = "glass-"
+    public static let notSure = "Not sure"
+    /// The choices on the card, in order. "Not sure" is shown apart.
+    public static let choices = ["Glass wall", "Sliding door", "Swing door", "Window", "Balustrade"]
+    /// A window at least this wide is asked about even when it doesn't reach the floor.
+    public static let wideWindow = 2.0
+    /// A door at least this wide is asked about (a sliding glass door, or glass beside a door).
+    public static let wideDoor = 1.6
+
+    /// Whether the scanner sees glass that needs naming: full-height glass, a very wide window or door.
+    public static func isGlass(_ thing: LiveThing) -> Bool {
+        switch thing.kind {
+        case .window: return thing.isTallGlass || thing.width >= wideWindow
+        case .door: return thing.width >= wideDoor
+        default: return false
+        }
+    }
+
+    /// The question about a piece of glass. Nil when it isn't glass that needs naming.
+    public static func question(for thing: LiveThing, eye: Point2?) -> LiveQuestion? {
+        guard isGlass(thing) else { return nil }
+        return LiveQuestion(id: idPrefix + thing.id.uuidString, thing: thing, text: "What is this glass?",
+                            choices: choices, beyond: LiveAmbiguity.past(thing, eye: eye))
+    }
+
+    /// The label the plan takes for an answer ("Sliding door" is a sliding glass door). Nil for "Not
+    /// sure" or anything else: then nothing on the plan changes.
+    public static func label(forAnswer answer: String) -> String? {
+        switch MarkCatalog.tidy(answer) {
+        case "glass wall": return "Glass wall"
+        case "sliding door": return "Sliding glass door"
+        case "swing door": return "Glass swing door"
+        case "window": return "Window"
+        case "balustrade": return "Balustrade"
+        default: return nil
+        }
+    }
 }
 
 /// When the scanner can't tell, the question to ask about one thing. Nil when nothing needs asking.
@@ -469,7 +516,24 @@ public struct LiveQuestionPlanner: Equatable, Sendable {
     }
 
     /// Questions asked and never answered: shown once more in the review.
-    public var unanswered: [LiveQuestion] { asked.filter { !settled.contains($0.thing.id) } }
+    public var unanswered: [LiveQuestion] { (asked + glassAsked).filter { !settled.contains($0.thing.id) } }
+
+    // Glass: a question for every piece of glass, apart from the six above and with no room limit,
+    // but at most one every 10 s.
+    public static let glassGap = 10.0
+    public private(set) var glassAsked: [LiveQuestion] = []
+    public private(set) var lastGlassAt: Double?
+
+    /// The next glass question to ask now, if any: the first glass not asked about, answered or
+    /// corrected yet. Marks it asked.
+    public mutating func nextGlass(_ candidates: [LiveQuestion], now: Double) -> LiveQuestion? {
+        if let last = lastGlassAt, now - last < Self.glassGap { return nil }
+        let done = Set(glassAsked.map(\.thing.id))
+        guard let pick = candidates.first(where: { $0.isGlass && !settled.contains($0.thing.id) && !done.contains($0.thing.id) }) else { return nil }
+        glassAsked.append(pick)
+        lastGlassAt = now
+        return pick
+    }
 }
 
 /// 8 Asimus Cct (single storey): RoomPlan called the pantry's shelves STAIRS, and the floor tracker logged

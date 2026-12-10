@@ -304,6 +304,9 @@ final class LiveLabeller {
             if let hit = things.first(where: { ScanCorrections.label(for: $0, in: [c], axes: axes) != nil }) { planner.settled.insert(hit.id) }
             if let r = room, ScanCorrections.label(for: r, in: [c], axes: axes) != nil { planner.settled.insert(r.id) }
         }
+        // Glass in front of the phone: what it is, asked once for each piece, apart from the other questions.
+        let glass = LiveLabels.pick(things, eye: eye, forward: forward, reach: 4).compactMap { LiveGlass.question(for: $0, eye: eye) }
+        if let ask = planner.nextGlass(glass, now: now) { return ask }
         // Only things on screen that name the room, that RoomPlan is unsure of and the AI calls something
         // else; one question a room. Everything else is decided quietly and shown as a label to tap.
         let pool = LiveLabels.pick(things, eye: eye, forward: forward, reach: 3)

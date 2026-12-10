@@ -136,3 +136,65 @@ struct LiveChoiceButton: View {
         .buttonStyle(.plain)
     }
 }
+
+/// Glass the scanner sees: a card in the middle of the screen that must be answered before it goes
+/// (tapping beside it does nothing), with big choices. "Not sure" leaves the plan as the scanner had it.
+struct GlassQuestionCard: View {
+    let question: LiveQuestion
+    @ObservedObject var session: ScanSession
+
+    var body: some View {
+        ZStack {
+            // Dims the camera and takes every tap, so the card can't be dismissed by tapping away.
+            Color.black.opacity(0.45)
+                .ignoresSafeArea()
+                .contentShape(Rectangle())
+                .onTapGesture {}
+            VStack(spacing: 12) {
+                Image(systemName: "square.split.2x1")
+                    .font(.system(size: 26, weight: .semibold))
+                    .foregroundStyle(Color(red: 0, green: 0.6, blue: 0.3))
+                Text(question.text)
+                    .font(.system(size: 22, weight: .bold))
+                    .multilineTextAlignment(.center)
+                Text("Point at it and choose what it is. The plan is drawn from your answer.")
+                    .font(.system(size: 14))
+                    .foregroundStyle(Color(white: 0.35))
+                    .multilineTextAlignment(.center)
+                VStack(spacing: 8) {
+                    ForEach(question.choices, id: \.self) { word in
+                        Button {
+                            session.answerGlass(question, word)
+                        } label: {
+                            Text(word)
+                                .font(.system(size: 18, weight: .semibold))
+                                .foregroundStyle(.white)
+                                .frame(maxWidth: .infinity, minHeight: 52)
+                                .background(Color.black, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    Button {
+                        session.answerGlass(question, LiveGlass.notSure)
+                    } label: {
+                        Text(LiveGlass.notSure)
+                            .font(.system(size: 16, weight: .medium))
+                            .foregroundStyle(Color(white: 0.3))
+                            .frame(maxWidth: .infinity, minHeight: 46)
+                            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Color.black.opacity(0.2)))
+                            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(.top, 4)
+            }
+            .padding(20)
+            .background(.white, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .padding(.horizontal, 28)
+            .frame(maxWidth: 440)
+            .accessibilityElement(children: .contain)
+            .accessibilityAddTraits(.isModal)
+        }
+    }
+}
