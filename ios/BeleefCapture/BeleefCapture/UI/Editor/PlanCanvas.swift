@@ -18,6 +18,17 @@ struct PlanCanvas: UIViewRepresentable {
             view.lastFloorID = model.floor.id
             view.fitToContent()
         }
+        // A wall's menu is open: the wall stays in view above it, moved or zoomed out only if it is hidden.
+        if case .wall(let id)? = model.panel {
+            let top = model.bottomStackTop
+            if view.revealedWall != id || abs(view.revealedTop - top) > 8 {
+                view.revealedWall = id
+                view.revealedTop = top
+                view.reveal(wall: id, above: top)
+            }
+        } else {
+            view.revealedWall = nil
+        }
         view.setNeedsDisplay()
     }
 }
@@ -27,6 +38,9 @@ final class PlanCanvasView: UIView, UIGestureRecognizerDelegate {
     var viewport = PlanViewport(scale: 40, offset: CGPoint(x: 40, y: 120))
     var lastFit = -1
     var lastFloorID: UUID?
+    /// The wall last brought into view above its menu, and where the menu's top was then.
+    var revealedWall: UUID?
+    var revealedTop: CGFloat = 0
     private var hasLaidOut = false
     /// The one-finger drag, stopped when a second finger lands so a pinch only ever zooms.
     private weak var oneFinger: UIPanGestureRecognizer?
@@ -126,6 +140,40 @@ final class PlanCanvasView: UIView, UIGestureRecognizerDelegate {
         setNeedsDisplay()
     }
 
+    /// Moves the plan (and zooms out only if the wall is too long to fit) so the wall sits in the part of
+    /// the canvas above the stack under the plan. Nothing moves when it is already in view.
+    func reveal(wall id: UUID, above windowTop: CGFloat) {
+        guard let model, bounds.height > 0, let wall = model.floor.wall(id),
+              case let (a, b)? = model.floor.ends(of: wall) else { return }
+        let coverTop = windowTop > 0 ? min(bounds.maxY, convert(CGPoint(x: 0, y: windowTop), from: nil).y) : bounds.maxY
+        let visible = CGRect(x: 16, y: 56, width: bounds.width - 32, height: coverTop - 16 - 56)
+        guard visible.width > 60, visible.height > 60 else { return }
+        func box(_ vp: PlanViewport) -> CGRect {
+            let pa = vp.screen(a), pb = vp.screen(b)
+            return CGRect(x: min(pa.x, pb.x), y: min(pa.y, pb.y), width: abs(pa.x - pb.x), height: abs(pa.y - pb.y))
+                .insetBy(dx: -14, dy: -14)
+        }
+        guard !visible.contains(box(viewport)) else { return }
+        var vp = viewport
+        let first = box(vp)
+        let need = max(first.width / visible.width, first.height / visible.height)
+        if need > 1 {
+            // Zoomed out about the wall's middle, just enough for the whole wall.
+            let mid = vp.screen((a + b) / 2)
+            let scale = max(vp.scale / need, 1)
+            vp.offset = CGPoint(x: mid.x - (mid.x - vp.offset.x) * scale / vp.scale, y: mid.y - (mid.y - vp.offset.y) * scale / vp.scale)
+            vp.scale = scale
+        }
+        // The smallest move that brings it in.
+        let r = box(vp)
+        var dx: CGFloat = 0, dy: CGFloat = 0
+        if r.minX < visible.minX { dx = visible.minX - r.minX } else if r.maxX > visible.maxX { dx = visible.maxX - r.maxX }
+        if r.minY < visible.minY { dy = visible.minY - r.minY } else if r.maxY > visible.maxY { dy = visible.maxY - r.maxY }
+        vp.offset = CGPoint(x: vp.offset.x + dx, y: vp.offset.y + dy)
+        viewport = vp
+        setNeedsDisplay()
+    }
+
     /// Touch tolerance in metres.
     private var tol: Double { Double(22 / viewport.scale) }
 
@@ -136,6 +184,7 @@ final class PlanCanvasView: UIView, UIGestureRecognizerDelegate {
         ctx.setFillColor(UIColor.white.cgColor)
         ctx.fill(bounds)
         drawGrid(ctx)
+        model.planScale = viewport.scale
         var options = PlanDrawOptions.forProject(model.project)
         options.editing = true
         // Red dots are never the default: the scan and the AI check settle every open end themselves.

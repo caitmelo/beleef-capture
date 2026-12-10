@@ -1,5 +1,6 @@
 import AVFoundation
 import SwiftUI
+import UIKit
 
 struct EditorScreen: View {
     let projectID: UUID
@@ -47,6 +48,10 @@ private struct EditorContent: View {
     /// "Bed 1 is only an estimate": asked on Done, in the bar under the plan.
     @State private var askApprox = false
     @FocusState private var commandFocused: Bool
+    /// The top of the keyboard and the bottom of the screen, in window points: only the stack under the
+    /// plan rises with the keyboard; the plan stays where it is.
+    @State private var keyboardTop: CGFloat?
+    @State private var screenBottom: CGFloat = 0
     @Environment(\.scenePhase) private var scenePhase
     @ObservedObject private var net = Connectivity.shared
     @ObservedObject private var ai = PlanAICheck.shared
@@ -376,11 +381,37 @@ private struct EditorContent: View {
         }
     }
 
+    /// How far the stack under the plan rises so the keyboard doesn't cover it.
+    private var keyboardLift: CGFloat {
+        guard let top = keyboardTop else { return 0 }
+        return max(0, screenBottom - top)
+    }
+
     /// The plan with its top bar and the stack underneath. Sheets and dialogs are added in `body`.
     private var screen: some View {
         ZStack(alignment: .bottom) {
             planView
             bottomStack
+                .background(GeometryReader { g in
+                    Color.clear.preference(key: BottomStackTopKey.self, value: g.frame(in: .global).minY)
+                })
+                .padding(.bottom, keyboardLift)
+        }
+        // The keyboard never pushes the plan up: the whole screen ignores it and only the stack rises.
+        .ignoresSafeArea(.keyboard, edges: .bottom)
+        .background(GeometryReader { g in
+            Color.clear.preference(key: ScreenBottomKey.self, value: g.frame(in: .global).maxY)
+        })
+        .onPreferenceChange(ScreenBottomKey.self) { screenBottom = $0 }
+        .onPreferenceChange(BottomStackTopKey.self) { top in
+            if abs(model.bottomStackTop - top) > 1 { model.bottomStackTop = top }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
+            guard let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
+            withAnimation(.easeOut(duration: 0.25)) { keyboardTop = frame.minY }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+            withAnimation(.easeOut(duration: 0.25)) { keyboardTop = nil }
         }
         // Messages sit at the top of the plan, never over the bottom stack.
         .overlay(alignment: .top) { toastView }
@@ -947,4 +978,16 @@ enum CameraAccess {
         let status = AVCaptureDevice.authorizationStatus(for: .video)
         return status == .denied || status == .restricted
     }
+}
+
+/// Where the stack under the plan starts, in window points.
+private struct BottomStackTopKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
+}
+
+/// Where the editor's screen ends (above the home indicator), in window points.
+private struct ScreenBottomKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
 }

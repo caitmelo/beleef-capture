@@ -486,7 +486,15 @@ extension Floor {
     /// Puts a door or window on the wall nearest `p`.
     @discardableResult
     public mutating func addOpening(_ kind: OpeningKind, near p: Point2, within tol: Double = 0.6) -> UUID? {
-        guard let w = nearestWall(to: p, within: tol), !w.isDivider, case let (a, b)? = ends(of: w) else { return nil }
+        // The nearest real wall: a divider close by never hides the wall that was tapped.
+        let nearest = walls.filter { !$0.isDivider }
+            .compactMap { w -> (Wall, Double)? in
+                guard case let (a, b)? = ends(of: w) else { return nil }
+                return (w, Geometry.distance(from: p, toSegment: a, b))
+            }
+            .filter { $0.1 <= tol }
+            .min { $0.1 < $1.1 }?.0
+        guard let w = nearest, case let (a, b)? = ends(of: w) else { return nil }
         let len = a.distance(to: b)
         let width = min(kind.defaultWidth, max(0.3, len - 0.1))
         let t = min(max(Geometry.projectedOffset(of: p, onto: a, b), width / 2), len - width / 2)

@@ -85,7 +85,9 @@ struct EditPanel: View {
     @ViewBuilder private var content: some View {
         switch panel {
         case .room(let id): RoomPanel(model: model, id: id).id(id)
-        case .wall(let id): WallPanel(model: model, id: id).id(id)
+        case .wall(let id):
+            // A small panel, like a short sheet: its extra rows scroll inside it, so the wall stays in view.
+            CappedScroll(maxHeight: 190) { WallPanel(model: model, id: id).id(id) }
         case .opening(let id): openingChips(id)
         case .icon(let id): iconChips(id)
         case .label(let id): LabelPanel(model: model, id: id).id(id)
@@ -1087,4 +1089,28 @@ enum PlanText {
         if s.hasSuffix(".") { s.removeLast() }
         return s
     }
+}
+
+/// Its content at its own height, up to `maxHeight`; past that the content scrolls inside it.
+struct CappedScroll<Content: View>: View {
+    var maxHeight: CGFloat
+    @ViewBuilder var content: () -> Content
+    @State private var height: CGFloat = 0
+
+    var body: some View {
+        ScrollView(.vertical, showsIndicators: height > maxHeight) {
+            content()
+                .background(GeometryReader { g in
+                    Color.clear.preference(key: CappedScrollHeight.self, value: g.size.height)
+                })
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .frame(height: min(max(height, 1), maxHeight))
+        .onPreferenceChange(CappedScrollHeight.self) { height = $0 }
+    }
+}
+
+private struct CappedScrollHeight: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
 }

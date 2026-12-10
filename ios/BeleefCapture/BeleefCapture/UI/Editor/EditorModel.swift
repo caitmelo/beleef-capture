@@ -133,6 +133,12 @@ final class EditorModel: ObservableObject {
     @Published private(set) var siteImage: UIImage?
     /// Bumped to make the canvas refit the drawing.
     @Published var fitRequest = 0
+    /// Points per metre the plan is drawn at on screen now, kept by the canvas, so a tap's reach can
+    /// follow the zoom. Not published: it changes with every pinch.
+    var planScale: CGFloat = 40
+    /// Where the top of the bottom stack (edit panel, talk bar) is, in window points, so the canvas can
+    /// keep the selected wall in view above it.
+    @Published var bottomStackTop: CGFloat = 0
     /// Just after the AI check fixed things: "Undo" is offered next to its note until the next edit.
     @Published var aiOffer = false
     /// The AI note's list of what was fixed is open.
@@ -826,8 +832,21 @@ final class EditorModel: ObservableObject {
             case .window: k = .window
             default: k = .opening
             }
-            edit { newID = $0.addOpening(k, near: p, within: 1.2) }
-            if let newID { openSoon(.opening(newID), anchor) } else { undoDiscard(); show("Hold closer to a wall to add a door or window.") }
+            // A tap on or near a wall finds it: about 40 points on screen at any zoom, and never less than 1.2 m.
+            let reach = max(1.2, Double(40 / max(planScale, 1)))
+            edit { newID = $0.addOpening(k, near: p, within: reach) }
+            if let newID {
+                openSoon(.opening(newID), anchor)
+            } else {
+                undoDiscard()
+                let nearWall = floor.walls.contains { w in
+                    guard !w.isDivider, case let (a, b)? = floor.ends(of: w) else { return false }
+                    return Geometry.distance(from: p, toSegment: a, b) <= reach
+                }
+                show(nearWall
+                     ? "There's already a door or window there. Tap another part of the wall."
+                     : "Tap on a wall to add a door or window.")
+            }
         case .roomName:
             var newID: UUID?
             edit { newID = $0.addRoom(at: p) }
