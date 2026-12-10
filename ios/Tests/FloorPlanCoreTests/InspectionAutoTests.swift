@@ -73,7 +73,8 @@ final class InspectionAutoTests: XCTestCase {
         XCTAssertEqual(row.start.clean, .yes)
         XCTAssertEqual(row.start.undamaged, .yes)
         XCTAssertTrue(row.start.comment.contains("1 smoke alarm seen"))
-        XCTAssertTrue(r.isComplete(row), "working not seen is Not tested")
+        XCTAssertTrue(r.isComplete(row), "a blank Working doesn't hold the row up")
+        XCTAssertFalse(r.isNotTested(row), "Not tested is never switched on by the app")
     }
 
     // MARK: I9 to I16 Labels checked against the picture

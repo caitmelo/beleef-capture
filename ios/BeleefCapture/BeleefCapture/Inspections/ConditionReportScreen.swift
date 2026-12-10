@@ -828,7 +828,8 @@ private struct ConditionReportContent: View {
             .accessibilityLabel("Inspections")
             VStack(alignment: .leading, spacing: 0) {
                 Text(model.report.address.isEmpty ? "Condition report" : model.report.address)
-                    .font(.system(size: 16, weight: .semibold)).lineLimit(1)
+                    .font(.system(size: 16, weight: .semibold)).lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
                 Text(model.report.displayTitle).font(.footnote).foregroundStyle(Theme.muted)
             }
             .frame(maxWidth: .infinity, alignment: .leading)

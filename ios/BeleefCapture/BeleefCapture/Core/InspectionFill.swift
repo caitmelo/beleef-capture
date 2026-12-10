@@ -264,7 +264,8 @@ extension ConditionReport {
     /// After the video's findings are in: every row of a filmed room that is still blank gets an
     /// answer. A thing the home doesn't have is N/A. A row not seen takes the room's overall
     /// impression when that was clean and undamaged; otherwise it is "Not seen in video" (not
-    /// inspected). Working that wasn't seen is "not tested". Rows someone answered are never changed.
+    /// inspected). Working that wasn't seen is left for the inspector ("Not tested" stays off). Rows
+    /// someone answered are never changed.
     /// Returns how many rows were filled.
     @discardableResult
     public mutating func completeRows(room name: String, impression: RoomImpression?) -> Int {
@@ -295,12 +296,9 @@ extension ConditionReport {
                 if s.clean == .unset { s.clean = .yes }
                 if s.undamaged == .unset { s.undamaged = .yes }
             }
-            // Answered from the room as a whole, so its working can't have been seen.
-            if s.clean != .unset, s.undamaged != .unset, s.working == .unset, ConditionReport.asksWorking(item.name) {
-                editEdge { $0.notTested = ConditionReport.toggled($0.notTested, item.id.uuidString, on: true) }
-            }
+            // Working that wasn't seen is left blank for the inspector: "Not tested" is never switched on by the app.
             if s != before { rooms[r].items[i].setState(s, phase) }
-            if !isComplete(rooms[r].items[i]) {
+            if s.clean == .unset || s.undamaged == .unset {
                 // Nothing to go on: said plainly, so the row isn't read as "fine".
                 if s.comment.isEmpty { s.comment = ConditionReport.notSeenNote }
                 rooms[r].items[i].setState(s, phase)

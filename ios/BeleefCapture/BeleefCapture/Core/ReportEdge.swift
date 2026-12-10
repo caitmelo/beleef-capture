@@ -305,7 +305,8 @@ extension ConditionReport {
     }
 
     /// The video can show damage; it cannot show that something works unless it was seen running.
-    /// A "working: yes" from the video with nothing in the comment to back it becomes "not tested".
+    /// A "working: yes" from the video with nothing in the comment to back it goes back to blank, for the
+    /// inspector to answer. "Not tested" is never switched on by the app.
     public mutating func temperAIWorking() {
         let proof = "(turned on|switched on|\\blit\\b|running|operat|flush|ignit|heats|heating|cooling|spinning|opens and closes|tested|is on\\b|illuminated)"
         for r in rooms.indices {
@@ -317,7 +318,6 @@ extension ConditionReport {
                 if s.comment.lowercased().range(of: proof, options: .regularExpression) == nil {
                     s.working = .unset
                     rooms[r].items[i].setState(s, phase)
-                    editEdge { $0.notTested = ConditionReport.toggled($0.notTested, item.id.uuidString, on: true) }
                 }
             }
         }

@@ -24,7 +24,9 @@ final class ReportCompletenessTests: XCTestCase {
         r.rooms[0].items[0].setState(s, .start)          // walls: no working column
         r.rooms[0].items[1].setState(s, .start)          // lights: working still blank
         XCTAssertTrue(r.isComplete(r.rooms[0].items[0]))
-        XCTAssertFalse(r.isComplete(r.rooms[0].items[1]))
+        // A blank Working never holds the report up, so Not tested is never switched on for it.
+        XCTAssertTrue(r.isComplete(r.rooms[0].items[1]))
+        XCTAssertFalse(r.isNotTested(r.rooms[0].items[1]))
         r.setNotTested(true, item: r.rooms[0].items[1].id)
         XCTAssertTrue(r.isComplete(r.rooms[0].items[1]))
         s.working = .no

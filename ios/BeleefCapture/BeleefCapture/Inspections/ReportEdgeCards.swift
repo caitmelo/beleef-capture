@@ -6,6 +6,8 @@ import UIKit
 
 private func smallChip(_ title: String, on: Bool) -> some View {
     Text(title).font(.system(size: 12, weight: .semibold))
+        .lineLimit(1)
+        .fixedSize()
         .foregroundStyle(on ? Color.white : Theme.ink)
         .padding(.horizontal, 10).frame(height: 28)
         .background(on ? Theme.ink : Theme.paper, in: Capsule())
@@ -68,11 +70,16 @@ struct ItemEdgeBar: View {
     var body: some View {
         if hasAnything {
             VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 6) {
+                // The chips wrap onto a second line on a narrow screen, never cut off.
+                FlowLayout(spacing: 6) {
                     if fromVideo {
-                        Text("AI").font(.system(size: 10, weight: .bold)).foregroundStyle(.white)
-                            .padding(.horizontal, 6).frame(height: 18).background(Theme.muted, in: Capsule())
-                        Text("Filled in from the video").font(.caption).foregroundStyle(Theme.muted)
+                        HStack(spacing: 6) {
+                            Text("AI").font(.system(size: 10, weight: .bold)).foregroundStyle(.white)
+                                .padding(.horizontal, 6).frame(height: 18).background(Theme.muted, in: Capsule())
+                            Text("Filled in from the video").font(.caption).foregroundStyle(Theme.muted)
+                                .lineLimit(1).fixedSize()
+                        }
+                        .frame(height: 28)
                         Button { confirm() } label: { smallChip("Confirm", on: false) }.buttonStyle(.plain)
                     }
                     if canWork {
@@ -82,7 +89,6 @@ struct ItemEdgeBar: View {
                         .buttonStyle(.plain)
                     }
                     keysAndCheck
-                    Spacer(minLength: 0)
                     if hasFinding { moveMenu }
                 }
                 if marked || !report.isComplete(item) {

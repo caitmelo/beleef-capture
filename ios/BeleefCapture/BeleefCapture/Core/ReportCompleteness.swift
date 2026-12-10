@@ -1,7 +1,9 @@
 import Foundation
 
-// No blanks at Finalise. A row is complete when each of its columns has an answer (Y, N or N/A),
-// or the row is marked Not inspected, or its Working column is Not tested. A room the property
+// No blanks at Finalise. A row is complete when Clean and Undamaged have an answer (Y, N or N/A),
+// or the row is marked Not inspected. Working is answered when it was tested (Y, N, or Not tested
+// by the inspector); a blank Working never holds the report up, so the app never has to switch
+// Not tested on by itself. A room the property
 // doesn't have, or one that could not be seen, is complete as it stands. Nothing forces a
 // particular answer: N/A and Not inspected are always there.
 
@@ -17,7 +19,6 @@ extension ConditionReport {
         if isNotInspected(item) { return true }
         let s = item.state(phase)
         if s.clean == .unset || s.undamaged == .unset { return false }
-        if s.working == .unset, ConditionReport.asksWorking(item.name), !isNotTested(item) { return false }
         return true
     }
 

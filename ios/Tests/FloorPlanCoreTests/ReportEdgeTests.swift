@@ -69,7 +69,7 @@ final class ReportEdgeTests: XCTestCase {
         filled.markAIFilled(since: before)
         filled.temperAIWorking()
         XCTAssertEqual(filled.rooms[0].items[0].start.working, .unset)
-        XCTAssertTrue(filled.isNotTested(filled.rooms[0].items[0]))
+        XCTAssertFalse(filled.isNotTested(filled.rooms[0].items[0]), "Not tested is never switched on by the app")
         XCTAssertEqual(filled.rooms[0].items[1].start.working, .yes)
     }
 

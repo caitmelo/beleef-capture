@@ -133,7 +133,8 @@ final class InspectionFillTests: XCTestCase {
         XCTAssertEqual(kitchen.items[0].start.undamaged, .no, "what the video showed stands")
         XCTAssertEqual(kitchen.items[0].start.comment, "Scuff by door")
         XCTAssertEqual(kitchen.items[2].start.clean, .yes, "unseen oven takes the clean room's impression")
-        XCTAssertTrue(r.isNotTested(kitchen.items[2]), "its working wasn't seen")
+        XCTAssertFalse(r.isNotTested(kitchen.items[2]), "Not tested is never switched on by the app")
+        XCTAssertEqual(kitchen.items[2].start.working, .unset, "its working wasn't seen: left for the inspector")
         XCTAssertEqual(r.leftCount(in: r.rooms[1]), 2, "the lounge wasn't read: left alone")
     }
 

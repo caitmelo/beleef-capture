@@ -159,7 +159,6 @@ extension ConditionReport {
                 s.comment = "\(n) smoke alarm\(n == 1 ? "" : "s") seen: " + c.alarms.map(\.location).joined(separator: "; ") + "."
                 if c.alarms.allSatisfy({ $0.working == .yes }) { s.working = .yes }
                 rooms[r].items[i].setState(s, phase)
-                if s.working == .unset { editEdge { $0.notTested = ConditionReport.toggled($0.notTested, item.id.uuidString, on: true) } }
                 filled += 1
             }
         }
