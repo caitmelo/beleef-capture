@@ -8,6 +8,9 @@ enum ScanInspection {
     /// The report opens straight away and fills in the background with a progress ring, so a long
     /// walk-through may take its time: 10 minutes left rooms of a 7-minute video unread.
     static let reportTimeLimit: TimeInterval = 1500
+    /// Right after filming the agent waits on the progress screen, so that reading stops sooner; any
+    /// room left unread gets "Analyse the rest" on the report.
+    static let waitingTimeLimit: TimeInterval = 600
 
     /// Stills from the scan's video, each placed in a room by where the camera stood on the plan.
     struct Extracted {

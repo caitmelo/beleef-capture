@@ -1564,7 +1564,7 @@ struct InspectionRecordView: View {
                 if adding {
                     // Rows already filled in are kept; the new footage fills in what is still blank.
                     (read, note) = await InspectionAnalysis.run(report: started, frames: waiting + frames, server: server, keepFilled: true,
-                                                                timeLimit: ScanInspection.reportTimeLimit, progress: progress)
+                                                                timeLimit: ScanInspection.waitingTimeLimit, progress: progress)
                     // The new stretch's rooms as the reading sorted them, after the rooms filmed before.
                     let from = frames.map(\.time).min() ?? .infinity
                     let sorted = (read.roomSpans ?? []).filter { $0.start >= from - 0.01 }
@@ -1572,7 +1572,7 @@ struct InspectionRecordView: View {
                     read.roomSpans = (base.roomSpans ?? []).filter { $0.start < from } + newSpans
                 } else {
                     (read, note) = await InspectionAnalysis.run(report: started, frames: frames, server: server,
-                                                                timeLimit: ScanInspection.reportTimeLimit, progress: progress)
+                                                                timeLimit: ScanInspection.waitingTimeLimit, progress: progress)
                 }
                 var filled = read
                 // What was named while filming fills rows the video's reading left blank, and smoke
