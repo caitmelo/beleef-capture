@@ -23,6 +23,26 @@ extension Floor {
         return a.distance(to: b)
     }
 
+    /// A shallow strip, 2.5 m or longer, with glass (windows, sliding or glass doors) along 60% or more of an
+    /// outside wall (one no other room is beside), and glass doors, a window or a doorway in the wall it shares
+    /// with the room inside. A cupboard has neither.
+    func isGlazedStrip(_ room: Room, longSide: Double) -> Bool {
+        guard longSide >= 2.5 else { return false }
+        let mine = walls(of: room).filter { !$0.isDivider }
+        func glazed(_ o: Opening) -> Bool { o.kind == .window || o.kind == .slidingDoor || o.isGlassDoor }
+        let outer = mine.contains { w in
+            let l = length(w)
+            guard l >= 0.6 * longSide, rooms(besideWall: w.id).count == 1 else { return false }
+            let glass = openings.filter { $0.wallID == w.id && glazed($0) }.reduce(0.0) { $0 + $1.width }
+            return glass >= 0.6 * l
+        }
+        guard outer else { return false }
+        return mine.contains { w in
+            rooms(besideWall: w.id).contains { $0.id != room.id && !$0.kind.isExternal } &&
+                openings.contains { $0.wallID == w.id && (glazed($0) || $0.kind == .opening) }
+        }
+    }
+
     /// Short walls at an odd angle: the jagged and diagonal pieces a contractor would never draw.
     public var nonOrthogonalStubs: Int {
         walls.filter { !$0.isDivider && length($0) < 1.5 && offAxis($0) }.count
@@ -82,6 +102,14 @@ extension Floor {
             let boundary = walls(of: room).map(\.id)
             let next = Set(boundary.flatMap { rooms(besideWall: $0) }.filter { $0.id != room.id }.map(\.kind))
             guard let i = rooms.firstIndex(where: { $0.id == room.id }) else { continue }
+            // 5 Uhrig Rd: an enclosed balcony (a wintergarden) behind full-height glass doors is shallow too, but
+            // glazed along its outside wall. It stays outdoor space, with its edge at the glass doors.
+            if isGlazedStrip(room, longSide: max(ext.length, ext.width)) {
+                rooms[i].kind = .balcony
+                if PlanNames.isAutomatic(rooms[i].name) { rooms[i].name = "" }
+                done.append("Kept the glazed strip behind the glass doors a balcony")
+                continue
+            }
             let robe = next.contains(.bedroom) || next.contains(.wir)
             rooms[i].kind = .storage
             rooms[i].name = robe ? "BIR" : (next.contains(.hallway) ? "Linen" : "Cupboard")

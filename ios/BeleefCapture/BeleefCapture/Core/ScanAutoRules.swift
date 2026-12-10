@@ -145,6 +145,41 @@ extension Floor {
         return made
     }
 
+    // MARK: Studies
+
+    /// 5 Uhrig Rd: the small room with a desk came out "Dining 2" beside the open-plan dining. A dining room
+    /// under 9 m², closed off by walls (its doors and doorways 1.2 m wide or less), holding only desk-sized tables
+    /// (1.6 m or shorter) and two chairs at most, on a level that already has a bigger kitchen, dining or living
+    /// space, is a study.
+    @discardableResult
+    public mutating func nameStudies() -> [String] {
+        var made: [String] = []
+        let other: Set<String> = ["bed.double.fill", "sofa.fill", "tv.fill", "toilet.fill", "bathtub.fill", "shower.fill",
+                                  "sink.kitchen", "stove.fill", "oven.fill", "refrigerator.fill", "dishwasher.fill", "washer.fill"]
+        for room in rooms where room.kind == .dining && !room.isSection && !room.isVoid && (room.name.isEmpty || PlanNames.isAutomatic(room.name)) {
+            let size = area(of: room)
+            guard size >= 3, size < 9 else { continue }
+            let poly = polygon(of: room)
+            guard poly.count >= 3 else { continue }
+            let inside = icons.filter { Geometry.contains(poly, $0.position) }
+            if inside.contains(where: { other.contains($0.symbol) }) { continue }
+            let tables = inside.filter { $0.symbol.hasPrefix("table") }
+            let chairs = inside.filter { $0.symbol == "chair.fill" }
+            guard !tables.isEmpty, chairs.count <= 2, tables.allSatisfy({ max($0.width, $0.depth) <= 1.6 }) else { continue }
+            let mine = Set(walls(of: room).map(\.id))
+            let own = openings.filter { mine.contains($0.wallID) && $0.kind != .window }
+            guard !own.isEmpty, own.allSatisfy({ $0.width <= 1.2 }), walls(of: room).allSatisfy({ !$0.isDivider }) else { continue }
+            let bigger = rooms.contains { r in
+                r.id != room.id && [.kitchen, .dining, .living].contains(r.kind) && area(of: r) > size
+            }
+            guard bigger else { continue }
+            setKind(.study, of: room.id)
+            made.append("Study")
+        }
+        if !made.isEmpty { renumberRooms() }
+        return made
+    }
+
     // MARK: Shower cubicles
 
     /// A shower cubicle walled off inside a bathroom is not a cupboard. A tiny room that the scan
@@ -295,6 +330,7 @@ extension Floor {
         var done: [String] = []
         done += detectGarages(isGroundLevel: isGroundLevel)
         done += nameEmptyRooms()
+        done += nameStudies()
         done += nameEnsuitesAndRobes()
         let cubicles = fixShowerCubicles()
         if cubicles > 0 { done.append("Shower") }

@@ -70,6 +70,33 @@ final class RealScanHomeTests: XCTestCase {
         XCTAssertTrue(f.rooms.contains { $0.kind == .bedroom }, "bedrooms named")
     }
 
+    /// 5 Uhrig Rd, an apartment: one open-plan kitchen, living and dining; one bedroom; a study with a desk; one
+    /// bathroom; a laundry; and an enclosed balcony behind full-height glass doors off the living. The old plan had
+    /// Living 1, Living 2, Dining 1, 2 and 3.
+    func testUhrigIsOneOpenPlanWithItsRoomsNamed() throws {
+        let run = try FaithfulPlanTests.pipeline("UhrigRd", commercial: false)
+        guard let f = run.project.floors.first else { return XCTFail("a floor") }
+        let shown = f.rooms.filter { !$0.isVoid }
+        func count(_ k: RoomKind) -> Int { shown.filter { $0.kind == k }.count }
+        let names = shown.map(\.name).joined(separator: ", ")
+        XCTAssertLessThanOrEqual(count(.living), 1, names)
+        XCTAssertLessThanOrEqual(count(.dining), 1, names)
+        XCTAssertLessThanOrEqual(count(.kitchen), 1, names)
+        XCTAssertGreaterThanOrEqual(count(.kitchen) + count(.living), 1, names)
+        XCTAssertEqual(count(.bedroom), 1, names)
+        XCTAssertEqual(count(.bathroom), 1, names)
+        XCTAssertEqual(count(.study), 1, names)
+        XCTAssertEqual(count(.laundry), 1, names)
+        XCTAssertTrue(Self.unnamed(f).isEmpty, names)
+        // The balcony is the glazed strip behind the glass doors: the living room's sofa and TV stay inside.
+        guard let balcony = shown.first(where: { $0.kind == .balcony }) else { return XCTFail("a balcony: \(names)") }
+        let poly = f.polygon(of: balcony)
+        XCTAssertLessThan(f.area(of: balcony), 6, "the balcony stops at the glass")
+        for icon in f.icons where icon.symbol == "tv.fill" {
+            XCTAssertFalse(Geometry.contains(poly, icon.position), "the TV is not on the balcony")
+        }
+    }
+
     func testUhrigPipelineOutput() throws {
         let run = try FaithfulPlanTests.pipeline("UhrigRd", commercial: false)
         Self.report("5 Uhrig Rd", run)
