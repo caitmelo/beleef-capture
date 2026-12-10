@@ -144,6 +144,18 @@ final class InspectionStore: ObservableObject {
     nonisolated static func referenceURL(_ id: UUID, _ fileName: String) -> URL { subfolder(id, "reference").appendingPathComponent(fileName) }
     /// A stretch of filming after the first, before it is joined onto the video.
     nonisolated static func clipURL(_ id: UUID, _ n: Int) -> URL { folder(id).appendingPathComponent("clip-\(n).mov") }
+    /// Where the video came from (uploaded from the library, and when it was filmed); absent for one filmed in the app.
+    nonisolated static func videoSourceURL(_ id: UUID) -> URL { folder(id).appendingPathComponent("video-source.json") }
+
+    nonisolated static func videoSource(_ id: UUID) -> VideoSource? {
+        guard let data = try? Data(contentsOf: videoSourceURL(id)) else { return nil }
+        return try? JSONDecoder().decode(VideoSource.self, from: data)
+    }
+
+    nonisolated static func saveVideoSource(_ source: VideoSource, for id: UUID) {
+        guard let data = try? JSONEncoder().encode(source) else { return }
+        try? data.write(to: videoSourceURL(id), options: .atomic)
+    }
 
     private static let encoder: JSONEncoder = {
         let e = JSONEncoder()
@@ -276,7 +288,9 @@ final class InspectionStore: ObservableObject {
     nonisolated static func addPhoto(_ image: UIImage, to id: UUID, time: Double?, phase: ReportPhase, caption: String = "",
                                      location: (latitude: Double, longitude: Double)? = nil) -> ReportPhoto? {
         // The date and time go into the file itself as well as onto the report; so does the place, when asked for.
-        let now = Date()
+        // A still from an uploaded video is stamped with when that moment was filmed, not when it was read.
+        var now = Date()
+        if let t = time, let start = videoSource(id)?.filmedAt { now = VideoUpload.takenAt(start: start, seconds: t) }
         guard let data = ReportPhotoTools.jpeg(image, taken: now, location: location) else { return nil }
         let name = "\(UUID().uuidString).jpg"
         do { try data.write(to: photoURL(id, name), options: .atomic) } catch { return nil }

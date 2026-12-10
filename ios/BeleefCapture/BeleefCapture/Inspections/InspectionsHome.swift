@@ -1,3 +1,4 @@
+import PhotosUI
 import SwiftUI
 
 /// The app's two halves: floor plans (the default) and inspections.
@@ -71,6 +72,8 @@ struct InspectionsHome: View {
     /// Which preparation the card is showing, so "Stop waiting" can let go of an old one.
     @State private var prepJob: UUID?
     @State private var making = false
+    /// The report being made is from an uploaded video, not a scan.
+    @State private var fromVideo = false
     @StateObject private var prep = PrepProgress()
     /// The filming-permission tick, asked once for each new inspection before the camera opens.
     @State private var askConsent = false
@@ -249,6 +252,7 @@ struct InspectionsHome: View {
     /// ends: the AI reading has a time limit, and a report that is only partly read opens with Retry on it.
     private func startScanReport(_ home: Project) {
         making = true
+        fromVideo = false
         lastScan = home
         scanProblem = nil
         prep.begin()
@@ -274,23 +278,60 @@ struct InspectionsHome: View {
         }
     }
 
+    /// Makes a report from a video chosen in the phone's library: copied in, stills taken as when filming,
+    /// then the report opens and fills in the background, as one made from a scan. Problems are one line on the card.
+    private func startVideoReport(_ item: PhotosPickerItem, kind chosen: InspectionKind, address place: String, changeLayout fresh: Bool) {
+        making = true
+        fromVideo = true
+        lastScan = nil
+        scanProblem = nil
+        prep.begin()
+        let meter = prep
+        let job = UUID()
+        prepJob = job
+        Task { @MainActor in
+            meter.advance(0, step: "Copying the video…")
+            let picked = await VideoInspection.load(item) { done in meter.advance(0.05 * done, step: "Copying the video…") }
+            let made = await VideoInspection.make(from: picked, kind: chosen, address: place, changeLayout: fresh, inspections: store) { value, step in
+                DispatchQueue.main.async { meter.advance(value, step: step) }
+            }
+            if let report = made.report { ScanReads.shared.start(report.id, inspections: store) }
+            guard prepJob == job else { return }
+            making = false
+            if let report = made.report {
+                scanProblem = nil
+                path = [report.id]
+            } else {
+                scanProblem = made.problem ?? VideoUpload.unreadable
+            }
+        }
+    }
+
+    /// "Upload a video" on the card: the Start sheet, set to an inspection, for the address and kind.
+    private func askForVideo() {
+        scanProblem = nil
+        UserDefaults.standard.set(StartJob.inspection.rawValue, forKey: "startJob")
+        StartCenter.shared.asking = true
+    }
+
     private var subtitle: String {
         !store.analysisOn
             ? "Video the home room by room. The condition report is laid out ready to fill in, with your marked photos attached."
             : "Video the home. The condition report fills itself in, ready for you to check."
     }
 
-    /// The only other way in: a report from a scan already on this phone. Filming starts with Start above.
+    /// The other ways in: a report from a scan already on this phone, or from a video in the library.
+    /// Filming starts with Start above.
     private var newCard: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Report from a previous scan").font(Theme.title(20))
+            Text("Report from a scan or video").font(Theme.title(20))
             VStack(spacing: 8) {
                 kindButton(.ingoing, "Start of a tenancy. Records the home before the tenant moves in.")
                 kindButton(.outgoing, "End of a tenancy. Compared with the ingoing report.")
                 kindButton(.periodic, "Routine visit during a tenancy. A stand-alone record of the home's condition.")
             }
             if making {
-                PrepProgressView(prep: prep)
+                PrepProgressView(prep: prep, title: fromVideo ? "Filling in the report from the video…" : "Filling in the report from the scan…")
                 // The card is never held: the user can stop waiting and choose another scan. If a report was
                 // already saved it is in Reports below, and its video keeps being read there.
                 Button("Stop waiting") {
@@ -310,9 +351,13 @@ struct InspectionsHome: View {
                         .font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.ink)
                 }
             } else {
-                Button("Choose a scan") { pickScan = true }
-                    .buttonStyle(SecondaryButton())
-                if let scanProblem {
+                HStack(spacing: 10) {
+                    Button("Choose a scan") { pickScan = true }
+                        .buttonStyle(SecondaryButton())
+                    Button("Upload a video") { askForVideo() }
+                        .buttonStyle(SecondaryButton())
+                }
+                if let scanProblem = scanProblem {
                     Text(scanProblem).font(.footnote).foregroundStyle(Color(uiColor: PlanRenderer.gapRed))
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -384,6 +429,11 @@ struct InspectionsHome: View {
         address = choice.address
         changeLayout = choice.changeLayout
         path = []
+        // A video from the library: no camera, no layout sheet; the report is made from the video.
+        if let item = choice.video {
+            startVideoReport(item, kind: choice.kind, address: choice.address, changeLayout: choice.changeLayout)
+            return
+        }
         start(comparing: choice.kind == .outgoing ? store.ingoing(for: choice.address, exactOnly: false) : nil)
     }
 
@@ -447,6 +497,7 @@ final class PrepProgress: ObservableObject {
 /// The ring, the step and the time left while a report is made from a previous scan.
 struct PrepProgressView: View {
     @ObservedObject var prep: PrepProgress
+    var title = "Filling in the report from the scan…"
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
@@ -454,7 +505,7 @@ struct PrepProgressView: View {
                 ReportProgressRing(fraction: prep.fraction)
                     .frame(width: 64, height: 64)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("Filling in the report from the scan…")
+                    Text(title)
                         .font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.ink)
                         .fixedSize(horizontal: false, vertical: true)
                     if !prep.step.isEmpty {

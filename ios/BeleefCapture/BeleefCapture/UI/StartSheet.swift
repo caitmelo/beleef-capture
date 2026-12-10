@@ -1,5 +1,6 @@
 import CoreLocation
 import MapKit
+import PhotosUI
 import SwiftUI
 
 /// What the Start sheet hands back: where, and what to do there.
@@ -12,6 +13,8 @@ struct StartChoice: Identifiable, Equatable {
     var changeLayout = false
     /// The filming-permission tick, given on the Start screen for a scan, so the camera opens straight away.
     var consent: FilmingConsent? = nil
+    /// An inspection made from a video in the phone's library instead of filming.
+    var video: PhotosPickerItem? = nil
 
     /// The address split for the floor plan: street, then the rest.
     var lines: (String, String) {
@@ -79,6 +82,9 @@ struct StartSheet: View {
     @State private var heat = BeforeFilmingSheet.heatAdvice()
     private let heatClock = Timer.publish(every: 3, on: .main, in: .common).autoconnect()
     @FocusState private var typing: Bool
+    /// "Upload a video": the system picker, videos only, and the video chosen in it.
+    @State private var pickVideo = false
+    @State private var video: PhotosPickerItem?
 
     private var job: StartJob {
         let saved = StartJob(rawValue: jobRaw) ?? .floorPlan
@@ -124,6 +130,16 @@ struct StartSheet: View {
         .onAppear { typing = true }
         .onReceive(heatClock) { _ in heat = BeforeFilmingSheet.heatAdvice() }
         .sheet(isPresented: $showStyle) { PlanStyleDoor().environmentObject(store) }
+        // The video as it is in the library (no conversion), so a long 4K video is copied, not re-encoded.
+        .photosPicker(isPresented: $pickVideo, selection: $video, matching: .videos, preferredItemEncoding: .current)
+        .onChange(of: video) { _, item in
+            guard let item = item else { return }
+            video = nil
+            var choice = StartChoice(address: trimmed, job: .inspection, kind: kind, changeLayout: changeLayout)
+            choice.video = item
+            dismiss()
+            start(choice)
+        }
     }
 
     /// One line saying how the plan will be drawn, and the way to a template of your own.
@@ -261,7 +277,7 @@ struct StartSheet: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            Button(job.scans ? "Start scanning" : "Start") {
+            Button(job.scans ? "Start scanning" : job == .inspection ? "Start filming" : "Start") {
                 var choice = StartChoice(address: trimmed, job: job, kind: kind, changeLayout: changeLayout)
                 if job.scans { choice.consent = FilmingConsent(by: name) }
                 dismiss()
@@ -270,6 +286,13 @@ struct StartSheet: View {
             .buttonStyle(PrimaryButton())
             .disabled(!canGo)
             .opacity(canGo ? 1 : 0.4)
+            // Or a video already filmed: the same report, from the phone's library.
+            if job == .inspection {
+                Button("Upload a video") { pickVideo = true }
+                    .buttonStyle(SecondaryButton())
+                    .disabled(!canGo)
+                    .opacity(canGo ? 1 : 0.4)
+            }
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 10)

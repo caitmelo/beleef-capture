@@ -766,7 +766,8 @@ enum ConditionReportPDF {
                 line(m, y, m + w, y)
             }
             y += 10
-            let media = report.hasVideo ? "A video walk-through was recorded (\(Int(report.videoSeconds)) seconds) and \(report.photoCount) photographs are attached."
+            let how = InspectionStore.videoSource(report.id)?.uploaded == true ? "uploaded" : "recorded"
+            let media = report.hasVideo ? "A video walk-through was \(how) (\(Int(report.videoSeconds)) seconds) and \(report.photoCount) photographs are attached."
                 : "\(report.photoCount) photographs are attached."
             draw("PHOTOGRAPHS/VIDEO RECORDINGS OF THE PREMISES", in: CGRect(x: m, y: y, width: w, height: 11), font: font(8.5, .bold))
             y += 13

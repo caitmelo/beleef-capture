@@ -335,7 +335,8 @@ enum RoutineReportPDF {
             let length = String(format: "%d:%02d", seconds / 60, seconds % 60)
             if !link.isEmpty { return "Walkthrough video: \(link)" + (seconds > 0 ? " (\(length))" : "") }
             if videoSent { return "Walkthrough video sent with this report" + (seconds > 0 ? " (\(length))." : ".") }
-            if report.hasVideo { return "Walkthrough video recorded (\(length)). Available on request." }
+            let how = InspectionStore.videoSource(report.id)?.uploaded == true ? "uploaded" : "recorded"
+            if report.hasVideo { return "Walkthrough video \(how) (\(length)). Available on request." }
             return "No video was recorded at this inspection."
         }
 
