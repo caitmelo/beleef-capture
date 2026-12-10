@@ -61,7 +61,8 @@ struct ReportChecksCard: View {
                             }
                             .accessibilityLabel("Remove this alarm")
                             CheckPhotoButton(reportID: model.id, fileName: $alarm.photo, prefix: "smoke alarm",
-                                             videoSeconds: model.report.videoSeconds)
+                                             videoSeconds: model.report.videoSeconds,
+                                             moments: model.report.moments(alarm: alarm.id))
                         }
                         HStack(spacing: 6) {
                             TriPill(value: $alarm.present, yes: "Present", no: "Missing", unset: "Present?", fills: true)
@@ -99,7 +100,8 @@ struct ReportChecksCard: View {
                         .padding(.horizontal, 10).frame(height: 34)
                         .background(Theme.paper, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
                     CheckPhotoButton(reportID: model.id, fileName: check.photo, prefix: title,
-                                     videoSeconds: model.report.videoSeconds)
+                                     videoSeconds: model.report.videoSeconds,
+                                     moments: model.report.moments(meter: title.lowercased().components(separatedBy: " ").first ?? ""))
                 }
             }
         }
@@ -113,6 +115,8 @@ private struct CheckPhotoButton: View {
     @Binding var fileName: String?
     var prefix: String
     var videoSeconds: Double
+    /// The moments of the video that show it best, best first: "From the video" opens at the first.
+    var moments: [Double] = []
     @State private var item: PhotosPickerItem?
     @State private var library = false
     @State private var camera = false
@@ -149,7 +153,7 @@ private struct CheckPhotoButton: View {
             }
         }
         .sheet(isPresented: $fromVideo) {
-            VideoFramePicker(reportID: reportID, length: videoSeconds) { image, _ in save(image) }
+            VideoFramePicker(reportID: reportID, length: videoSeconds, moments: moments) { image, _ in save(image) }
         }
         .fullScreenCover(isPresented: $camera) {
             CameraPicker { image in save(image) }.ignoresSafeArea()

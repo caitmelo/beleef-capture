@@ -53,6 +53,16 @@ public enum LabelSanity {
         name.lowercased().split(separator: "/").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
     }
 
+    /// The surface a part of a row's name is ("walls", "floor" or "ceiling", as the phone's aim
+    /// says them), or nil for a thing that isn't a surface.
+    public static func surface(of part: String) -> String? {
+        let t = part.lowercased()
+        if has(t, ["ceiling", "cornice"]) { return "ceiling" }
+        if has(t, ["floor", "carpet"]) { return "floor" }
+        if t == "walls" || t == "wall" || t.hasPrefix("walls ") || t.hasPrefix("wall ") { return "walls" }
+        return nil
+    }
+
     /// Where one part of a row's name can be.
     public static func zone(of part: String) -> Zone {
         let t = part.lowercased()
@@ -119,10 +129,16 @@ public enum LabelSanity {
     }
 }
 
-/// How level a still is, from the phone's gravity reading as it was taken.
+/// How level a still is, from the phone's gravity reading as it was taken, and how it is levelled.
+/// A still turned a little (more than `straightenFrom`, up to `tolerance` degrees) is turned back
+/// and cropped to a clean rectangle before it goes on the report; one turned further is left out.
 public enum FrameLevel {
     /// Stills tilted more than this many degrees are left out of the report.
-    public static let tolerance = 5.0
+    public static let tolerance = 20.0
+    /// Turned less than this, a still is used as it is.
+    public static let straightenFrom = 2.0
+    /// Turned up to this, a still needs no more than a slight levelling: preferred to more tilted ones.
+    public static let levelEnough = 5.0
 
     /// Degrees the picture is turned from level, for an upright (portrait) phone. Nil when the
     /// camera points almost straight up or down, where there is no level to keep.
@@ -131,15 +147,47 @@ public enum FrameLevel {
         return atan2(x, -y) * 180 / .pi
     }
 
+    /// Level, or near enough that it can be levelled: usable on the report.
     public static func isLevel(_ roll: Double?) -> Bool {
         guard let roll else { return true }
         return abs(roll) <= tolerance
+    }
+
+    /// Degrees to turn the picture clockwise to level it, or nil when it is used as it is (level
+    /// within `straightenFrom`, unknown, or too tilted to use). The phone turned clockwise by the
+    /// roll, so what it filmed leans the other way: turning the picture clockwise by the roll puts
+    /// it back.
+    public static func straighten(_ roll: Double?) -> Double? {
+        guard let roll, roll.isFinite, abs(roll) > straightenFrom, abs(roll) <= tolerance else { return nil }
+        return roll
+    }
+
+    /// The share of the width and height kept when a picture of this size is turned by `degrees`
+    /// and cropped to the largest rectangle of the same shape that has picture everywhere.
+    public static func keptScale(width w: Double, height h: Double, degrees: Double) -> Double {
+        guard w > 0, h > 0 else { return 1 }
+        let a = abs(degrees) * .pi / 180
+        let c = cos(a), s = sin(a)
+        return min(1, w / (w * c + h * s), h / (w * s + h * c))
+    }
+
+    /// A crop box (fractions of the picture: x, y, width, height) grown about its middle so that,
+    /// once turned by `degrees` and cropped clean, about the same part of the picture is left.
+    /// `aspect` is the whole picture's width over its height.
+    public static func grownCrop(_ b: [Double], degrees: Double, aspect: Double) -> [Double] {
+        guard b.count == 4, b[2] > 0, b[3] > 0, aspect > 0 else { return b }
+        let k = keptScale(width: b[2] * aspect, height: b[3], degrees: degrees)
+        guard k > 0, k < 1 else { return b }
+        let cx = b[0] + b[2] / 2, cy = b[1] + b[3] / 2
+        let w = min(1, b[2] / k), h = min(1, b[3] / k)
+        let x = min(max(0, cx - w / 2), 1 - w), y = min(max(0, cy - h / 2), 1 - h)
+        return [x, y, w, h]
     }
 }
 
 /// How good a still is for one row: sharp, level, and the item filling a good part of it.
 public enum FrameScore {
-    /// 0 to 1, or -1 for a still that must not be used (tilted).
+    /// 0 to 1, or -1 for a still that must not be used (tilted too far to level).
     /// `sharpness` is the still's sharpness over the room's typical still (1 is typical).
     public static func score(box: [Double]?, sharpness: Double?, roll: Double?) -> Double {
         if !FrameLevel.isLevel(roll) { return -1 }
@@ -150,7 +198,11 @@ public enum FrameScore {
             fill = area > 0.85 ? 0.8 : min(1, area / 0.25)
         }
         let sharp = min(1, max(0, (sharpness ?? 0.7)))
-        let level = roll.map { 1 - abs($0) / (FrameLevel.tolerance * 4) } ?? 0.8
+        // A still that has to be levelled loses its edges: one that is level, or nearly, comes first.
+        let level = roll.map { r -> Double in
+            let t = abs(r)
+            return t <= FrameLevel.levelEnough ? 1 - t / (FrameLevel.levelEnough * 4) : max(0, 0.5 - (t - FrameLevel.levelEnough) / 30)
+        } ?? 0.8
         return 0.5 * fill + 0.3 * sharp + 0.2 * level
     }
 }
@@ -232,12 +284,14 @@ extension ConditionReport {
         }
     }
 
-    /// What someone still has to do by hand before the report can go: rows left blank, rows the
-    /// video couldn't see ("Not seen in video"), and the smoke alarm and meter checks.
+    /// What someone still has to do by hand before the report can go: rows left blank, rows the AI
+    /// wasn't sure of, and the smoke alarm and meter checks. A room's rows the video didn't show
+    /// ("Not seen in video") are one thing to look at for the room, not one each.
     public var rowsToFinish: Int {
         var n = missingChecks.count
         for room in rooms where !roomIsSettled(room) {
-            n += room.items.filter { !isComplete($0) || isNotSeenPlaceholder($0) || (isUncertain($0) && isNotInspected($0)) }.count
+            n += room.items.filter { !isComplete($0) || (isUncertain($0) && isNotInspected($0) && !isNotSeenPlaceholder($0)) }.count
+            if room.items.contains(where: { isNotSeenPlaceholder($0) }) { n += 1 }
         }
         return n
     }

@@ -70,7 +70,11 @@ extension ConditionReport {
         guard !filmed.isEmpty, chosen.count == filmed.count, labels.count == filmed.count else { return filmed }
         let seen = things.flatMap { $0.count == filmed.count ? $0 : nil } ?? Array(repeating: [], count: filmed.count)
         let evidence: [String?] = filmed.indices.map { RoomEvidence.family(of: seen[$0], label: labels[$0]) }
-        let overruled = RoomSplit.overruled(picked: filmed, chosen: chosen, evidence: evidence)
+        // What the stills show (a bath, a bed) overrules a pick after a few stills; the AI's own sorting
+        // of the stills (the hall, the dining room) after a few more.
+        let byThings = RoomSplit.overruled(picked: filmed, chosen: chosen, evidence: evidence)
+        let byLabels = RoomSplit.overruled(picked: filmed, chosen: chosen, evidence: RoomSplit.labelFamilies(labels), run: RoomSplit.labelRun)
+        let overruled = filmed.indices.map { byThings[$0] || byLabels[$0] }
         let picked = filmed.indices.map { chosen[$0] && !overruled[$0] }
         var raw: [String] = filmed.indices.map { i in
             if picked[i] { return filmed[i] }
@@ -345,6 +349,34 @@ extension ConditionReport {
             filled += 1
         }
         return filled
+    }
+
+    /// Rows of a room with no answer at all yet (nothing ticked, nothing written, not N/A or not inspected).
+    public func blankRows(in room: ReportRoom) -> [ReportItem] {
+        guard !roomIsSettled(room) else { return [] }
+        return room.items.filter { item in
+            let s = item.state(phase)
+            return !isComplete(item) && !isRowNotApplicable(item) && !s.isChecked
+                && s.comment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+    }
+
+    /// One tap for a room the video was in: every row still blank becomes "Not seen in video" (not
+    /// inspected), as the reading does for rows it couldn't see. Rows with any answer are left alone.
+    /// Returns how many rows changed.
+    @discardableResult
+    public mutating func markRestNotSeen(room id: UUID) -> Int {
+        guard let r = rooms.firstIndex(where: { $0.id == id }) else { return 0 }
+        let blank = Set(blankRows(in: rooms[r]).map(\.id))
+        var n = 0
+        for i in rooms[r].items.indices where blank.contains(rooms[r].items[i].id) {
+            var s = rooms[r].items[i].state(phase)
+            s.comment = ConditionReport.notSeenNote
+            rooms[r].items[i].setState(s, phase)
+            setNotInspected(true, item: rooms[r].items[i].id)
+            n += 1
+        }
+        return n
     }
 
     // MARK: How full the report is

@@ -1568,16 +1568,16 @@ struct InspectionRecordView: View {
                 if !early.isEmpty {
                     let before = filled
                     filled.apply(early, keepFilled: true) { index in
-                        guard let image = UIImage(contentsOfFile: InspectionStore.frameURL(fid, index).path) else { return nil }
-                        return InspectionStore.addPhoto(image, to: fid, time: frames.first { $0.index == index }?.time, phase: fphase)
+                        guard let still = frames.first(where: { $0.index == index }), let image = StillLevel.still(fid, still) else { return nil }
+                        return InspectionStore.addPhoto(image, to: fid, time: still.time, phase: fphase)
                     }
                     filled.markAIFilled(since: before)
                 }
                 let alarms = recorder.liveSafety(in: filled)
                 if !alarms.isEmpty {
-                    filled.applySafety(alarms) { index in
-                        guard let image = UIImage(contentsOfFile: InspectionStore.frameURL(fid, index).path) else { return nil }
-                        return InspectionStore.addPhoto(image, to: fid, time: frames.first { $0.index == index }?.time, phase: fphase)?.fileName
+                    filled.applySafety(alarms, time: { index in frames.first { $0.index == index }?.time }) { index in
+                        guard let still = frames.first(where: { $0.index == index }), let image = StillLevel.still(fid, still) else { return nil }
+                        return InspectionStore.addPhoto(image, to: fid, time: still.time, phase: fphase)?.fileName
                     }
                 }
                 // Damage recorded with Mark goes on its row with the still taken at that moment.
@@ -1586,7 +1586,7 @@ struct InspectionRecordView: View {
                         ?? frames.min { abs($0.time - damage.time) < abs($1.time - damage.time) }
                     var fresh: ReportPhoto?
                     if let frame, abs(frame.time - damage.time) <= 2.5,
-                       let image = UIImage(contentsOfFile: InspectionStore.frameURL(filled.id, frame.index).path) {
+                       let image = StillLevel.still(filled.id, frame) {
                         fresh = InspectionStore.addPhoto(image, to: filled.id, time: frame.time, phase: filled.phase)
                     }
                     let count = filled.photoCount

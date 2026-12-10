@@ -497,6 +497,10 @@ struct ReportPreviewSheet: View {
     @State private var withVideo = false
     @State private var video: URL?
     @State private var makingVideo = false
+    /// The interactive report goes with the PDF as an HTML file (a hosted link comes later).
+    @State private var withPage = true
+    @State private var page: URL?
+    @State private var makingPage = false
 
     private var current: ReportPreviewFile { shown ?? file }
 
@@ -512,11 +516,19 @@ struct ReportPreviewSheet: View {
 
     private var hasEmail: Bool { ReportMail.isEmail(model.report.routineData.landlordEmail) }
 
-    /// The PDF, and the video when it goes too.
+    /// The PDF, the interactive report beside it, and the video when it goes too.
     private var attachments: [URL] {
         var out = [current.url]
+        if withPage, let page { out.append(page) }
         if withVideo, let video { out.append(video) }
         return out
+    }
+
+    /// What the share sheet carries: a line saying what the two files are, then the files.
+    private var shareItems: [Any] {
+        var out: [Any] = []
+        if withPage, page != nil { out.append(ReportMail.pageNote) }
+        return out + attachments.map { $0 as Any }
     }
 
     var body: some View {
@@ -532,16 +544,56 @@ struct ReportPreviewSheet: View {
                 ToolbarItem(placement: .primaryAction) {
                     Button { sharing = true } label: { Image(systemName: "square.and.arrow.up") }
                         .accessibilityLabel("Share")
+                        .disabled(makingVideo || makingPage)
                 }
             }
         }
         .sheet(isPresented: $mailing) {
             MailComposer(to: hasEmail ? [model.report.routineData.landlordEmail] : [], subject: ReportMail.subject(model.report, title: current.title),
-                         body: ReportMail.body(model.report, document: current.document, video: withVideo && video != nil),
-                         attachment: current.url, extra: withVideo ? [video].compactMap { $0 } : []) { mailing = false }
+                         body: ReportMail.body(model.report, document: current.document, video: withVideo && video != nil,
+                                               page: withPage && page != nil),
+                         attachment: current.url, extra: Array(attachments.dropFirst())) { mailing = false }
                 .ignoresSafeArea()
         }
-        .sheet(isPresented: $sharing) { ShareSheet(items: attachments) }
+        .sheet(isPresented: $sharing) { ShareSheet(items: shareItems) }
+        .task { makePage() }
+    }
+
+    /// Makes the interactive report (one HTML file with every photo in it) to go with the PDF.
+    private func makePage() {
+        guard withPage, page == nil, !makingPage else { return }
+        makingPage = true
+        let report = model.report
+        let store = model.store
+        let properties = PropertyStore.shared
+        properties.sync(reports: store.reports)
+        let property = properties.property(for: report)
+        let changes = properties.changes(for: report, reports: store)
+        Task { @MainActor in
+            let files = await ReportWeb.make(report: report, property: property, changes: changes)
+            makingPage = false
+            page = files?.html
+            if files == nil { withPage = false }
+        }
+    }
+
+    private var pageToggle: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Toggle("Send the interactive report too", isOn: Binding(get: { withPage }, set: { on in
+                withPage = on
+                if on { makePage() }
+            }))
+            .font(.system(size: 14, weight: .medium)).tint(Theme.ink)
+            if makingPage {
+                HStack(spacing: 6) {
+                    ProgressView()
+                    Text("Making the interactive report…").font(.caption)
+                }
+            } else if withPage {
+                Text("PDF and interactive report together: the interactive report is an .html file that opens in any browser, with search and every photo.")
+                    .font(.caption).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
+            }
+        }
     }
 
     private var sendBar: some View {
@@ -563,6 +615,7 @@ struct ReportPreviewSheet: View {
                 Text("Add the landlord's email so Mail can send it. Without a recipient the send arrow in Mail stays grey: type one in To there instead.")
                     .font(.caption).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
             }
+            pageToggle
             if model.report.hasVideo { videoToggle }
             if noMail {
                 Text("Mail isn't set up on this iPhone. Use Share to send it another way.")
@@ -573,8 +626,8 @@ struct ReportPreviewSheet: View {
                     if MFMailComposeViewController.canSendMail() { mailing = true } else { noMail = true; sharing = true }
                 }
                 .buttonStyle(PrimaryButton())
-                .disabled(makingVideo)
-                Button("Share") { sharing = true }.buttonStyle(SecondaryButton()).disabled(makingVideo)
+                .disabled(makingVideo || makingPage)
+                Button("Share") { sharing = true }.buttonStyle(SecondaryButton()).disabled(makingVideo || makingPage)
             }
         }
         .padding(14)
@@ -657,7 +710,10 @@ enum ReportMail {
         report.address.isEmpty ? title : "\(title): \(report.address)"
     }
 
-    static func body(_ report: ConditionReport, document: ReportDocument? = nil, video: Bool = false) -> String {
+    /// Said with the files when the interactive report goes with the PDF.
+    static let pageNote = "Attached: the PDF report and the interactive report. Open the .html file in any browser to search the report and see every photo."
+
+    static func body(_ report: ConditionReport, document: ReportDocument? = nil, video: Bool = false, page: Bool = false) -> String {
         let what: String
         if document == .summary {
             what = "a summary of the routine inspection"
@@ -672,6 +728,7 @@ enum ReportMail {
         } else if !link.isEmpty, report.kind == .periodic {
             extra = "\n\nWalkthrough video: \(link)"
         }
+        if page { extra += " The interactive report is attached as well: open the .html file in any browser to search it and see every photo." }
         let by = RoutineReportPDF.inspector(report)
         return "Hello,\n\nPlease find attached \(what)\(place).\(extra)\n\nKind regards,\n\(by)"
     }

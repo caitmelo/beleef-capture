@@ -347,7 +347,8 @@ public enum Comparison {
 
     /// The photos of a row for one half of the form, or the room's own when the row has none.
     static func photos(_ item: ReportItem?, room: ReportRoom?, phase: ReportPhase) -> (photos: [ReportPhoto], room: Bool) {
-        let list = (item?.photos ?? []).filter { $0.phase == phase }
+        // A photo whose row name wasn't checked against the picture isn't shown as the row's.
+        let list = (item?.photos ?? []).filter { $0.phase == phase && $0.labelShown }
         // A marked-up copy stands in for its original.
         let replaced = Set(list.compactMap(\.markupOf))
         let own = list.filter { !replaced.contains($0.id) }

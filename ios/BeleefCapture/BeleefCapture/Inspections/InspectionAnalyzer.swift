@@ -233,7 +233,7 @@ enum InspectionAnalysis {
         if let key = InspectionAI.key, online, onlyRooms == nil || given.contains(where: { $0.chosen != true }) {
             let analyzer = ClaudeAnalyzer(key: key, model: InspectionAI.model, inspectionID: report.id)
             let tell = progress
-            seen = await analyzer.labelRooms(frames: given, roomNames: report.rooms.map(\.name)) { n, m in
+            seen = await analyzer.labelRooms(frames: given, roomNames: RoomMatcher.sortingNames(report.rooms.map(\.name))) { n, m in
                 tell?("Sorting the video into rooms: \(n) of \(m) parts…")
             }
         } else {
@@ -281,7 +281,7 @@ enum InspectionAnalysis {
 
         func photo(_ index: Int) -> ReportPhoto? {
             guard let frame = frames.first(where: { $0.index == index }),
-                  let image = UIImage(contentsOfFile: InspectionStore.frameURL(id, index).path) else { return nil }
+                  let image = StillLevel.still(id, frame) else { return nil }
             var p = InspectionStore.addPhoto(image, to: id, time: frame.time, phase: phase)
             if let spot = positions[index] {
                 p?.planX = spot.x
@@ -359,12 +359,15 @@ enum InspectionAnalysis {
                 cache[index] = p
                 return p
             }
-            report.addPins(for: findings, track: track, time: frameTime)
+            // A bubble only where the AI boxed the item in that still; a wall, floor or ceiling only on a
+            // still aimed at it.
+            report.addPins(for: findings, track: track, time: frameTime,
+                           aim: { index in frames.first { $0.index == index }?.aim }, view: { index in seen[index]?.view })
             // The kinds of defect named, and rows the AI wasn't sure about ("check").
             report.recordAIExtras(findings)
         }
         // Smoke alarms and meters seen in the video go on the Checks card, with a still of each.
-        if !safety.isEmpty { report.applySafety(safety) { index in photo(index)?.fileName } }
+        if !safety.isEmpty { report.applySafety(safety, time: frameTime) { index in photo(index)?.fileName } }
         // Appliances go on the register, each with a photo and a close-up of its data plate.
         if !appliances.isEmpty {
             progress?("Reading the appliance plates…")
@@ -496,7 +499,7 @@ enum InspectionAnalysis {
     private static func addCover(to report: inout ConditionReport, planner: PhotoPlanner, frames: [KeyFrame], seen: [Int: PhotoLabel]) {
         guard report.routineCoverPhoto() == nil, let index = planner.frontFrame(),
               let frame = frames.first(where: { $0.index == index }),
-              let image = UIImage(contentsOfFile: InspectionStore.frameURL(report.id, index).path),
+              let image = StillLevel.still(report.id, frame),
               var p = InspectionStore.addPhoto(image, to: report.id, time: frame.time, phase: report.phase) else { return }
         p.seenRoom = seen[index]?.room
         p.seenView = seen[index]?.view
@@ -569,14 +572,15 @@ enum InspectionAnalysis {
             // The marked still, or the nearest good one a moment either side; nothing if it is already on the report.
             guard let index = planner.pick(near: frame.index, room: frame.room, reach: 2),
                   let r = report.roomIndex(named: frame.room) ?? report.rooms.indices.first,
-                  let image = UIImage(contentsOfFile: InspectionStore.frameURL(id, index).path),
-                  var p = InspectionStore.addPhoto(image, to: id, time: frames.first { $0.index == index }?.time ?? frame.time, phase: phase) else { continue }
+                  let still = frames.first(where: { $0.index == index }),
+                  let image = StillLevel.still(id, still),
+                  var p = InspectionStore.addPhoto(image, to: id, time: still.time, phase: phase) else { continue }
             if let spot = positions[index] {
                 p.planX = spot.x
                 p.planY = spot.y
                 p.homeID = homeID
             }
-            if let still = frames.first(where: { $0.index == index }), still.placed == true { p.placedRoom = still.room }
+            if still.placed == true { p.placedRoom = still.room }
             report.rooms[r].loosePhotos.append(p)
         }
         for frame in frames where frame.marked {
@@ -636,7 +640,7 @@ enum InspectionAnalysis {
                 for shot in shots {
                     let index = shot.index
                     guard let frame = frames.first(where: { $0.index == index }),
-                          let image = closeUps.image(index: index, time: frame.time, crop: shot.crop),
+                          let image = closeUps.image(index: index, time: frame.time, crop: shot.crop, roll: frame.roll),
                           var p = InspectionStore.addPhoto(image, to: id, time: frame.time, phase: phase) else { continue }
                     if let spot = positions[index] {
                         p.planX = spot.x
@@ -670,7 +674,7 @@ enum InspectionAnalysis {
             guard want > 0 else { continue }
             for index in planner.gallery(room: room.name, want: want) {
                 guard let frame = frames.first(where: { $0.index == index }),
-                      let image = UIImage(contentsOfFile: InspectionStore.frameURL(id, index).path),
+                      let image = StillLevel.still(id, frame),
                       var p = InspectionStore.addPhoto(image, to: id, time: frame.time, phase: phase) else { continue }
                 if let spot = positions[index] {
                     p.planX = spot.x
@@ -705,9 +709,14 @@ final class CloseUpSource {
 
     init(report id: UUID) { self.id = id }
 
-    func image(index: Int, time: Double, crop: [Double]?) -> UIImage? {
+    /// `roll` is the still's tilt as filmed: the picture is levelled (see `StillLevel`).
+    func image(index: Int, time: Double, crop given: [Double]?, roll: Double? = nil) -> UIImage? {
         guard let still = UIImage(contentsOfFile: InspectionStore.frameURL(id, index).path) else { return nil }
-        guard let crop else { return still }
+        guard var crop = given else { return StillLevel.levelled(still, roll: roll) }
+        // A crop that will be levelled is taken a little wider, so the item keeps its margin.
+        if let turn = FrameLevel.straighten(roll), still.size.height > 0 {
+            crop = FrameLevel.grownCrop(crop, degrees: turn, aspect: Double(still.size.width / still.size.height))
+        }
         var source = still
         let stillSide = max(still.size.width * still.scale, still.size.height * still.scale)
         if stillSide < 1500, let g = generator,
@@ -716,7 +725,8 @@ final class CloseUpSource {
            abs(Double(cg.width) / Double(cg.height) - Double(still.size.width / still.size.height)) < 0.05 {
             source = UIImage(cgImage: cg)
         }
-        return Self.cropped(source, to: crop) ?? Self.cropped(still, to: crop)
+        guard let cut = Self.cropped(source, to: crop) ?? Self.cropped(still, to: crop) else { return nil }
+        return StillLevel.levelled(cut, roll: roll)
     }
 
     /// The picture cut to `crop` (fractions of the upright picture).
@@ -733,6 +743,35 @@ final class CloseUpSource {
               let r = CloseUp.pixelRect(crop, width: Double(cg.width), height: Double(cg.height)),
               let cut = cg.cropping(to: CGRect(x: r.x, y: r.y, width: r.width, height: r.height)) else { return nil }
         return UIImage(cgImage: cut)
+    }
+}
+
+/// Stills put on the report level: one filmed with the phone turned a little (see `FrameLevel`) is
+/// turned back by the roll saved with it and cropped to a clean rectangle of the same shape.
+enum StillLevel {
+    /// A saved still, levelled.
+    static func still(_ id: UUID, _ frame: KeyFrame) -> UIImage? {
+        guard let image = UIImage(contentsOfFile: InspectionStore.frameURL(id, frame.index).path) else { return nil }
+        return levelled(image, roll: frame.roll)
+    }
+
+    /// The picture turned clockwise by the roll and cropped clean; as it was when it needs no turning.
+    static func levelled(_ image: UIImage, roll: Double?) -> UIImage {
+        guard let degrees = FrameLevel.straighten(roll), image.size.width > 0, image.size.height > 0 else { return image }
+        let w = image.size.width, h = image.size.height
+        let keep = CGFloat(FrameLevel.keptScale(width: Double(w), height: Double(h), degrees: degrees))
+        let size = CGSize(width: (w * keep).rounded(.down), height: (h * keep).rounded(.down))
+        guard size.width >= 1, size.height >= 1 else { return image }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = image.scale
+        format.opaque = true
+        return UIGraphicsImageRenderer(size: size, format: format).image { ctx in
+            let c = ctx.cgContext
+            c.translateBy(x: size.width / 2, y: size.height / 2)
+            // Positive turns clockwise on screen (y runs down).
+            c.rotate(by: CGFloat(degrees * .pi / 180))
+            image.draw(in: CGRect(x: -w / 2, y: -h / 2, width: w, height: h))
+        }
     }
 }
 

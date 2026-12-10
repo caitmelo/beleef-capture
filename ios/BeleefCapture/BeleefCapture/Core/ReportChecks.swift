@@ -15,6 +15,8 @@ public struct SmokeAlarmCheck: Codable, Equatable, Identifiable, Sendable {
     public var photo: String?
     /// Found in the video rather than typed in.
     public var fromVideo: Bool?
+    /// Seconds into the walk-through where the video shows it best, when the AI saw it.
+    public var videoTime: Double?
 
     public init(id: UUID = UUID(), location: String = "", present: Tri = .unset, working: Tri = .unset, tested: String = "") {
         self.id = id
@@ -32,6 +34,8 @@ public struct MeterCheck: Codable, Equatable, Sendable {
     /// File name of a photo of the meter, in the report's photos folder.
     public var photo: String?
     public var notApplicable: Bool
+    /// Seconds into the walk-through where the video shows the meter best, when the AI saw it.
+    public var videoTime: Double?
 
     public init(reading: String = "", photo: String? = nil, notApplicable: Bool = false) {
         self.reading = reading
@@ -150,8 +154,8 @@ extension ConditionReport {
     /// For a row that got worse: the picture from the start of the tenancy and the one from the end.
     /// The row's own photos first; failing that, the nearest start photo taken in the same room.
     public func comparisonPhotos(room: ReportRoom, item: ReportItem) -> (before: ReportPhoto?, after: ReportPhoto?) {
-        let after = item.photos.first { $0.phase == .end }
-        if let before = item.photos.first(where: { $0.phase == .start }) { return (before, after) }
+        let after = item.photos.first { $0.phase == .end && $0.labelShown }
+        if let before = item.photos.first(where: { $0.phase == .start && $0.labelShown }) { return (before, after) }
         let candidates = room.items.flatMap(\.photos).filter { $0.phase == .start } + room.loosePhotos.filter { $0.phase == .start }
         guard let after, let ax = after.planX, let ay = after.planY else { return (nil, after) }
         let placed = candidates.filter { $0.planX != nil && $0.planY != nil }
@@ -184,7 +188,8 @@ extension ConditionReport {
                 } else if let match = old?.items.first(where: { $0.name.lowercased() == item.name.lowercased() }), let previous {
                     before = match.state(previous.phase)
                 }
-                let photo = item.photos.first { $0.phase == phase }
+                // Only a photo whose row name was checked against the picture goes beside the row's name.
+                let photo = item.photos.first { $0.phase == phase && $0.labelShown }
                 if let before, before.isChecked {
                     if now.isWorse(than: before) {
                         out.append(ReportChange(kind: .worse, room: room.name, item: item.title, before: text(before), now: text(now), photo: photo))

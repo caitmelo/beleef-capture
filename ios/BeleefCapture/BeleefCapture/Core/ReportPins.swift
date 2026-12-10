@@ -44,6 +44,13 @@ public struct ReportPin: Codable, Equatable, Identifiable, Sendable {
     public static let window = 3.0
 }
 
+/// A row with something noted that has no bubble on the video, and the moment of its photo.
+public struct UnpinnedNote: Identifiable, Sendable {
+    public var item: ReportItem
+    public var time: Double?
+    public var id: UUID { item.id }
+}
+
 /// From `start` seconds on, the camera was in `room`.
 public struct RoomSpan: Codable, Equatable, Sendable {
     public var room: String
@@ -144,9 +151,13 @@ extension ConditionReport {
     /// pointed to and the middle of its box. `time` gives a key frame's moment in the video.
     /// A bubble names its row on the picture, so it is only put down where the AI boxed that very item
     /// in that still, was sure of it, and the box is where such a thing can be (never "Lights" on the
-    /// floor or "Doors" on a toy). Rows without such a box keep what was written, with no bubble.
+    /// floor or "Doors" on a toy). Rows without such a box keep what was written, with no bubble: the
+    /// walk-through lists them under the video instead. A wall, floor or ceiling is only pinned on a
+    /// still the camera was aimed at it in. `aim` and `view` give a still's aim ("floor", "walls",
+    /// "ceiling", from the phone's tilt) and the AI's word for it ("wall", "floor"…), when known.
     @discardableResult
-    public mutating func addPins(for findings: [InspectionFinding], track: WalkTrack?, time: (Int) -> Double?) -> Int {
+    public mutating func addPins(for findings: [InspectionFinding], track: WalkTrack?, time: (Int) -> Double?,
+                                 aim: (Int) -> String? = { _ in nil }, view: (Int) -> String? = { _ in nil }) -> Int {
         var added = 0
         for f in findings {
             guard let index = f.frameIndex, let t = time(index),
@@ -154,13 +165,43 @@ extension ConditionReport {
             let flagged = f.clean == false || f.undamaged == false || f.working == false || !(f.comment ?? "").isEmpty
             let key = rooms[r].items[i].id.uuidString
             guard flagged, !pinList.contains(where: { $0.itemKey == key }) else { continue }
-            guard f.photoCheck == LabelVerdict.verified.rawValue, let b = f.box, b.count == 4,
-                  LabelSanity.fits(item: rooms[r].items[i].name, box: b, aim: nil, view: nil, firstPartOnly: true) else { continue }
+            let name = rooms[r].items[i].name
+            guard ConditionReport.canPin(item: name, verdict: f.photoCheck, box: f.box, aim: aim(index), view: view(index)),
+                  let b = f.box else { continue }
             let spot = Point2(b[0] + b[2] / 2, b[1] + b[3] / 2)
             addPin(room: rooms[r].name, itemKey: key, time: t, screen: spot, track: track)
             added += 1
         }
         return added
+    }
+
+    /// Whether a row's name may be pinned on a still: the AI boxed that very item there and was sure
+    /// (`verdict` "verified"), the box is where such a thing can be, and a surface (walls, floor,
+    /// ceiling) only on a still the camera was aimed at that surface.
+    public static func canPin(item: String, verdict: String?, box: [Double]?, aim: String?, view: String?) -> Bool {
+        guard verdict == LabelVerdict.verified.rawValue, let b = box, b.count == 4,
+              LabelSanity.fits(item: item, box: b, aim: aim, view: view, firstPartOnly: true) else { return false }
+        if let first = LabelSanity.parts(of: item).first, let surface = LabelSanity.surface(of: first) {
+            return aim == surface
+        }
+        return true
+    }
+
+    /// Rows of a room the reading had something to say about (a problem or a comment) that have no
+    /// bubble on the video, each with the moment of its photo when it has one: listed under the
+    /// video rather than pinned on a picture the AI didn't box them in.
+    public func unpinnedNotes(room name: String) -> [UnpinnedNote] {
+        guard let r = roomIndex(named: name) else { return [] }
+        let pinned = Set(pinList.compactMap(\.itemKey))
+        var out: [UnpinnedNote] = []
+        for item in rooms[r].items where !pinned.contains(item.id.uuidString) {
+            let s = item.state(phase)
+            // A problem, or a comment worth recording ("2 picture hooks"); not "appears clean".
+            guard s.needsAttention || (s.comment != ConditionReport.notSeenNote && CommentRule.isNoteworthy(comment: s.comment)) else { continue }
+            let time = item.photos.filter { $0.phase == phase }.compactMap(\.time).first
+            out.append(UnpinnedNote(item: item, time: time))
+        }
+        return out
     }
 
     /// Takes a pin off the video. The report line keeps what was written on it.
@@ -177,5 +218,66 @@ extension ConditionReport {
             for i in spans.indices where spans[i].room == old { spans[i].room = new }
             roomSpans = spans
         }
+    }
+}
+
+// MARK: - Where in the video
+
+extension ConditionReport {
+    /// The moments of the walk-through that show a row best, best first, at most `limit`, each at
+    /// least `apart` seconds from the others: its bubble, its photos (those whose name was checked
+    /// first), then the middle of each visit to its room. "From the video" opens at the first and
+    /// offers the others as quick jumps.
+    public func moments(item id: UUID, limit: Int = 3, apart: Double = 2) -> [Double] {
+        guard let r = rooms.firstIndex(where: { $0.items.contains { $0.id == id } }),
+              let item = rooms[r].items.first(where: { $0.id == id }) else { return [] }
+        var list: [Double] = pinList.filter { $0.itemKey == id.uuidString }.map(\.time)
+        let photos = item.photos.filter { $0.phase == phase }
+        list += photos.filter { $0.labelShown && $0.labelCheck != nil }.compactMap(\.time)
+        list += photos.compactMap(\.time)
+        list += visits(of: rooms[r].name).map { ($0.start + $0.end) / 2 }
+        return ConditionReport.spread(list, limit: limit, apart: apart, length: videoSeconds)
+    }
+
+    /// The moments that show a smoke alarm: where the AI saw it, then where it saw the others, then
+    /// the hallways, where alarms usually are.
+    public func moments(alarm id: UUID, limit: Int = 3, apart: Double = 2) -> [Double] {
+        let alarms = checkList.alarms
+        var list: [Double] = alarms.first { $0.id == id }?.videoTime.map { [$0] } ?? []
+        list += alarms.compactMap(\.videoTime)
+        for room in rooms where RoomMatcher.family(of: room.name) == "entrance" {
+            list += visits(of: room.name).map { ($0.start + $0.end) / 2 }
+        }
+        return ConditionReport.spread(list, limit: limit, apart: apart, length: videoSeconds)
+    }
+
+    /// The moments that show a meter ("water", "electricity" or "gas"): where the AI saw it, then
+    /// the outside, the laundry and the garage, where meters usually are.
+    public func moments(meter kind: String, limit: Int = 3, apart: Double = 2) -> [Double] {
+        let c = checkList
+        let meter: MeterCheck
+        switch kind {
+        case "water": meter = c.water
+        case "electricity": meter = c.electricity
+        default: meter = c.gas
+        }
+        var list: [Double] = meter.videoTime.map { [$0] } ?? []
+        for family in ["outside", "laundry", "garage"] {
+            for room in rooms where RoomMatcher.family(of: room.name) == family {
+                list += visits(of: room.name).map { $0.start + min(2, ($0.end - $0.start) / 2) }
+            }
+        }
+        return ConditionReport.spread(list, limit: limit, apart: apart, length: videoSeconds)
+    }
+
+    /// Times in the order given, each once (none within `apart` of one kept), inside the video.
+    public static func spread(_ times: [Double], limit: Int, apart: Double, length: Double) -> [Double] {
+        var out: [Double] = []
+        for t in times where t.isFinite && t >= 0 && (length <= 0 || t <= length + 0.5) {
+            guard out.count < limit else { break }
+            if out.contains(where: { abs($0 - t) < apart }) { continue }
+            out.append(t)
+        }
+        return out
     }
 }

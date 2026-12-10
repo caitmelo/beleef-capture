@@ -167,7 +167,8 @@ final class InspectionAutoTests: XCTestCase {
         XCTAssertEqual(FrameLevel.roll(gravityX: sin(10 * .pi / 180), gravityY: -cos(10 * .pi / 180), gravityZ: 0) ?? 0, 10, accuracy: 0.01)
         XCTAssertNil(FrameLevel.roll(gravityX: 0.05, gravityY: -0.1, gravityZ: -0.99), "pointing at the ceiling has no level")
         XCTAssertTrue(FrameLevel.isLevel(4))
-        XCTAssertFalse(FrameLevel.isLevel(-7))
+        XCTAssertTrue(FrameLevel.isLevel(-7), "turned a little: levelled, not left out")
+        XCTAssertFalse(FrameLevel.isLevel(-25))
 
         func still(_ i: Int, roll: Double?, sharp: Double = 0.01) -> PhotoCandidate {
             PhotoCandidate(index: i, time: Double(i) * 2, room: "Lounge Room",
@@ -184,7 +185,8 @@ final class InspectionAutoTests: XCTestCase {
         let picked = planner.assignRows([f])
         XCTAssertEqual(picked[0], 3)
         XCTAssertEqual(planner.labelVerdicts[3], .verified)
-        XCTAssertFalse(planner.isGood(frames[0]), "a tilted still is never a photo")
+        XCTAssertTrue(planner.isGood(frames[0]), "a still turned 12 degrees can be levelled")
+        XCTAssertFalse(planner.isGood(still(9, roll: 30)), "one turned 30 degrees is never a photo")
 
         // Rows get their photo from the AI's boxes; a box where the item can't be is skipped.
         var planner2 = PhotoPlanner(frames: frames)

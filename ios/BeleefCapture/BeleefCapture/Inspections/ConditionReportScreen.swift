@@ -486,7 +486,9 @@ private struct ConditionReportContent: View {
         .sheet(item: $adding) { target in
             switch target.source {
             case .video:
-                VideoFramePicker(reportID: model.id, length: model.report.videoSeconds) { image, time in attach(image, time: time, to: target) }
+                VideoFramePicker(reportID: model.id, length: model.report.videoSeconds, moments: model.report.moments(item: target.item)) { image, time in
+                    attach(image, time: time, to: target)
+                }
             case .camera:
                 CameraPicker { image in attach(image, time: nil, to: target) }.ignoresSafeArea()
             }
@@ -652,6 +654,23 @@ private struct ConditionReportContent: View {
     }
 
     private func roomButtons(_ room: Binding<ReportRoom>) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            let blank = model.report.blankRows(in: room.wrappedValue).count
+            if model.report.hasVideo, blank > 0, model.report.wasFilmed(room.wrappedValue) {
+                // Rows the video didn't show: answered in one go, not one by one.
+                Button {
+                    let id = room.wrappedValue.id
+                    model.change("\(blank) row\(blank == 1 ? "" : "s") marked Not seen in video") { $0.markRestNotSeen(room: id) }
+                } label: {
+                    Label("Rest not seen in the video (\(blank))", systemImage: "eye.slash").font(.system(size: 14, weight: .medium))
+                }
+                .padding(.horizontal, 12)
+            }
+            roomButtonRow(room)
+        }
+    }
+
+    private func roomButtonRow(_ room: Binding<ReportRoom>) -> some View {
         HStack(spacing: 16) {
             Button {
                 room.wrappedValue.items.append(ReportItem(name: "other"))
@@ -888,10 +907,11 @@ private struct ConditionReportContent: View {
                         .padding(.horizontal, 14).frame(height: 34).background(Theme.ink, in: Capsule())
                 }
             } else {
-                // Share: the interactive page (opens in any browser, searchable) or the PDF.
+                // Share: the PDF and the interactive report together (the report as an .html file that opens
+                // in any browser; a hosted link comes later), or the interactive report alone.
                 Menu {
-                    Button("Interactive page", systemImage: "globe") { send(.web) }
-                    Button("PDF", systemImage: "doc.richtext") { send(.pdf) }
+                    Button("PDF and interactive report", systemImage: "doc.richtext") { send(.pdf) }
+                    Button("Interactive report only", systemImage: "globe") { send(.web) }
                 } label: {
                     Text("Share").font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
                         .padding(.horizontal, 14).frame(height: 34).background(Theme.ink, in: Capsule())
@@ -1640,15 +1660,18 @@ private struct PhotoViewer: View {
     }
 }
 
-/// Scrub through the walk-through and keep a frame.
+/// Scrub through the walk-through and keep a frame. Opens at the moment that shows the thing best
+/// (`moments`, best first, from what the AI saw), with a quick jump to each of the top three.
 struct VideoFramePicker: View {
     var reportID: UUID
     var length: Double
+    var moments: [Double] = []
     var use: (UIImage, Double) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var time = 0.0
     @State private var frame: UIImage?
     @State private var duration = 1.0
+    @State private var started = false
 
     var body: some View {
         NavigationStack {
@@ -1658,6 +1681,24 @@ struct VideoFramePicker: View {
                     if let frame { Image(uiImage: frame).resizable().scaledToFit() } else { ProgressView().tint(.white) }
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                if !moments.isEmpty {
+                    // The best moments the AI found for it: one tap each.
+                    HStack(spacing: 8) {
+                        ForEach(Array(moments.prefix(3).enumerated()), id: \.offset) { entry in
+                            let at = entry.element
+                            let on = abs(time - at) < 0.3
+                            Button { time = min(max(0, at), max(duration, 1)) } label: {
+                                Text((entry.offset == 0 ? "Best · " : "") + WalkPlayer.clock(at))
+                                    .font(.system(size: 13, weight: .semibold)).monospacedDigit()
+                                    .foregroundStyle(on ? Color.white : Theme.ink)
+                                    .padding(.horizontal, 12).frame(height: 32)
+                                    .background(on ? Theme.ink : Color.white, in: Capsule())
+                                    .overlay(Capsule().stroke(Color(white: 0.87)))
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
                 Slider(value: $time, in: 0...max(duration, 1))
                 Text(String(format: "%d:%02d", Int(time) / 60, Int(time) % 60)).monospacedDigit().foregroundStyle(Theme.muted)
                 Button("Use this frame") {
@@ -1674,6 +1715,15 @@ struct VideoFramePicker: View {
             .task {
                 let asset = AVURLAsset(url: InspectionStore.videoURL(reportID))
                 if let d = try? await asset.load(.duration), d.seconds.isFinite, d.seconds > 0 { duration = d.seconds } else { duration = max(length, 1) }
+                if !started, let best = moments.first {
+                    started = true
+                    // Opens already at the best moment; changing `time` loads its frame.
+                    let at = min(max(0, best), duration)
+                    if abs(at - time) > 0.01 {
+                        time = at
+                        return
+                    }
+                }
                 await load()
             }
             .onChange(of: time) { _, _ in Task { await load() } }

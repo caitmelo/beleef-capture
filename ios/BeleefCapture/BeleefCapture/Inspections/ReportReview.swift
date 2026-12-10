@@ -83,6 +83,15 @@ struct ReportReviewView: View {
                     filledNote = n == 0 ? "Nothing was blank." : "Filled in \(n) row\(n == 1 ? "" : "s"). Answers you'd already given were kept."
                 }
                 .buttonStyle(PrimaryButton())
+                let blank = r.blankRows(in: room).count
+                if r.hasVideo, blank > 0 {
+                    // The rows the video didn't show, in one tap rather than one by one.
+                    Button("Rest not seen in the video (\(blank))") {
+                        let n = model.report.markRestNotSeen(room: room.id)
+                        filledNote = "Marked \(n) row\(n == 1 ? "" : "s") Not seen in video (printed as not inspected)."
+                    }
+                    .buttonStyle(SecondaryButton())
+                }
             } else {
                 Text("Every row in this room has an answer.").font(.footnote.weight(.medium)).foregroundStyle(Theme.muted)
             }

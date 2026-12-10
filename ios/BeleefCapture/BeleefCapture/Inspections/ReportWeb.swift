@@ -154,7 +154,7 @@ struct ReportWebShare: ViewModifier {
             if let link = await BeleefReportUpload.upload(files) {
                 sharing = ShareItems(items: [link])
             } else {
-                sharing = ShareItems(items: [files.html, files.json])
+                sharing = ShareItems(items: ["Interactive report: open the .html file in any browser to search it and see every photo.", files.html, files.json])
             }
         }
     }

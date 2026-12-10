@@ -421,10 +421,54 @@ struct ReportWalkthrough: View {
             .padding(14)
             .cardStyle()
         } else {
-            Text(locked ? "This report is finalised. Tap a bubble or a box to read it."
-                 : "Tap a bubble to edit it, or tap anywhere in the video to add one. To note an area, tap the box button and drag over it.")
-                .font(.footnote).foregroundStyle(Theme.muted).multilineTextAlignment(.center)
-                .frame(maxWidth: .infinity).padding(.vertical, 6)
+            VStack(alignment: .leading, spacing: 10) {
+                Text(locked ? "This report is finalised. Tap a bubble or a box to read it."
+                     : "Tap a bubble to edit it, or tap anywhere in the video to add one. To note an area, tap the box button and drag over it.")
+                    .font(.footnote).foregroundStyle(Theme.muted).multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity).padding(.vertical, 6)
+                if let room = currentRoom { roomNotes(room) }
+            }
+        }
+    }
+
+    /// What the reading noted in the room on screen that isn't pinned on the picture (the AI didn't
+    /// box it in a still): listed here by name, never put on something it may not be. Tap one to go
+    /// to its photo's moment.
+    @ViewBuilder
+    private func roomNotes(_ room: String) -> some View {
+        let notes = model.report.unpinnedNotes(room: room)
+        if !notes.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                sectionTitle("Also noted in \(room)")
+                ForEach(notes) { note in
+                    let s = note.item.state(model.phase)
+                    Button {
+                        if let t = note.time {
+                            walk.pause()
+                            walk.seek(t)
+                        }
+                    } label: {
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Circle().fill(s.needsAttention ? Color(red: 0.70, green: 0.15, blue: 0.12) : Theme.muted).frame(width: 7, height: 7)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(note.item.title).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.ink)
+                                if !s.comment.isEmpty {
+                                    Text(s.comment).font(.caption).foregroundStyle(Theme.muted).lineLimit(2)
+                                        .multilineTextAlignment(.leading)
+                                }
+                            }
+                            Spacer()
+                            if let t = note.time {
+                                Text(WalkPlayer.clock(t)).font(.caption).monospacedDigit().foregroundStyle(Theme.muted)
+                            }
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(12)
+            .cardStyle()
         }
     }
 

@@ -637,11 +637,49 @@ extension ConditionReport {
             }
             out.appliances = list
         }
+        // Rooms the reading found that the report didn't have (a second bathroom, a study), with what
+        // it filled in them; one taken off in the meantime stays off.
+        let known = Set(before.rooms.map(\.id)).union(current.rooms.map(\.id))
+        let names = Set(current.rooms.map { ConditionReport.normalise($0.name) })
+        for room in filled.rooms where !known.contains(room.id) && !names.contains(ConditionReport.normalise(room.name)) {
+            out.rooms.append(room)
+            for item in room.items {
+                if filled.isAIFilled(item) { out.setAIFilled(true, item: item.id) }
+                if filled.isNotInspected(item) { out.setNotInspected(true, item: item.id) }
+                if filled.uncertainItems?.contains(item.id.uuidString) == true {
+                    var list = out.uncertainItems ?? []
+                    if !list.contains(item.id.uuidString) { list.append(item.id.uuidString) }
+                    out.uncertainItems = list
+                }
+            }
+        }
+        // Smoke alarms and meters the video showed, on the Checks card. What was typed meanwhile stays.
+        if filled.checks != before.checks, let now = filled.checks {
+            var c = out.checkList
+            let was = before.checkList
+            // An alarm list is untouched when it is as it was (ids aside), or still the one blank line.
+            func same(_ a: [SmokeAlarmCheck], _ b: [SmokeAlarmCheck]) -> Bool {
+                a.map { [$0.location, "\($0.present)", "\($0.working)", $0.tested, $0.photo ?? ""] }
+                    == b.map { [$0.location, "\($0.present)", "\($0.working)", $0.tested, $0.photo ?? ""] }
+            }
+            let blank = c.alarms.allSatisfy { $0.location.isEmpty && $0.present == .unset && $0.photo == nil && $0.tested.isEmpty }
+            if !c.alarmsNotApplicable, same(c.alarms, was.alarms) || blank { c.alarms = now.alarms }
+            if c.water == was.water { c.water = now.water }
+            if c.electricity == was.electricity { c.electricity = now.electricity }
+            if c.gas == was.gas { c.gas = now.gas }
+            out.checks = c
+        }
+        if out.waterReading.trimmingCharacters(in: .whitespaces).isEmpty, filled.waterReading != before.waterReading {
+            out.waterReading = filled.waterReading
+        }
         // New bubbles the reading added.
         let had = Set((out.pins ?? []).map(\.id))
         let added = (filled.pins ?? []).filter { !had.contains($0.id) }
         if !added.isEmpty { out.pins = (out.pins ?? []) + added }
-        if out.roomSpans == nil { out.roomSpans = filled.roomSpans }
+        // Where the video is in which room, as the reading sorted it (unless rooms were renamed meanwhile).
+        if out.roomSpans == nil || (filled.roomSpans != before.roomSpans && current.roomSpans == before.roomSpans) {
+            out.roomSpans = filled.roomSpans ?? out.roomSpans
+        }
         if filled.analysis != "none" { out.analysis = filled.analysis }
         out.analysisPending = filled.analysisPending
         // How much of the video has been read so far.

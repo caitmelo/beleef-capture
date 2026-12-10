@@ -25,6 +25,16 @@ public enum RoomMatcher {
                      "deck", "porch", "pool", "courtyard", "alfresco", "verandah", "veranda", "terrace", "grounds", "front", "backyard"]),
     ]
 
+    /// The report's rooms as offered to the AI when it sorts the stills into rooms: only places the
+    /// camera can stand in. "General" and "Security / safety" are sections of the form, not rooms; with
+    /// them on the list a hallway with a heater was called "General". Footage outside still comes to
+    /// "General" through its own words ("Outside", "Front exterior").
+    public static func sortingNames(_ names: [String]) -> [String] {
+        names.filter { name in
+            ConditionReport.normalise(name) != "general" && family(of: name) != "security"
+        }
+    }
+
     /// Lower-case words of a name: letters and digits only.
     static func words(_ name: String) -> [String] {
         name.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init)

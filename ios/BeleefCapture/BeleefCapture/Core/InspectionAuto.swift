@@ -87,14 +87,20 @@ extension ConditionReport {
     /// show it) with its room, where it is and a still of it; each meter's photo, and its reading when
     /// it could be read clearly. Only what nobody has filled in is changed, and "Not applicable" is
     /// never set: that is for the inspector to say. The "smoke alarms" row of the safety section is
-    /// answered too. `photo` saves a still and gives its file name. Returns how many things were filled.
+    /// answered too. `photo` saves a still and gives its file name; `time` gives a still's moment in
+    /// the video, so "From the video" opens there. Returns how many things were filled.
+    /// An alarm the AI saw is always Present on the card: when it saw none it was sure of, the ones it
+    /// wasn't sure of go on with "(check)" after the place, rather than the card staying blank.
     @discardableResult
-    public mutating func applySafety(_ sightings: [SafetySighting], photo: (Int) -> String?) -> Int {
+    public mutating func applySafety(_ sightings: [SafetySighting], time: ((Int) -> Double?)? = nil, photo: (Int) -> String?) -> Int {
         guard kind != .periodic else { return 0 }
         var c = checkList
         var filled = 0
+        var timed = false
         // Smoke alarms: one per room and place.
-        let alarms = sightings.filter { $0.kind == .smokeAlarm && $0.sure }
+        let sureAlarms = sightings.filter { $0.kind == .smokeAlarm && $0.sure }
+        let unsureOnly = sureAlarms.isEmpty
+        let alarms = unsureOnly ? sightings.filter { $0.kind == .smokeAlarm } : sureAlarms
         let blank = c.alarms.allSatisfy { $0.location.isEmpty && $0.present == .unset && $0.photo == nil }
         if !alarms.isEmpty, !c.alarmsNotApplicable, blank || c.alarms.allSatisfy({ $0.fromVideo == true }) {
             var list: [SmokeAlarmCheck] = []
@@ -107,8 +113,10 @@ extension ConditionReport {
                 let roomKey = ConditionReport.normalise(room) + "|"
                 guard !seen.contains(key), !(a.location.isEmpty && seen.contains { $0.hasPrefix(roomKey) }) else { continue }
                 seen.insert(key)
-                var check = SmokeAlarmCheck(location: place, present: .yes, working: a.lightOn == true ? .yes : .unset)
+                var check = SmokeAlarmCheck(location: unsureOnly ? place + " (check)" : place, present: .yes,
+                                            working: a.lightOn == true ? .yes : .unset)
                 check.photo = a.frameIndex.flatMap(photo)
+                check.videoTime = a.frameIndex.flatMap { f in time?(f) }
                 check.fromVideo = true
                 list.append(check)
             }
@@ -132,6 +140,10 @@ extension ConditionReport {
                 meter.photo = file
                 filled += 1
             }
+            if meter.videoTime == nil, let f = best.frameIndex, let t = time?(f) {
+                meter.videoTime = t
+                timed = true
+            }
             if let reading = best.reading {
                 if kind == .waterMeter {
                     if waterReading.trimmingCharacters(in: .whitespaces).isEmpty { waterReading = reading; filled += 1 }
@@ -146,7 +158,7 @@ extension ConditionReport {
             default: c.gas = meter
             }
         }
-        if filled > 0 { checks = c }
+        if filled > 0 || timed { checks = c }
         // The safety section's "smoke alarms" row.
         if !alarms.isEmpty, let r = rooms.firstIndex(where: { RoomMatcher.family(of: $0.name) == "security" }),
            let i = rooms[r].items.firstIndex(where: { $0.name.lowercased().contains("smoke") }) {
@@ -239,10 +251,22 @@ public enum RoomSplit {
     /// A picked area stands unless this many stills in a row clearly show another kind of room
     /// (the agent tapped "Lounge" once and walked the whole house).
     public static let overrideRun = 3
+    /// A picked area also gives way to the AI's own sorting when this many stills in a row (about
+    /// five seconds of footage) all say the camera is in another kind of room: the agent tapped
+    /// "Lounge room" and walked on into the hall without tapping again.
+    public static let labelRun = 4
 
-    /// Which picked stills are overruled by what they show: runs of at least `overrideRun` stills
+    /// The kind of room the AI's sorting gave each still (nil for "Unknown" or a name of no kind).
+    public static func labelFamilies(_ labels: [String?]) -> [String?] {
+        labels.map { label in
+            guard let label, !RoomMatcher.isMeaningless(label) else { return nil }
+            return RoomMatcher.family(of: label)
+        }
+    }
+
+    /// Which picked stills are overruled by what they show: runs of at least `run` stills
     /// whose contents settle a kind of room that can't be the picked one.
-    public static func overruled(picked: [String], chosen: [Bool], evidence: [String?]) -> [Bool] {
+    public static func overruled(picked: [String], chosen: [Bool], evidence: [String?], run: Int = overrideRun) -> [Bool] {
         let n = picked.count
         var out = Array(repeating: false, count: n)
         var k = 0
@@ -262,7 +286,7 @@ public enum RoomSplit {
                     break
                 }
             }
-            if hits.count >= overrideRun, let a = hits.first, let b = hits.last { for i in a...b { out[i] = true } }
+            if hits.count >= run, let a = hits.first, let b = hits.last { for i in a...b { out[i] = true } }
             k = max(j, k + 1)
         }
         return out

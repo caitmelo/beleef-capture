@@ -1156,7 +1156,12 @@ enum ConditionReportPDF {
                 }
                 // Which room and row the photograph belongs to, so it can be found from the table and back.
                 var title = "Photo \(entry.number).  \(entry.room)"
-                title += entry.row.isEmpty ? " · marked during the walk-through" : " · \(entry.row)"
+                // A row's name goes on its photo only when it was checked against the picture.
+                if entry.row.isEmpty {
+                    title += " · marked during the walk-through"
+                } else if entry.photo.labelShown {
+                    title += " · \(entry.row)"
+                }
                 if !entry.photo.caption.isEmpty { title += " · \(entry.photo.caption)" }
                 let when = report.kind == .periodic ? "This inspection" : (entry.photo.phase == .start ? "Start of tenancy" : "End of tenancy")
                 var stamp = entry.photo.timeLabel.isEmpty ? when : "\(when) · video \(entry.photo.timeLabel)"
