@@ -391,6 +391,8 @@ struct CheckQuestion: Identifiable {
 struct CheckSpot {
     var floor: Floor
     var at: Point2
+    /// The room the question is about, outlined on the plan when there is one.
+    var room: UUID? = nil
 }
 
 /// A small crop of the plan around a spot, with the spot ringed in red.
@@ -440,6 +442,7 @@ struct PlanSpotPicture: View {
 struct BigChoice: View {
     var title: String
     var primary = false
+    var height: CGFloat = 48
     var action: () -> Void
 
     var body: some View {
@@ -450,7 +453,7 @@ struct BigChoice: View {
                 .minimumScaleFactor(0.8)
                 .foregroundStyle(primary ? Color.white : Theme.ink)
                 .padding(.horizontal, 10)
-                .frame(maxWidth: .infinity, minHeight: 48)
+                .frame(maxWidth: .infinity, minHeight: height)
                 .background(primary ? Theme.ink : Color.white, in: Capsule())
                 .overlay(Capsule().stroke(primary ? Color.clear : Theme.ink.opacity(0.25)))
         }
@@ -465,6 +468,9 @@ struct CheckCard: View {
     @Binding var skipped: Set<String>
     /// One line over the question when Next brought it forward ("Answer this first").
     var nudge: String? = nil
+    /// Small, for a screen where the plan is the main thing: no picture (the plan itself shows the spot),
+    /// short buttons, and the count, Skip and quiet answers on one line under them.
+    var compact = false
 
     static func next(_ questions: [CheckQuestion], skipped: Set<String>) -> CheckQuestion? {
         questions.first { !skipped.contains($0.id) }
@@ -482,7 +488,44 @@ struct CheckCard: View {
         (questions.firstIndex { !skipped.contains($0.id) } ?? 0) + 1
     }
 
-    private func card(_ question: CheckQuestion) -> some View {
+    @ViewBuilder private func card(_ question: CheckQuestion) -> some View {
+        if compact { compactCard(question) } else { fullCard(question) }
+    }
+
+    private func compactCard(_ question: CheckQuestion) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: 2) {
+                Text(question.text)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Theme.ink)
+                    .lineLimit(3)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let detail = question.detail { HelpDot(text: detail) }
+            }
+            bigAnswers(question)
+            HStack(spacing: 14) {
+                ForEach(Array(question.answers.filter(\.small).enumerated()), id: \.offset) { pair in
+                    Button(pair.element.title) {
+                        withAnimation(.easeInOut(duration: 0.15)) { pair.element.action() }
+                    }
+                    .buttonStyle(.plain)
+                }
+                Spacer(minLength: 0)
+                Text("\(position) of \(questions.count)")
+                Button("Skip") { withAnimation(.easeInOut(duration: 0.15)) { _ = skipped.insert(question.id) } }
+                    .buttonStyle(.plain)
+            }
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(Theme.muted)
+            .lineLimit(1)
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.white, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Theme.line))
+    }
+
+    private func fullCard(_ question: CheckQuestion) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text("\(position) of \(questions.count)")
@@ -541,12 +584,12 @@ struct CheckCard: View {
         let answers = Array(question.answers.filter { !$0.small }.prefix(3))
         return HStack(spacing: 8) {
             if answers.isEmpty {
-                BigChoice(title: "OK", primary: true) {
+                BigChoice(title: "OK", primary: true, height: compact ? 38 : 48) {
                     withAnimation(.easeInOut(duration: 0.15)) { _ = skipped.insert(question.id) }
                 }
             }
             ForEach(Array(answers.enumerated()), id: \.offset) { pair in
-                BigChoice(title: pair.element.title, primary: pair.element.primary) {
+                BigChoice(title: pair.element.title, primary: pair.element.primary, height: compact ? 38 : 48) {
                     withAnimation(.easeInOut(duration: 0.15)) { pair.element.action() }
                 }
             }

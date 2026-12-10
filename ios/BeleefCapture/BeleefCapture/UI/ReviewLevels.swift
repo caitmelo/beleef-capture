@@ -1,9 +1,12 @@
 import SwiftUI
 import SceneKit
+import simd
 
 /// One level at a time on the review, filling the space, with a switcher across the top.
 struct ReviewLevelsPlan: View {
     @Binding var floors: [Floor]
+    /// What the question on show is about: its level is shown, and the room (or spot) outlined in red.
+    var focus: CheckSpot? = nil
     @State private var index = 0
     @State private var renaming = false
     @State private var newName = ""
@@ -27,12 +30,15 @@ struct ReviewLevelsPlan: View {
                             options.markAssumed = true
                             PlanRenderer.draw(floor, in: cg, viewport: vp, style: .make(.mono, accent: .black), options: options)
                         }
+                        if let focus, focus.floor.id == floor.id { drawFocus(focus, floor: floor, vp: vp, in: &context) }
                     }
                     .tag(i)
                 }
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
         }
+        .onAppear(perform: showFocusLevel)
+        .onChange(of: focus?.floor.id) { _, _ in showFocusLevel() }
         .alert("Name this level", isPresented: $renaming) {
             TextField("Name", text: $newName)
             Button("Save") {
@@ -42,6 +48,33 @@ struct ReviewLevelsPlan: View {
             }
             Button("Cancel", role: .cancel) {}
         }
+    }
+}
+
+extension ReviewLevelsPlan {
+    /// The level the question is about comes to the front.
+    private func showFocusLevel() {
+        guard let id = focus?.floor.id, let i = floors.firstIndex(where: { $0.id == id }) else { return }
+        index = i
+    }
+
+    /// The room asked about, tinted and outlined in red; or a red ring round the spot.
+    private func drawFocus(_ focus: CheckSpot, floor: Floor, vp: PlanViewport, in context: inout GraphicsContext) {
+        let red = Color(uiColor: PlanRenderer.gapRed)
+        if let id = focus.room, let room = floor.rooms.first(where: { $0.id == id }) {
+            let poly = floor.polygon(of: room)
+            if poly.count >= 3 {
+                var path = Path()
+                path.move(to: vp.screen(poly[0]))
+                for p in poly.dropFirst() { path.addLine(to: vp.screen(p)) }
+                path.closeSubpath()
+                context.fill(path, with: .color(red.opacity(0.14)))
+                context.stroke(path, with: .color(red), lineWidth: 3)
+                return
+            }
+        }
+        let c = vp.screen(focus.at), r = max(CGFloat(0.7) * vp.scale, 16)
+        context.stroke(Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2)), with: .color(red), lineWidth: 3)
     }
 }
 
@@ -105,8 +138,8 @@ struct ReviewLevelsModel: View {
 private struct StackedLevelsView: UIViewRepresentable {
     var floors: [Floor]
 
-    func makeUIView(context: Context) -> SCNView {
-        let view = SCNView()
+    func makeUIView(context: Context) -> FittedSceneView {
+        let view = FittedSceneView()
         view.backgroundColor = .white
         view.antialiasingMode = .multisampling4X
         view.allowsCameraControl = true
@@ -118,28 +151,58 @@ private struct StackedLevelsView: UIViewRepresentable {
         scene.background.contents = UIColor.white
         // Each level raised above the one below with a clear gap, so none hides another.
         let gap = 4.2
+        // The whole model's extent, from the plan itself: every level, floor to ceiling.
+        var lo = SIMD3<Float>(repeating: .greatestFiniteMagnitude)
+        var hi = SIMD3<Float>(repeating: -.greatestFiniteMagnitude)
         for (i, floor) in floors.enumerated() {
             let built = PlanScene.build(floor, elevation: Double(i) * gap)
             for child in built.scene.rootNode.childNodes where child.camera == nil && child.light == nil {
                 child.removeFromParentNode()
                 scene.rootNode.addChildNode(child)
             }
+            if let b = floor.bounds {
+                let base = Float(Double(i) * gap)
+                lo = pointwiseMin(lo, SIMD3<Float>(Float(b.min.x), base, Float(b.min.y)))
+                hi = pointwiseMax(hi, SIMD3<Float>(Float(b.max.x), base + 3, Float(b.max.y)))
+            }
         }
         view.scene = scene
-        let (lo, hi) = scene.rootNode.boundingBox
-        let center = SCNVector3((lo.x + hi.x) / 2, (lo.y + hi.y) / 2, (lo.z + hi.z) / 2)
-        let size = max(hi.x - lo.x, hi.z - lo.z, hi.y - lo.y, 4)
+        if lo.x > hi.x {
+            lo = SIMD3<Float>(-2, 0, -2)
+            hi = SIMD3<Float>(2, 3, 2)
+        }
+        let centre = (lo + hi) / 2
+        // Far enough back that a ball round the whole model fits the narrower side of the view.
+        let radius = max(simd_length(hi - lo) / 2, 2)
+        let fov: Float = 50
+        let distance = radius / sin(fov / 2 * .pi / 180) * 1.05
+        // Looking down at 45 degrees from a front corner, so the floor and every level are in view.
+        let down: Float = 45 * .pi / 180, round: Float = 35 * .pi / 180
+        let direction = SIMD3<Float>(-cos(down) * sin(round), sin(down), cos(down) * cos(round))
+        let at = centre + direction * distance
         let camera = SCNNode()
         camera.camera = SCNCamera()
-        camera.camera?.fieldOfView = 40
-        camera.camera?.zFar = 500
-        camera.position = SCNVector3(center.x - size * 0.6, center.y + size * 1.0, center.z + size * 1.0)
-        camera.look(at: center)
+        camera.camera?.fieldOfView = CGFloat(fov)
+        camera.camera?.zNear = 0.1
+        camera.camera?.zFar = Double(distance + radius * 4)
+        camera.position = SCNVector3(at.x, at.y, at.z)
+        let target = SCNVector3(centre.x, centre.y, centre.z)
+        camera.look(at: target)
         scene.rootNode.addChildNode(camera)
         view.pointOfView = camera
-        view.defaultCameraController.target = center
+        view.defaultCameraController.target = target
         return view
     }
 
-    func updateUIView(_ view: SCNView, context: Context) {}
+    func updateUIView(_ view: FittedSceneView, context: Context) {}
+}
+
+/// A scene view whose camera's field of view always applies to the narrower side, so a model fitted
+/// to it is never cut off, in portrait or landscape.
+final class FittedSceneView: SCNView {
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard bounds.width > 0, bounds.height > 0 else { return }
+        pointOfView?.camera?.projectionDirection = bounds.width < bounds.height ? .horizontal : .vertical
+    }
 }

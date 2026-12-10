@@ -1316,11 +1316,17 @@ private struct ScanReview: View {
         var name: String
     }
 
+    /// Rooms the app had to estimate, but only ones drawn on the plan: never a room that can't be seen.
     private var approximate: [(id: UUID, floor: Int, name: String)] {
         session.preview.enumerated().flatMap { i, f in
-            f.approximateRooms.map { (id: $0.id, floor: i, name: ApproximateText.name($0)) }
+            f.approximateRooms
+                .filter { !$0.isHiddenOnPlan && !$0.isVoid && !$0.isOutdoorArea && f.polygon(of: $0).count >= 3 }
+                .map { (id: $0.id, floor: i, name: ApproximateText.name($0)) }
         }
     }
+
+    /// The part of the plan the question on show is about: the plan opens on it, outlined in red.
+    private var focus: CheckSpot? { CheckCard.next(questions, skipped: skipped)?.spot }
 
     private var roomCount: Int { session.preview.reduce(0) { $0 + $1.rooms.count } }
     private var outsideDoors: Int { session.preview.reduce(0) { $0 + $1.doorsToNowhere().count } }
@@ -1355,18 +1361,30 @@ private struct ScanReview: View {
     }
 
     var body: some View {
+        // The plan or model is the main thing: the header and the question card take only what they need.
         VStack(spacing: 0) {
             reviewHeader
+                .fixedSize(horizontal: false, vertical: true)
             reviewViewer
             reviewActions
+                .fixedSize(horizontal: false, vertical: true)
         }
         .background(Theme.paper.ignoresSafeArea())
         .onAppear {
             // Tidied before it is looked at: a part turned a few degrees, doubled walls, overshoots.
             tidyPreview()
             liveAllowance = min(3, session.liveLeftovers.count)
+            if focus != nil { view = .plan }
         }
         .onChange(of: session.preview) { _, _ in tidyPreview() }
+        // A question about a spot on the plan shows the plan, on that level, with the spot outlined.
+        .onChange(of: CheckCard.next(questions, skipped: skipped)?.id) { _, _ in
+            if focus != nil { view = .plan }
+        }
+        // Skipping a room's size question takes the app's estimate, so it isn't asked again later.
+        .onChange(of: skipped) { _, now in
+            for id in now where id.hasPrefix("approx-") { acceptEstimate(String(id.dropFirst("approx-".count))) }
+        }
         .sheet(item: $fixing) { fix in
             FixRoomSheet(session: session, fix: fix)
                 .presentationDetents([.medium])
@@ -1377,7 +1395,7 @@ private struct ScanReview: View {
     @ViewBuilder private var reviewHeader: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 10) {
-                Text("Check your scan").font(Theme.title(24)).lineLimit(1).minimumScaleFactor(0.8)
+                Text("Check your scan").font(Theme.title(22)).lineLimit(1).minimumScaleFactor(0.8)
                 Spacer(minLength: 0)
                 // One ring for what is left; tapping it goes on to the next question.
                 ProgressRing(label: "Plan", percent: poorLevels ? min(40, ProgressPercent.plan(rooms: roomCount, openQuestions: questions.count))
@@ -1385,7 +1403,7 @@ private struct ScanReview: View {
                     if let first = questions.first { withAnimation(.easeInOut(duration: 0.15)) { _ = skipped.insert(first.id) } }
                 }
             }
-            Text(summary).font(.footnote).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
+            Text(summary).font(.footnote).foregroundStyle(Theme.muted).lineLimit(2)
             // Flagged, never silently fixed: one calm line naming the problem, and a rescan of that room.
             if let flag = PlanFlag.issue(session.preview) {
                 HStack(spacing: 8) {
@@ -1405,14 +1423,14 @@ private struct ScanReview: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 20)
-        .padding(.top, 14)
+        .padding(.top, 10)
 
         Picker("View", selection: $view) {
             ForEach(Mode.allCases) { Text($0.rawValue).tag($0) }
         }
         .pickerStyle(.segmented)
         .padding(.horizontal, 20)
-        .padding(.vertical, 10)
+        .padding(.vertical, 8)
     }
 
     private var reviewViewer: some View {
@@ -1426,7 +1444,7 @@ private struct ScanReview: View {
                 } else {
                     ScanSceneView(content: .model(session.usdz))
                 }
-            case .plan: ReviewLevelsPlan(floors: $session.preview)
+            case .plan: ReviewLevelsPlan(floors: $session.preview, focus: focus)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1552,10 +1570,7 @@ private struct ScanReview: View {
 
     private func approximateQuestion(id: UUID, floor: Int, name: String) -> CheckQuestion {
         var answers: [CheckAnswer] = []
-        answers.append(CheckAnswer(title: "Yes, it's right", primary: true, action: {
-            guard session.preview.indices.contains(floor) else { return }
-            session.preview[floor].confirmRoom(id)
-        }))
+        answers.append(CheckAnswer(title: "Yes, it's right", primary: true, action: { acceptEstimate(id.uuidString) }))
         answers.append(CheckAnswer(title: "Type the size", action: { fixing = Fix(id: id, floor: floor, name: name) }))
         if !approved {
             answers.append(CheckAnswer(title: "Scan it again", small: true, action: {
@@ -1566,10 +1581,21 @@ private struct ScanReview: View {
         var picture: CheckSpot?
         if session.preview.indices.contains(floor), let room = session.preview[floor].rooms.first(where: { $0.id == id }) {
             let poly = session.preview[floor].polygon(of: room)
-            if poly.count >= 3 { picture = CheckSpot(floor: session.preview[floor], at: Geometry.centroid(poly)) }
+            if poly.count >= 3 { picture = CheckSpot(floor: session.preview[floor], at: Geometry.centroid(poly), room: id) }
         }
         return CheckQuestion(id: "approx-\(id)", text: "\(name) wasn't fully scanned. Is its size right?",
                              detail: "Its size is the app's estimate, outlined in red on the plan.", answers: answers, spot: picture)
+    }
+
+    /// The room's estimated size stands: it is no longer an estimate, here or later in the editor.
+    private func acceptEstimate(_ idString: String) {
+        guard let id = UUID(uuidString: idString),
+              let f = session.preview.firstIndex(where: { $0.rooms.contains { $0.id == id && $0.isApproximate } }) else { return }
+        var floors = session.preview
+        floors[f].confirmRoom(id)
+        if let r = floors[f].rooms.firstIndex(where: { $0.id == id }) { floors[f].rooms[r].isApproximate = false }
+        session.preview = floors
+        lastTidied = session.preview
     }
 
     private var outdoorQuestion: CheckQuestion {
@@ -1654,8 +1680,8 @@ private struct ScanReview: View {
     }
 
     private var reviewActions: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            CheckCard(questions: questions, skipped: $skipped, nudge: nil)
+        VStack(alignment: .leading, spacing: 8) {
+            CheckCard(questions: questions, skipped: $skipped, nudge: nil, compact: true)
             if tooLittle {
                 Text(CaptureGuard.tooLittle).font(.footnote).foregroundStyle(Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)
@@ -1666,18 +1692,18 @@ private struct ScanReview: View {
                     .font(.footnote).foregroundStyle(Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            primaryAction
-            if !approved {
-                // The only way back to the camera from here. Every room scanned so far is kept.
-                Button("Keep scanning") { keepScanning() }
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(Theme.muted)
-                    .buttonStyle(.plain)
-                    .frame(maxWidth: .infinity)
+            HStack(spacing: 8) {
+                if !approved {
+                    // The only way back to the camera from here. Every room scanned so far is kept.
+                    Button("Keep scanning") { keepScanning() }
+                        .buttonStyle(SecondaryButton(height: 44))
+                        .frame(maxWidth: 150)
+                }
+                primaryAction
             }
         }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 12)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
         .animation(.easeInOut(duration: 0.15), value: skipped)
     }
 
@@ -1685,7 +1711,7 @@ private struct ScanReview: View {
     /// question left. With a drawing problem still open it is "Next", which settles it the app's way.
     private var primaryAction: some View {
         Button(blockers.isEmpty ? Self.looksGood : "Next") { next() }
-            .buttonStyle(PrimaryButton())
+            .buttonStyle(PrimaryButton(height: 44))
             .disabled(tooLittle || poorLevels)
             .opacity(tooLittle || poorLevels ? 0.4 : 1)
     }

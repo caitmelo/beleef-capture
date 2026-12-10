@@ -14,6 +14,7 @@ enum Theme {
 
 struct PrimaryButton: ButtonStyle {
     var tint: Color = Theme.ink
+    var height: CGFloat = 54
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(size: 17, weight: .semibold))
@@ -21,13 +22,14 @@ struct PrimaryButton: ButtonStyle {
             .lineLimit(1)
             .minimumScaleFactor(0.75)
             .padding(.horizontal, 16)
-            .frame(maxWidth: .infinity, minHeight: 54)
+            .frame(maxWidth: .infinity, minHeight: height)
             .background(tint.opacity(configuration.isPressed ? 0.8 : 1), in: Capsule())
             .scaleEffect(configuration.isPressed ? 0.98 : 1)
     }
 }
 
 struct SecondaryButton: ButtonStyle {
+    var height: CGFloat = 54
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(size: 17, weight: .semibold))
@@ -35,7 +37,7 @@ struct SecondaryButton: ButtonStyle {
             .lineLimit(1)
             .minimumScaleFactor(0.75)
             .padding(.horizontal, 16)
-            .frame(maxWidth: .infinity, minHeight: 54)
+            .frame(maxWidth: .infinity, minHeight: height)
             .background(Color.white.opacity(configuration.isPressed ? 0.7 : 1), in: Capsule())
             .overlay(Capsule().stroke(Theme.line))
     }
