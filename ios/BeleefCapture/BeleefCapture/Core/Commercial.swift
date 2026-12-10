@@ -282,9 +282,14 @@ extension Floor {
                 let here = area(of: rooms[i])
                 kind = CommercialNaming.kind(area: here, contents: contents(of: rooms[i]), shape: shape,
                                              floorShare: total > 0 ? here / total : 0)
-                // A strip under a metre wide that nothing opens into is a store (a cupboard run or a void
-                // behind the wall), never a corridor or "ROOM".
-                if let shape, shape.width < 1.0, isClosedStrip(rooms[i]) { kind = .store }
+            }
+            // A strip under a metre wide that nothing opens into is a store (a cupboard run or a void behind
+            // the wall), never a corridor or "ROOM", whatever the app first called it ("Hall").
+            let keeps: Set<CommercialKind> = [.terrace, .fireStairs, .lift, .amenities, .powderRoom, .accessibleWC]
+            if !keeps.contains(kind), !rooms[i].kind.isExternal,
+               named == nil || PlanNames.isAutomatic(rooms[i].name) || CommercialNaming.isAutomatic(rooms[i].name),
+               let e = Geometry.orientedExtents(polygon(of: rooms[i])), e.width < 1.0, isClosedStrip(rooms[i]) {
+                kind = .store
             }
             // Never a kitchenette as a room once it is a big space: its kitchen corner is a zone label.
             if kind == .kitchenette, !(named != nil && !guessedKitchen), area(of: rooms[i]) >= CommercialNaming.largestKitchenette {
