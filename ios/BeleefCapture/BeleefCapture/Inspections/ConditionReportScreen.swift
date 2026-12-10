@@ -129,7 +129,8 @@ final class ReportModel: ObservableObject {
         Task { @MainActor in
             let (filled, _) = await InspectionAnalysis.run(report: before, frames: pending.frames, server: server,
                                                            positions: pending.positions, homeID: pending.homeID,
-                                                           track: InspectionStore.track(before.id), keepFilled: true)
+                                                           track: InspectionStore.track(before.id), keepFilled: true,
+                                                           timeLimit: ScanInspection.reportTimeLimit)
             // Anything typed while the video was being read stays: only rows still empty take the new answers.
             self.setQuietly(ConditionReport.merging(filled, onto: self.report, since: before))
             self.analysing = false
@@ -150,7 +151,8 @@ final class ReportModel: ObservableObject {
         Task { @MainActor in
             let (filled, _) = await InspectionAnalysis.run(report: before, frames: pending.frames, server: server,
                                                            positions: pending.positions, homeID: pending.homeID,
-                                                           track: InspectionStore.track(before.id), keepFilled: true, onlyRooms: rest)
+                                                           track: InspectionStore.track(before.id), keepFilled: true, onlyRooms: rest,
+                                                           timeLimit: ScanInspection.reportTimeLimit)
             let merged = ConditionReport.merging(filled, onto: self.report, since: before)
             self.setQuietly(merged)
             self.analysing = false
@@ -910,7 +912,7 @@ private struct ConditionReportContent: View {
                     .foregroundStyle(offline ? Theme.ink : Color(uiColor: PlanRenderer.gapRed))
                     .fixedSize(horizontal: false, vertical: true)
                 if r.analysisPending != nil {
-                    Button("Analyse now") { model.analyseNow() }
+                    Button(offline ? "Analyse now" : "Retry") { model.analyseNow() }
                         .font(.system(size: 14, weight: .semibold)).foregroundStyle(.white)
                         .padding(.horizontal, 14).frame(height: 32)
                         .background(Theme.ink.opacity(net.state == .offline ? 0.35 : 1), in: Capsule())

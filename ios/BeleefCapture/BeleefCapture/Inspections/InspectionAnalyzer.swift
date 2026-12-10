@@ -119,10 +119,13 @@ struct ServerAnalyzer: InspectionAnalyzer {
 
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
-        request.timeoutInterval = 300
+        // Never longer than the run's time limit, and never 300 s of waiting even without one.
+        let limit = min(180, AnalysisDeadline.current?.timeIntervalSinceNow ?? 180)
+        request.timeoutInterval = max(10, limit)
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONEncoder().encode(RequestBody(kind: report.kind.rawValue, address: report.address, rooms: rooms))
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let sent = request
+        let (data, response) = try await ClaudeAPI.withHardLimit(max(10, limit)) { try await URLSession.shared.data(for: sent) }
         let code = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard code == 200 else {
             let message = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["error"] as? String ?? ""
@@ -196,7 +199,15 @@ enum InspectionAnalysis {
     static func run(report: ConditionReport, frames given: [KeyFrame], server: String,
                     positions: [Int: Point2] = [:], homeID: UUID? = nil, track: WalkTrack? = nil,
                     keepFilled: Bool = false, onlyRooms: [String]? = nil,
+                    timeLimit: TimeInterval? = nil,
                     progress: ((String) -> Void)? = nil) async -> (ConditionReport, String?) {
+        if let timeLimit, AnalysisDeadline.current == nil {
+            // One time limit for the whole run: every AI call inside sees what is left of it.
+            return await AnalysisDeadline.run(seconds: timeLimit) {
+                await run(report: report, frames: given, server: server, positions: positions, homeID: homeID, track: track,
+                          keepFilled: keepFilled, onlyRooms: onlyRooms, timeLimit: nil, progress: progress)
+            }
+        }
         let asGiven = report
         var report = report
         // What is needed to read the video later is kept beside it, in case this attempt can't get through.
@@ -284,6 +295,15 @@ enum InspectionAnalysis {
             appliances = result.appliances
             // Rooms that didn't fit the limit are named on the report, with a way to read them.
             if !result.read.isEmpty || !result.unread.isEmpty { report.noteAnalysed(read: result.read, unread: result.unread) }
+            // Rooms the AI didn't get to (time ran out, or their requests failed) are listed as not read, so the
+            // report offers to read them and the background pass tries them again.
+            let wanted = report.rooms.map(\.name).filter { onlyRooms == nil || onlyRooms!.contains($0) }
+            let withStills = Set(readable.map(\.room))
+            let missed = wanted.filter { withStills.contains($0) && !result.read.contains($0) && !report.unreadRooms.contains($0) }
+            if !missed.isEmpty, result.note != nil {
+                report.noteAnalysed(read: report.rooms.map(\.name).filter { !missed.contains($0) && !report.unreadRooms.contains($0) && !result.unread.contains($0) },
+                                    unread: report.unreadRooms + result.unread.filter { !report.unreadRooms.contains($0) } + missed)
+            }
             if !findings.isEmpty { report.analysis = "claude" } else if !keepFilled { report.analysis = "none" }
             note = result.note
             report.analysisPending = result.note
@@ -342,7 +362,7 @@ enum InspectionAnalysis {
         if report.usesRoutineFormat {
             addCover(to: &report, planner: planner, frames: frames, seen: seen)
             // A note for every area with photos or findings, written as one or two natural sentences.
-            if let key = InspectionAI.key {
+            if let key = InspectionAI.key, !AnalysisDeadline.passed {
                 let notes = await ClaudeAnalyzer.areaNotes(report.routineAreas(), reportID: id, key: key)
                 report.applyRoutineAI(labels: [:], notes: notes)
             }
@@ -364,13 +384,18 @@ enum InspectionAnalysis {
             guard let best = ApplianceFrames.sharpest(s.plateFrames, boxed: Set(s.plateBoxes.keys), sharpness: sharpness) else { continue }
             plates[k] = (best, s.plateBoxes[best])
         }
-        if let key = InspectionAI.key {
-            for k in plates.keys.sorted() {
+        if let key = InspectionAI.key, !plates.isEmpty, !AnalysisDeadline.passed {
+            // All the plates are read together rather than one after another, and none once the time limit passed.
+            let jobs: [(k: Int, jpeg: Data, kind: String)] = plates.keys.sorted().compactMap { k in
                 guard let plate = plates[k], let crop = plateCrop(id, frame: plate.frame, box: plate.box),
-                      let jpeg = ServerAnalyzer.smallJPEG(crop, maxSide: 1400, quality: 0.85),
-                      let reading = await ClaudeAnalyzer.readPlate(key: key, appliance: list[k].kind.title.lowercased(), jpeg: jpeg) else { continue }
-                list[k].adopt(reading)
+                      let jpeg = ServerAnalyzer.smallJPEG(crop, maxSide: 1400, quality: 0.85) else { return nil }
+                return (k, jpeg, list[k].kind.title.lowercased())
             }
+            let readings: [(Int, PlateReading?)] = await InspectionParallel.map(jobs, limit: 3) { job in
+                if AnalysisDeadline.passed { return (job.k, nil) }
+                return (job.k, await ClaudeAnalyzer.readPlate(key: key, appliance: job.kind, jpeg: job.jpeg))
+            }
+            for (k, reading) in readings { if let reading { list[k].adopt(reading) } }
         }
         report.applyAppliances(list, time: frameTime) { s, wantPhoto, wantPlate in
             var out: (photo: ReportPhoto?, plate: ReportPhoto?) = (nil, nil)

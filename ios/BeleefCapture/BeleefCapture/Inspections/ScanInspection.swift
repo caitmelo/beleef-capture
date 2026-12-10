@@ -4,6 +4,9 @@ import UIKit
 
 /// Makes a condition report from the video of a floor plan scan, so the home is only walked once.
 enum ScanInspection {
+    /// Longest the AI may spend filling a report from a scan's video.
+    static let reportTimeLimit: TimeInterval = 180
+
     /// Stills from the scan's video, each placed in a room by where the camera stood on the plan.
     struct Extracted {
         var frames: [KeyFrame] = []
@@ -106,8 +109,11 @@ enum ScanInspection {
         let track = walkTrack(for: project)
         if let track, let data = try? JSONEncoder().encode(track) { try? data.write(to: InspectionStore.trackURL(id), options: .atomic) }
 
+        // The whole AI reading gets a time limit, so the screen can never spin for many minutes: whatever was
+        // read by then is kept, and the report says which rooms are still to be read, with a Retry button.
         let (filled, note) = await InspectionAnalysis.run(report: report, frames: extracted.frames, server: inspections.analysisServer,
                                                           positions: extracted.positions, homeID: project.id, track: track,
+                                                          timeLimit: ScanInspection.reportTimeLimit,
                                                           progress: { message in
             guard let tell = tell else { return }
             // Rooms take 25–95%; the analysis's own words say which room it is on. -1: words only.

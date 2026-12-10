@@ -41,6 +41,36 @@ enum ClaudeAPI {
 
     /// One request, one answer. Returns the text of the reply.
     static func send(key: String, model: String, system: String?, parts: [Part], maxTokens: Int, timeout: TimeInterval) async throws -> String {
+        guard let deadline = AnalysisDeadline.current else {
+            return try await sendOnce(key: key, model: model, system: system, parts: parts, maxTokens: maxTokens, timeout: timeout)
+        }
+        // Inside a report run with a time limit: each call gets at most what is left, and a call that fails
+        // for a passing reason (timed out, busy) is tried once more if there is time.
+        var attempt = 0
+        while true {
+            attempt += 1
+            let left = deadline.timeIntervalSinceNow
+            if left < 8 { throw AnalysisDeadline.Expired() }
+            do {
+                return try await sendOnce(key: key, model: model, system: system, parts: parts, maxTokens: maxTokens,
+                                          timeout: min(timeout, left), hardLimit: left)
+            } catch let e as CancellationError {
+                throw e
+            } catch {
+                var busy = false
+                if case .busy = (error as? ClaudeAPI.Failure) ?? .paused { busy = true }
+                let passing = (error as? URLError)?.code == .timedOut || busy || error is ClaudeAPI.TooSlow
+                if attempt >= 2 || !passing || deadline.timeIntervalSinceNow < 20 { throw error }
+                try? await Task.sleep(nanoseconds: 1_500_000_000)
+            }
+        }
+    }
+
+    /// The whole request took longer than allowed (URLSession's own timeout only counts silence).
+    struct TooSlow: Error {}
+
+    private static func sendOnce(key: String, model: String, system: String?, parts: [Part], maxTokens: Int, timeout: TimeInterval,
+                                 hardLimit: TimeInterval? = nil) async throws -> String {
         // Out of credit or refused earlier: don't wait on a call that will fail (one quiet try a launch).
         guard AIStatus.shared.mayTry() else { throw Failure.paused }
         var content: [[String: Any]] = []
@@ -70,7 +100,13 @@ enum ClaudeAPI {
 
         let data: Data, response: URLResponse
         do {
-            (data, response) = try await URLSession.shared.data(for: request)
+            if let hardLimit {
+                (data, response) = try await Self.withHardLimit(hardLimit) { try await URLSession.shared.data(for: request) }
+            } else {
+                (data, response) = try await URLSession.shared.data(for: request)
+            }
+        } catch is TooSlow {
+            throw TooSlow()
         } catch is CancellationError {
             throw CancellationError()
         } catch {
@@ -78,6 +114,8 @@ enum ClaudeAPI {
             Connectivity.note(error)
             throw Failure.network
         }
+        // The service answered, so the phone's connection works.
+        Connectivity.noteSuccess()
         let code = (response as? HTTPURLResponse)?.statusCode ?? 0
         let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
         guard code == 200 else {
@@ -188,6 +226,7 @@ struct ClaudeAnalyzer: InspectionAnalyzer {
     /// At most this many stills are sent for one report in one go. Rooms that don't fit are left for
     /// "Analyse the rest" rather than being read from too few pictures.
     static let stillBudget = FrameSampling.budget
+    static let timeUpNote = "The AI took too long, so some rooms weren't read. Tap Retry to read them again."
 
     func analysePartial(frames: [KeyFrame], report: ConditionReport) async -> ([InspectionFinding], String?) {
         let result = await analyseRooms(frames: frames, report: report, only: nil)
@@ -223,40 +262,69 @@ struct ClaudeAnalyzer: InspectionAnalyzer {
         let perRoom = FrameSampling.perRoom(filmedRooms: filmed)
         let plan = ConditionReport.roomsWithinBudget(counts, perRoom: perRoom, budget: Self.stillBudget)
         result.unread = plan.unread
-        var stop = false
-        for room in report.rooms where plan.read.contains(room.name) && !stop {
+        // Every room's batches go out together (a few at a time) instead of room after room, so reading the
+        // scan takes about as long as the slowest batch rather than the sum of all of them.
+        struct RoomJob {
+            let room: ReportRoom
+            let chosen: [KeyFrame]
+            let batches: [[KeyFrame]]
+        }
+        var jobs: [RoomJob] = []
+        for room in report.rooms where plan.read.contains(room.name) {
             let mine = frames.filter { $0.room == room.name }
             let picked = Set(FrameSampling.sample(mine.map { (index: $0.index, time: $0.time, marked: $0.marked) }, cap: perRoom))
             let chosen = mine.filter { picked.contains($0.index) }.sorted { $0.time < $1.time }
             guard !chosen.isEmpty else { continue }
-            let items = room.items.map(\.name)
-            let batches = FrameSampling.batches(chosen)
-            progress?("Reading the \(room.name.lowercased()): room \(result.read.count + 1) of \(plan.read.count)…")
+            jobs.append(RoomJob(room: room, chosen: chosen, batches: FrameSampling.batches(chosen)))
+        }
+        struct Flat { let job: Int; let k: Int; let parts: Int }
+        var flat: [Flat] = []
+        for (j, job) in jobs.enumerated() {
+            for k in job.batches.indices { flat.append(Flat(job: j, k: k, parts: job.batches.count)) }
+        }
+        struct Outcome: @unchecked Sendable { let flat: Flat; let reply: (findings: [InspectionFinding], impression: RoomImpression?, safety: [SafetySighting], appliances: [ApplianceSighting])?; let error: Error? }
+        let roomCount = jobs.count
+        let counter = InspectionParallel.Counter()
+        let done: [Outcome] = await InspectionParallel.map(flat, limit: 4) { f in
+            let job = jobs[f.job]
+            if Task.isCancelled { return Outcome(flat: f, reply: nil, error: CancellationError()) }
+            if AnalysisDeadline.passed { return Outcome(flat: f, reply: nil, error: AnalysisDeadline.Expired()) }
+            do {
+                let reply = try await readBatch(job.batches[f.k], room: job.room.name, items: job.room.items.map(\.name), report: report,
+                                                part: f.k + 1, parts: f.parts)
+                let n = await counter.next()
+                progress?("Read \(min(n, flat.count)) of \(flat.count) batches across \(roomCount) rooms…")
+                return Outcome(flat: f, reply: reply, error: nil)
+            } catch {
+                return Outcome(flat: f, reply: nil, error: error)
+            }
+        }
+        for (j, job) in jobs.enumerated() {
+            let mine = done.filter { $0.flat.job == j }.sorted { $0.flat.k < $1.flat.k }
             var found: [InspectionFinding] = []
             var impressions: [RoomImpression] = []
             var anyRead = false
-            for (k, batch) in batches.enumerated() {
-                do {
-                    let reply = try await readBatch(batch, room: room.name, items: items, report: report, part: k + 1, parts: batches.count)
+            for o in mine {
+                if let reply = o.reply {
                     found += reply.findings
                     result.safety += reply.safety
                     result.appliances += reply.appliances
                     if let i = reply.impression { impressions.append(i) }
                     anyRead = true
-                } catch is CancellationError {
-                    stop = true
-                    break
-                } catch {
-                    result.note = (error as? LocalizedError)?.errorDescription ?? "The video couldn't be analysed."
-                    if let failure = error as? ClaudeAPI.Failure, case .key = failure { stop = true; break }
+                } else if let error = o.error, !(error is CancellationError) {
+                    if error is AnalysisDeadline.Expired {
+                        result.note = Self.timeUpNote
+                    } else {
+                        result.note = (error as? LocalizedError)?.errorDescription ?? "The video couldn't be analysed."
+                    }
                 }
             }
             guard anyRead else { continue }
             let merged = RowAnswers.merge(found)
             result.findings += merged
             let seen = Set(merged.map { ConditionReport.normalise($0.item) })
-            result.impressions[room.name] = RoomImpression.merge(impressions, seen: seen)
-            result.read.append(room.name)
+            result.impressions[job.room.name] = RoomImpression.merge(impressions, seen: seen)
+            result.read.append(job.room.name)
         }
         if let n = result.note, !result.findings.isEmpty { result.note = "Some rooms couldn't be read: " + n }
         return result
@@ -318,34 +386,41 @@ struct ClaudeAnalyzer: InspectionAnalyzer {
         return await label(urls, roomNames: roomNames, key: key)
     }
 
-    static func label<K: Hashable>(_ items: [(key: K, url: URL)], roomNames: [String], key: String) async -> [K: PhotoLabel] {
-        var out: [K: PhotoLabel] = [:]
+    static func label<K: Hashable & Sendable>(_ items: [(key: K, url: URL)], roomNames: [String], key: String) async -> [K: PhotoLabel] {
+        // Batches go out together (a few at a time) instead of one after another, so labelling a scan takes
+        // about as long as one batch. The prompt judges each photo on what it shows, not on the one before.
         let batch = 16
-        var before: String?
+        var slices: [[(key: K, url: URL)]] = []
         var start = 0
         while start < items.count {
-            if Task.isCancelled { break }
-            let slice = Array(items[start..<min(start + batch, items.count)])
+            slices.append(Array(items[start..<min(start + batch, items.count)]))
             start += batch
+        }
+        let results: [(Int, [K: PhotoLabel])] = await InspectionParallel.map(Array(slices.enumerated()), limit: 3) { entry in
+            let (index, slice) = entry
+            if Task.isCancelled || AnalysisDeadline.passed { return (index, [:]) }
             var parts: [ClaudeAPI.Part] = []
             var keys: [K] = []
+            var out: [K: PhotoLabel] = [:]
             for item in slice {
                 guard let jpeg = ServerAnalyzer.smallJPEG(item.url, maxSide: 384, quality: 0.45) else { continue }
                 keys.append(item.key)
                 parts.append(.text("Photo \(keys.count)"))
                 parts.append(.jpeg(jpeg))
             }
-            guard !keys.isEmpty else { continue }
-            parts.append(.text(roomPrompt(rooms: roomNames, count: keys.count, before: before)))
+            guard !keys.isEmpty else { return (index, out) }
+            parts.append(.text(roomPrompt(rooms: roomNames, count: keys.count, before: nil)))
             guard let text = try? await ClaudeAPI.send(key: key, model: ClaudeAPI.liveModel, system: nil, parts: parts,
-                                                       maxTokens: 1400, timeout: 60) else { continue }
+                                                       maxTokens: 1400, timeout: 60) else { return (index, out) }
             let labels = FindingParser.photoLabels(from: text)
             for (k, id) in keys.enumerated() {
                 // A photo the model skipped is unsure, and is left off the routine report.
                 out[id] = labels[k + 1] ?? PhotoLabel(room: "Unknown", view: nil)
             }
-            if let last = keys.last, let room = out[last]?.room, !RoomMatcher.isMeaningless(room) { before = room }
+            return (index, out)
         }
+        var out: [K: PhotoLabel] = [:]
+        for (_, part) in results { out.merge(part) { _, new in new } }
         return out
     }
 
@@ -441,6 +516,35 @@ struct ClaudeAnalyzer: InspectionAnalyzer {
     }
 }
 
+/// The time limit for one report run (making a report from a scan, or reading a video again). Calls made
+/// inside `run` see it through a task-local value, so nothing spins past the limit.
+enum AnalysisDeadline {
+    @TaskLocal static var current: Date?
+    struct Expired: Error {}
+
+    static func run<T>(seconds: TimeInterval, _ body: () async -> T) async -> T {
+        await $current.withValue(Date().addingTimeInterval(seconds)) { await body() }
+    }
+
+    static var passed: Bool { current.map { $0.timeIntervalSinceNow <= 0 } ?? false }
+}
+
+extension ClaudeAPI {
+    /// Runs `work`, and gives up with `TooSlow` after `seconds` even if the connection stays open.
+    static func withHardLimit<T: Sendable>(_ seconds: TimeInterval, _ work: @escaping @Sendable () async throws -> T) async throws -> T {
+        try await withThrowingTaskGroup(of: T.self) { group in
+            group.addTask { try await work() }
+            group.addTask {
+                try await Task.sleep(nanoseconds: UInt64(max(1, seconds) * 1_000_000_000))
+                throw TooSlow()
+            }
+            let first = try await group.next()!
+            group.cancelAll()
+            return first
+        }
+    }
+}
+
 /// AI settings. The key is built into the app and is read only when a request is made.
 enum InspectionAI {
     static let keyAccount = "claude-api-key"
@@ -476,5 +580,39 @@ enum InspectionAI {
             return ({ room, jpeg in await ServerAnalyzer.liveCheck(server: server, room: room, jpeg: jpeg) }, 3)
         }
         return nil
+    }
+}
+
+/// Runs work on many items at once, at most `limit` at a time, and returns the results in the order of
+/// the items. Used so the AI reads a scan's rooms and batches together instead of one after another.
+enum InspectionParallel {
+    static func map<T: Sendable, R: Sendable>(_ items: [T], limit: Int,
+                                              _ work: @escaping @Sendable (T) async -> R) async -> [R] {
+        guard !items.isEmpty else { return [] }
+        var results = [R?](repeating: nil, count: items.count)
+        await withTaskGroup(of: (Int, R).self) { group in
+            var next = 0
+            let width = max(1, min(limit, items.count))
+            while next < width {
+                let i = next
+                group.addTask { (i, await work(items[i])) }
+                next += 1
+            }
+            while let (i, r) = await group.next() {
+                results[i] = r
+                if next < items.count {
+                    let j = next
+                    group.addTask { (j, await work(items[j])) }
+                    next += 1
+                }
+            }
+        }
+        return results.compactMap { $0 }
+    }
+
+    /// Counts finished pieces of work, for progress words.
+    actor Counter {
+        private var n = 0
+        func next() -> Int { n += 1; return n }
     }
 }

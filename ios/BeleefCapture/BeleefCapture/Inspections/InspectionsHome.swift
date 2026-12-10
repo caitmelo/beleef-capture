@@ -66,6 +66,8 @@ struct InspectionsHome: View {
     @State private var showServer = false
     @State private var pickScan = false
     @State private var scanProblem: String?
+    /// The scan a report was last being made from, so Retry can use it again.
+    @State private var lastScan: Project?
     @State private var making = false
     @StateObject private var prep = PrepProgress()
     /// The filming-permission tick, asked once for each new inspection before the camera opens.
@@ -235,24 +237,32 @@ struct InspectionsHome: View {
         }
         .sheet(isPresented: $pickScan) {
             PreviousScanPicker { home in
-                making = true
-                prep.begin()
-                let chosen = kind
-                let meter = prep
-                Task { @MainActor in
-                    let report = await ScanInspection.make(from: home, kind: chosen, inspections: store) { value, step in
-                        DispatchQueue.main.async { meter.advance(value, step: step) }
-                    }
-                    making = false
-                    if let report {
-                        scanProblem = nil
-                        path = [report.id]
-                    } else {
-                        scanProblem = "The report couldn't be made from that scan. Try another scan, or start a video walk-through."
-                    }
-                }
+                startScanReport(home)
             }
             .environmentObject(projects)
+        }
+    }
+
+    /// Makes a report from a previous scan's video. The spinner only shows while this runs, and it always
+    /// ends: the AI reading has a time limit, and a report that is only partly read opens with Retry on it.
+    private func startScanReport(_ home: Project) {
+        making = true
+        lastScan = home
+        scanProblem = nil
+        prep.begin()
+        let chosen = kind
+        let meter = prep
+        Task { @MainActor in
+            let report = await ScanInspection.make(from: home, kind: chosen, inspections: store) { value, step in
+                DispatchQueue.main.async { meter.advance(value, step: step) }
+            }
+            making = false
+            if let report {
+                scanProblem = nil
+                path = [report.id]
+            } else {
+                scanProblem = "No stills could be taken from that scan's video, so there's nothing to fill a report from."
+            }
         }
     }
 
@@ -273,6 +283,16 @@ struct InspectionsHome: View {
             }
             if making {
                 PrepProgressView(prep: prep)
+            } else if let problem = scanProblem, let home = lastScan {
+                // The scan's video had no stills to read: say so plainly, with a way to try again or pick another.
+                Text(problem).font(.footnote).foregroundStyle(Color(uiColor: PlanRenderer.gapRed))
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 10) {
+                    Button("Retry") { startScanReport(home) }
+                        .buttonStyle(SecondaryButton())
+                    Button("Choose another scan") { scanProblem = nil; pickScan = true }
+                        .font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.ink)
+                }
             } else {
                 Button("Choose a scan") { pickScan = true }
                     .buttonStyle(SecondaryButton())
@@ -426,6 +446,8 @@ struct PrepProgressView: View {
                     }
                     if let left = prep.timeLeft(now: context.date) {
                         Text(left).font(.footnote.weight(.medium)).foregroundStyle(Theme.ink)
+                    } else if let begun = prep.started, context.date.timeIntervalSince(begun) >= 20 {
+                        Text("Working for \(Int(context.date.timeIntervalSince(begun))) s").font(.footnote.weight(.medium)).foregroundStyle(Theme.ink)
                     }
                 }
                 Spacer(minLength: 0)

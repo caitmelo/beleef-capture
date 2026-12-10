@@ -26,7 +26,8 @@ final class InspectionStore: ObservableObject {
                       let report = self.report(id), let pending = PendingAnalysis.load(id) else { continue }
                 let (filled, _) = await InspectionAnalysis.run(report: report, frames: pending.frames, server: self.analysisServer,
                                                                positions: pending.positions, homeID: pending.homeID,
-                                                               track: Self.track(id), keepFilled: true)
+                                                               track: Self.track(id), keepFilled: true,
+                                                               timeLimit: ScanInspection.reportTimeLimit)
                 guard !self.openReports.contains(id), let now = self.report(id) else { continue }
                 self.save(ConditionReport.merging(filled, onto: now, since: report))
             }

@@ -59,12 +59,25 @@ final class ReportHandoff: ObservableObject {
     /// The analysis's own words mapped onto the ring: frames 0–15%, sorting 15–25%, rooms 25–95%, finishing 95–100%.
     static func fraction(for message: String) -> Double? {
         let lower = message.lowercased()
+        if let (n, m) = batchCount(in: message), m > 0 {
+            // "Read 3 of 12 batches": batches finish in any order when rooms are read together.
+            return 0.25 + 0.70 * Double(n) / Double(m)
+        }
         if let (n, m) = roomCount(in: message), m > 0 {
             // Room N of M has started: the rooms before it are done.
             return 0.25 + 0.70 * Double(max(0, n - 1)) / Double(m)
         }
         if lower.contains("sorting") { return 0.15 }
         if lower.contains("choosing") || lower.contains("finishing") { return 0.95 }
+        return nil
+    }
+
+    /// "Read 3 of 12 batches across 6 rooms…" → (3, 12).
+    static func batchCount(in message: String) -> (Int, Int)? {
+        let words = message.lowercased().replacingOccurrences(of: "…", with: " ").split(separator: " ").map(String.init)
+        for i in words.indices where words[i] == "read" && i + 4 < words.count && words[i + 2] == "of" && words[i + 4].hasPrefix("batch") {
+            if let n = Int(words[i + 1]), let m = Int(words[i + 3]) { return (n, m) }
+        }
         return nil
     }
 
