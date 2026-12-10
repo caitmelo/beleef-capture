@@ -51,11 +51,19 @@ final class Connectivity: ObservableObject {
         if next != state { state = next }
     }
 
-    /// Network callers report a request that timed out or lost its connection. Shows "Weak connection" for a minute.
+    /// Recent connection failures. One alone is not a weak connection (a single dropped request happens on
+    /// good Wi-Fi); two within a minute are.
+    private var failures: [Date] = []
+
+    /// Network callers report a request that lost its connection. Shows "Weak connection" for a minute once
+    /// it has happened twice within a minute.
     static func noteTimeout() {
         DispatchQueue.main.async {
             let c = Connectivity.shared
-            c.lastTimeout = Date()
+            let now = Date()
+            c.failures = c.failures.filter { now.timeIntervalSince($0) < 60 } + [now]
+            guard c.failures.count >= 2 else { return }
+            c.lastTimeout = now
             c.refresh()
             c.weakTimer?.invalidate()
             c.weakTimer = Timer.scheduledTimer(withTimeInterval: 61, repeats: false) { _ in c.refresh() }
@@ -66,6 +74,7 @@ final class Connectivity: ObservableObject {
     static func noteSuccess() {
         DispatchQueue.main.async {
             let c = Connectivity.shared
+            c.failures = []
             guard c.lastTimeout != nil else { return }
             c.lastTimeout = nil
             c.refresh()
@@ -77,7 +86,9 @@ final class Connectivity: ObservableObject {
     static func note(_ error: Error) -> Bool {
         guard let code = (error as? URLError)?.code else { return false }
         switch code {
-        case .timedOut, .networkConnectionLost, .notConnectedToInternet, .cannotConnectToHost, .cannotFindHost, .dnsLookupFailed:
+        // Not .timedOut: the AI reading a batch of video stills can simply take longer than the request allows,
+        // which says nothing about the phone's connection (it showed "Weak connection" on good Wi-Fi).
+        case .networkConnectionLost, .notConnectedToInternet, .cannotConnectToHost, .cannotFindHost, .dnsLookupFailed:
             noteTimeout()
             return true
         default:

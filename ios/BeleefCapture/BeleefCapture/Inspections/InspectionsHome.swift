@@ -67,6 +67,7 @@ struct InspectionsHome: View {
     @State private var pickScan = false
     @State private var scanProblem: String?
     @State private var making = false
+    @StateObject private var prep = PrepProgress()
     /// The filming-permission tick, asked once for each new inspection before the camera opens.
     @State private var askConsent = false
     @State private var compareWith: ConditionReport?
@@ -235,9 +236,13 @@ struct InspectionsHome: View {
         .sheet(isPresented: $pickScan) {
             PreviousScanPicker { home in
                 making = true
+                prep.begin()
                 let chosen = kind
+                let meter = prep
                 Task { @MainActor in
-                    let report = await ScanInspection.make(from: home, kind: chosen, inspections: store)
+                    let report = await ScanInspection.make(from: home, kind: chosen, inspections: store) { value, step in
+                        DispatchQueue.main.async { meter.advance(value, step: step) }
+                    }
                     making = false
                     if let report {
                         scanProblem = nil
@@ -257,37 +262,20 @@ struct InspectionsHome: View {
             : "Video the home. The condition report fills itself in, ready for you to check."
     }
 
+    /// The only other way in: a report from a scan already on this phone. Filming starts with Start above.
     private var newCard: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("New inspection").font(Theme.title(20))
+            Text("Report from a previous scan").font(Theme.title(20))
             VStack(spacing: 8) {
                 kindButton(.ingoing, "Start of a tenancy. Records the home before the tenant moves in.")
                 kindButton(.outgoing, "End of a tenancy. Compared with the ingoing report.")
                 kindButton(.periodic, "Routine visit during a tenancy. A stand-alone record of the home's condition.")
             }
-            LabeledField(title: "Address", text: $address, placeholder: "Street address", plain: true)
-            if LayoutMemory.remembered(for: address) != nil { sameLayoutLine }
-            Toggle("Guide me room by room", isOn: $guided)
-                .font(.system(size: 15)).foregroundStyle(Theme.ink).tint(Theme.ink)
-            if store.analysisOn {
-                NeedsInternetNote(queued: "Film now; the report is filled in from the video when you're back online.")
-            }
-            Button("Start video walk-through") {
-                if kind == .outgoing, store.ingoing(for: address, exactOnly: false) != nil { askCompare = true } else { start(comparing: nil) }
-            }
-            .buttonStyle(SecondaryButton())
-            .disabled(address.trimmingCharacters(in: .whitespaces).isEmpty)
-            .opacity(address.trimmingCharacters(in: .whitespaces).isEmpty ? 0.4 : 1)
             if making {
-                HStack(spacing: 10) {
-                    ProgressView().tint(Theme.ink)
-                    Text("Filling in the report from the scan…").font(.system(size: 15)).foregroundStyle(Theme.muted)
-                }
-                .frame(maxWidth: .infinity, minHeight: 44)
+                PrepProgressView(prep: prep)
             } else {
-                Button("Use a previous scan") { pickScan = true }
-                    .font(.system(size: 15, weight: .medium))
-                    .frame(maxWidth: .infinity, minHeight: 44)
+                Button("Choose a scan") { pickScan = true }
+                    .buttonStyle(SecondaryButton())
                 if let scanProblem {
                     Text(scanProblem).font(.footnote).foregroundStyle(Color(uiColor: PlanRenderer.gapRed))
                         .fixedSize(horizontal: false, vertical: true)
@@ -386,5 +374,63 @@ struct AnalysisServerSheet: View {
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
         .presentationDetents([.large])
+    }
+}
+
+
+/// How far a report made from a previous scan is: 0...1, never backwards, with the step and the time left.
+final class PrepProgress: ObservableObject {
+    @Published var fraction: Double = 0
+    @Published var step = ""
+    var started: Date?
+
+    func begin() {
+        fraction = 0
+        step = "Getting ready…"
+        started = Date()
+    }
+
+    func advance(_ value: Double, step text: String) {
+        if value < 0 {
+            if !text.isEmpty { step = text }
+            return
+        }
+        let clamped = min(1, value)
+        guard clamped >= fraction else { return }
+        fraction = clamped
+        if !text.isEmpty { step = text }
+    }
+
+    func timeLeft(now: Date) -> String? {
+        guard let begun = started, fraction >= 0.05, fraction < 1 else { return nil }
+        let elapsed = now.timeIntervalSince(begun)
+        return ReportHandoff.timeLeftText(seconds: elapsed / fraction * (1 - fraction))
+    }
+}
+
+/// The ring, the step and the time left while a report is made from a previous scan.
+struct PrepProgressView: View {
+    @ObservedObject var prep: PrepProgress
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            HStack(spacing: 16) {
+                ReportProgressRing(fraction: prep.fraction)
+                    .frame(width: 64, height: 64)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Filling in the report from the scan…")
+                        .font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if !prep.step.isEmpty {
+                        Text(prep.step).font(.footnote).foregroundStyle(Theme.muted).lineLimit(2)
+                    }
+                    if let left = prep.timeLeft(now: context.date) {
+                        Text(left).font(.footnote.weight(.medium)).foregroundStyle(Theme.ink)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+        }
+        .accessibilityElement(children: .combine)
     }
 }
