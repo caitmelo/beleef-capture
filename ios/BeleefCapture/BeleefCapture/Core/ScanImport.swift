@@ -1661,6 +1661,9 @@ public enum RawStretches {
         public var part: Int?
         public var ids: Set<UUID>
         public var wallLength: Double
+        /// How far this stretch was turned (degrees) to put it back where the LiDAR mesh saw it, when RoomPlan
+        /// gave it in other axes (`fitToMesh`). Nil when it was left as it came.
+        public var fittedTurn: Double? = nil
     }
 
     /// A stretch too small to join: under 2 m of wall, or two walls or fewer under 3 m.
@@ -1707,6 +1710,8 @@ public enum RawStretches {
         guard !matched.isEmpty else { return nil }
         var worst = 0.0
         for i in matched {
+            // A stretch put back on the mesh is always used as put back.
+            if let turn = stretches[i].fittedTurn { worst = max(worst, abs(turn), 5.01) }
             guard let d = disagreement(target.surfaces, stretches[i].data.surfaces) else { continue }
             if d.degrees > 5 || d.metres > 0.5 { worst = max(worst, d.degrees) }
             if d.metres > 0.5 { worst = max(worst, 5.01) }
@@ -1742,10 +1747,11 @@ public enum RawStretches {
     /// Checks the main structure and every piece against the raw stretches. Returns a note for each one made again.
     @discardableResult
     public static func rejoin(_ scan: inout ScanData, raw: [[String: Any]]) -> [String] {
-        let stretches = read(raw)
+        var stretches = read(raw)
         guard !stretches.isEmpty else { return [] }
         var claimed = Set<Int>()
         var notes: [String] = []
+        if let grid = scan.meshGrid { notes += fitToMesh(&stretches, grid: grid) }
         if let note = rejoin(&scan, stretches: stretches, claimed: &claimed, name: "Main part") { notes.append(note) }
         for k in scan.pieces.indices {
             var piece = scan.pieces[k]
@@ -1753,6 +1759,198 @@ public enum RawStretches {
                 scan.pieces[k] = piece
                 notes.append(note)
             }
+        }
+        return notes
+    }
+}
+
+// MARK: - Stretches put back on the mesh
+
+/// 8 Asimus Cct (9 Dec): after the phone went into the background and found its place again, RoomPlan gave the
+/// last and biggest stretch in axes of its own: turned 24° and about 10 m off the first stretches, while the
+/// LiDAR mesh (kept in the camera's own world all walk long) and the user's taps stayed where they were. Joining
+/// the stretches as they came made two sets of walls 25° apart, crossing walls and rooms with no name.
+/// So each raw stretch is checked against the mesh's walls; one that fits it badly is turned and moved to where
+/// it fits, as long as the stretches that already fit agree on the axes and the fit is clear.
+extension RawStretches {
+    /// The mesh's upright surfaces (1.2 m or taller above the floor) on one level, as a lookup grid.
+    struct WallMap {
+        var minX = 0, minZ = 0, cols = 0, rows = 0
+        var cell = 0.1
+        var hits: [Bool] = []
+
+        init(level: MeshGrid.Level, cell: Double, reach: Int) {
+            self.cell = cell
+            minX = level.minX
+            minZ = level.minZ
+            cols = level.cols
+            rows = level.rows
+            var tall = [Bool](repeating: false, count: cols * rows)
+            for i in 0..<min(tall.count, level.tops.count) where level.tops[i] >= 12 { tall[i] = true }
+            hits = tall
+            guard reach > 0 else { return }
+            for r in 0..<rows {
+                for c in 0..<cols where tall[r * cols + c] {
+                    for dr in -reach...reach {
+                        for dc in -reach...reach {
+                            let rr = r + dr, cc = c + dc
+                            if rr >= 0, cc >= 0, rr < rows, cc < cols { hits[rr * cols + cc] = true }
+                        }
+                    }
+                }
+            }
+        }
+
+        func hit(_ x: Double, _ z: Double) -> Bool {
+            let c = Int((x / cell).rounded(.down)) - minX, r = Int((z / cell).rounded(.down)) - minZ
+            guard c >= 0, r >= 0, c < cols, r < rows else { return false }
+            return hits[r * cols + c]
+        }
+
+        var lowX: Double { Double(minX) * cell }
+        var lowZ: Double { Double(minZ) * cell }
+        var highX: Double { Double(minX + cols) * cell }
+        var highZ: Double { Double(minZ + rows) * cell }
+    }
+
+    /// Points along the walls, `step` apart.
+    static func samples(_ data: ScanData, step: Double) -> [Point2] {
+        var out: [Point2] = []
+        for w in data.surfaces where w.kind == .wall {
+            let n = max(1, Int((w.width / step).rounded(.up)))
+            for k in 0...n { out.append(w.a + (w.b - w.a) * (Double(k) / Double(n))) }
+        }
+        return out
+    }
+
+    /// Share of the points on the mesh's walls once turned by `angle` about `pivot` and moved by `shift`.
+    static func score(_ pts: [Point2], _ map: WallMap, angle: Double, pivot: Point2, shift: Point2) -> Double {
+        guard !pts.isEmpty else { return 0 }
+        let c = cos(angle), s = sin(angle)
+        var n = 0
+        for p in pts {
+            let dx = p.x - pivot.x, dz = p.y - pivot.y
+            if map.hit(c * dx - s * dz + shift.x, s * dx + c * dz + shift.y) { n += 1 }
+        }
+        return Double(n) / Double(pts.count)
+    }
+
+    /// The walls' main direction in radians, 0..<π/2, weighted by length.
+    static func axis(_ data: ScanData) -> Double? {
+        var sx = 0.0, sy = 0.0
+        for w in data.surfaces where w.kind == .wall {
+            let a = atan2(w.axis.y, w.axis.x) * 4
+            sx += cos(a) * w.width
+            sy += sin(a) * w.width
+        }
+        guard abs(sx) + abs(sy) > 1e-9 else { return nil }
+        var a = atan2(sy, sx) / 4
+        while a < 0 { a += Double.pi / 2 }
+        return a.truncatingRemainder(dividingBy: Double.pi / 2)
+    }
+
+    /// The stretch turned by `angle` about `pivot`, then moved so the pivot lands on `to`.
+    static func moved(_ data: ScanData, angle: Double, pivot: Point2, to: Point2) -> ScanData {
+        let c = cos(angle), s = sin(angle)
+        func place(_ p: Point2) -> Point2 {
+            let dx = p.x - pivot.x, dz = p.y - pivot.y
+            return Point2(c * dx - s * dz + to.x, s * dx + c * dz + to.y)
+        }
+        func turn(_ v: Point2) -> Point2 { Point2(c * v.x - s * v.y, s * v.x + c * v.y) }
+        var out = data
+        for i in out.surfaces.indices {
+            out.surfaces[i].center = place(out.surfaces[i].center)
+            out.surfaces[i].axis = turn(out.surfaces[i].axis)
+        }
+        for i in out.objects.indices {
+            out.objects[i].center = place(out.objects[i].center)
+            out.objects[i].rotation += angle
+        }
+        for i in out.sections.indices { out.sections[i].center = place(out.sections[i].center) }
+        return out
+    }
+
+    static func level(_ data: ScanData, in grid: MeshGrid) -> MeshGrid.Level? {
+        let feet = data.surfaces.filter { $0.kind == .wall }.map { $0.centerY - $0.height / 2 }.sorted()
+        if !feet.isEmpty, let l = grid.level(nearFloorY: feet[feet.count / 2]) { return l }
+        return grid.levels.count == 1 ? grid.levels.first : nil
+    }
+
+    /// Puts back on the LiDAR mesh each stretch that RoomPlan gave in axes of its own. A stretch that fits the
+    /// mesh as it is (60% of its walls on the mesh's walls) is left alone and gives the axes; one that fits badly
+    /// (under 40%) is tried turned to those axes (each quarter turn, ±4°) and moved anywhere over the mesh, and is
+    /// put where 75% or more of it fits. Returns a note for each stretch put back.
+    static func fitToMesh(_ stretches: inout [Stretch], grid: MeshGrid) -> [String] {
+        var notes: [String] = []
+        var maps: [Double: (fine: WallMap, coarse: WallMap)] = [:]
+        func mapsFor(_ l: MeshGrid.Level) -> (fine: WallMap, coarse: WallMap) {
+            if let m = maps[l.floorY] { return m }
+            let m = (fine: WallMap(level: l, cell: grid.cell, reach: 1), coarse: WallMap(level: l, cell: grid.cell, reach: 2))
+            maps[l.floorY] = m
+            return m
+        }
+        var fits: [Int: Double] = [:]
+        var refAxes: [Double] = []
+        for i in stretches.indices where !isScrap(stretches[i]) {
+            guard let l = level(stretches[i].data, in: grid) else { continue }
+            let pts = samples(stretches[i].data, step: 0.1)
+            let s = score(pts, mapsFor(l).fine, angle: 0, pivot: .zero, shift: .zero)
+            fits[i] = s
+            if s >= 0.6, let a = axis(stretches[i].data) { refAxes.append(a) }
+        }
+        guard !refAxes.isEmpty else { return [] }
+        let quarter = Double.pi / 2, degree = Double.pi / 180
+        for i in stretches.indices {
+            guard let before = fits[i], before < 0.4, stretches[i].wallLength >= 6,
+                  let own = axis(stretches[i].data), let l = level(stretches[i].data, in: grid) else { continue }
+            let m = mapsFor(l)
+            let fine = samples(stretches[i].data, step: 0.1)
+            let coarse = samples(stretches[i].data, step: 0.3)
+            let pivot = fine.reduce(Point2.zero) { $0 + $1 } / Double(fine.count)
+            // Turns to try: onto each fitting stretch's axes, every quarter turn, a few degrees either way.
+            var bases: [Double] = []
+            for r in refAxes {
+                for k in 0..<4 {
+                    let b = r - own + Double(k) * quarter
+                    if !bases.contains(where: { abs(remainder($0 - b, 2 * Double.pi)) < 3 * degree }) { bases.append(b) }
+                }
+            }
+            var best = (score: 0.0, angle: 0.0, to: Point2.zero)
+            for b in bases {
+                for off in stride(from: -4.0, through: 4.0, by: 2.0) {
+                    let angle = b + off * degree
+                    var x = m.coarse.lowX
+                    while x <= m.coarse.highX {
+                        var z = m.coarse.lowZ
+                        while z <= m.coarse.highZ {
+                            let s = score(coarse, m.coarse, angle: angle, pivot: pivot, shift: Point2(x, z))
+                            if s > best.score { best = (s, angle, Point2(x, z)) }
+                            z += 0.3
+                        }
+                        x += 0.3
+                    }
+                }
+            }
+            guard best.score > 0 else { continue }
+            var sharp = (score: score(fine, m.fine, angle: best.angle, pivot: pivot, shift: best.to), angle: best.angle, to: best.to)
+            let start = sharp
+            for da in stride(from: -1.5, through: 1.5, by: 0.25) {
+                for dx in stride(from: -0.3, through: 0.3, by: 0.05) {
+                    for dz in stride(from: -0.3, through: 0.3, by: 0.05) {
+                        let angle = start.angle + da * degree, to = start.to + Point2(dx, dz)
+                        let s = score(fine, m.fine, angle: angle, pivot: pivot, shift: to)
+                        if s > sharp.score { sharp = (s, angle, to) }
+                    }
+                }
+            }
+            guard sharp.score >= 0.75, sharp.score - before >= 0.3 else { continue }
+            stretches[i].data = moved(stretches[i].data, angle: sharp.angle, pivot: pivot, to: sharp.to)
+            var turn = remainder(sharp.angle, 2 * Double.pi) / degree
+            stretches[i].fittedTurn = turn
+            turn = abs(turn)
+            let shift = sharp.to.distance(to: pivot)
+            notes.append(String(format: "Stretch %d put back where the LiDAR mesh saw it (RoomPlan gave it turned %.0f° and %.1f m off; %.0f%% of its walls on the mesh, was %.0f%%)",
+                                i + 1, turn, shift, sharp.score * 100, before * 100))
         }
         return notes
     }
