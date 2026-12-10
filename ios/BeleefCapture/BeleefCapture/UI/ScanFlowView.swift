@@ -70,6 +70,14 @@ struct ScanFlowView: View {
     @State private var renamingLevel: Int?
     @State private var levelText = ""
     @State private var namingOutdoor = false
+    /// Outside on this visit: something has been named, so the "tap +" pill can go.
+    @State private var outsideNamed = false
+    /// "Named." shown for a few seconds after something outside is named.
+    @State private var namedFlashUntil = Date.distantPast
+    /// The outside line has been said out loud on this visit.
+    @State private var outsideSpoken = false
+    static let outsideLine = "You're outside. At the pool, shed or clothesline, tap + and name it."
+    static let namedLine = "Named. Tap + for anything else outside."
 
     enum Step { case capture, address, site, options }
 
@@ -264,6 +272,22 @@ struct ScanFlowView: View {
             tickRoomCue(now)
         }
         .coachVoice(voiceLine, talking: userTalking)
+        .onChange(of: session.outside) { _, out in
+            // A new visit outside: the pill stays until something is named; the line is said once.
+            outsideNamed = false
+            namedFlashUntil = .distantPast
+            if out, !outsideSpoken {
+                outsideSpoken = true
+                CoachSpeaker.shared.offerSpoken(Self.outsideLine)
+            } else if !out {
+                outsideSpoken = false
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: OutdoorRecorder.namedNote)) { _ in
+            guard session.outside else { return }
+            outsideNamed = true
+            namedFlashUntil = Date().addingTimeInterval(4)
+        }
         .onChange(of: session.wallCount) { _, count in
             if count >= 4 {
                 if session.level == 0 { groundDone = true } else { upperDone = true }
@@ -337,6 +361,13 @@ struct ScanFlowView: View {
                 EmptyView()
             } else if session.findingPlace {
                 findingPlaceCard
+            } else if session.outside, session.outdoorMode == nil, !outsideNamed {
+                // Outside: what needs a tap is never missable. Stays until something is named.
+                coachPill(Self.outsideLine)
+            } else if session.outside, session.outdoorMode == nil, outsideNamed, Date() < namedFlashUntil {
+                TimelineView(.periodic(from: .now, by: 1)) { ctx in
+                    if ctx.date < namedFlashUntil { coachPill(Self.namedLine) }
+                }
             } else if !session.coach.isEmpty {
                 coachPill(session.coach)
             } else if alsoInspect, let cue = roomCue {

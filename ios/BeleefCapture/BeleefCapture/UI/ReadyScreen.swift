@@ -62,6 +62,8 @@ struct ReadyScreen: View {
     var target: ReadyTarget
     var fix: (ReadyFix) -> Void
     var close: () -> Void
+    /// Starts More › Add building on the plan. Nil hides the "Granny flat or studio?" line.
+    var addBuilding: (() -> Void)? = nil
     @EnvironmentObject private var projects: ProjectStore
     @EnvironmentObject private var inspections: InspectionStore
     @ObservedObject private var properties = PropertyStore.shared
@@ -92,6 +94,11 @@ struct ReadyScreen: View {
         VStack(spacing: 0) {
             topBar
             preview
+            if let addBuilding, let project, !project.hasSeveralBuildings {
+                AddBuildingLine(projectID: project.id, add: addBuilding)
+                    .padding(.horizontal, 14).padding(.vertical, 8)
+                    .background(Color.white)
+            }
             sendList
         }
         .background(Theme.paper.ignoresSafeArea())
@@ -367,6 +374,41 @@ struct ReadyScreen: View {
             fix(.report(report.id))
         } else if let project {
             fix(.plan(project.id))
+        }
+    }
+}
+
+/// "Granny flat or studio? Add building": one calm line, never a pop-up. × hides it for this home.
+struct AddBuildingLine: View {
+    var projectID: UUID
+    var add: () -> Void
+    @AppStorage("addBuildingHidden") private var hiddenRaw = ""
+
+    private var hidden: Bool { hiddenRaw.contains(projectID.uuidString) }
+
+    var body: some View {
+        if !hidden && Device.canScan {
+            HStack(spacing: 8) {
+                Button(action: add) {
+                    HStack(spacing: 4) {
+                        Text("Granny flat or studio?").foregroundColor(Theme.muted)
+                        Text("Add building").fontWeight(.semibold).foregroundColor(Theme.ink).underline()
+                        Spacer(minLength: 0)
+                    }
+                    .font(.footnote)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .frame(minHeight: 32)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                Button { hiddenRaw += projectID.uuidString + "," } label: {
+                    Image(systemName: "xmark").font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.muted)
+                        .frame(width: 32, height: 32)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Hide")
+            }
         }
     }
 }

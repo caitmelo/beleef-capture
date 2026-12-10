@@ -253,6 +253,11 @@ private struct EditorContent: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.leading, 6)
         }
+        if !commandFocused, model.help == nil, !model.project.hasSeveralBuildings {
+            AddBuildingLine(projectID: model.project.id) { startScan { addingBuilding = true } }
+                .padding(.leading, 6)
+                .padding(.trailing, 70)
+        }
         CommandBar(model: model, text: $command, focused: $commandFocused)
         if !commandFocused { editorToolbar }
     }
@@ -439,6 +444,10 @@ private struct EditorContent: View {
                 model.saveNow()
                 showReady = false
                 if let goHome { goHome() } else { dismiss() }
+            }, addBuilding: {
+                // Back to the plan, then the same Add building scan as More › Floors.
+                showReady = false
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { startScan { addingBuilding = true } }
             })
             .toolbar(.hidden, for: .navigationBar)
             .toolbar(.hidden, for: .tabBar)

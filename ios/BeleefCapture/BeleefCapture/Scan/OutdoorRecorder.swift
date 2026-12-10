@@ -163,7 +163,11 @@ final class OutdoorRecorder {
     }
 
     /// Drops a named point where the phone is.
+    /// Posted on the main thread when something outside has been named, so the scan screen can say so.
+    static let namedNote = Notification.Name("beleef.outdoor.named")
+
     func mark(_ kind: String) {
+        NotificationCenter.default.post(name: Self.namedNote, object: nil)
         let p = lastPosition
         queue.async {
             self.track.marks.append(OutdoorTrack.Mark(kind: kind, x: Double(p.x), z: Double(p.z)))
