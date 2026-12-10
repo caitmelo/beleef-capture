@@ -46,28 +46,45 @@ final class Connectivity: ObservableObject {
     }
 
     private func refresh() {
-        let weak = lastTimeout.map { Date().timeIntervalSince($0) < 60 } ?? false
+        let weak = lastTimeout.map { Date().timeIntervalSince($0) < Self.sustainedWindow } ?? false
         let next: State = !reachable ? .offline : (weak ? .weak : .online)
         if next != state { state = next }
     }
 
-    /// Recent connection failures. One alone is not a weak connection (a single dropped request happens on
-    /// good Wi-Fi); two within a minute are.
+    /// Recent connection failures, and recent requests that worked.
     private var failures: [Date] = []
+    private var successes: [Date] = []
+    /// "Weak connection" needs failures spread over at least this long...
+    static let sustainedSpan: TimeInterval = 30
+    /// ...with at least this many of them...
+    static let sustainedCount = 3
+    /// ...inside this window, and no request that worked in it.
+    static let sustainedWindow: TimeInterval = 180
 
-    /// Network callers report a request that lost its connection. Shows "Weak connection" for a minute once
-    /// it has happened twice within a minute.
+    /// Network callers report a request that lost its connection. "Weak connection" shows only when the
+    /// connection stays poor for a while: three or more connection failures spread over at least 30 seconds,
+    /// within three minutes, and no request that worked since the first of them. One slow AI reply, or a
+    /// couple of dropped requests in a row on good Wi-Fi, never shows it. Being offline is the phone's own
+    /// network state (the path monitor), not a failed request.
     static func noteTimeout() {
         DispatchQueue.main.async {
             let c = Connectivity.shared
             let now = Date()
-            c.failures = c.failures.filter { now.timeIntervalSince($0) < 60 } + [now]
-            guard c.failures.count >= 2 else { return }
+            c.failures = c.failures.filter { now.timeIntervalSince($0) < sustainedWindow } + [now]
+            c.successes = c.successes.filter { now.timeIntervalSince($0) < sustainedWindow }
+            guard sustained(failures: c.failures, successes: c.successes) else { return }
             c.lastTimeout = now
             c.refresh()
             c.weakTimer?.invalidate()
-            c.weakTimer = Timer.scheduledTimer(withTimeInterval: 61, repeats: false) { _ in c.refresh() }
+            c.weakTimer = Timer.scheduledTimer(withTimeInterval: sustainedWindow + 1, repeats: false) { _ in c.refresh() }
         }
+    }
+
+    /// The rule itself, kept apart so it can be read (and tested) on its own.
+    static func sustained(failures: [Date], successes: [Date]) -> Bool {
+        guard failures.count >= sustainedCount, let first = failures.min(), let last = failures.max() else { return false }
+        guard last.timeIntervalSince(first) >= sustainedSpan else { return false }
+        return !successes.contains { $0 >= first }
     }
 
     /// A request that worked clears the warning early.
@@ -75,6 +92,7 @@ final class Connectivity: ObservableObject {
         DispatchQueue.main.async {
             let c = Connectivity.shared
             c.failures = []
+            c.successes.append(Date())
             guard c.lastTimeout != nil else { return }
             c.lastTimeout = nil
             c.refresh()
@@ -88,7 +106,9 @@ final class Connectivity: ObservableObject {
         switch code {
         // Not .timedOut: the AI reading a batch of video stills can simply take longer than the request allows,
         // which says nothing about the phone's connection (it showed "Weak connection" on good Wi-Fi).
-        case .networkConnectionLost, .notConnectedToInternet, .cannotConnectToHost, .cannotFindHost, .dnsLookupFailed:
+        // cannotConnectToHost, cannotFindHost and dnsLookupFailed are left out too: they are usually the
+        // service being down or slow to answer, not the phone's connection.
+        case .networkConnectionLost, .notConnectedToInternet:
             noteTimeout()
             return true
         default:
