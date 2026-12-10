@@ -163,6 +163,50 @@ public struct ExportReport: Codable, Equatable, Sendable {
     /// The appliance register, with the ingoing unit beside each appliance on a later report.
     /// Optional so exports made before it existed still read.
     public var appliances: ExportApplianceRegister? = nil
+    /// Page 1 of the report: lease dates, rent, inspection date, inspector, water meter. Optional so
+    /// exports made before it existed still read.
+    public var front: ExportFront? = nil
+}
+
+/// Page 1's details as the report prints them.
+public struct ExportFront: Codable, Equatable, Sendable {
+    public var leaseStart: String
+    public var leaseEnd: String
+    public var rent: String
+    public var inspectionDate: String
+    public var inspector: String
+    public var waterMeterLocation: String
+    public var waterMeterReading: String
+
+    public init(_ f: FrontDetails) {
+        leaseStart = f.leaseStart
+        leaseEnd = f.leaseEnd
+        rent = f.rent
+        inspectionDate = f.inspectionDate
+        inspector = f.inspector
+        waterMeterLocation = f.waterMeterLocation
+        waterMeterReading = f.waterMeterReading
+    }
+
+    /// Label and value for each detail that is filled in, in page 1's order, for a kind of report.
+    public func rows(kind: InspectionKind, commercial: Bool) -> [(String, String)] {
+        var out: [(String, String)] = []
+        for field in FrontDetails.fields(kind: kind, commercial: commercial) {
+            let v: String
+            switch field {
+            case .tenants: continue
+            case .leaseStart: v = leaseStart
+            case .leaseEnd: v = leaseEnd
+            case .rent: v = rent
+            case .inspector: v = inspector
+            case .waterMeterLocation: v = waterMeterLocation
+            case .waterMeterReading: v = waterMeterReading
+            }
+            if !v.trimmingCharacters(in: .whitespaces).isEmpty { out.append((field.title, v)) }
+        }
+        if !inspectionDate.isEmpty { out.insert(("Inspection date", inspectionDate), at: min(1, out.count)) }
+        return out
+    }
 }
 
 /// One side of an appliance line: what was recorded at one inspection.
@@ -246,6 +290,9 @@ public struct ExportPhoto: Codable, Equatable, Sendable {
     public var itemKey: String?
     /// "Kitchen · Oven", for the web page.
     public var label: String
+    /// The photo's number in the PDF ("Image 89"), the same on the web page. Nil for photos that are
+    /// not numbered (a comparison's earlier photos, the appliance register).
+    public var number: Int? = nil
 
     public static func path(reportID: UUID, fileName: String) -> String { "photos/\(reportID.uuidString)/\(fileName)" }
 }
@@ -333,12 +380,22 @@ extension InspectionExport {
             }
             register = ExportApplianceRegister(comparedWith: r.applianceBaseline?.reportID, comparedDate: r.applianceBaseline?.date, lines: out)
         }
+        // The PDF's image numbers, so "Image 89" and "Refer to image: 89" mean the same photo on both.
+        if !r.usesRoutineFormat {
+            var numbers: [UUID: Int] = [:]
+            for image in r.numberedImages where numbers[image.photo.id] == nil { numbers[image.photo.id] = image.number }
+            for i in photos.indices where photos[i].reportID == r.id {
+                if let n = numbers[photos[i].id] { photos[i].number = n }
+            }
+        }
         let entry = property?.inspections.first { $0.reportID == r.id }
-        let tenants = r.tenants.map(\.name).filter { !$0.isEmpty }
+        let front = r.frontDetails()
+        let tenants = front.tenants
         let report = ExportReport(id: r.id, kind: r.kind, label: entry?.label ?? r.kind.title, title: r.displayTitle, address: r.address,
                                   createdAt: r.createdAt, finalisedAt: r.finalisedAt, finalHash: r.finalHash,
                                   inspectedBy: r.edgeData.inspectedBy, tenants: tenants, comparedWith: r.comparedWith,
-                                  areas: areas, routineAreas: routine, recommendations: recommendations, appliances: register)
+                                  areas: areas, routineAreas: routine, recommendations: recommendations, appliances: register,
+                                  front: ExportFront(front))
         return InspectionExport(report: report, property: property.map(ExportProperty.init), changes: changes, photos: photos, now: now)
     }
 }

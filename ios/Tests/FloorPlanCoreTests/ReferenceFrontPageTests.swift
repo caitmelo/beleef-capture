@@ -139,4 +139,43 @@ final class ReferenceFrontPageTests: XCTestCase {
         let worth = ItemState(clean: .yes, undamaged: .no, comment: "Chipped paint on the door frame.")
         XCTAssertEqual(CommentRule.printed(worth), "Chipped paint on the door frame.")
     }
+
+    // MARK: The web report
+
+    func testTheWebReportCarriesPageOneAndTheImageNumbers() {
+        var r = ConditionReport(kind: .ingoing, address: "1 Test St")
+        r.applyLayout(PropertyLayout(counts: [.kitchen: 1, .bedroom: 1]))
+        r.setTenants([TenantParty(name: "Hanna Margetson")])
+        r.setFront(.leaseStart, "10/07/26")
+        r.setFront(.waterMeterLocation, "Front garden")
+        r.rooms[0].items[0].photos = [ReportPhoto(fileName: "1.jpg", phase: .start)]
+        r.rooms[0].items[11].photos = [ReportPhoto(fileName: "2.jpg", phase: .start), ReportPhoto(fileName: "3.jpg", phase: .start)]
+        let e = InspectionExport.make(report: r, property: nil, changes: [])
+        XCTAssertEqual(e.report.front?.leaseStart, "10/07/26")
+        XCTAssertEqual(e.report.front?.waterMeterLocation, "Front garden")
+        XCTAssertEqual(e.photos.compactMap(\.number).sorted(), [1, 2, 3])
+        let html = ReportWebPage.html(e) { _ in "data:image/jpeg;base64,AAAA" }
+        XCTAssertTrue(html.contains("Refer to image: 2 3"))
+        XCTAssertTrue(html.contains("Image 1: "))
+        XCTAssertTrue(html.contains("Water meter location"))
+        XCTAssertTrue(html.contains("Hanna Margetson"))
+    }
+
+    // MARK: The routine report
+
+    func testRoutineAreasCarryTheirTicksAndOverall() {
+        var r = ConditionReport(kind: .periodic, address: address, now: now)
+        let b = r.rooms.firstIndex { $0.name == "Bathroom" }!
+        r.rooms[b].items[0].start = ItemState(clean: .yes, undamaged: .no, comment: "Cracked tile")
+        let bathroom = r.routineAreas().first { $0.kind == .bathroom }
+        XCTAssertEqual(bathroom?.clean, .yes)
+        XCTAssertEqual(bathroom?.undamaged, .no)
+        XCTAssertEqual(bathroom?.overall, "Requires attention")
+        XCTAssertEqual(RoutineAreaView.tick([.yes, .unset, .yes]), .yes)
+        XCTAssertEqual(RoutineAreaView.tick([.yes, .no]), .no)
+        XCTAssertEqual(RoutineAreaView.tick([]), .unset)
+        XCTAssertEqual(FrontDetails.longDate("10/07/2026"), "Friday 10/07/2026")
+        XCTAssertEqual(FrontDetails.longDate("10/07/26"), "Friday 10/07/2026")
+        XCTAssertEqual(FrontDetails.longDate("Not known"), "Not known")
+    }
 }

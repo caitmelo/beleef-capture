@@ -178,6 +178,14 @@ public enum ReportWebPage {
         if !r.tenants.isEmpty { facts.append("Tenants " + r.tenants.joined(separator: ", ")) }
         if let f = r.finalisedAt { facts.append("Finalised " + Comparison.dateText(f)) }
         s += "<div class=\"facts\">\(esc(facts.joined(separator: " · ")))</div>"
+        // Page 1 of the PDF: tenants, lease dates, inspection date, inspector, water meter.
+        if let front = r.front {
+            var rows = front.rows(kind: r.kind, commercial: r.title.lowercased().contains("commercial"))
+            if !r.tenants.isEmpty { rows.insert(("Tenant's name(s)", r.tenants.joined(separator: ", ")), at: 0) }
+            if !rows.isEmpty {
+                s += "<dl class=\"front\">" + rows.map { "<div><dt>\(esc($0.0))</dt><dd>\(esc($0.1))</dd></div>" }.joined() + "</dl>"
+            }
+        }
         if let p = e.property, p.inspections.count > 1 {
             s += "<div class=\"timeline\">" + p.inspections.map { i in
                 "<span class=\"\(i.reportID == r.id ? "pt on" : "pt")\">\(esc(i.label)) <small>\(esc(Comparison.dateText(i.date)))</small></span>"
@@ -217,8 +225,17 @@ public enum ReportWebPage {
     static func img(_ id: UUID, _ e: InspectionExport, _ ph: Pics) -> String {
         guard let uri = ph.data[id], let p = e.photos.first(where: { $0.id == id }) else { return "" }
         ph.uses[id, default: 0] += 1
-        let cap = [p.label, p.caption, p.takenAt.map(Comparison.dateText) ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
+        // "Image 89: Kitchen · Oven", numbered as in the PDF.
+        let name = p.number.map { "Image \($0): \(p.label)" } ?? p.label
+        let cap = [name, p.caption, p.takenAt.map(Comparison.dateText) ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
         return "<img class=\"ph\" src=\"\(uri)\" data-p=\"\(id.uuidString)\" data-cap=\"\(esc(cap))\" alt=\"\(esc(cap))\">"
+    }
+
+    /// "Refer to image: 3 4", as the PDF's row says, or "".
+    static func refer(_ ids: [UUID], _ e: InspectionExport) -> String {
+        let numbers = ids.compactMap { id in e.photos.first { $0.id == id }?.number }
+        let text = ConditionReport.referText(numbers)
+        return text.isEmpty ? "" : "<p class=\"refer\">\(esc(text))</p>"
     }
 
     static func photos(_ ids: [UUID], _ e: InspectionExport, _ ph: Pics) -> String {
@@ -269,7 +286,7 @@ public enum ReportWebPage {
                 } else {
                     s += ticks(item.start, heading: "")
                 }
-                s += photos(item.photoIDs, e, ph) + "</div>"
+                s += refer(item.photoIDs, e) + photos(item.photoIDs, e, ph) + "</div>"
             }
             if !area.photoIDs.isEmpty { s += "<div class=\"item loose\">" + photos(area.photoIDs, e, ph) + "</div>" }
             s += "</section>"
@@ -388,6 +405,9 @@ public enum ReportWebPage {
     h1{font-size:clamp(34px,6vw,60px);line-height:1.05;font-weight:600;letter-spacing:-.025em;margin:22px 0 14px}
     .sub{font-size:clamp(17px,2.4vw,22px);line-height:1.45;color:#595959;margin:0 auto;max-width:640px}
     .facts{margin-top:14px;font-size:14px;color:#595959}
+.front{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px 18px;margin:16px 0 0}
+.front div{border-top:1px solid #e5e5e5;padding-top:8px}.front dt{font-size:12px;color:#595959}.front dd{margin:2px 0 0;font-size:15px;font-weight:500}
+.refer{font-size:13px;color:#595959;margin:4px 0 8px}
     .timeline{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin:26px 0 0}
     .pt{border:1px solid #e6e6e6;border-radius:9999px;padding:8px 16px;font-size:14px;background:#fff}.pt small{color:#595959;margin-left:4px}
     .pt.on{background:#000;color:#fff;border-color:#000}.pt.on small{color:#bdbdbd}.arrow{display:none}

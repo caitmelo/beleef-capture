@@ -136,6 +136,24 @@ public struct RoutineAreaView: Equatable, Sendable, Identifiable {
     public var cleaning: [String] = []
     /// What was recorded on the rows, one line each, for the AI to write the note from.
     public var findings: [String] = []
+    /// The area's Clean, Undamaged and Working ticks (Cln, Udg, Wkg on the routine report): N when any
+    /// row of the area is N, Y when its rows were ticked Y, blank when none was ticked.
+    public var clean: Tri = .unset
+    public var undamaged: Tri = .unset
+    public var working: Tri = .unset
+
+    /// The "Overall" row's word, as the reference prints it.
+    public var overall: String {
+        if notApplicable { return "Not applicable" }
+        return hasProblems || needsWork == .yes || bondClaim == .yes ? "Requires attention" : "Satisfactory"
+    }
+
+    /// One tick for the area from its rows' ticks.
+    public static func tick(_ values: [Tri]) -> Tri {
+        if values.contains(.no) { return .no }
+        if values.contains(.yes) { return .yes }
+        return .unset
+    }
 
     /// Done for Finalise: a note, or not applicable.
     public var isComplete: Bool { notApplicable || !note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
@@ -407,6 +425,10 @@ extension ConditionReport {
             view.repairs = found.repairs
             view.cleaning = found.cleaning
             view.findings = found.lines
+            let states = items.map { $0.state(phase) }
+            view.clean = RoutineAreaView.tick(states.map(\.clean))
+            view.undamaged = RoutineAreaView.tick(states.map(\.undamaged))
+            view.working = RoutineAreaView.tick(states.map(\.working))
             out.append(view)
         }
         // Each photo goes under the area the AI saw in it, never just where it was filmed.

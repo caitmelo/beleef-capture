@@ -65,6 +65,25 @@ public struct FrontDetails: Equatable, Sendable {
         FrontDetails.fields(kind: kind, commercial: commercial).filter { value($0).trimmingCharacters(in: .whitespaces).isEmpty }
     }
 
+    /// "10/07/2026" (or "10/07/26") as the routine report prints it: "Friday 10/07/2026". Text that
+    /// isn't a date ("Not known") is printed as it is.
+    public static func longDate(_ text: String) -> String {
+        let t = text.trimmingCharacters(in: .whitespaces)
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_AU_POSIX")
+        f.timeZone = TimeZone(identifier: "Australia/Sydney")
+        var date: Date?
+        if t.range(of: #"^\d{1,2}/\d{1,2}/\d{2}$"#, options: .regularExpression) != nil {
+            f.dateFormat = "d/M/yy"
+            date = f.date(from: t)
+        } else {
+            date = PropertyLinker.readDate(t)
+        }
+        guard let d = date, Calendar(identifier: .gregorian).component(.year, from: d) >= 1900 else { return t }
+        f.dateFormat = "EEEE dd/MM/yyyy"
+        return f.string(from: d)
+    }
+
     /// "Hanna Margetson; Salim El Saouda" read as two names (commas, semicolons, "and" or "&").
     public static func names(_ text: String) -> [String] {
         var t = text

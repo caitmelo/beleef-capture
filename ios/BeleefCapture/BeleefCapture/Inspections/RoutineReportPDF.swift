@@ -214,13 +214,18 @@ enum RoutineReportPDF {
         mutating func cover() {
             ctx.beginPage()
             pageNumber += 1
-            let agency = RoutineReportPDF.agencyName
+            // The agency at the top left (name and office), its logo at the top right, as the reference.
+            let agency = RoutineReportPDF.agency(report)
+            if !agency.name.isEmpty { draw(agency.name, in: CGRect(x: m, y: 34, width: w - 190, height: 13), font: font(9, .bold)) }
+            let office = [agency.officeAddress.replacingOccurrences(of: "\n", with: ", "), agency.phone.isEmpty ? "" : "T: \(agency.phone)"]
+                .filter { !$0.isEmpty }.joined(separator: "   ")
+            if !office.isEmpty { draw(office, in: CGRect(x: m, y: 48, width: w - 190, height: 11), font: font(7.5), color: grey) }
             if let logo = RoutineReportPDF.logo, logo.size.width > 0, logo.size.height > 0 {
-                if !measuring { drawFitted(logo, in: CGRect(x: m + w - 170, y: 34, width: 170, height: 60)) }
-                if !agency.isEmpty { draw(agency, in: CGRect(x: m, y: 40, width: w - 190, height: 14), font: font(9, .semibold)) }
-            } else if !agency.isEmpty {
-                draw(agency.uppercased(), in: CGRect(x: m, y: 44, width: w, height: 22), font: font(16, .semibold), align: .right)
+                if !measuring { drawFitted(logo, in: CGRect(x: m + w - 170, y: 28, width: 170, height: 44)) }
+            } else if !agency.name.isEmpty {
+                draw(agency.name.uppercased(), in: CGRect(x: m + w - 220, y: 38, width: 220, height: 22), font: font(15, .semibold), align: .right)
             }
+            line(m, 82, m + w, 82, width: 0.8, color: ink)
             // Only ever the front of the property; a portrait photo gets a portrait frame.
             if let front = report.routineCoverPhoto(areas) {
                 let size = RoutineReportPDF.size(report, front) ?? CGSize(width: 4, height: 3)
@@ -232,18 +237,23 @@ enum RoutineReportPDF {
             top += draw("Routine Inspection Report", in: CGRect(x: m, y: top, width: w, height: 30), font: font(22, .semibold), align: .center) + 8
             top += draw(report.address.isEmpty ? "Address not entered" : report.address, in: CGRect(x: m, y: top, width: w, height: 40),
                         font: font(12), align: .center) + 18
-            let by = inspectedBy.isEmpty ? "" : " by \(inspectedBy)"
-            draw("Inspected on \(inspectedOn)\(by)", in: CGRect(x: m, y: top, width: w, height: 14), font: font(10), color: grey, align: .center)
+            top += draw("Report Completed on \(FrontDetails.longDate(inspectedOn))", in: CGRect(x: m, y: top, width: w, height: 14),
+                        font: font(9.5), color: grey, align: .center) + 3
+            if !inspectedBy.isEmpty {
+                draw("Prepared by \(inspectedBy)", in: CGRect(x: m, y: top, width: w, height: 14), font: font(9.5), color: grey, align: .center)
+            }
             footer()
         }
 
         // MARK: Tenancy detail and findings
 
         mutating func tenancyBox() {
+            // Filled from the report, which starts with what the property's profile knows.
+            let f = report.frontDetails(inspector: inspectedBy)
             let rows: [(String, String, String, String)] = [
-                ("Property Address", report.address, "Tenancy Start Date", data.tenancyStart),
-                ("Tenant/s", data.tenantNames, "Tenancy End Date", data.tenancyEnd),
-                ("Lease Amount", data.rentAmount, "", ""),
+                ("Property Address", report.address, "Tenancy Start Date", FrontDetails.longDate(f.leaseStart)),
+                ("Tenant/s", f.tenants.joined(separator: "; "), "Tenancy End Date", FrontDetails.longDate(f.leaseEnd)),
+                ("Lease Amount", f.rent, "", ""),
             ]
             let top = y
             fill(CGRect(x: m, y: y, width: w, height: 24), shade)
@@ -266,46 +276,60 @@ enum RoutineReportPDF {
             y += 26
         }
 
-        // Columns of the findings table.
-        var colNote: CGFloat { m + 118 }
-        var colChanged: CGFloat { m + w - 165 }
-        var colNeeds: CGFloat { m + w - 108 }
-        var colBond: CGFloat { m + w - 56 }
+        // Columns of the findings table, as the reference: the area, Cln, Udg, Wkg, the agent's
+        // comments, then Changed since last inspection?, Needs Work? and Potential Bond Claim?
+        var colCln: CGFloat { m + 120 }
+        var colNote: CGFloat { m + 210 }
+        var colChanged: CGFloat { m + w - 150 }
+        var colNeeds: CGFloat { m + w - 96 }
+        var colBond: CGFloat { m + w - 48 }
 
-        mutating func tableHeader() {
+        /// The heading row of one area's block: its name, then the column titles.
+        mutating func blockHeader(_ name: String) {
             let f = font(7.5, .semibold)
-            fill(CGRect(x: m, y: y, width: w, height: 30), shade)
-            draw("Area", in: CGRect(x: m + 8, y: y + 10, width: 100, height: 12), font: f)
-            draw("Condition notes", in: CGRect(x: colNote, y: y + 10, width: colChanged - colNote - 8, height: 12), font: f)
-            draw("Changed since last inspection?", in: CGRect(x: colChanged, y: y + 3, width: 56, height: 26), font: f, align: .center)
-            draw("Needs work?", in: CGRect(x: colNeeds, y: y + 10, width: 50, height: 12), font: f, align: .center)
-            draw("Potential bond claim?", in: CGRect(x: colBond, y: y + 3, width: 56, height: 26), font: f, align: .center)
-            y += 30
-            line(m, y, m + w, y, width: 0.8, color: ink)
+            if y + 100 > bottom { newPage() }
+            fill(CGRect(x: m, y: y, width: w, height: 40), shade)
+            draw(name, in: CGRect(x: m + 8, y: y + 8, width: colCln - m - 12, height: 30), font: font(11, .semibold))
+            for (i, t) in ["Cln", "Udg", "Wkg"].enumerated() {
+                draw(t, in: CGRect(x: colCln + CGFloat(i) * 28, y: y + 10, width: 28, height: 10), font: f, align: .center)
+            }
+            draw("Agent comments", in: CGRect(x: colNote, y: y + 10, width: colChanged - colNote - 8, height: 10), font: f)
+            draw("Changed since last inspection?", in: CGRect(x: colChanged, y: y + 4, width: 52, height: 34), font: font(7, .semibold))
+            draw("Needs Work?", in: CGRect(x: colNeeds, y: y + 4, width: 46, height: 24), font: font(7, .semibold))
+            draw("Potential Bond Claim?", in: CGRect(x: colBond, y: y + 4, width: 48, height: 34), font: font(7, .semibold))
+            y += 40
+            line(m, y, m + w, y)
         }
 
         func answer(_ t: Tri, _ bad: Bool) -> (String, UIColor) {
             switch t {
-            case .yes: return ("Yes", bad ? red : ink)
-            case .no: return ("No", green)
+            case .yes: return ("Y", bad ? red : ink)
+            case .no: return ("N", ink)
             default: return ("", ink)
             }
         }
 
-        mutating func findingRow(_ name: String, _ note: String, _ answers: [(Tri, Bool)], link: URL? = nil) {
+        /// One row of a block: its name, the three ticks (green Y, red N), the comment, the three answers.
+        mutating func findingRow(_ name: String, ticks: [Tri], _ note: String, _ answers: [(Tri, Bool)], link: URL? = nil, linkText: String = "") {
             let noteW = colChanged - colNote - 10
-            let h = max(26, max(height(note, width: noteW, font: font(8.5)), height(name, width: 104, font: font(9.5, .semibold))) + 12)
-            if y + h > bottom {
-                newPage()
-                tableHeader()
+            let full = linkText.isEmpty ? note : note + (note.isEmpty ? "" : " ") + linkText
+            let h = max(26, max(height(full, width: noteW, font: font(8.5)), height(name, width: colCln - m - 12, font: font(8.5))) + 12)
+            if y + h > bottom { newPage() }
+            draw(name, in: CGRect(x: m + 8, y: y + 6, width: colCln - m - 12, height: h), font: font(8.5))
+            for (i, t) in ticks.enumerated() {
+                let colour = t == .yes ? green : t == .no ? red : ink
+                draw(t.letter, in: CGRect(x: colCln + CGFloat(i) * 28, y: y + 6, width: 28, height: 12), font: font(8.5, .semibold), color: colour, align: .center)
             }
-            draw(name, in: CGRect(x: m + 8, y: y + 6, width: 104, height: h), font: font(9.5, .semibold))
-            draw(note, in: CGRect(x: colNote, y: y + 6, width: noteW, height: h), font: font(8.5), color: link == nil ? nil : UIColor.systemBlue)
-            if let link, !measuring { ctx.setURL(link, for: CGRect(x: colNote, y: y + 4, width: noteW, height: h - 8)) }
+            let noteH = draw(note, in: CGRect(x: colNote, y: y + 6, width: noteW, height: h), font: font(8.5))
+            if !linkText.isEmpty {
+                let ly = y + 6 + (note.isEmpty ? 0 : noteH + 2)
+                draw(linkText, in: CGRect(x: colNote, y: ly, width: noteW, height: h), font: font(8.5), color: UIColor.systemBlue)
+                if let link, !measuring { ctx.setURL(link, for: CGRect(x: colNote, y: ly, width: noteW, height: 12)) }
+            }
             for (i, a) in answers.enumerated() {
                 let shown = answer(a.0, a.1)
                 let x = [colChanged, colNeeds, colBond][i]
-                draw(shown.0, in: CGRect(x: x, y: y + 6, width: i == 1 ? 50 : 56, height: 12), font: font(8.5, .semibold), color: shown.1, align: .center)
+                draw(shown.0, in: CGRect(x: x, y: y + 6, width: 46, height: 12), font: font(8.5, .semibold), color: shown.1)
             }
             y += h
             line(m, y, m + w, y)
@@ -316,25 +340,29 @@ enum RoutineReportPDF {
             tenancyBox()
             draw("Inspection Findings", in: CGRect(x: m, y: y, width: w, height: 24), font: font(17, .semibold))
             y += 30
-            draw("Each area of the home, with any changes since the last inspection, work needed and possible claims on the bond.",
+            draw("Agent section", in: CGRect(x: m, y: y, width: w, height: 11), font: font(8, .semibold))
+            y += 12
+            draw("Each item has been given a column description of \u{2018}clean\u{2019} (Cln), \u{2018}undamaged\u{2019} (Udg), \u{2018}working\u{2019} (Wkg).",
                  in: CGRect(x: m, y: y, width: w, height: 12), font: font(7.5), color: grey)
-            y += 16
-            tableHeader()
+            y += 18
             for a in areas {
                 // The pool is left out where there isn't one.
                 if a.notApplicable, a.kind == .pool { continue }
+                blockHeader(a.name)
+                findingRow("Overall", ticks: [], a.overall, [])
                 if a.notApplicable {
-                    findingRow(a.name, "Not applicable", [])
+                    findingRow(a.name, ticks: [], "Not applicable", [])
                 } else {
-                    findingRow(a.name, a.note, [(a.changed, true), (a.needsWork, true), (a.bondClaim, true)])
+                    findingRow(a.name, ticks: [a.clean, a.undamaged, a.working], a.note,
+                               [(a.changed, true), (a.needsWork, true), (a.bondClaim, true)])
                 }
+                y += 10
             }
-            findingRow("Video", videoText, [], link: videoURL)
-            y += 12
-            let disclaimer = "This routine inspection is conducted to view the tenant's general care and maintenance of the property and any major issues that may be present. It is not a detailed condition report; the condition of the property at the end of the tenancy is compared with the ingoing condition report."
-            let h = height(disclaimer, width: w, font: font(7.5))
-            if y + h > bottom { newPage() }
-            draw(disclaimer, in: CGRect(x: m, y: y, width: w, height: h + 2), font: font(7.5), color: grey)
+            // The video, as its own block.
+            blockHeader("Video")
+            findingRow("Overall", ticks: [], "Satisfactory", [], link: videoURL, linkText: videoURL == nil ? "" : "Video link: \(data.videoLink)")
+            let disclaimer = "Overall the property is as described above. This routine inspection is conducted to view the tenant's general care and maintenance of the property and any major issues that may be present. It is not a detailed condition report; the condition of the property at the end of the tenancy is compared with the ingoing condition report."
+            findingRow("Video", ticks: [], videoText + " " + disclaimer, [(.no, true)])
         }
 
         var videoURL: URL? {
