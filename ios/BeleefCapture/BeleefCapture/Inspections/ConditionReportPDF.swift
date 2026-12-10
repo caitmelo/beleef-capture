@@ -69,6 +69,7 @@ enum ConditionReportPDF {
             }
             rooms()
             checks()
+            appliances()
             handover()
             sitePhotoPages()
             tenantAnswers()
@@ -93,6 +94,7 @@ enum ConditionReportPDF {
             details()
             signatures()
             rooms()
+            appliances()
             handover()
             sitePhotoPages()
             tenantAnswers()
@@ -644,6 +646,32 @@ enum ConditionReportPDF {
                 }
                 y += h
                 line(m, y, m + w, y)
+            }
+        }
+
+        /// The appliance register: each appliance's plate as read, with its photo, and on an outgoing
+        /// report the ingoing unit's plate photo and date beside it.
+        mutating func appliances() {
+            let m = ConditionReportPDF.margin, w = ConditionReportPDF.page.width - 2 * m
+            let table = ApplianceTable(report: report, width: w, compact: false)
+            guard !table.isEmpty else { return }
+            newPage("Appliance register")
+            draw("APPLIANCE REGISTER", in: CGRect(x: m, y: y, width: w, height: 14), font: font(11, .bold))
+            y += 18
+            y += draw(table.intro, in: CGRect(x: m, y: y, width: w, height: 30), font: font(7.5), color: grey) + 6
+            y += table.drawHeader(ctx.cgContext, x: m, y: y)
+            let measuring = self.measuring
+            let printer = self
+            for line in table.lines {
+                let h = table.rowHeight(line)
+                if y + h > bottom {
+                    newPage("Appliance register")
+                    y += table.drawHeader(ctx.cgContext, x: m, y: y)
+                }
+                table.drawRow(line, ctx.cgContext, x: m, y: y) { p in
+                    measuring ? nil : InspectionStore.image(printer.report.id, p).map { printer.printable($0) }
+                }
+                y += h
             }
         }
 

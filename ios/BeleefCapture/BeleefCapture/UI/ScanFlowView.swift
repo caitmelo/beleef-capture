@@ -42,6 +42,9 @@ struct ScanFlowView: View {
     @State private var cueUntil = Date.distantPast
     @State private var nextCueAt = Date.distantPast
     @State private var cueCounts: [String: Int] = [:]
+    /// "Film the sticker on the oven, and any service tag", once per kind of appliance.
+    @State private var applianceCue: ApplianceKind?
+    @State private var appliancePicker = ApplianceCuePicker()
     private let cueClock = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
     /// The last thing named outside with "Mark here", shown for a moment as confirmation.
     @State private var yardMarked: String?
@@ -370,6 +373,8 @@ struct ScanFlowView: View {
                 }
             } else if !session.coach.isEmpty {
                 coachPill(session.coach)
+            } else if alsoInspect, let kind = applianceCue {
+                coachPill(ApplianceCuePicker.text(kind))
             } else if alsoInspect, let cue = roomCue {
                 // Quiet moments are used for the inspection's own reminders, and only ones that
                 // fit the room the scanner can tell the user is in.
@@ -690,7 +695,22 @@ struct ScanFlowView: View {
     private func tickRoomCue(_ now: Date) {
         guard alsoInspect, step == .capture, session.phase == .scanning else {
             if roomCue != nil { roomCue = nil }
+            if applianceCue != nil { applianceCue = nil }
             return
+        }
+        // An appliance seen for the first time: its plate and service tag are asked for once.
+        if roomCue == nil {
+            let area: String? = session.outside ? (outsideNamed ? "outside" : nil) : ApplianceCuePicker.area(for: RoomCues.kind(fromSeen: session.nearby))
+            let shown = appliancePicker.update(seen: session.nearby, area: area, time: now.timeIntervalSinceReferenceDate)
+            if shown != applianceCue {
+                if let kind = shown {
+                    CoachSpeaker.shared.offerSpoken(ApplianceCuePicker.text(kind))
+                } else {
+                    nextCueAt = now.addingTimeInterval(10)
+                }
+                applianceCue = shown
+            }
+            if applianceCue != nil { return }
         }
         if roomCue != nil {
             if now >= cueUntil {

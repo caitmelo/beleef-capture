@@ -394,6 +394,8 @@ private struct ConditionReportContent: View {
             if !locked {
                 var r = model.report
                 r.prefillRoutine(from: model.store.reports)
+                // The ingoing appliance register this report is compared with.
+                r.refreshApplianceBaseline(among: model.store.reports)
                 // Who inspected: the name given last time, asked once and remembered.
                 if r.usesRoutineFormat, (r.edgeData.inspectedBy ?? "").trimmingCharacters(in: .whitespaces).isEmpty {
                     let name = InspectorProfile.name
@@ -735,6 +737,8 @@ private struct ConditionReportContent: View {
                 }
                 if !filtering {
                     if !locked { if model.report.usesLayout { addAreaMenu } else { addRoomButton } }
+                    // Each appliance's plate as read, and on an outgoing report the ingoing unit beside it.
+                    ApplianceRegisterCard(model: model, locked: locked || tenantMode)
                     // Questions, keys, inventory, pets, people: one fold, so the rooms and Finalise stay in reach.
                     Button {
                         withAnimation(.easeInOut(duration: 0.2)) { detailsOpen.toggle() }
@@ -772,6 +776,8 @@ private struct ConditionReportContent: View {
                 summaryCard
                 if routine {
                     RoutineReportForm(model: model, previous: lastVisit, locked: locked)
+                    // Evidence, so a routine report keeps it too; never shown to the tenant.
+                    if !tenantMode { ApplianceRegisterCard(model: model, locked: locked) }
                     if !tenantMode {
                         if !locked { ReportRemindersCard(model: model) }
                         ReportFinishCard(model: model, makeCopy: makeCopy, jumpToBlank: jumpToBlank)
@@ -1607,7 +1613,7 @@ private struct PhotoViewer: View {
 }
 
 /// Scrub through the walk-through and keep a frame.
-private struct VideoFramePicker: View {
+struct VideoFramePicker: View {
     var reportID: UUID
     var length: Double
     var use: (UIImage, Double) -> Void

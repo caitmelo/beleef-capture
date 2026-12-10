@@ -41,6 +41,7 @@ public enum ReportWebPage {
     static func itemDOMID(_ area: String, _ item: String) -> String { "i-" + area + "--" + item }
     static func areaDOMID(_ area: String) -> String { "a-" + area }
     static func changeDOMID(_ index: Int) -> String { "c-\(index)" }
+    static func applianceDOMID(_ index: Int) -> String { "i-appliances--\(index)" }
 
     /// Everything the search bar looks through, one entry per item, area note and change.
     public static func searchIndex(_ e: InspectionExport) -> [SearchEntry] {
@@ -58,6 +59,16 @@ public enum ReportWebPage {
                 let text = [area.name, item.name, stateWords(item.start), stateWords(item.end), item.notInspected ? "not inspected" : "", captions]
                     .joined(separator: " ")
                 out.append(SearchEntry(id: itemDOMID(area.key, item.key), tab: "report", area: area.name, text: squash(text)))
+            }
+        }
+        if let reg = e.report.appliances {
+            for (n, line) in reg.lines.enumerated() {
+                let units = [line.current, line.ingoing].compactMap { $0 }
+                let words = units.map { u in
+                    [u.title, u.fuel, u.brand, u.model, u.serial, u.madeText, u.location, u.condition, u.notes, u.serviceText, u.safetyText].joined(separator: " ")
+                }
+                let text = ["appliance", line.status?.title ?? "", line.statusText] + words
+                out.append(SearchEntry(id: applianceDOMID(n), tab: "report", area: "Appliance register", text: squash(text.joined(separator: " "))))
             }
         }
         for (n, c) in e.changes.enumerated() {
@@ -116,7 +127,7 @@ public enum ReportWebPage {
         body += "<div class=\"bar\"><label class=\"search\"><svg width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"#595959\" stroke-width=\"2\" stroke-linecap=\"round\"><circle cx=\"11\" cy=\"11\" r=\"7\"/><path d=\"m20 20-3.5-3.5\"/></svg>"
         body += "<input id=\"q\" type=\"search\" placeholder=\"Search the report: kitchen, scratch…\" autocomplete=\"off\">"
         body += "<span class=\"go\"><svg width=\"15\" height=\"15\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"#fff\" stroke-width=\"2.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M5 12h14M13 6l6 6-6 6\"/></svg></span></label><div id=\"count\"></div></div>"
-        body += "<main><section id=\"tab-report\" class=\"pane\">" + roomIndex(e) + reportBody(e) + "</section>"
+        body += "<main><section id=\"tab-report\" class=\"pane\">" + roomIndex(e) + reportBody(e) + applianceBody(e) + "</section>"
         if hasChanges { body += "<section id=\"tab-changes\" class=\"pane\" hidden>" + changesBody(e) + "</section>" }
         body += "</main><div id=\"zoom\" hidden><img alt=\"\"><div id=\"zcap\"></div></div>"
         let indexJSON = scriptJSON(try? JSONEncoder().encode(index))
@@ -172,8 +183,10 @@ public enum ReportWebPage {
         } else {
             names = e.report.areas.filter { !$0.notApplicable }.map { ($0.key, $0.name) }
         }
-        guard names.count > 1 else { return "" }
-        return "<nav class=\"rooms\">" + names.map { "<a href=\"#\(areaDOMID($0.0))\">\(esc($0.1))</a>" }.joined() + "</nav>"
+        var links = names
+        if let reg = e.report.appliances, !reg.lines.isEmpty { links.append(("appliances", "Appliances")) }
+        guard links.count > 1 else { return "" }
+        return "<nav class=\"rooms\">" + links.map { "<a href=\"#\(areaDOMID($0.0))\">\(esc($0.1))</a>" }.joined() + "</nav>"
     }
 
     static func img(_ id: UUID, _ e: InspectionExport) -> String {
@@ -235,6 +248,63 @@ public enum ReportWebPage {
             s += "</section>"
         }
         return s
+    }
+
+    /// One inspection's record of an appliance: what the plate and tags said, and its photos.
+    static func applianceUnit(_ u: ExportApplianceUnit?, heading: String, _ e: InspectionExport) -> String {
+        guard let u else { return "<div class=\"side\"><div class=\"muted small\">\(esc(heading))</div><p class=\"muted\">Not recorded</p></div>" }
+        func from(_ field: String) -> String {
+            switch u.sources[field] {
+            case "plate"?: return " <span class=\"muted small\">(from plate)</span>"
+            case "typed"?: return " <span class=\"muted small\">(typed)</span>"
+            default: return ""
+            }
+        }
+        func row(_ label: String, _ value: String, _ field: String = "") -> String {
+            "<tr><th>\(esc(label))</th><td>\(esc(value.isEmpty ? "–" : value))\(value.isEmpty || field.isEmpty ? "" : from(field))</td></tr>"
+        }
+        var s = "<div class=\"side\"><div class=\"muted small\">\(esc(heading))</div><table class=\"reg\">"
+        s += row("Type", u.fuel == "Unknown" ? "" : u.fuel)
+        s += row("Brand / model", [u.brand, u.model].filter { !$0.isEmpty }.joined(separator: " "), u.sources["model"] != nil ? "model" : "brand")
+        s += row("Serial", u.serial, "serial")
+        s += row("Made", u.madeText.isEmpty ? u.made : u.madeText, "made")
+        s += row("Location", u.location)
+        s += row("Condition", u.condition)
+        s += row("Last service", u.serviceText, "lastService")
+        s += row("Last safety check", u.safetyText, "safetyCheck")
+        if let t = u.videoTime {
+            let n = Int(t.rounded())
+            s += row("In the video", String(format: "%d:%02d", n / 60, n % 60))
+        }
+        s += "</table>"
+        if !u.notes.isEmpty { s += "<p>\(esc(u.notes))</p>" }
+        s += photos([u.platePhotoID, u.photoID].compactMap { $0 }, e)
+        return s + "</div>"
+    }
+
+    /// The appliance register: each appliance, and on a later report the ingoing unit beside it.
+    static func applianceBody(_ e: InspectionExport) -> String {
+        guard let reg = e.report.appliances else { return "" }
+        var s = "<section class=\"area\" id=\"\(areaDOMID("appliances"))\"><h2>Appliance register</h2>"
+        if let d = reg.comparedDate {
+            s += "<p class=\"muted small regsub\">Compared with the ingoing inspection on \(esc(Comparison.dateText(d))). Ages are as of \(esc(Comparison.dateText(e.exportedAt))).</p>"
+        }
+        if reg.lines.isEmpty { s += "<div class=\"item\"><p class=\"muted\">No appliances recorded.</p></div>" }
+        for (n, line) in reg.lines.enumerated() {
+            let unit = line.current ?? line.ingoing
+            s += "<div class=\"item\" id=\"\(applianceDOMID(n))\"><h3>\(esc(unit?.title ?? "Appliance"))\(unit.map { $0.location.isEmpty ? "" : " · " + esc($0.location) } ?? "")</h3>"
+            if let status = line.status {
+                let strong = status == .replaced || status == .missing
+                s += "<span class=\"badge \(strong ? "dmg" : "")\">\(esc(status.title))</span>"
+                s += "<div class=\"muted small\">\(esc(line.statusText))</div>"
+                s += "<div class=\"two\">" + applianceUnit(line.current, heading: "This inspection", e)
+                    + applianceUnit(line.ingoing, heading: "Ingoing" + (reg.comparedDate.map { ", " + Comparison.dateText($0) } ?? ""), e) + "</div>"
+            } else {
+                s += applianceUnit(line.current, heading: "Recorded at this inspection", e)
+            }
+            s += "</div>"
+        }
+        return s + "</section>"
     }
 
     static func side(_ c: ChangeSide?, _ heading: String, _ e: InspectionExport) -> String {
@@ -318,6 +388,8 @@ public enum ReportWebPage {
     #zoom{position:fixed;inset:0;background:rgba(0,0,0,.92);z-index:60;display:flex;flex-direction:column;align-items:center;justify-content:center;cursor:zoom-out}
     #zoom[hidden]{display:none}#zoom img{max-width:94vw;max-height:84vh;border-radius:14px}#zcap{color:#fff;font-size:13px;margin-top:12px;padding:0 16px;text-align:center}
     .hide{display:none}
+    .reg{border-collapse:collapse;width:100%;font-size:14px;margin-top:6px}.reg th{text-align:left;font-weight:500;color:#595959;padding:4px 12px 4px 0;width:38%;vertical-align:top}.reg td{padding:4px 0;color:#000}
+    .regsub{margin:0 16px 14px}
     """
 
     static let script = """

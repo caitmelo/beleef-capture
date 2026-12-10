@@ -104,6 +104,7 @@ enum RoutineReportPDF {
         mutating func everything() {
             cover()
             findings()
+            appliances()
             recommendations()
             photos()
         }
@@ -336,6 +337,35 @@ enum RoutineReportPDF {
             if videoSent { return "Walkthrough video sent with this report" + (seconds > 0 ? " (\(length))." : ".") }
             if report.hasVideo { return "Walkthrough video recorded (\(length)). Available on request." }
             return "No video was recorded at this inspection."
+        }
+
+        // MARK: Appliance register
+
+        /// The register, compact: evidence of what was there, compared with the ingoing register.
+        mutating func appliances() {
+            let table = ApplianceTable(report: report, width: w, compact: true)
+            guard !table.isEmpty else { return }
+            if y + 120 > bottom { newPage() } else { y += 22 }
+            draw("Appliance Register", in: CGRect(x: m, y: y, width: w, height: 22), font: font(15, .semibold))
+            y += 24
+            y += draw(table.intro, in: CGRect(x: m, y: y, width: w, height: 40), font: font(7.5), color: grey) + 6
+            y += table.drawHeader(ctx.cgContext, x: m, y: y)
+            let measuring = self.measuring
+            let blur = edge.blurFaces == true
+            let id = report.id
+            for line in table.lines {
+                let h = table.rowHeight(line)
+                if y + h > bottom {
+                    newPage()
+                    y += table.drawHeader(ctx.cgContext, x: m, y: y)
+                }
+                table.drawRow(line, ctx.cgContext, x: m, y: y) { p in
+                    guard !measuring, let loaded = InspectionStore.image(id, p) else { return nil }
+                    let small = ReportPhotoTools.fitted(loaded, side: 600)
+                    return blur ? ReportPhotoTools.facesBlurred(small) : small
+                }
+                y += h
+            }
         }
 
         // MARK: Recommendations

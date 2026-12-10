@@ -146,7 +146,8 @@ struct ClaudeAnalyzer: InspectionAnalyzer {
          "overall": {"clean": true|false|null, "undamaged": true|false|null, "comment": "the room as a whole, at most 12 words"},
          "absent": ["rows for things this room clearly does not have"],
          "safety": {"smokeAlarms": [{"photo": 2, "location": "hallway ceiling", "box": [x, y, w, h], "sure": true|false, "lightOn": true|false|null}],
-                    "meters": [{"type": "water"|"electricity"|"gas", "photo": 4, "reading": "01234.5" or null, "box": [x, y, w, h], "sure": true|false}]}}
+                    "meters": [{"type": "water"|"electricity"|"gas", "photo": 4, "reading": "01234.5" or null, "box": [x, y, w, h], "sure": true|false}]},
+         "appliances": [{"type": "oven"|"cooktop"|"rangehood"|"dishwasher"|"microwave"|"hot water system"|"split system air conditioner"|"ducted air conditioning"|"heater"|"washing machine"|"dryer"|"garbage disposal"|"pool pump", "fuel": "gas"|"electric"|"solar"|"heat pump"|"unknown", "place": "under the cooktop", "photo": 3, "box": [x, y, w, h], "plateSeen": true|false, "plate": {"photos": [4, 6], "boxes": {"4": [x, y, w, h]}}, "brand": "..." or null, "model": "..." or null, "serial": "..." or null, "made": "..." or null, "unreadable": ["serial"], "service": {"date": "..." or null, "by": "..." or null} or null, "safetyCheck": {"type": "gas"|"electrical", "date": "..." or null, "by": "..." or null} or null, "condition": "good"|"fair"|"poor"|"not working"|null}]}
 
         Rules:
         - Give one object for EVERY row on the list, using the row's exact name. No row may be left out.
@@ -169,6 +170,10 @@ struct ClaudeAnalyzer: InspectionAnalyzer {
         - "box": where the item ITSELF is in the frameIndex photo, as [x, y, width, height] in fractions of the photo from the top left. "boxes": the item's box in every photo in "photos" where it is clearly visible; leave out a photo where it isn't. Box only the item named by the row, never something that looks like it: lights and smoke alarms are on the ceiling or high on a wall, floors and floor coverings are the floor at the bottom of the photo, blinds and curtains hang at a window, doors are tall door-shaped panels. A mirror is not a light, a toy is not a door, a toaster is not a floor covering. If you can't box the item exactly, give null and "confidence": "low".
         - "safety": every smoke alarm (smoke detector) you can see, once each even if several photos show it, with the photo that shows it best, where it is in a few words and whether its indicator light is visibly on; and every water, electricity or gas meter, with its reading only when every digit can be read clearly (otherwise null). "sure": false when it might be something else (a sensor, a light, a sprinkler). Give empty lists when there are none.
         - "overall": your impression of the whole room from all the photos: is it clean, is it undamaged.
+        - "appliances": every appliance supplied with the property that you can see (oven, cooktop, rangehood, dishwasher, built-in microwave, hot water system, air conditioner indoor or outdoor unit, ducted unit, heater, washing machine or dryer, garbage disposal, pool pump), once each however many photos show it, with the photo that shows it best and its box there. Give [] when there are none.
+        - "plate": the photos that show its data plate or compliance sticker (inside the oven door frame or drawer, on the edge of a dishwasher door, on the side of a hot water system, under the cover of an air conditioner) and the plate's box in each. "plateSeen": true when any photo shows the plate.
+        - Copy "brand", "model", "serial" and "made" (manufacture date, year or date code) EXACTLY as printed on the plate, only when every character is clearly legible. NEVER guess, complete or correct a serial or model number: if any character is unclear, give null and name the field in "unreadable". The brand may be read from the badge on the front.
+        - "service": a service tag or sticker, with the last service date and who did it as written; "safetyCheck": a gas or electrical safety check sticker, with its date and who did it. Copy dates exactly as written. null when there is none.
         \(style.isEmpty ? "" : "\n" + style)
         """
     }
@@ -198,6 +203,8 @@ struct ClaudeAnalyzer: InspectionAnalyzer {
         var impressions: [String: RoomImpression]
         /// Smoke alarms and meters seen.
         var safety: [SafetySighting] = []
+        /// Appliances seen, with what their plates said.
+        var appliances: [ApplianceSighting] = []
     }
 
     /// Reads the video room by room: the whole of each room's footage, a batch of stills a request,
@@ -233,6 +240,7 @@ struct ClaudeAnalyzer: InspectionAnalyzer {
                     let reply = try await readBatch(batch, room: room.name, items: items, report: report, part: k + 1, parts: batches.count)
                     found += reply.findings
                     result.safety += reply.safety
+                    result.appliances += reply.appliances
                     if let i = reply.impression { impressions.append(i) }
                     anyRead = true
                 } catch is CancellationError {
@@ -256,7 +264,7 @@ struct ClaudeAnalyzer: InspectionAnalyzer {
 
     /// One request: a batch of a room's stills and every row of its form.
     private func readBatch(_ batch: [KeyFrame], room: String, items: [String], report: ConditionReport,
-                           part: Int, parts: Int) async throws -> (findings: [InspectionFinding], impression: RoomImpression?, safety: [SafetySighting]) {
+                           part: Int, parts: Int) async throws -> (findings: [InspectionFinding], impression: RoomImpression?, safety: [SafetySighting], appliances: [ApplianceSighting]) {
         var content: [ClaudeAPI.Part] = []
         var indexes: [Int] = []
         for f in batch {
@@ -265,14 +273,31 @@ struct ClaudeAnalyzer: InspectionAnalyzer {
             content.append(.text("Photo \(indexes.count)" + (f.marked ? " (the agent marked this moment)" : "")))
             content.append(.jpeg(jpeg))
         }
-        guard !indexes.isEmpty else { return ([], nil, []) }
+        guard !indexes.isEmpty else { return ([], nil, [], []) }
         content.append(.text(Self.prompt(room: room, kind: report.kind.rawValue, items: items, count: indexes.count,
                                          commercial: report.isCommercial, part: part, parts: parts)))
         // Two to four sentences for every row: room for them all.
         let text = try await ClaudeAPI.send(key: key, model: model, system: Self.system, parts: content, maxTokens: 8000, timeout: 180)
         return (FindingParser.findings(from: text, room: room, items: items, photoIndexes: indexes),
                 FindingParser.impression(from: text, items: items),
-                FindingParser.safety(from: text, room: room, photoIndexes: indexes))
+                FindingParser.safety(from: text, room: room, photoIndexes: indexes),
+                FindingParser.appliances(from: text, room: room, photoIndexes: indexes))
+    }
+
+    /// A close-up of an appliance's data plate (cut from the sharpest still, at full size), read on
+    /// its own so small print is legible. Nil when it couldn't be asked.
+    static func readPlate(key: String, appliance: String, jpeg: Data) async -> PlateReading? {
+        let ask = """
+        This is a close-up from a rental inspection video, cut around the data plate, compliance sticker, service tag or safety check sticker of the \(appliance). \
+        Transcribe what is printed. Copy text EXACTLY as printed, and only when every character is clearly legible. NEVER guess, complete or correct a serial or model number: \
+        if any character of a field is unclear, give null and name the field in "unreadable". Copy dates exactly as written.
+        Reply with JSON only: {"plateSeen": true|false, "brand": "..." or null, "model": "..." or null, "serial": "..." or null, "made": "manufacture date, year or date code" or null, \
+        "unreadable": ["serial"], "fuel": "gas"|"electric"|"solar"|"heat pump"|"unknown", "service": {"date": "..." or null, "by": "..." or null} or null, \
+        "safetyCheck": {"type": "gas"|"electrical", "date": "..." or null, "by": "..." or null} or null}
+        """
+        guard let text = try? await ClaudeAPI.send(key: key, model: InspectionAI.model, system: nil, parts: [.jpeg(jpeg), .text(ask)],
+                                                   maxTokens: 400, timeout: 60) else { return nil }
+        return FindingParser.plateReading(from: text)
     }
 
     /// Which room each still is in, and what it shows as a photo (a wide view, a close-up, the front of
@@ -398,7 +423,7 @@ struct ClaudeAnalyzer: InspectionAnalyzer {
         let ask = """
         This is one frame from a rental inspection video\(room.isEmpty ? "" : " in the \(room)"). Is there visible damage or dirt \
         worth a closer look (a stain, mould, a crack, a hole, a scuff, something broken)? Ordinary wear, shadows and reflections do not count. \
-        Also name the main fixture or fitting in view (oven, cooktop, sink, toilet, bath, shower, vanity, blinds, window, door, lights, \
+        Also name the main fixture or fitting in view (oven, cooktop, rangehood, dishwasher, hot water system, air conditioner, heater, sink, toilet, bath, shower, vanity, blinds, window, door, lights, \
         smoke alarm, water meter, electricity meter, gas meter, wardrobe, cupboards, floor coverings, ...), with its box, and whether it looks clean and undamaged. \
         Say "sure": true only when you are certain what it is and the box holds it. \
         Reply with JSON only: {"damage": true|false, "what": "the damaged thing in one or two words, such as wall, floor, ceiling, door, window, blinds, carpet, bench top, cupboard", "box": [x, y, w, h] or null, \

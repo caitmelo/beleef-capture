@@ -276,6 +276,11 @@ public struct ConditionReport: Codable, Equatable, Identifiable, Sendable {
     public var routine: RoutineData?
     /// The layout the areas came from and how each area was filmed. See CaptureGuidance.swift.
     public var capture: CaptureRecord?
+    /// The appliance register: each appliance supplied, with its data plate, service tag and safety
+    /// check sticker as read, and photos. Optional so older reports still load. See Appliances.swift.
+    public var appliances: [ApplianceRecord]?
+    /// Outgoing and periodic reports: the ingoing register this one is compared with, as it was.
+    public var applianceBaseline: ApplianceBaseline?
 
     public var phase: ReportPhase { kind.phase }
 
@@ -355,6 +360,9 @@ public struct ConditionReport: Codable, Equatable, Identifiable, Sendable {
         r.endTenant = ReportSignature()
         r.edge = ingoing.edgeCarriedToOutgoing
         r.capture = ingoing.captureCarriedOver
+        // The register is what is seen at this inspection; the ingoing one is kept beside it to compare.
+        r.appliances = nil
+        r.applianceBaseline = ApplianceBaseline(of: ingoing, now: now)
         for i in r.rooms.indices {
             r.rooms[i].loosePhotos = r.rooms[i].loosePhotos.filter { $0.phase == .start }
             for j in r.rooms[i].items.indices {

@@ -624,6 +624,19 @@ extension ConditionReport {
                 }
             }
         }
+        // Appliances the reading added or filled in; one changed by hand meanwhile is left as it is.
+        if filled.appliances != before.appliances {
+            var list = out.applianceList
+            for rec in filled.applianceList {
+                let was = before.applianceList.first { $0.id == rec.id }
+                if let i = list.firstIndex(where: { $0.id == rec.id }) {
+                    if list[i] == was { list[i] = rec }
+                } else if was == nil {
+                    list.append(rec)
+                }
+            }
+            out.appliances = list
+        }
         // New bubbles the reading added.
         let had = Set((out.pins ?? []).map(\.id))
         let added = (filled.pins ?? []).filter { !had.contains($0.id) }

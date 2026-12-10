@@ -46,6 +46,9 @@
 		CC0E000200000000000000B1 /* CommercialReport.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0E000200000000000000A1 /* CommercialReport.swift */; };
 		CC0E000100000000000000B1 /* Commercial.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0E000100000000000000A1 /* Commercial.swift */; };
 		CC0F0001000000000000B0D1 /* LevelSteps.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0F0001000000000000A0D1 /* LevelSteps.swift */; };
+		DEB699F9471805F794BA7ED0 /* AppliancePDF.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDB699F9471805F794BA7ED0 /* AppliancePDF.swift */; };
+		DEF0E21EF6FC3E8EB7250E8D /* ApplianceRegisterCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDF0E21EF6FC3E8EB7250E8D /* ApplianceRegisterCard.swift */; };
+		DE2025847F6535902EE84AA6 /* Appliances.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD2025847F6535902EE84AA6 /* Appliances.swift */; };
 		DE7AA4C45C4A56A46859A11D /* PlanPipeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD7AA4C45C4A56A46859A11D /* PlanPipeline.swift */; };
 		DE0F11B3FC614E4E96B35F52 /* FaithfulGuard.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD0F11B3FC614E4E96B35F52 /* FaithfulGuard.swift */; };
 		DE9A2D294318C6DB7CC17BFF /* LiveLabelAI.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD9A2D294318C6DB7CC17BFF /* LiveLabelAI.swift */; };
@@ -276,6 +279,9 @@
 		CC0E000200000000000000A1 /* CommercialReport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "CommercialReport.swift"; path = "Core/CommercialReport.swift"; sourceTree = "<group>"; };
 		CC0E000100000000000000A1 /* Commercial.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "Commercial.swift"; path = "Core/Commercial.swift"; sourceTree = "<group>"; };
 		CC0F0001000000000000A0D1 /* LevelSteps.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "LevelSteps.swift"; path = "Core/LevelSteps.swift"; sourceTree = "<group>"; };
+		DDB699F9471805F794BA7ED0 /* AppliancePDF.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "AppliancePDF.swift"; path = "Inspections/AppliancePDF.swift"; sourceTree = "<group>"; };
+		DDF0E21EF6FC3E8EB7250E8D /* ApplianceRegisterCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ApplianceRegisterCard.swift"; path = "Inspections/ApplianceRegisterCard.swift"; sourceTree = "<group>"; };
+		DD2025847F6535902EE84AA6 /* Appliances.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "Appliances.swift"; path = "Core/Appliances.swift"; sourceTree = "<group>"; };
 		DD7AA4C45C4A56A46859A11D /* PlanPipeline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "PlanPipeline.swift"; path = "Core/PlanPipeline.swift"; sourceTree = "<group>"; };
 		DD0F11B3FC614E4E96B35F52 /* FaithfulGuard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "FaithfulGuard.swift"; path = "Core/FaithfulGuard.swift"; sourceTree = "<group>"; };
 		DD9A2D294318C6DB7CC17BFF /* LiveLabelAI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "LiveLabelAI.swift"; path = "Core/LiveLabelAI.swift"; sourceTree = "<group>"; };
@@ -527,6 +533,9 @@
 				CC0E000200000000000000A1 /* CommercialReport.swift */,
 				CC0E000100000000000000A1 /* Commercial.swift */,
 				CC0F0001000000000000A0D1 /* LevelSteps.swift */,
+				DDB699F9471805F794BA7ED0 /* AppliancePDF.swift */,
+				DDF0E21EF6FC3E8EB7250E8D /* ApplianceRegisterCard.swift */,
+				DD2025847F6535902EE84AA6 /* Appliances.swift */,
 				DD7AA4C45C4A56A46859A11D /* PlanPipeline.swift */,
 				DD0F11B3FC614E4E96B35F52 /* FaithfulGuard.swift */,
 				DD9A2D294318C6DB7CC17BFF /* LiveLabelAI.swift */,
@@ -852,6 +861,9 @@
 				CC0E000200000000000000B1 /* CommercialReport.swift in Sources */,
 				CC0E000100000000000000B1 /* Commercial.swift in Sources */,
 				CC0F0001000000000000B0D1 /* LevelSteps.swift in Sources */,
+				DEB699F9471805F794BA7ED0 /* AppliancePDF.swift in Sources */,
+				DEF0E21EF6FC3E8EB7250E8D /* ApplianceRegisterCard.swift in Sources */,
+				DE2025847F6535902EE84AA6 /* Appliances.swift in Sources */,
 				DE7AA4C45C4A56A46859A11D /* PlanPipeline.swift in Sources */,
 				DE0F11B3FC614E4E96B35F52 /* FaithfulGuard.swift in Sources */,
 				DE9A2D294318C6DB7CC17BFF /* LiveLabelAI.swift in Sources */,

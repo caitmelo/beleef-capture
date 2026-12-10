@@ -62,6 +62,13 @@ final class InspectionRecorder: NSObject, ObservableObject, AVCaptureVideoDataOu
     @Published private(set) var pickedByHand = false
     /// The main thing in view, named as you walk: the phone's own guess at once, the live check's when it answers.
     @Published var liveItem = ""
+    /// "Film the sticker on the oven, and any service tag": once per kind of appliance, shown for a few seconds.
+    @Published var applianceCue: ApplianceKind?
+    /// Touched on frameQueue: which appliances have been asked about, and what the detectors named lately.
+    private var appliancePicker = ApplianceCuePicker()
+    private var applianceLabels = Set<String>()
+    private var liveAppliance = ""
+    private var liveApplianceAt: Double = -10
     /// How many rows the live check has named so far.
     @Published var liveNamed = 0
     /// What the live check named, sure of it, while filming. Touched on frameQueue.
@@ -563,6 +570,7 @@ final class InspectionRecorder: NSObject, ObservableObject, AVCaptureVideoDataOu
             let seen = classifyRoom(buffer)
             lastGuess = seen.room
             pendingLabels.formUnion(CoveragePart.parts(fromLabels: seen.labels))
+            applianceLabels = Set(seen.labels)
             // The phone's own name for the main thing in view, until the live check names it.
             if t - lastNamedAt > 4 {
                 let named = LiveNaming.item(forClassifierLabels: seen.labels) ?? ""
@@ -595,6 +603,12 @@ final class InspectionRecorder: NSObject, ObservableObject, AVCaptureVideoDataOu
                                    rotation: rotation, change: stats.change, possibleDamage: t < damageUntil,
                                    room: currentRoom, secondsInRoom: t - roomSince)
         let next = picker.update(reading, time: t)
+        // An appliance seen for the first time in a kitchen, laundry, bathroom or outside: film its plate.
+        var named = applianceLabels
+        if t - liveApplianceAt < 6, !liveAppliance.isEmpty { named.insert(liveAppliance) }
+        var area = RoomMatcher.family(of: currentRoom)
+        if !ApplianceCuePicker.areaWanted(area), let guess = lastGuess { area = RoomMatcher.family(of: guess) }
+        let appliance = next == .damage ? nil : appliancePicker.update(seen: named, area: area, time: t)
         let roomNow = currentRoom
         roomSeconds[roomNow, default: 0] += 0.5
         if next == .lights || stats.brightness < ReportDarkness.darkBelow { darkSeconds[roomNow, default: 0] += 0.5 }
@@ -603,6 +617,7 @@ final class InspectionRecorder: NSObject, ObservableObject, AVCaptureVideoDataOu
             self.elapsed = t
             if !self.filmedAreas.contains(roomNow) { self.filmedAreas.insert(roomNow) }
             if self.cue != next { self.cue = next }
+            if self.applianceCue != appliance { self.applianceCue = appliance }
             if self.coachPrompt != prompt { self.coachPrompt = prompt }
             if !self.roomIsManual, self.room != roomNow { self.room = roomNow }
             if !showBox, self.damageBox != nil { self.damageBox = nil }
@@ -670,6 +685,10 @@ final class InspectionRecorder: NSObject, ObservableObject, AVCaptureVideoDataOu
         seen.time = time
         seen.frameIndex = frame
         lastNamedAt = lastReading
+        if ApplianceKind(word: seen.item) != nil {
+            liveAppliance = seen.item
+            liveApplianceAt = lastReading
+        }
         let name = seen.item.prefix(1).uppercased() + seen.item.dropFirst()
         if let kind = SafetySighting.Kind(word: seen.item), seen.sure {
             safetySeen.append((kind, time, frame, reply.reading))
@@ -913,6 +932,10 @@ struct InspectionRecordView: View {
         }
         .statusBarHidden(!analysing)
         .coachVoice(analysing ? nil : filmVoiceLine, talking: speech.listening || recorder.notingMark != nil)
+        .onChange(of: recorder.applianceCue) { _, kind in
+            // Said once: the picker asks about each kind of appliance only once.
+            if let kind = kind, !analysing { CoachSpeaker.shared.offerSpoken(ApplianceCuePicker.text(kind)) }
+        }
         .undoToast(areaUndo.offer?.label, id: areaUndo.offer?.id, alignment: .center,
                    undo: undoRemoveArea, expire: { areaUndo.expire() })
         .onAppear {
@@ -1333,6 +1356,16 @@ struct InspectionRecordView: View {
                 .padding(14)
                 .background(.white, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                 .padding(.horizontal, 20)
+            } else if let kind = recorder.applianceCue, !recorder.paused {
+                // The plate is the evidence of the appliance's age: asked for once, on first sighting.
+                Text(ApplianceCuePicker.text(kind))
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(Color.white)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 12)
+                    .background(Color.black.opacity(0.6), in: Capsule())
+                    .padding(.horizontal, 20)
             } else if recorder.cue == .none, recorder.coachPrompt != .none, !recorder.paused {
                 // "Move closer" or "Hold still": a nudge, never a stop.
                 Text(recorder.coachPrompt.text)

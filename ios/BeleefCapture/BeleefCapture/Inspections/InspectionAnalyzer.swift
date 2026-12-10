@@ -273,6 +273,7 @@ enum InspectionAnalysis {
         var findings: [InspectionFinding] = []
         var impressions: [String: RoomImpression] = [:]
         var safety: [SafetySighting] = []
+        var appliances: [ApplianceSighting] = []
         // The user's own key first, then an analysis server, then nothing.
         if let key = InspectionAI.key {
             let analyzer = ClaudeAnalyzer(key: key, model: InspectionAI.model, inspectionID: id)
@@ -280,6 +281,7 @@ enum InspectionAnalysis {
             findings = result.findings
             impressions = result.impressions
             safety = result.safety
+            appliances = result.appliances
             // Rooms that didn't fit the limit are named on the report, with a way to read them.
             if !result.read.isEmpty || !result.unread.isEmpty { report.noteAnalysed(read: result.read, unread: result.unread) }
             if !findings.isEmpty { report.analysis = "claude" } else if !keepFilled { report.analysis = "none" }
@@ -317,6 +319,12 @@ enum InspectionAnalysis {
         }
         // Smoke alarms and meters seen in the video go on the Checks card, with a still of each.
         if !safety.isEmpty { report.applySafety(safety) { index in photo(index)?.fileName } }
+        // Appliances go on the register, each with a photo and a close-up of its data plate.
+        if !appliances.isEmpty {
+            progress?("Reading the appliance plates…")
+            let sharp = qualities.mapValues(\.sharpness)
+            await addAppliances(appliances, to: &report, sharpness: sharp, frameTime: frameTime, photo: photo)
+        }
         // Every row of every room that was read gets an answer: what the video showed, N/A for things
         // the home doesn't have, the room's overall impression, or "Not seen in video".
         for (room, impression) in impressions { report.completeRows(room: room, impression: impression) }
@@ -341,6 +349,58 @@ enum InspectionAnalysis {
         }
         if report.analysisPending == nil, report.unreadRooms.isEmpty { PendingAnalysis.clear(report.id) }
         return (report, note)
+    }
+
+    /// The register from what the video showed. Each plate is cut from the sharpest still that shows
+    /// it, at full size, and read again on its own so small print is legible; what still can't be
+    /// read is left blank and marked "Not readable".
+    private static func addAppliances(_ seen: [ApplianceSighting], to report: inout ConditionReport, sharpness: [Int: Double],
+                                      frameTime: (Int) -> Double?, photo: (Int) -> ReportPhoto?) async {
+        let id = report.id
+        let phase = report.phase
+        var list = ApplianceSighting.merge(seen)
+        var plates: [Int: (frame: Int, box: [Double]?)] = [:]
+        for (k, s) in list.enumerated() {
+            guard let best = ApplianceFrames.sharpest(s.plateFrames, boxed: Set(s.plateBoxes.keys), sharpness: sharpness) else { continue }
+            plates[k] = (best, s.plateBoxes[best])
+        }
+        if let key = InspectionAI.key {
+            for k in plates.keys.sorted() {
+                guard let plate = plates[k], let crop = plateCrop(id, frame: plate.frame, box: plate.box),
+                      let jpeg = ServerAnalyzer.smallJPEG(crop, maxSide: 1400, quality: 0.85),
+                      let reading = await ClaudeAnalyzer.readPlate(key: key, appliance: list[k].kind.title.lowercased(), jpeg: jpeg) else { continue }
+                list[k].adopt(reading)
+            }
+        }
+        report.applyAppliances(list, time: frameTime) { s, wantPhoto, wantPlate in
+            var out: (photo: ReportPhoto?, plate: ReportPhoto?) = (nil, nil)
+            if wantPhoto, let f = s.frameIndex ?? s.plateFrames.first { out.photo = photo(f) }
+            if wantPlate, let k = list.firstIndex(of: s), let plate = plates[k],
+               let crop = plateCrop(id, frame: plate.frame, box: plate.box),
+               var p = InspectionStore.addPhoto(crop, to: id, time: frameTime(plate.frame), phase: phase, caption: "Data plate") {
+                p.labelCheck = "kept"
+                out.plate = p
+            }
+            return out
+        }
+    }
+
+    /// The plate and a margin round it, from the full-size still. The whole still when there is no box.
+    static func plateCrop(_ id: UUID, frame: Int, box: [Double]?) -> UIImage? {
+        guard let loaded = UIImage(contentsOfFile: InspectionStore.frameURL(id, frame).path) else { return nil }
+        guard let box else { return loaded }
+        var image = loaded
+        if loaded.imageOrientation != .up {
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 1
+            image = UIGraphicsImageRenderer(size: loaded.size, format: format).image { _ in loaded.draw(at: .zero) }
+        }
+        guard let cg = image.cgImage else { return loaded }
+        let b = ApplianceFrames.cropBox(box)
+        let w = CGFloat(cg.width), h = CGFloat(cg.height)
+        let rect = CGRect(x: b[0] * w, y: b[1] * h, width: b[2] * w, height: b[3] * h).integral
+        guard let cut = cg.cropping(to: rect) else { return loaded }
+        return UIImage(cgImage: cut)
     }
 
     /// The front of the property, when the AI saw it in the video, goes on the cover of a routine

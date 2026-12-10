@@ -166,6 +166,10 @@ final class InspectionStore: ObservableObject {
 
     func save(_ report: ConditionReport) {
         var r = report
+        // An outgoing or periodic report keeps a copy of the ingoing appliance register to compare with,
+        // with its photos copied in, so the comparison stands on its own once finalised.
+        r.refreshApplianceBaseline(among: reports)
+        if !r.isLocked, let base = r.applianceBaseline, base.reportID != r.id { copyPhotos(of: base, into: r.id) }
         r.updatedAt = Date()
         guard let data = try? Self.encoder.encode(r) else { return }
         try? data.write(to: Self.reportURL(r.id), options: .atomic)
@@ -191,6 +195,16 @@ final class InspectionStore: ObservableObject {
         try? FileManager.default.copyItem(at: from, to: to)
         save(copy)
         return copy
+    }
+
+    /// The ingoing register's photos, into a later report's photos folder (same file names).
+    private func copyPhotos(of base: ApplianceBaseline, into id: UUID) {
+        let files = base.records.flatMap { [$0.photo, $0.platePhoto].compactMap { $0?.fileName } }
+        for name in files {
+            let to = Self.photoURL(id, name)
+            guard !FileManager.default.fileExists(atPath: to.path) else { continue }
+            try? FileManager.default.copyItem(at: Self.photoURL(base.reportID, name), to: to)
+        }
     }
 
     /// The most recent ingoing report for this address, to compare an outgoing inspection with.

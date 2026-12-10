@@ -160,6 +160,76 @@ public struct ExportReport: Codable, Equatable, Sendable {
     /// Periodic reports only: the areas as the routine report prints them.
     public var routineAreas: [ExportRoutineArea]?
     public var recommendations: String?
+    /// The appliance register, with the ingoing unit beside each appliance on a later report.
+    /// Optional so exports made before it existed still read.
+    public var appliances: ExportApplianceRegister? = nil
+}
+
+/// One side of an appliance line: what was recorded at one inspection.
+public struct ExportApplianceUnit: Codable, Equatable, Sendable {
+    public var id: UUID
+    public var kind: ApplianceKind
+    public var title: String
+    public var fuel: String
+    public var brand: String
+    public var model: String
+    public var serial: String
+    public var made: String
+    /// "Made 2005 · 21 years old".
+    public var madeText: String
+    public var location: String
+    public var condition: String
+    public var notes: String
+    /// "Serviced Mar 2023 · 3 yr 9 mo ago", or "No service record seen".
+    public var serviceText: String
+    /// "Gas safety check Mar 2023 · …", or "No safety check sticker seen".
+    public var safetyText: String
+    /// Field name → "plate", "typed" or "notReadable".
+    public var sources: [String: String]
+    /// Seconds into that inspection's video.
+    public var videoTime: Double?
+    public var photoID: UUID?
+    public var platePhotoID: UUID?
+
+    public init(_ r: ApplianceRecord, asOf now: Date) {
+        id = r.id
+        kind = r.kind
+        title = r.title
+        fuel = r.fuel.title
+        brand = r.brand.text
+        model = r.model.text
+        serial = r.serial.text
+        made = r.made.text
+        madeText = r.madeText(asOf: now)
+        location = r.location
+        condition = r.condition
+        notes = r.notes
+        serviceText = r.serviceText(asOf: now)
+        safetyText = r.safetyText(asOf: now)
+        var src: [String: String] = [:]
+        let fields: [(String, PlateField)] = [("brand", r.brand), ("model", r.model), ("serial", r.serial), ("made", r.made),
+                                              ("lastService", r.lastService), ("safetyCheck", r.safetyCheck)]
+        for (k, f) in fields { if let s = f.source { src[k] = s.rawValue } }
+        sources = src
+        videoTime = r.time
+        photoID = r.photo?.id
+        platePhotoID = r.platePhoto?.id
+    }
+}
+
+public struct ExportApplianceLine: Codable, Equatable, Sendable {
+    public var current: ExportApplianceUnit?
+    public var ingoing: ExportApplianceUnit?
+    /// "sameUnit", "replaced", "missing", "new", "unconfirmed"; nil on an ingoing report.
+    public var status: ApplianceStatus?
+    public var statusText: String
+}
+
+public struct ExportApplianceRegister: Codable, Equatable, Sendable {
+    /// The ingoing report compared with, and when it was done.
+    public var comparedWith: UUID?
+    public var comparedDate: Date?
+    public var lines: [ExportApplianceLine]
 }
 
 public struct ExportPhoto: Codable, Equatable, Sendable {
@@ -232,12 +302,29 @@ extension InspectionExport {
                 }
             }
         }
+        var register: ExportApplianceRegister?
+        let lines = r.applianceLines
+        if !lines.isEmpty || r.applianceBaseline != nil {
+            var out: [ExportApplianceLine] = []
+            for line in lines {
+                for rec in [line.current, line.baseline].compactMap({ $0 }) {
+                    let side = rec.id == line.current?.id ? "Now" : "Ingoing"
+                    for p in [rec.photo, rec.platePhoto].compactMap({ $0 }) {
+                        add(p, reportID: r.id, areaKey: "appliances", itemKey: nil, label: "\(rec.title) · \(side)")
+                    }
+                }
+                out.append(ExportApplianceLine(current: line.current.map { ExportApplianceUnit($0, asOf: now) },
+                                               ingoing: line.baseline.map { ExportApplianceUnit($0, asOf: now) },
+                                               status: line.status, statusText: r.applianceStatusText(line)))
+            }
+            register = ExportApplianceRegister(comparedWith: r.applianceBaseline?.reportID, comparedDate: r.applianceBaseline?.date, lines: out)
+        }
         let entry = property?.inspections.first { $0.reportID == r.id }
         let tenants = r.tenants.map(\.name).filter { !$0.isEmpty }
         let report = ExportReport(id: r.id, kind: r.kind, label: entry?.label ?? r.kind.title, title: r.displayTitle, address: r.address,
                                   createdAt: r.createdAt, finalisedAt: r.finalisedAt, finalHash: r.finalHash,
                                   inspectedBy: r.edgeData.inspectedBy, tenants: tenants, comparedWith: r.comparedWith,
-                                  areas: areas, routineAreas: routine, recommendations: recommendations)
+                                  areas: areas, routineAreas: routine, recommendations: recommendations, appliances: register)
         return InspectionExport(report: report, property: property.map(ExportProperty.init), changes: changes, photos: photos, now: now)
     }
 }
