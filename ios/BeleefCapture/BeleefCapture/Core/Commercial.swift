@@ -189,7 +189,8 @@ public enum CommercialNaming {
             if c.cooktops > 0 { return .kitchenette }
         }
         // One big table with seats round it is a room for meeting in.
-        let seated = c.chairs >= 4 || (c.chairs >= 2 && c.screens > 0)
+        // Four seats, or two with a screen or a conference-length table (2.4 m or longer).
+        let seated = c.chairs >= 4 || (c.chairs >= 2 && (c.screens > 0 || c.largestTable >= 2.4))
         if surfaces >= 1 && surfaces <= 2 && seated && c.largestTable >= 1.6 && area <= 45 {
             return area > 20 ? .boardroom : .meetingRoom
         }

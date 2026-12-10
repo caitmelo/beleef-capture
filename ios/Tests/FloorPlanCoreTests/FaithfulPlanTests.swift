@@ -224,6 +224,10 @@ final class FaithfulPlanTests: XCTestCase {
         var tea = RoomContents()
         tea.cooktops = 1; tea.sinks = 1
         XCTAssertEqual(CommercialNaming.kind(area: 8, contents: tea, shape: (length: 3.2, width: 2.5), floorShare: 0.1), .kitchenette)
+        // A glass meeting room: a 3 m table and two chairs.
+        var meet = RoomContents()
+        meet.tables = 1; meet.chairs = 2; meet.largestTable = 3.0
+        XCTAssertEqual(CommercialNaming.kind(area: 11, contents: meet, shape: (length: 3.5, width: 3.1), floorShare: 0.1), .meetingRoom)
     }
 
     func testANarrowSpaceIsACorridorAndASmallWetRoomAPowderRoom() {
