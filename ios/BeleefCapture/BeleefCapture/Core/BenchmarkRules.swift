@@ -2,7 +2,7 @@ import Foundation
 
 // What the benchmark plans always get right, done by the app after every scan and rebuild:
 // square walls with no stray diagonal pieces, balconies (not rooms) behind sliding doors upstairs,
-// sliding doors (not swing doors) out to them, robes and cupboards (not rooms, never stairs) behind
+// sliding doors (not swing doors) out to them, robes and cupboards (not rooms) behind
 // small doors into shallow spaces. Each pass goes through the quality gate: if it makes a level worse,
 // none of it is kept.
 
@@ -62,31 +62,9 @@ extension Floor {
             }
         }
 
-        // 4. Stairs are only real where they are long and wide enough to climb. A short or narrow "stair" is a
-        //    cupboard; in a bedroom it is a robe only when it has a robe's shape against a wall, and
-        //    otherwise it goes (a bedroom is never given a robe just for being a bedroom). A room named
-        //    for stairs with none in it loses the name.
-        let segments = wallSegments
-        var misreads = Set<UUID>()
-        for i in icons.indices where icons[i].symbol == "stairs" || icons[i].symbol == "stairs.down" {
-            let long = max(icons[i].width, icons[i].depth), short = min(icons[i].width, icons[i].depth)
-            guard short < 0.7 || long < 1.5 else { continue }
-            let kind = room(containing: icons[i].position)?.kind
-            if kind == .bedroom || kind == .wir {
-                if BuiltInEvidence.looksLikeRobe(icons[i], walls: segments) {
-                    icons[i].symbol = "robe.builtin"
-                    icons[i].source = "scan"
-                    done.append("Changed a stair that was too small to climb into a robe (against the wall, robe sized)")
-                } else {
-                    misreads.insert(icons[i].id)
-                    done.append("Removed a stair that was too small to climb")
-                }
-            } else {
-                icons[i].symbol = "cabinet.fill"
-                done.append("Changed a stair that was too small to climb into a cupboard")
-            }
-        }
-        if !misreads.isEmpty { icons.removeAll { misreads.contains($0.id) } }
+        // 4. Stairs stay stairs. RoomPlan's stairs are often drawn short or narrow (only part of the flight was
+        //    in view), but a stair is never turned into a cupboard or robe, or taken away: the scanner saw it.
+        //    A room named for stairs with none in it loses the name.
         for i in rooms.indices where rooms[i].kind == .stairs {
             let poly = polygon(of: rooms[i])
             let hasStairs = icons.contains { ($0.symbol == "stairs" || $0.symbol == "stairs.down") && Geometry.contains(poly, $0.position) }

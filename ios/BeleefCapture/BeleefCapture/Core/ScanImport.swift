@@ -545,7 +545,7 @@ public enum PlanBuilder {
     /// Stairs are drawn on both levels they join: going up on the lower one, coming down on the upper
     /// one. A flight the user walked with "Going upstairs" is added when the scanner did not report it.
     /// Rooms a flight of stairs is never drawn inside.
-    static let noStairsKinds: Set<RoomKind> = [.bedroom, .wir, .ensuite, .bathroom, .wc, .laundry, .storage]
+    static let noStairsKinds: Set<RoomKind> = [.bedroom, .wir, .ensuite, .bathroom, .wc, .laundry]
 
     static func addStairs(to scan: inout ScanData) {
         let stories = scan.stories
@@ -868,6 +868,7 @@ public enum PlanBuilder {
                 }
             }
             if bestConfidence == 0 { lowWalls.insert(floor.walls[i].id) }
+            floor.walls[i].scanConfidence = bestConfidence
             if let best {
                 floor.walls[i].height = best.1
                 if best.2 { floor.walls[i].isGlass = true }
@@ -1044,9 +1045,9 @@ public enum PlanBuilder {
             guard var symbol = FixtureSymbols.symbol(forScanCategory: o.category) else { continue }
             if symbol == "stairs", o.tag == "down" { symbol = "stairs.down" }
             if symbol == "stairs", o.tag == "spiral" { symbol = "stairs.spiral" }
-            // Stairs never stand in a bedroom, robe or wet room: a guess that lands in one (often the
-            // top of a flight copied up from the level below) is dropped.
-            if symbol.hasPrefix("stairs"), let k = floor.room(containing: o.center)?.kind, PlanBuilder.noStairsKinds.contains(k) { continue }
+            // Stairs never stand in a bedroom, robe or wet room: a guess of ours that lands in one (the top of a
+            // flight copied up from the level below) is dropped. Stairs RoomPlan itself reported always stay.
+            if symbol.hasPrefix("stairs"), o.tag != nil, let k = floor.room(containing: o.center)?.kind, PlanBuilder.noStairsKinds.contains(k) { continue }
             // Storage the scanner saw is built-in joinery (a robe in a bedroom, a cupboard elsewhere), but
             // only on evidence: against a wall, the right size, full height for a robe, and a scanner that
             // was sure enough. A bedside table or chest of drawers is never drawn as a robe.

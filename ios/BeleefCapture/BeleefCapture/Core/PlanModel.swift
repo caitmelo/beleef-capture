@@ -125,8 +125,12 @@ public struct Wall: Codable, Hashable, Identifiable, Sendable {
     /// metres. The wall's line then runs down its middle, and rooms are measured to its faces.
     /// Nil when only one face was seen (the line is that face) or the wall was drawn by hand.
     public var scanThickness: Double?
+    /// RoomPlan's confidence in the surface this wall was drawn from: 0 low, 1 medium, 2 high. Nil for a
+    /// wall drawn by hand or a scan made before this was kept. Walls the scanner was sure of (medium or
+    /// high) are never taken away or moved by an automatic step (see FaithfulGuard).
+    public var scanConfidence: Int?
 
-    enum CodingKeys: String, CodingKey { case id, start, end, thickness, height, labelOffset, isAssumed, divider, material, baseHeight, scanThickness }
+    enum CodingKeys: String, CodingKey { case id, start, end, thickness, height, labelOffset, isAssumed, divider, material, baseHeight, scanThickness, scanConfidence }
 
     // Homes saved before label dragging have no labelOffset.
     public init(from decoder: Decoder) throws {
@@ -142,6 +146,7 @@ public struct Wall: Codable, Hashable, Identifiable, Sendable {
         material = try c.decodeIfPresent(String.self, forKey: .material)
         baseHeight = try c.decodeIfPresent(Double.self, forKey: .baseHeight)
         scanThickness = try c.decodeIfPresent(Double.self, forKey: .scanThickness)
+        scanConfidence = try c.decodeIfPresent(Int.self, forKey: .scanConfidence)
     }
 }
 

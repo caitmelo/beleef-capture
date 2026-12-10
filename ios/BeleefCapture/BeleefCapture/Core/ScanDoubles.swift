@@ -476,6 +476,28 @@ extension Floor {
         return (Set(indoor.map(\.id)), indoor.map { polygon(of: $0) }.filter { $0.count >= 3 })
     }
 
+    /// Two parallel walls this far apart are a corridor, never one wall drawn twice.
+    public static let corridorGap = (from: 0.7, to: 1.6)
+
+    /// True when another wall runs alongside `w`, a corridor's width away, for at least half of `w`'s length.
+    func isCorridorSide(_ w: Wall) -> Bool {
+        guard case let (a, b)? = ends(of: w) else { return false }
+        let len = a.distance(to: b)
+        guard len >= 0.5 else { return false }
+        let u = (b - a) / len, n = u.perpendicular
+        for v in walls where v.id != w.id && !v.isDivider {
+            guard case let (p, q)? = ends(of: v) else { continue }
+            let lv = p.distance(to: q)
+            guard lv >= 0.5, abs(((q - p) / lv).cross(u)) < 0.1 else { continue }
+            let gap = abs(((p - a).dot(n) + (q - a).dot(n)) / 2)
+            guard gap >= Floor.corridorGap.from, gap <= Floor.corridorGap.to else { continue }
+            let tp = (p - a).dot(u), tq = (q - a).dot(u)
+            let shared = min(len, max(tp, tq)) - max(0, min(tp, tq))
+            if shared >= 0.5 * len { return true }
+        }
+        return false
+    }
+
     /// An outside wall seen twice (from inside and again from the yard) comes out as two thick walls
     /// 20–40 cm apart with nothing between them. A wall that bounds no room of the house, running
     /// alongside other walls within `doubleWallGap` for most (60%) of its length, with no room in
@@ -494,6 +516,8 @@ extension Floor {
                       case let (a, b)? = ends(of: w) else { continue }
                 let len = a.distance(to: b)
                 guard len >= 0.3 else { continue }
+                // One side of a corridor (another wall running along it 0.7–1.6 m away) is never a doubled wall.
+                guard !isCorridorSide(w) else { continue }
                 let u = (b - a) / len, n = u.perpendicular
                 var spans: [(Double, Double)] = []
                 var partners: [(id: UUID, from: Point2, along: Point2, length: Double)] = []

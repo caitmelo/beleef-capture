@@ -352,8 +352,10 @@ extension Floor {
             if let word = FixtureSymbols.builtInLabel(i.symbol) { return word.lowercased() }
             return (FixtureSymbols.item(i.symbol)?.title ?? "item").lowercased()
         }
-        func rank(_ i: PlacedIcon) -> (Int, Int, Int, Double) {
-            (i.isByUser ? 1 : 0, i.confidence ?? 1, FixtureSymbols.isBuiltIn(i.symbol) ? 0 : 1, i.width * i.depth)
+        // Stairs always stay where the scanner put them; then what the user placed, the scanner's confidence,
+        // and a fitting over storage.
+        func rank(_ i: PlacedIcon) -> (Int, Int, Int, Int, Double) {
+            (i.symbol.hasPrefix("stairs") ? 1 : 0, i.isByUser ? 1 : 0, i.confidence ?? 1, FixtureSymbols.isBuiltIn(i.symbol) ? 0 : 1, i.width * i.depth)
         }
         for _ in 0..<40 {
             var worst: (keep: PlacedIcon, lose: PlacedIcon, iou: Double)?
@@ -362,6 +364,7 @@ extension Floor {
                 for j in items.indices where j > i {
                     let a = items[i], b = items[j]
                     if a.isByUser && b.isByUser { continue }
+                    if a.symbol.hasPrefix("stairs") && b.symbol.hasPrefix("stairs") { continue }
                     let key = [a.id.uuidString, b.id.uuidString].sorted().joined()
                     if settled.contains(key) || !ItemOverlap.clash(a, b) { continue }
                     let o = ItemOverlap.overlap(a, b)
