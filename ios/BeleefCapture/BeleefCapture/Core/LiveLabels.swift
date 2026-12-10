@@ -222,7 +222,7 @@ public enum LiveLabels {
             case "bed", "sofa", "chair", "table": out += ["Bed", "Lounge", "Dining table", "Coffee table", "Desk", "Armchair"]
             case "sink", "toilet", "bathtub": out += ["Basin", "Toilet", "Bath", "Shower"]
             case "stove", "oven", "refrigerator", "dishwasher", "washerDryer": out += ["Cooktop", "Oven", "Fridge", "Dishwasher", "Washer", "Pantry", "Cupboard"]
-            case "stairs": out += ["Steps", "Cupboard"]
+            case "stairs": out += ["Shelves", "Steps", "Cupboard"]
             default: out += ["Cupboard", "Robe"]
             }
             var seen = Set<String>()
@@ -232,8 +232,13 @@ public enum LiveLabels {
 
     /// The chip's words: the user's own answer, else the best guess from where it is ("Robe" in a bedroom,
     /// "Walk-in robe?" in a small robe-lined room), else RoomPlan's word. A guess the scanner isn't sure of ends in "?".
-    public static func chipText(_ thing: LiveThing, room: LiveRoomFacts?, corrected: String?) -> String {
+    public static func chipText(_ thing: LiveThing, room: LiveRoomFacts?, corrected: String?, climbed: Bool? = nil) -> String {
         if let said = corrected, !said.isEmpty { return said }
+        // "Stairs" on shelves in a pantry or cupboard, with the phone still on its floor: shelves.
+        if thing.kind == .object, thing.category == "stairs", climbed == false,
+           StairShelves.isShelving(width: thing.width, depth: thing.depth, roomArea: room?.area, smallKind: false) {
+            return "Shelves"
+        }
         switch thing.kind {
         case .room:
             return title(thing.category)
@@ -285,7 +290,7 @@ public enum LiveLabels {
         switch MarkCatalog.tidy(label) {
         case "robe", "walk in robe", "mirror wardrobe", "mirror robe", "wardrobe", "wir", "bir", "built in robe": return "robe.builtin"
         case "linen", "linen cupboard": return "linen.builtin"
-        case "pantry": return "pantry.builtin"
+        case "pantry", "shelves", "shelf", "shelving": return "pantry.builtin"
         case "cupboard", "cupboards", "storage", "cabinet": return "cabinet.fill"
         case "lounge", "sofa", "couch": return "sofa.fill"
         case "armchair": return "chair.fill"
@@ -304,7 +309,7 @@ public enum LiveLabels {
         let t = MarkCatalog.tidy(label)
         let table: [(String, [String])] = [
             ("storage", ["robe", "walk in robe", "linen", "pantry", "cupboard", "cupboards", "mirror wardrobe", "mirror robe", "wardrobe",
-                         "storage", "store"]),
+                         "storage", "store", "shelves", "shelf", "shelving"]),
             ("bed", ["bed"]), ("sofa", ["sofa", "couch", "lounge"]), ("table", ["table", "dining table", "coffee table", "desk"]),
             ("chair", ["chair", "armchair"]),
             ("toilet", ["toilet", "wc"]), ("bathtub", ["bath", "bathtub"]), ("sink", ["basin", "sink", "vanity"]),
@@ -405,7 +410,15 @@ public enum LiveAmbiguity {
     /// The only things ever asked about: they change what the room is called.
     public static let namingCategories: Set<String> = ["bed", "toilet", "bathtub", "sink", "stove", "oven", "stairs", "washerDryer"]
 
-    public static func question(for thing: LiveThing, room: LiveRoomFacts, eye: Point2?, aiSays: String? = nil) -> LiveQuestion? {
+    public static func question(for thing: LiveThing, room: LiveRoomFacts, eye: Point2?, aiSays: String? = nil,
+                                climbed: Bool? = nil) -> LiveQuestion? {
+        // "Stairs" the phone never climbed: shelves when it is plainly so (shown as "Shelves", nothing asked);
+        // when only one of the signs is there, one question: stairs or shelves?
+        if thing.kind == .object, thing.category == "stairs", climbed == false,
+           !StairShelves.isShelving(width: thing.width, depth: thing.depth, roomArea: room.area, smallKind: false),
+           StairShelves.mightBeShelving(width: thing.width, depth: thing.depth, roomArea: room.area) {
+            return LiveQuestion(id: "live-" + thing.id.uuidString, thing: thing, text: "Stairs or shelves?", choices: ["Stairs", "Shelves"])
+        }
         guard thing.kind == .object, namingCategories.contains(thing.category), thing.confidence == 0 else { return nil }
         guard let said = aiSays.map({ LiveLabelAI.canonical($0) ?? $0 }), disagrees(said, with: thing.category) else { return nil }
         let word = LiveLabels.title(thing.category)
@@ -457,4 +470,64 @@ public struct LiveQuestionPlanner: Equatable, Sendable {
 
     /// Questions asked and never answered: shown once more in the review.
     public var unanswered: [LiveQuestion] { asked.filter { !settled.contains($0.thing.id) } }
+}
+
+/// 8 Asimus Cct (single storey): RoomPlan called the pantry's shelves STAIRS, and the floor tracker logged
+/// "stairs" for 4 s before it was back on the same floor. Shelves read as stairs are shallow (under 0.7 m deep)
+/// or shorter than a flight (under 1.8 m), stand in or across the doorway of a small room (under 4 m², or a
+/// cupboard, pantry, robe or laundry), and the walk never changed floor. All three, and they are shelves.
+public enum StairShelves {
+    public static let shallow = 0.7
+    public static let shortRun = 1.8
+    public static let smallRoom = 4.0
+    /// A stair event that comes back to the same floor within this many seconds is not a change of floor.
+    public static let returnWithin = 10.0
+
+    /// Shallow or short: a footprint no whole flight has.
+    public static func shelfFootprint(width: Double, depth: Double) -> Bool {
+        min(width, depth) < shallow || max(width, depth) < shortRun
+    }
+
+    /// True when "stairs" of this size in this room are shelves (the caller knows the floor never changed).
+    /// `roomArea` nil: the room is not known, so never shelves. `smallKind`: a cupboard, pantry, robe or laundry.
+    public static func isShelving(width: Double, depth: Double, roomArea: Double?, smallKind: Bool) -> Bool {
+        guard shelfFootprint(width: width, depth: depth), let area = roomArea, area > 0 else { return false }
+        return area < smallRoom || smallKind
+    }
+
+    /// Genuinely unsure, so worth one question: a shelf's footprint in a room a little over the small-room size
+    /// (4 to 8 m²). A whole flight's footprint, or a big room, is stairs; a small room is shelves (no question).
+    public static func mightBeShelving(width: Double, depth: Double, roomArea: Double?) -> Bool {
+        guard shelfFootprint(width: width, depth: depth), let area = roomArea else { return false }
+        return area >= smallRoom && area < smallRoom * 2
+    }
+
+    /// Whether the walk really went to another floor, from the floor tracker's events ("202s stairs from
+    /// Ground floor", "206s on Ground floor", "310s new level First floor at 2.9 m"). A stair event back on the
+    /// floor it left within 10 s does not count; a new level, another floor, or stairs never come back from do.
+    public static func changedLevel(_ events: [String]) -> Bool {
+        var start: String?
+        var left: (at: Double, from: String)?
+        for e in events {
+            let parts = e.split(separator: " ", maxSplits: 1).map(String.init)
+            guard parts.count == 2, parts[0].hasSuffix("s"), let t = Double(parts[0].dropLast()) else { continue }
+            let text = parts[1]
+            if text.hasPrefix("new level ") { return true }
+            if text.hasPrefix("stairs from ") {
+                let floor = String(text.dropFirst("stairs from ".count))
+                if start == nil { start = floor }
+                if floor != start { return true }
+                if left == nil { left = (t, floor) }
+            } else if text.hasPrefix("on ") {
+                let floor = String(text.dropFirst("on ".count))
+                if start == nil { start = floor }
+                if floor != start { return true }
+                if let l = left {
+                    if t < l.at || t - l.at > returnWithin { return true }
+                    left = nil
+                }
+            }
+        }
+        return left != nil
+    }
 }

@@ -102,6 +102,10 @@ final class LiveLabeller {
     /// Rooms already scanned, for their name chips and to know a small room opens off a bedroom.
     private var earlierRooms: [(thing: LiveThing, kind: RoomKind, box: (min: Point2, max: Point2), axes: Int)] = []
     var planner = LiveQuestionPlanner()
+    /// The camera's height when labels were first shown, and whether it has since moved a storey's worth
+    /// (1.5 m) up or down: "stairs" the phone never climbed may be shelves.
+    private var startHeight: Double?
+    private(set) var climbed = false
     /// Seconds between updates; nil is off.
     var every: Double? = 0.5
     private var lastRead: CFTimeInterval = 0
@@ -215,6 +219,9 @@ final class LiveLabeller {
         let t = frame.camera.transform
         let eye = Point2(Double(t.columns.3.x), Double(t.columns.3.z))
         let forward = Point2(Double(-t.columns.2.x), Double(-t.columns.2.z))
+        let height = Double(t.columns.3.y)
+        if startHeight == nil { startHeight = height }
+        if let h0 = startHeight, abs(height - h0) > 1.5 { climbed = true }
         var pool = things
         if let room { pool.append(room) }
         pool += earlierRooms.filter { $0.axes == axes }.map { $0.thing }
@@ -231,7 +238,7 @@ final class LiveLabeller {
                 let kind = thing.id == room?.id ? roomGuess : (earlierRooms.first { $0.thing.id == thing.id }?.kind ?? .other)
                 text = roomTitle(thing, kind: kind, corrections: corrections, axes: axes)
             } else {
-                text = LiveLabels.chipText(thing, room: facts, corrected: said)
+                text = LiveLabels.chipText(thing, room: facts, corrected: said, climbed: climbed)
             }
             guard let words = text else { continue }
             // Rooms float above head height in the middle of the room; things get a pin at their middle.
@@ -302,7 +309,7 @@ final class LiveLabeller {
         let pool = LiveLabels.pick(things, eye: eye, forward: forward, reach: 3)
         let candidates = pool.compactMap { t -> LiveQuestion? in
             let c = ScanCorrections.correction(for: t, in: corrections, axes: axes)
-            return LiveAmbiguity.question(for: t, room: f, eye: eye, aiSays: c?.isAI == true ? c?.label : nil)
+            return LiveAmbiguity.question(for: t, room: f, eye: eye, aiSays: c?.isAI == true ? c?.label : nil, climbed: climbed)
         }
         return planner.next(candidates, now: now, room: room?.id)
     }
