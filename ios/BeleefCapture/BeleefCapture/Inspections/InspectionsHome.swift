@@ -311,6 +311,7 @@ struct InspectionsHome: View {
     private func askForVideo() {
         scanProblem = nil
         UserDefaults.standard.set(StartJob.inspection.rawValue, forKey: "startJob")
+        StartCenter.shared.uploadOnly = true
         StartCenter.shared.asking = true
     }
 

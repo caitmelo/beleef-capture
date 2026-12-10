@@ -30,6 +30,8 @@ final class StartCenter: ObservableObject {
     static let shared = StartCenter()
     @Published var asking = false
     @Published var pending: StartChoice?
+    /// Opened from "Upload a video": the sheet only asks the address and kind, then picks the video.
+    @Published var uploadOnly = false
 
     /// Hands the pending choice to the caller once, if it is the caller's kind of job.
     func take(scans: Bool) -> StartChoice? {
@@ -67,6 +69,7 @@ struct StartSheet: View {
     var start: (StartChoice) -> Void
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var properties = PropertyStore.shared
+    @ObservedObject private var center = StartCenter.shared
     @EnvironmentObject private var store: ProjectStore
     /// "Floor plan style: … ›": upload, see or change the template.
     @State private var showStyle = false
@@ -100,7 +103,7 @@ struct StartSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     addressSection
-                    jobSection
+                    if !center.uploadOnly { jobSection }
                     if job.inspects, !trimmed.isEmpty { kindSection }
                     if job.inspects, layoutKnown { layoutLine }
                     if job.scans {
@@ -114,7 +117,8 @@ struct StartSheet: View {
             .scrollDismissesKeyboard(.interactively)
             .background(Theme.paper.ignoresSafeArea())
             .safeAreaInset(edge: .bottom) { goButton }
-            .navigationTitle(job.scans ? "New scan" : "Start")
+            .navigationTitle(center.uploadOnly ? "Upload a video" : job.scans ? "New scan" : "Start")
+            .onDisappear { center.uploadOnly = false }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
         }
@@ -277,6 +281,13 @@ struct StartSheet: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
+            if center.uploadOnly && job == .inspection {
+                // Came from "Upload a video": one button, straight to the video.
+                Button("Choose the video") { pickVideo = true }
+                    .buttonStyle(PrimaryButton())
+                    .disabled(!canGo)
+                    .opacity(canGo ? 1 : 0.4)
+            } else {
             Button(job.scans ? "Start scanning" : job == .inspection ? "Start filming" : "Start") {
                 var choice = StartChoice(address: trimmed, job: job, kind: kind, changeLayout: changeLayout)
                 if job.scans { choice.consent = FilmingConsent(by: name) }
@@ -286,8 +297,9 @@ struct StartSheet: View {
             .buttonStyle(PrimaryButton())
             .disabled(!canGo)
             .opacity(canGo ? 1 : 0.4)
+            }
             // Or a video already filmed: the same report, from the phone's library.
-            if job == .inspection {
+            if job == .inspection && !center.uploadOnly {
                 Button("Upload a video") { pickVideo = true }
                     .buttonStyle(SecondaryButton())
                     .disabled(!canGo)
