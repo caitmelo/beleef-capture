@@ -563,7 +563,7 @@ struct ClaudeAnalyzer: InspectionAnalyzer {
             start += batch
         }
         let counter = InspectionParallel.Counter()
-        let parts = slices.count
+        let sliceCount = slices.count
         let results: [(Int, [K: PhotoLabel])] = await InspectionParallel.map(Array(slices.enumerated()), limit: parallelLabels) { entry in
             let (index, slice) = entry
             if Task.isCancelled || AnalysisDeadline.passed { return (index, [:]) }
@@ -586,7 +586,7 @@ struct ClaudeAnalyzer: InspectionAnalyzer {
                 out[id] = labels[k + 1] ?? PhotoLabel(room: "Unknown", view: nil)
             }
             let n = await counter.next()
-            progress?(min(n, parts), parts)
+            progress?(min(n, sliceCount), sliceCount)
             return (index, out)
         }
         var out: [K: PhotoLabel] = [:]
