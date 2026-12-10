@@ -239,7 +239,7 @@ struct ClaudeAnalyzer: InspectionAnalyzer {
     /// At most this many stills are sent for one report in one go. Rooms that don't fit are left for
     /// "Analyse the rest" rather than being read from too few pictures.
     static let stillBudget = FrameSampling.budget
-    static let timeUpNote = "The AI took too long, so some rooms weren't read. Tap Retry to read them again."
+    static let timeUpNote = "Some rooms took too long to read. Tap Analyse the rest to read them now."
 
     func analysePartial(frames: [KeyFrame], report: ConditionReport) async -> ([InspectionFinding], String?) {
         let result = await analyseRooms(frames: frames, report: report, only: nil)
@@ -309,7 +309,8 @@ struct ClaudeAnalyzer: InspectionAnalyzer {
         struct Outcome: @unchecked Sendable { let flat: Flat; let reply: (findings: [InspectionFinding], impression: RoomImpression?, safety: [SafetySighting], appliances: [ApplianceSighting])?; let error: Error? }
         let roomCount = jobs.count
         let counter = InspectionParallel.Counter()
-        let done: [Outcome] = await InspectionParallel.map(flat, limit: 4) { f in
+        // Six at once: a long walk-through (400+ stills, 10+ rooms) otherwise ran out of time with rooms unread.
+        let done: [Outcome] = await InspectionParallel.map(flat, limit: 6) { f in
             let job = jobs[f.job]
             if Task.isCancelled { return Outcome(flat: f, reply: nil, error: CancellationError()) }
             if AnalysisDeadline.passed { return Outcome(flat: f, reply: nil, error: AnalysisDeadline.Expired()) }
@@ -339,7 +340,7 @@ struct ClaudeAnalyzer: InspectionAnalyzer {
                     if let i = reply.impression { impressions.append(i) }
                     anyRead = true
                 } else if let error = o.error, !(error is CancellationError) {
-                    if error is AnalysisDeadline.Expired {
+                    if error is AnalysisDeadline.Expired || error is ClaudeAPI.TooSlow || (error as? URLError)?.code == .timedOut {
                         result.note = Self.timeUpNote
                     } else {
                         result.note = (error as? LocalizedError)?.errorDescription ?? "The video couldn't be analysed."

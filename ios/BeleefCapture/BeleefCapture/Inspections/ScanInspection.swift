@@ -5,7 +5,9 @@ import UIKit
 /// Makes a condition report from the video of a floor plan scan, so the home is only walked once.
 enum ScanInspection {
     /// Longest the AI may spend filling a report from a scan's video.
-    static let reportTimeLimit: TimeInterval = 600
+    /// The report opens straight away and fills in the background with a progress ring, so a long
+    /// walk-through may take its time: 10 minutes left rooms of a 7-minute video unread.
+    static let reportTimeLimit: TimeInterval = 1500
 
     /// Stills from the scan's video, each placed in a room by where the camera stood on the plan.
     struct Extracted {
