@@ -238,7 +238,7 @@ struct HelpScreen: View {
         Question(id: 2, ask: "How do I fix a room's size?",
                  answer: "Tap the room's name in the red box, then choose Scan this room to scan only that room, or type its width and depth. On the plan you can also tap any wall and type its length."),
         Question(id: 3, ask: "How do I share a plan?",
-                 answer: "After a scan, tap Share on the finished plan. For a saved home, open it, tap Next, then PDF or PNG."),
+                 answer: "Tap Done under the plan, then Share. The PDF, the plan pictures and the inspection report go together. Layout and other formats are in More › Plan pack settings."),
     ]
 
     var body: some View {

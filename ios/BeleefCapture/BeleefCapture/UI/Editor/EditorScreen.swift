@@ -23,11 +23,14 @@ private struct EditorContent: View {
     @State private var sheet: Sheet?
     /// Questions passed over with Skip.
     @State private var skippedChecks: Set<String> = []
-    /// Export is the next page, pushed, with a back button to the plan.
+    /// The plan pack settings (layout, sizes, formats), pushed from More.
     @State private var showExport = false
+    /// Done: the plan pack and the report from the same walk, ready to share.
+    @State private var showReady = false
+    /// "Fix something" on Ready for the report: its form, pushed.
+    @State private var openReport: ReportHandoff.Ref?
     @State private var showScanVideo = false
     @State private var confirmRebuild = false
-    @State private var noScanAlert = false
     @State private var olderSeen = false
     @State private var addingRoom = false
     @State private var addingBuilding = false
@@ -41,7 +44,7 @@ private struct EditorContent: View {
     @State private var rescanningLevel = false
     /// A room the app had to guess is being rescanned.
     @State private var rescanningRoom: RoomRescan?
-    /// "Bed 1 is only an estimate": asked on Next.
+    /// "Bed 1 is only an estimate": asked on Done, in the bar under the plan.
     @State private var askApprox = false
     @FocusState private var commandFocused: Bool
     @Environment(\.scenePhase) private var scenePhase
@@ -136,14 +139,7 @@ private struct EditorContent: View {
 
     private var idle: Bool { model.tool == .select && model.panel == nil }
 
-    /// Rooms done against questions still open.
-    private var planPercent: Int {
-        let percent = ProgressPercent.plan(rooms: model.project.floors.reduce(0) { $0 + $1.rooms.count }, openQuestions: checkQuestions.count)
-        // A level that must be rescanned is never shown as nearly done.
-        return model.project.levelsToRescan.isEmpty ? percent : min(percent, 40)
-    }
-
-    /// The ring: shows the question card, then each tap moves it on to the next question, round again at the end.
+    /// More › Questions: shows the question card, then each tap moves it on to the next question, round again at the end.
     private func stepQuestion() {
         let questions = checkQuestions
         guard !questions.isEmpty else { return }
@@ -185,6 +181,10 @@ private struct EditorContent: View {
         VStack(spacing: 8) {
             if model.tool != .select {
                 toolHint
+            } else if renamingFloor {
+                levelNameBar
+            } else if askApprox, firstGuessedRoom != nil {
+                approxBar
             } else if let panel = model.panel {
                 EditPanel(model: model, panel: panel) { destination in
                     switch destination {
@@ -254,6 +254,106 @@ private struct EditorContent: View {
                 .padding(.leading, 6)
         }
         CommandBar(model: model, text: $command, focused: $commandFocused)
+        if !commandFocused { editorToolbar }
+    }
+
+    /// Canva-like: the few things most plans need, then Done. Everything else is in More.
+    private var editorToolbar: some View {
+        HStack(spacing: 0) {
+            toolbarButton("Rotate", icon: "rotate.right") { rotatePage() }
+            toolbarButton("Rename room", icon: "character.cursor.ibeam") { renameRoom() }
+            moreMenu
+                .frame(maxWidth: .infinity)
+            Button { finishPlan() } label: {
+                Text("Done").font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 22).frame(height: 40)
+                    .background(Theme.ink, in: Capsule())
+            }
+            .accessibilityLabel("Done: make the report and plan pack")
+            .padding(.leading, 6)
+        }
+        .foregroundStyle(Theme.ink)
+        .padding(.top, 2)
+    }
+
+    private func toolbarButton(_ title: String, icon: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 3) {
+                Image(systemName: icon).font(.system(size: 18, weight: .medium))
+                Text(title).font(.system(size: 11, weight: .medium)).lineLimit(1).minimumScaleFactor(0.8)
+            }
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    /// Turns the page of the plan pack: landscape, then portrait, then landscape again.
+    private func rotatePage() {
+        let now = SheetRenderer.orientation(model.project)
+        let turned: SheetOrientation = now == .landscape ? .portrait : .landscape
+        model.editProject { p in
+            p.orientation = turned
+            p.orientationFixed = true
+            // A new page shape starts from a clean layout.
+            p.sheetPlanOffset = nil
+            p.sheetSiteOffset = nil
+        }
+        model.show("Plan pack page: \(turned.title.lowercased())")
+    }
+
+    /// The next room tapped opens with its name ready to type.
+    private func renameRoom() {
+        commandFocused = false
+        model.renameNext = true
+        model.show("Tap the room to rename")
+    }
+
+    /// Renaming the level, in the bar under the plan rather than over it.
+    private var levelNameBar: some View {
+        HStack(spacing: 8) {
+            TextField("Level name", text: $floorName)
+                .font(.system(size: 16, weight: .semibold))
+                .submitLabel(.done)
+                .onSubmit { saveLevelName() }
+                .padding(.horizontal, 12).frame(height: 44)
+                .background(Color.white, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Theme.line))
+            Button("Save") { saveLevelName() }.font(.system(size: 15, weight: .semibold))
+            Button("Cancel") { renamingFloor = false }.font(.system(size: 15)).foregroundStyle(Theme.muted)
+        }
+        .padding(12)
+        .background(Color.white, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Color(white: 0.88)))
+        .foregroundStyle(Theme.ink)
+    }
+
+    private func saveLevelName() {
+        let name = floorName
+        let old = model.floor.name
+        // Renaming a separate building's level renames the building too.
+        if let building = model.floor.building, building == old {
+            model.editProject { $0.renameBuilding(building, to: name) }
+        } else {
+            model.edit { $0.name = name }
+        }
+        renamingFloor = false
+    }
+
+    /// "Bed 1 is only an estimate": rescan it, or use it as it is. Asked under the plan on Done.
+    private var approxBar: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(approxTitle).font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.ink)
+            VStack(spacing: 8) {
+                approxButtons
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.white, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Color(white: 0.88)))
+        .tint(Theme.ink)
     }
 
     @ViewBuilder private var toastView: some View {
@@ -329,6 +429,23 @@ private struct EditorContent: View {
                 if let goHome { goHome() } else { dismiss() }
             })
         }
+        .navigationDestination(isPresented: $showReady) {
+            ReadyScreen(target: ReadyTarget(planID: model.project.id), fix: { what in
+                switch what {
+                case .plan: showReady = false
+                case .report(let id): openReport = ReportHandoff.Ref(id: id, homeID: model.project.id)
+                }
+            }, close: {
+                model.saveNow()
+                showReady = false
+                if let goHome { goHome() } else { dismiss() }
+            })
+            .toolbar(.hidden, for: .navigationBar)
+            .toolbar(.hidden, for: .tabBar)
+            .navigationDestination(item: $openReport) { ref in
+                ConditionReportScreen(reportID: ref.id).toolbar(.hidden, for: .tabBar)
+            }
+        }
         .navigationDestination(isPresented: $showScanVideo) {
             ScanVideoScreen(project: model.project, floor: model.floor)
         }
@@ -361,30 +478,11 @@ private struct EditorContent: View {
                 try? await Task.sleep(nanoseconds: 4_000_000_000)
             }
         }
-        .alert("Can't rebuild this plan", isPresented: $noScanAlert) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(EditorModel.noScanMessage)
-        }
-        .alert("Rename level", isPresented: $renamingFloor) {
-            TextField("Name", text: $floorName)
-            Button("Save") {
-                let name = floorName
-                let old = model.floor.name
-                // Renaming a separate building's level renames the building too.
-                if let building = model.floor.building, building == old {
-                    model.editProject { $0.renameBuilding(building, to: name) }
-                } else {
-                    model.edit { $0.name = name }
-                }
-            }
-            Button("Cancel", role: .cancel) {}
-        }
         .onChange(of: model.request) { _, request in
             guard let request else { return }
             model.request = nil
             switch request {
-            case .export: openExport()
+            case .export: finishPlan()
             case .site: sheet = .site
             case .siteSatellite: sheet = .siteSatellite
             case .sitePhoto: sheet = .sitePhoto
@@ -400,10 +498,11 @@ private struct EditorContent: View {
         .onChange(of: net.cameBack) { _, _ in retryYard() }
     }
 
-    /// Next: a level that did not scan well is never handed on (its card comes back instead), and a room the
-    /// app had to guess is offered a quick rescan first. Then export opens.
-    private func openExport() {
+    /// Done: a level that did not scan well is never handed on (its card comes back instead), and a room the
+    /// app had to guess is offered a quick rescan first. Then the plan pack and the report, ready to share.
+    private func finishPlan() {
         commandFocused = false
+        model.renameNext = false
         model.saveNow()
         if let poor = model.project.levelsToRescan.first {
             if let i = model.project.floors.firstIndex(where: { $0.id == poor.id }) { model.floorIndex = i }
@@ -414,10 +513,11 @@ private struct EditorContent: View {
             return
         }
         if firstGuessedRoom != nil {
+            model.closePanel()
             askApprox = true
             return
         }
-        showExport = true
+        showReady = true
     }
 
     /// The first room on any level the app had to guess a wall for.
@@ -428,13 +528,8 @@ private struct EditorContent: View {
     /// Rescan cards and covers, kept out of `body`.
     private var screenWithRescan: some View {
         screen
-            .alert("Open the camera to rescan?", isPresented: Binding(get: { cameraAsk != nil }, set: { if !$0 { cameraAsk = nil } })) {
-                Button("Yes") { openCamera() }
-                Button("No", role: .cancel) { cameraAsk = nil }
-            }
-            .confirmationDialog(approxTitle, isPresented: $askApprox, titleVisibility: .visible) {
-                approxButtons
-            }
+            // Rescan was tapped on purpose: the camera opens without a pop-up over the plan.
+            .onChange(of: cameraAsk) { _, ask in if ask != nil { openCamera() } }
             .fullScreenCover(isPresented: $rescanningLevel) {
                 AddRoomScan(model: model, replacingLevel: true) { rescanningLevel = false }
             }
@@ -467,17 +562,22 @@ private struct EditorContent: View {
         if let guess = firstGuessedRoom {
             if Device.canScan {
                 Button(RescanText.room(ApproximateText.name(guess.room))) {
+                    askApprox = false
                     model.floorIndex = guess.floor
                     rescanningRoom = RoomRescan(id: guess.room.id)
                 }
+                .buttonStyle(SecondaryButton())
             }
             Button(RescanText.useAnyway) {
+                askApprox = false
                 model.editProject { p in
                     for (f, r) in p.approximateRooms where p.floors.indices.contains(f) { p.floors[f].confirmRoom(r.id) }
                 }
-                showExport = true
+                showReady = true
             }
-            Button("Cancel", role: .cancel) {}
+            .buttonStyle(PrimaryButton())
+            Button("Cancel") { askApprox = false }
+                .font(.system(size: 15)).foregroundStyle(Theme.muted)
         }
     }
 
@@ -486,7 +586,7 @@ private struct EditorContent: View {
             .filter { FileManager.default.fileExists(atPath: $0.path) }
     }
 
-    /// Back, the home and level, Undo, More and Next.
+    /// Back, the home and level, Undo and Redo. Everything else is in the bar under the plan.
     private var topBar: some View {
         HStack(spacing: 4) {
             Button { model.saveNow(); dismiss() } label: {
@@ -500,22 +600,10 @@ private struct EditorContent: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
-            ProgressRing(label: "Plan", percent: planPercent) { stepQuestion() }
-
-            Button { model.undo() } label: { Image(systemName: "arrow.uturn.backward").frame(width: 36, height: 40) }
+            Button { model.undo() } label: { Image(systemName: "arrow.uturn.backward").frame(width: 40, height: 40) }
                 .disabled(!model.canUndo).accessibilityLabel("Undo")
-
-            moreMenu
-
-            Button { openExport() } label: {
-                Text("Next").font(.system(size: 15, weight: .semibold))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 16).frame(height: 34)
-                    .background(Theme.ink, in: Capsule())
-            }
-            .accessibilityLabel("Next: export")
+            Button { model.redo() } label: { Image(systemName: "arrow.uturn.forward").frame(width: 40, height: 40) }
+                .disabled(!model.canRedo).accessibilityLabel("Redo")
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
@@ -528,17 +616,28 @@ private struct EditorContent: View {
     /// Everything that isn't the next step, in three groups, one tap away.
     private var moreMenu: some View {
         Menu {
-            Button("Redo", systemImage: "arrow.uturn.forward") { model.redo() }
-                .disabled(!model.canRedo)
-            Button("Fit plan to screen", systemImage: "arrow.up.left.and.arrow.down.right") { model.fitRequest += 1 }
             if model.store.hasScan(model.project.id) {
                 Button("Rebuild plan", systemImage: "arrow.clockwise") { askRebuild() }
+            }
+            Button("Fit plan to screen", systemImage: "arrow.up.left.and.arrow.down.right") { model.fitRequest += 1 }
+            if !checkQuestions.isEmpty {
+                Button("Questions about the plan (\(checkQuestions.count))", systemImage: "questionmark.circle") { stepQuestion() }
+            }
+            Button("Plan pack settings", systemImage: "doc.richtext") {
+                commandFocused = false
+                model.saveNow()
+                showExport = true
             }
             floorsMenu
             advancedMenu
             filesMenu
         } label: {
-            Image(systemName: "ellipsis.circle").font(.system(size: 20)).frame(width: 40, height: 40)
+            VStack(spacing: 3) {
+                Image(systemName: "ellipsis.circle").font(.system(size: 18, weight: .medium))
+                Text("More").font(.system(size: 11, weight: .medium))
+            }
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .contentShape(Rectangle())
         }
         .accessibilityLabel("More")
     }
@@ -638,7 +737,7 @@ private struct EditorContent: View {
     }
 
     private func askRebuild() {
-        if model.store.hasScan(model.project.id) { confirmRebuild = true } else { noScanAlert = true }
+        if model.store.hasScan(model.project.id) { confirmRebuild = true } else { model.show(EditorModel.noScanMessage) }
     }
 
     @ViewBuilder private var planDetailsSection: some View {

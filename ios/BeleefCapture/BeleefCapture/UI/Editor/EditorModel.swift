@@ -87,6 +87,8 @@ final class EditorModel: ObservableObject {
     @Published var watchingMoment: WatchMoment?
     /// True when the room's size (not its name) was the thing tapped: the size is ready to type over.
     var sizeTapped = false
+    /// Rename room was tapped in the toolbar: the next room tapped opens with its name ready to type.
+    var renameNext = false
     @Published var tool: EditorTool = .select {
         didSet { if tool != .select { selection = nil } }
     }

@@ -10,6 +10,8 @@ struct StartChoice: Identifiable, Equatable {
     var kind: InspectionKind
     /// Open the layout sheet even though a layout is remembered for the address.
     var changeLayout = false
+    /// The filming-permission tick, given on the Start screen for a scan, so the camera opens straight away.
+    var consent: FilmingConsent? = nil
 
     /// The address split for the floor plan: street, then the rest.
     var lines: (String, String) {
@@ -57,6 +59,8 @@ struct StartButton: View {
 /// Asks only the address and what to do. The inspection kind is worked out from the address;
 /// everything else uses last time's choices.
 struct StartSheet: View {
+    /// Who the filming permission is recorded as confirmed by.
+    var name = ""
     var start: (StartChoice) -> Void
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var properties = PropertyStore.shared
@@ -66,6 +70,11 @@ struct StartSheet: View {
     /// Picked by hand; nil uses the guess.
     @State private var picked: InspectionKind?
     @State private var changeLayout = false
+    /// "I have permission to film inside this property", asked here for a scan so nothing comes between Start and the camera.
+    @State private var permitted = false
+    /// Heat, charger and battery, checked as the sheet opens and every few seconds after.
+    @State private var heat = BeforeFilmingSheet.heatAdvice()
+    private let heatClock = Timer.publish(every: 3, on: .main, in: .common).autoconnect()
     @FocusState private var typing: Bool
 
     private var job: StartJob {
@@ -85,13 +94,17 @@ struct StartSheet: View {
                     jobSection
                     if job.inspects, !trimmed.isEmpty { kindSection }
                     if job.inspects, layoutKnown { layoutLine }
+                    if job.scans {
+                        PropertyTypeRow()
+                        permissionRow
+                    }
                 }
                 .padding(20)
             }
             .scrollDismissesKeyboard(.interactively)
             .background(Theme.paper.ignoresSafeArea())
             .safeAreaInset(edge: .bottom) { goButton }
-            .navigationTitle("Start")
+            .navigationTitle(job.scans ? "New scan" : "Start")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
         }
@@ -105,6 +118,45 @@ struct StartSheet: View {
             if let found, !found.isEmpty { address = found }
         }
         .onAppear { typing = true }
+        .onReceive(heatClock) { _ in heat = BeforeFilmingSheet.heatAdvice() }
+    }
+
+    /// The permission tick, the same words as before filming.
+    private var permissionRow: some View {
+        Button { permitted.toggle() } label: {
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: permitted ? "checkmark.square.fill" : "square")
+                    .font(.system(size: 22))
+                    .foregroundStyle(Theme.ink)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("I have permission to film inside this property")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(Theme.ink)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text("The video stays on this iPhone unless you share it.")
+                        .font(.footnote).foregroundStyle(Theme.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(16)
+            .cardStyle()
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(permitted ? .isSelected : [])
+    }
+
+    private var readinessLine: String? {
+        if heat.blocked { return heat.advice ?? "Too hot to scan safely — wait until it cools" }
+        return DeviceReadiness.storage.message ?? heat.advice ?? DeviceReadiness.battery.message
+    }
+
+    /// A scan needs the address, the tick, room on the phone and a phone cool enough.
+    private var canGo: Bool {
+        guard !trimmed.isEmpty else { return false }
+        guard job.scans else { return true }
+        return permitted && !DeviceReadiness.storage.blocks && !heat.blocked
     }
 
     private var addressSection: some View {
@@ -177,14 +229,23 @@ struct StartSheet: View {
     }
 
     private var goButton: some View {
-        Button("Start") {
-            let choice = StartChoice(address: trimmed, job: job, kind: kind, changeLayout: changeLayout)
-            dismiss()
-            start(choice)
+        VStack(spacing: 8) {
+            if job.scans, let line = readinessLine {
+                // A full, flat or hot phone is said before the walk, not found out half way through.
+                Text(line).font(.footnote).foregroundStyle(Theme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            Button(job.scans ? "Start scanning" : "Start") {
+                var choice = StartChoice(address: trimmed, job: job, kind: kind, changeLayout: changeLayout)
+                if job.scans { choice.consent = FilmingConsent(by: name) }
+                dismiss()
+                start(choice)
+            }
+            .buttonStyle(PrimaryButton())
+            .disabled(!canGo)
+            .opacity(canGo ? 1 : 0.4)
         }
-        .buttonStyle(PrimaryButton())
-        .disabled(trimmed.isEmpty)
-        .opacity(trimmed.isEmpty ? 0.4 : 1)
         .padding(.horizontal, 20)
         .padding(.vertical, 10)
         .background(Theme.paper)

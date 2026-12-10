@@ -584,6 +584,10 @@ private struct RoomPanel: View {
                 widthWas = width
                 depthWas = depth
                 if model.sizeTapped { mode = .size }
+                if model.renameNext {
+                    mode = .rename
+                    model.renameNext = false
+                }
             }
         }
     }

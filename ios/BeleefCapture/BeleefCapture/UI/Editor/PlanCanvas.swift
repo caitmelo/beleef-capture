@@ -28,6 +28,8 @@ final class PlanCanvasView: UIView, UIGestureRecognizerDelegate {
     var lastFit = -1
     var lastFloorID: UUID?
     private var hasLaidOut = false
+    /// The one-finger drag, stopped when a second finger lands so a pinch only ever zooms.
+    private weak var oneFinger: UIPanGestureRecognizer?
 
     private enum Drag {
         case pan(start: CGPoint)
@@ -85,6 +87,7 @@ final class PlanCanvasView: UIView, UIGestureRecognizerDelegate {
         let pan1 = UIPanGestureRecognizer(target: self, action: #selector(onPan1(_:)))
         pan1.maximumNumberOfTouches = 1
         addGestureRecognizer(pan1)
+        oneFinger = pan1
 
         let tap = UITapGestureRecognizer(target: self, action: #selector(onTap(_:)))
         addGestureRecognizer(tap)
@@ -117,8 +120,8 @@ final class PlanCanvasView: UIView, UIGestureRecognizerDelegate {
             return
         }
         // Leave room above for a message, and below for the tallest state of the bottom stack:
-        // the edit panel, or two rows of suggestions, the internal size line and the type bar.
-        let rect = bounds.inset(by: UIEdgeInsets(top: 52, left: 10, bottom: 236, right: 10))
+        // the edit panel, or two rows of suggestions, the internal size line, the talk bar and the toolbar.
+        let rect = bounds.inset(by: UIEdgeInsets(top: 52, left: 10, bottom: 280, right: 10))
         viewport = PlanViewport.fit(min: b.min, max: b.max, in: rect, margin: 30)
         setNeedsDisplay()
     }
@@ -325,6 +328,11 @@ final class PlanCanvasView: UIView, UIGestureRecognizerDelegate {
     // MARK: Zoom and pan
 
     @objc private func onPinch(_ g: UIPinchGestureRecognizer) {
+        if g.state == .began, let pan = oneFinger, pan.state == .began || pan.state == .changed {
+            // The first finger had started a drag: the pinch takes over, so nothing on the plan moves.
+            pan.isEnabled = false
+            pan.isEnabled = true
+        }
         guard g.numberOfTouches >= 2 || g.state == .ended else { return }
         let anchor = g.location(in: self)
         let before = viewport.plan(anchor)
@@ -357,6 +365,8 @@ final class PlanCanvasView: UIView, UIGestureRecognizerDelegate {
             if case .draw = drag {} else if case .pan = drag {} else { model.beginDrag() }
         case .changed:
             guard let drag else { return }
+            // Two fingers down: that's a pinch or a two-finger pan, not a drag.
+            if g.numberOfTouches > 1 { return }
             switch drag {
             case .pan:
                 viewport.offset = viewport.offset + g.translation(in: self)

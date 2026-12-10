@@ -68,6 +68,8 @@ struct ReadyScreen: View {
     @ObservedObject private var handoff = ReportHandoff.shared
     @State private var reportID: UUID?
     @State private var files: [SendDocument: URL] = [:]
+    /// The plan pack's pictures (a PNG for each page), shared with the PDFs.
+    @State private var planImages: [URL] = []
     @State private var shown: SendDocument?
     @State private var working = false
     @State private var mail: MailDraft?
@@ -185,15 +187,34 @@ struct ReadyScreen: View {
         }
     }
 
+    /// One Share: every PDF and the plan pack's pictures. Emailing a person, Beleef and fixing are in More.
     private var sendList: some View {
-        VStack(spacing: 8) {
-            ForEach(rows) { row in
-                Button { tap(row) } label: { SendRowLabel(row: row, primary: row.target == rows.first?.target) }
-                    .buttonStyle(.plain)
-                    .disabled(!row.enabled || working)
+        HStack(spacing: 10) {
+            Button { shareAll() } label: {
+                Label(waitingForReport ? "Share plan pack" : "Share", systemImage: "square.and.arrow.up")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity, minHeight: 52)
+                    .background(Theme.ink, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             }
-            Button("Fix something") { fixSomething() }
-                .buttonStyle(SecondaryButton())
+            .buttonStyle(.plain)
+            .disabled(allFiles.isEmpty || working)
+            .opacity(allFiles.isEmpty || working ? 0.4 : 1)
+            Menu {
+                ForEach(rows.filter { $0.target != .share }) { row in
+                    Button(row.title, systemImage: row.target == .beleef ? "icloud.and.arrow.up" : "envelope") { tap(row) }
+                        .disabled(!row.enabled || working)
+                }
+                Button("Fix something", systemImage: "pencil") { fixSomething() }
+            } label: {
+                Text("More")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(Theme.ink)
+                    .padding(.horizontal, 18)
+                    .frame(minHeight: 52)
+                    .background(Color.white, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Theme.line))
+            }
         }
         .padding(14)
         .background(Color.white)
@@ -201,6 +222,16 @@ struct ReadyScreen: View {
     }
 
     // MARK: What is sent
+
+    /// Everything made: the report, the summary, the plan PDF and the plan's pictures.
+    private var allFiles: [URL] {
+        documents.compactMap { files[$0] } + planImages
+    }
+
+    private func shareAll() {
+        let urls = allFiles
+        if !urls.isEmpty { sharing = ShareItems(items: urls) }
+    }
 
     private var documents: [SendDocument] {
         [SendDocument.fullReport, .landlordSummary, .floorPlan].filter { files[$0] != nil }
@@ -256,6 +287,7 @@ struct ReadyScreen: View {
             try? await Task.sleep(nanoseconds: 50_000_000)
             var made: [SendDocument: URL] = [:]
             if let project, let url = ReadyFiles.planPDF(project, store: projects) { made[.floorPlan] = url }
+            if let project { planImages = ReadyFiles.planPNGs(project, store: projects) }
             if let report {
                 let previous = report.lastVisit(among: inspections.reports)
                 if let url = ConditionReportPDF.write(report, previous: previous) { made[.fullReport] = url }
@@ -339,65 +371,43 @@ struct ReadyScreen: View {
     }
 }
 
-/// One Send row: who, what goes, and "Coming soon" when it can't be used yet.
-private struct SendRowLabel: View {
-    var row: SendRow
-    var primary: Bool
-
-    var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: icon).font(.system(size: 16, weight: .semibold)).frame(width: 22)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(row.title).font(.system(size: 16, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.75)
-                Text(detail).font(.caption).lineLimit(1).minimumScaleFactor(0.8)
-                    .foregroundStyle(primary ? Color.white.opacity(0.75) : Theme.muted)
-            }
-            Spacer(minLength: 0)
-        }
-        .foregroundStyle(primary ? Color.white : Theme.ink)
-        .padding(.horizontal, 14)
-        .frame(maxWidth: .infinity, minHeight: 52)
-        .background(primary ? Theme.ink : Color.white, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(primary ? Color.clear : Theme.line))
-        .opacity(row.enabled ? 1 : 0.45)
-    }
-
-    private var icon: String {
-        switch row.target {
-        case .landlord, .tenant: return "envelope"
-        case .beleef: return "icloud.and.arrow.up"
-        case .share: return "square.and.arrow.up"
-        }
-    }
-
-    private var detail: String {
-        if !row.note.isEmpty { return row.note }
-        let what = row.documents.map { d -> String in
-            switch d {
-            case .fullReport: return "report"
-            case .landlordSummary: return "summary"
-            case .floorPlan: return "floor plan"
-            }
-        }
-        let files = what.isEmpty ? "" : what.joined(separator: " + ").capitalizedFirst + " (PDF)"
-        if row.target == .landlord || row.target == .tenant {
-            return [files, row.email].filter { !$0.isEmpty }.joined(separator: " · ")
-        }
-        return files
-    }
-}
-
-private extension String {
-    var capitalizedFirst: String {
-        guard let first = first else { return self }
-        return String(first).uppercased() + String(dropFirst())
-    }
-}
-
 /// The floor plan PDF made the way Export makes it: the plan's own style, logo and brand.
 enum ReadyFiles {
     @MainActor
     static func planPDF(_ project: Project, store: ProjectStore) -> URL? {
+        let input = planInput(project, store: store)
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(baseName(project)).pdf")
+        do {
+            try SheetRenderer.pdf(input).write(to: url, options: .atomic)
+            return url
+        } catch {
+            return nil
+        }
+    }
+
+    /// The plan pack's pictures: one PNG for each page of the PDF, 2000 px on the long side.
+    @MainActor
+    static func planPNGs(_ project: Project, store: ProjectStore) -> [URL] {
+        let input = planInput(project, store: store)
+        let base = baseName(project)
+        let scale = ExportImageSize.web.scale(for: SheetRenderer.page(project))
+        let pages = SheetRenderer.pageCount(input)
+        var out: [URL] = []
+        for n in 0..<pages {
+            let image = SheetRenderer.image(input, scale: scale, page: n)
+            let url = FileManager.default.temporaryDirectory
+                .appendingPathComponent(pages > 1 ? "\(base) page \(n + 1).png" : "\(base).png")
+            if let data = image.pngData(), (try? data.write(to: url, options: .atomic)) != nil { out.append(url) }
+        }
+        return out
+    }
+
+    private static func baseName(_ project: Project) -> String {
+        PlanNumbers.fileName(from: "\(project.addressLine1.isEmpty ? "Floor plan" : project.addressLine1) - Floor plan")
+    }
+
+    @MainActor
+    private static func planInput(_ project: Project, store: ProjectStore) -> SheetRenderer.Input {
         var input = SheetRenderer.Input(project: project, template: project.template, includeSite: project.hasSitePanel, siteImage: nil)
         if project.template == .iso3D {
             input.isoImages = project.floors.filter { !$0.walls.isEmpty }.compactMap {
@@ -413,13 +423,6 @@ enum ReadyFiles {
         } else {
             input.project.agencyName = ""
         }
-        let name = PlanNumbers.fileName(from: "\(project.addressLine1.isEmpty ? "Floor plan" : project.addressLine1) - Floor plan")
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(name).pdf")
-        do {
-            try SheetRenderer.pdf(input).write(to: url, options: .atomic)
-            return url
-        } catch {
-            return nil
-        }
+        return input
     }
 }

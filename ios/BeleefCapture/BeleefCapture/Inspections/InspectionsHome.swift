@@ -30,7 +30,7 @@ struct RootTabView: View {
         }
         .environmentObject(inspections)
         .sheet(isPresented: $starter.asking) {
-            StartSheet { choice in
+            StartSheet(name: store.consentName) { choice in
                 // The tab that runs the job picks the choice up: scanning on Floor plans, filming on Inspections.
                 starter.pending = choice
                 tab = choice.job.scans ? 0 : 1

@@ -187,12 +187,8 @@ struct HomeView: View {
                 quick = nil
                 guard let project else { return }
                 startReport(for: project)
-                // Nothing to answer: straight to Ready. Otherwise the editor, which asks one question at a time.
-                if project.exportBlockers.isEmpty {
-                    ready = ReadyTarget(planID: project.id)
-                } else {
-                    path = [project.id]
-                }
+                // Always the plan next: check it, turn it if needed, then Done makes the report and the pack.
+                path = [project.id]
             }
             .environmentObject(store)
             .environmentObject(inspections)
@@ -367,7 +363,15 @@ struct HomeView: View {
         inspectKindRaw = choice.job.inspects ? choice.kind.rawValue : ""
         quick = choice
         path = []
-        beginScan()
+        tenantAsked = true
+        let camera = AVCaptureDevice.authorizationStatus(for: .video)
+        if let given = choice.consent, Device.canScan, camera != .denied, camera != .restricted {
+            // Everything was asked on the one Start screen: straight to the camera.
+            consent = given
+            scanning = true
+        } else {
+            beginScan()
+        }
     }
 
     /// "Fix something" on Ready: the plan's editor, or the report's form.
