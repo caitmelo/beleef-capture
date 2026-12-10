@@ -106,13 +106,17 @@ public enum FrameSampling {
     public static let keyFrameEvery = 1.25
     /// Two stills closer than this are one moment (a marked still beside a timed one): one is read.
     public static let sameMoment = 1.0
-    /// Stills in one request to the AI (requests with more than 20 images have stricter rules).
-    public static let perCall = 16
-    /// Stills read for one room at most, and for one report.
-    public static let maxPerRoom = 64
+    /// Stills in one request to the AI (requests with more than 20 images have stricter rules). An
+    /// area is read in one request of at most this many stills, spread through all of its footage.
+    public static let perCall = 20
+    /// Stills read for one area at most: two requests, for an area filmed for a long time. The
+    /// second request only adds what its stills show beyond the first (see `areaRead`).
+    public static let maxPerRoom = 40
     public static let budget = 420
     /// Fewer for each room when there are many, so every room filmed is read in one go.
     public static let minPerRoom = 16
+    /// An area with more moments than this (40 s of footage) gets the second, adding request.
+    public static let longArea = 32
 
     /// Stills to read for each room when `rooms` rooms were filmed.
     public static func perRoom(filmedRooms rooms: Int) -> Int {
@@ -123,7 +127,11 @@ public enum FrameSampling {
     /// whole of the room's footage), one per moment, thinned evenly to `cap` when there are more;
     /// marked ones always. `frames` is (index, time, marked) in any order; the result is in the order
     /// filmed. Visits to the room at different times are all read.
-    public static func sample(_ frames: [(index: Int, time: Double, marked: Bool)], minGap: Double = sameMoment, cap: Int) -> [Int] {
+    /// `prefer` are stills worth reading beyond an even spread (the phone's own guess of the area
+    /// differed from the area picked, so something unusual is in view): after the marked ones, up to
+    /// a quarter of `cap` of them are kept before the rest is spread out.
+    public static func sample(_ frames: [(index: Int, time: Double, marked: Bool)], minGap: Double = sameMoment, cap: Int,
+                              prefer: Set<Int> = []) -> [Int] {
         guard cap > 0 else { return [] }
         let sorted = frames.sorted { $0.time < $1.time }
         var chosen: [(index: Int, time: Double, marked: Bool)] = []
@@ -134,9 +142,16 @@ public enum FrameSampling {
         }
         if chosen.count > cap {
             let marked = chosen.filter(\.marked).prefix(cap)
-            let rest = chosen.filter { !$0.marked }
-            let room = cap - marked.count
             var keep = Array(marked)
+            // A few stills the phone thought looked unusual, spread through the footage too.
+            let unusual = chosen.filter { !$0.marked && prefer.contains($0.index) }
+            let extra = min(unusual.count, max(0, min(cap / 4, cap - keep.count)))
+            if extra > 0 {
+                for k in 0..<extra { keep.append(unusual[k * unusual.count / extra]) }
+            }
+            let kept = Set(keep.map(\.index))
+            let rest = chosen.filter { !$0.marked && !kept.contains($0.index) }
+            let room = cap - keep.count
             if room > 0, !rest.isEmpty {
                 for k in 0..<room {
                     // Spread through the whole of the room's footage, first and last visits included.
@@ -148,6 +163,29 @@ public enum FrameSampling {
             chosen = keep.filter { seen.insert($0.index).inserted }.sorted { $0.time < $1.time }
         }
         return chosen.map(\.index)
+    }
+
+    /// The stills of one area to send, and how: `full` goes in one request that answers the whole
+    /// form (at most `perCall`, spread through all of the area's footage, marked stills always);
+    /// `extra` is empty unless the area was filmed for a long time (more than `longArea` moments),
+    /// when up to `cap - perCall` more stills, between those of the first request, go in a second
+    /// request that is asked only for what they add (defects and things the first may have missed).
+    /// Both are in the order filmed.
+    public static func areaRead(_ frames: [(index: Int, time: Double, marked: Bool)], cap: Int, prefer: Set<Int> = [],
+                                perCall: Int = perCall, longArea: Int = longArea) -> (full: [Int], extra: [Int]) {
+        let one = min(cap, perCall)
+        guard one > 0 else { return ([], []) }
+        let moments = sample(frames, cap: Int.max / 2)
+        if moments.count <= one { return (moments, []) }
+        guard moments.count > longArea, cap > one else { return (sample(frames, cap: one, prefer: prefer), []) }
+        let both = Set(sample(frames, cap: min(cap, 2 * one), prefer: prefer))
+        let picked = frames.filter { both.contains($0.index) }
+        // The first request takes every marked still and an even spread of the rest; the second the stills between.
+        let full = sample(picked, cap: one, prefer: prefer)
+        let inFull = Set(full)
+        let order = picked.sorted { $0.time < $1.time }.map(\.index)
+        let extra = order.filter { !inFull.contains($0) }
+        return (full, Array(extra.prefix(one)))
     }
 
     /// The list in requests of at most `size`, as even as possible (40 is 14, 13, 13; not 16, 16, 8).
@@ -401,7 +439,7 @@ extension FindingParser {
     /// true, "comment": "..."}, "absent": ["dishwasher"]}`. Rows with `"present": false` are absent
     /// too. Absent names are matched to the form's rows; others are dropped.
     public static func impression(from text: String, items: [String]) -> RoomImpression? {
-        guard let data = jsonSlice(text), let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        guard let data = jsonSlice(expandCompact(text)), let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
         var out = RoomImpression()
         if let overall = object["overall"] as? [String: Any] {
             out.clean = bool(overall["clean"])

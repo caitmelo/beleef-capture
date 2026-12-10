@@ -54,7 +54,7 @@ extension FindingParser {
     /// `"safety": {"smokeAlarms": [{"photo": 3, "location": "hallway ceiling", "box": [...], "sure": true, "lightOn": true}],
     ///             "meters": [{"type": "water", "photo": 5, "reading": "01234.5", "box": [...], "sure": true}]}`.
     public static func safety(from text: String, room: String, photoIndexes: [Int]) -> [SafetySighting] {
-        guard let data = jsonSlice(text), let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+        guard let data = jsonSlice(expandCompact(text)), let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let safety = object["safety"] as? [String: Any] else { return [] }
         func frame(_ row: [String: Any]) -> Int? {
             let n = (row["photo"] as? NSNumber)?.intValue ?? (row["photo"] as? String).flatMap { Int($0) }

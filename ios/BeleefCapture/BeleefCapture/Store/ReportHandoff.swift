@@ -17,7 +17,7 @@ final class ReportHandoff: ObservableObject {
     @Published var ready: Ref?
     /// How far the report is, 0...1. Never goes backwards while one report is being made.
     @Published var fraction: Double = 0
-    /// What is being done now, in a few words: "Reading the kitchen: room 2 of 6…".
+    /// What is being done now, in a few words: "Reading 11 areas at once: 3 done (45%)…".
     @Published var step: String = ""
     /// When making the report started, for the time left.
     @Published var started: Date?
@@ -56,42 +56,15 @@ final class ReportHandoff: ObservableObject {
         return "about \(max(1, minutes)) min left"
     }
 
-    /// The analysis's own words mapped onto the ring: frames 0–15%, sorting 15–25%, rooms 25–95%, finishing 95–100%.
-    static func fraction(for message: String) -> Double? {
-        let lower = message.lowercased()
-        if let (n, m) = batchCount(in: message), m > 0 {
-            // "Read 3 of 12 batches": batches finish in any order when rooms are read together.
-            return 0.25 + 0.70 * Double(n) / Double(m)
-        }
-        if let (n, m) = roomCount(in: message), m > 0 {
-            // Room N of M has started: the rooms before it are done.
-            return 0.25 + 0.70 * Double(max(0, n - 1)) / Double(m)
-        }
-        if lower.contains("sorting") { return 0.15 }
-        if lower.contains("choosing") || lower.contains("finishing") { return 0.95 }
-        return nil
-    }
+    /// The analysis's own words mapped onto the ring: frames 0–15%, sorting 15–25%, rooms 25–95%,
+    /// finishing 95–100% (see `ProgressWords`, tested with the plan tests).
+    static func fraction(for message: String) -> Double? { ProgressWords.fraction(for: message) }
 
-    /// "Read 3 of 12 batches across 6 rooms…" → (3, 12).
-    static func batchCount(in message: String) -> (Int, Int)? {
-        let words = message.lowercased().replacingOccurrences(of: "…", with: " ").split(separator: " ").map(String.init)
-        for i in words.indices where words[i] == "read" && i + 4 < words.count && words[i + 2] == "of" && words[i + 4].hasPrefix("batch") {
-            if let n = Int(words[i + 1]), let m = Int(words[i + 3]) { return (n, m) }
-        }
-        return nil
-    }
+    /// "Read 3 of 12 batches across 6 rooms…" or "Read 3 of 11 areas…" → (3, 12).
+    static func batchCount(in message: String) -> (Int, Int)? { ProgressWords.readCount(in: message) }
 
     /// "room 2 of 6" → (2, 6).
-    static func roomCount(in message: String) -> (Int, Int)? {
-        let words = message.lowercased()
-            .replacingOccurrences(of: "…", with: " ")
-            .replacingOccurrences(of: ":", with: " ")
-            .split(separator: " ").map(String.init)
-        for i in words.indices where words[i] == "room" && i + 3 < words.count && words[i + 2] == "of" {
-            if let n = Int(words[i + 1]), let m = Int(words[i + 3].trimmingCharacters(in: .punctuationCharacters)) { return (n, m) }
-        }
-        return nil
-    }
+    static func roomCount(in message: String) -> (Int, Int)? { ProgressWords.roomCount(in: message) }
 
     func clear() {
         homeID = nil

@@ -20,7 +20,8 @@ enum ClaudeAPI {
 
     enum Failure: LocalizedError {
         case key
-        case busy(String)
+        /// 429 or 529, with how long the service asked to wait (its retry-after), if it said.
+        case busy(String, Double?)
         case other(Int, String)
         case network
         case empty
@@ -30,7 +31,7 @@ enum ClaudeAPI {
         var errorDescription: String? {
             switch self {
             case .key: return "AI analysis isn't working in this version of the app. Fill the report in by hand for now."
-            case .busy(let m): return m.isEmpty ? "The AI service is busy or your limit was reached. Try again shortly." : m
+            case .busy(let m, _): return m.isEmpty ? "The AI service is busy or your limit was reached. Try again shortly." : m
             case .other(let code, let m): return m.isEmpty ? "The AI service answered \(code)." : m
             case .network: return "The AI service couldn't be reached. Check the internet connection."
             case .empty: return "The AI service's answer couldn't be read."
@@ -39,32 +40,56 @@ enum ClaudeAPI {
         }
     }
 
+    /// The text of a reply, and why the model stopped writing ("end_turn", or "max_tokens" when the
+    /// reply was cut off at the limit).
+    struct Reply {
+        var text: String
+        var stopReason: String?
+        var cutOff: Bool { stopReason == "max_tokens" }
+    }
+
     /// One request, one answer. Returns the text of the reply.
     static func send(key: String, model: String, system: String?, parts: [Part], maxTokens: Int, timeout: TimeInterval) async throws -> String {
-        guard let deadline = AnalysisDeadline.current else {
-            // No run limit: the request still can't take longer than twice its own timeout (URLSession's timeout
-            // only counts silence, so a slow trickle could otherwise hold it open for a very long time).
-            return try await sendOnce(key: key, model: model, system: system, parts: parts, maxTokens: maxTokens, timeout: timeout,
-                                      hardLimit: timeout * 2)
-        }
-        // Inside a report run with a time limit: each call gets at most what is left, and a call that fails
-        // for a passing reason (timed out, busy) is tried once more if there is time.
+        try await sendReply(key: key, model: model, system: system, parts: parts, maxTokens: maxTokens, timeout: timeout).text
+    }
+
+    /// One request, one answer, with why the model stopped. When the service is busy (429, 529) the
+    /// request is asked again after a short wait (2, 4, 8 s, or what the service asked for), up to
+    /// four tries, inside a report run or for a long request; a request that timed out is tried once
+    /// more inside a report run. Quick checks while filming are never held up by waiting.
+    static func sendReply(key: String, model: String, system: String?, parts: [Part], maxTokens: Int, timeout: TimeInterval) async throws -> Reply {
         var attempt = 0
         while true {
             attempt += 1
-            let left = deadline.timeIntervalSinceNow
-            if left < 8 { throw AnalysisDeadline.Expired() }
+            let deadline = AnalysisDeadline.current
             do {
+                guard let deadline = deadline else {
+                    // No run limit: the request still can't take longer than twice its own timeout (URLSession's timeout
+                    // only counts silence, so a slow trickle could otherwise hold it open for a very long time).
+                    return try await sendOnce(key: key, model: model, system: system, parts: parts, maxTokens: maxTokens, timeout: timeout,
+                                              hardLimit: timeout * 2)
+                }
+                // Inside a report run with a time limit: each call gets at most what is left.
+                let left = deadline.timeIntervalSinceNow
+                if left < 8 { throw AnalysisDeadline.Expired() }
                 return try await sendOnce(key: key, model: model, system: system, parts: parts, maxTokens: maxTokens,
                                           timeout: min(timeout, left), hardLimit: left)
             } catch let e as CancellationError {
                 throw e
             } catch {
+                var busyWait: Double?
                 var busy = false
-                if case .busy = (error as? ClaudeAPI.Failure) ?? .paused { busy = true }
-                let passing = (error as? URLError)?.code == .timedOut || busy || error is ClaudeAPI.TooSlow
-                if attempt >= 2 || !passing || deadline.timeIntervalSinceNow < 20 { throw error }
-                try? await Task.sleep(nanoseconds: 1_500_000_000)
+                if case .busy(_, let after) = (error as? ClaudeAPI.Failure) ?? .paused {
+                    busy = true
+                    busyWait = after
+                }
+                let slow = (error as? URLError)?.code == .timedOut || error is ClaudeAPI.TooSlow
+                let mayWait = deadline != nil || timeout >= 60
+                let tries = busy ? BusyRetry.attempts : (slow && deadline != nil ? 2 : 1)
+                if !mayWait || attempt >= tries { throw error }
+                let pause = busy ? BusyRetry.delay(afterAttempt: attempt, retryAfter: busyWait, spread: Double.random(in: 0...1)) : 1.5
+                if let limit = deadline, limit.timeIntervalSinceNow < pause + 20 { throw error }
+                try await Task.sleep(nanoseconds: UInt64(pause * 1_000_000_000))
             }
         }
     }
@@ -73,7 +98,7 @@ enum ClaudeAPI {
     struct TooSlow: Error {}
 
     private static func sendOnce(key: String, model: String, system: String?, parts: [Part], maxTokens: Int, timeout: TimeInterval,
-                                 hardLimit: TimeInterval? = nil) async throws -> String {
+                                 hardLimit: TimeInterval? = nil) async throws -> Reply {
         // Out of credit or refused earlier: don't wait on a call that will fail (one quiet try a launch).
         guard AIStatus.shared.mayTry() else { throw Failure.paused }
         var content: [[String: Any]] = []
@@ -132,7 +157,9 @@ enum ClaudeAPI {
             case 401, 403:
                 AIStatus.shared.noteAccountProblem()
                 throw Failure.key
-            case 429, 529: throw Failure.busy(message)
+            case 429, 529:
+                let after = ((response as? HTTPURLResponse)?.value(forHTTPHeaderField: "retry-after")).flatMap { Double($0) }
+                throw Failure.busy(message, after)
             default: throw Failure.other(code, message)
             }
         }
@@ -141,7 +168,7 @@ enum ClaudeAPI {
         let text = blocks.compactMap { ($0["type"] as? String) == "text" ? $0["text"] as? String : nil }.joined(separator: "\n")
         AIStatus.shared.noteWorking()
         guard !text.isEmpty else { throw Failure.empty }
-        return text
+        return Reply(text: text, stopReason: json?["stop_reason"] as? String)
     }
 
     /// A tiny text-only request, to check a key before relying on it.
@@ -168,55 +195,70 @@ struct ClaudeAnalyzer: InspectionAnalyzer {
     during a video walk-through of one room. This report is the baseline every later inspection is compared \
     against, so look closely at every photo and record every visible defect, however small. Be careful and \
     literal: write only what the photos show, never guess or invent. Be decisive: when you can see an item, \
-    say whether it is clean and undamaged. Answer every row of the form. Reply with JSON only.
+    say whether it is clean and undamaged. Answer what the request asks for, briefly: ticks for every row, words only \
+    where there is something to note. Reply with JSON only.
     """
 
+    /// How a request reads an area: the whole form, or only what a second set of its stills adds.
+    enum ReadMode: Sendable {
+        case whole
+        case adding
+    }
+
     static func prompt(room: String, kind: String, items: [String], count: Int, commercial: Bool = false,
-                       part: Int = 1, parts: Int = 1, examples: String? = nil, wholeBuilding: Bool = false) -> String {
-        let style = examples ?? (commercial ? "" : ReferenceLibrary.promptBlock(items: items))
+                       mode: ReadMode = .whole, examples: String? = nil, wholeBuilding: Bool = false) -> String {
+        let style = examples ?? (commercial ? "" : ReferenceLibrary.promptBlock(items: items, perItem: 1))
         let premises = commercial ? "These are commercial premises (an office, shop or warehouse), not a home. " : ""
-        let share = parts > 1 ? " They are part \(part) of \(parts) of this room's footage; the other parts are read separately." : ""
+        let task: String
+        switch mode {
+        case .whole:
+            task = "They are spread through all of this area's footage."
+        case .adding:
+            task = """
+            They are MORE stills of this area, filmed between those of another reading that already answers every row from its own photos. \
+            From these photos, give only what they add: a row ONLY when one of these photos shows a defect, dirt, mould, something broken, \
+            missing or not working, or a count worth recording; and smoke alarms, meters and appliances you see. Leave out every other row, \
+            and give no "ns", "a" or "o".
+            """
+        }
         return """
-        Room: \(room). \(premises)This is the \(kind) inspection. The photos above are numbered Photo 1 to Photo \(count), in the order filmed.\(share)
+        Room: \(room). \(premises)This is the \(kind) inspection. The photos above are numbered Photo 1 to Photo \(count), in the order filmed. \(task)
 
         Rows on the form for this room:
         \(items.map { "- \($0)" }.joined(separator: "\n"))
 
-        Reply with one JSON object and nothing else:
-        {"findings": [{"item": "...", "seen": true|false, "present": true|false, "defects": ["scuff", "stain"] or ["none visible"], "clean": true|false|null, "undamaged": true|false|null, "working": true|false|null, "comment": "...", "frameIndex": 3, "photos": [3, 5, 8], "box": [x, y, w, h], "boxes": {"3": [x, y, w, h], "5": [x, y, w, h]}, "confidence": "high"|"low", "uncertain": true|false}],
-         "overall": {"clean": true|false|null, "undamaged": true|false|null, "comment": "the room as a whole, at most 12 words"},
-         "absent": ["rows for things this room clearly does not have"],
-         "safety": {"smokeAlarms": [{"photo": 2, "location": "hallway ceiling", "box": [x, y, w, h], "sure": true|false, "lightOn": true|false|null}],
-                    "meters": [{"type": "water"|"electricity"|"gas", "photo": 4, "reading": "01234.5" or null, "box": [x, y, w, h], "sure": true|false}]},
-         "appliances": [{"type": "oven"|"cooktop"|"rangehood"|"dishwasher"|"microwave"|"hot water system"|"split system air conditioner"|"ducted air conditioning"|"heater"|"washing machine"|"dryer"|"garbage disposal"|"pool pump", "fuel": "gas"|"electric"|"solar"|"heat pump"|"unknown", "place": "under the cooktop", "photo": 3, "box": [x, y, w, h], "plateSeen": true|false, "plate": {"photos": [4, 6], "boxes": {"4": [x, y, w, h]}}, "brand": "..." or null, "model": "..." or null, "serial": "..." or null, "made": "..." or null, "unreadable": ["serial"], "service": {"date": "..." or null, "by": "..." or null} or null, "safetyCheck": {"type": "gas"|"electrical", "date": "..." or null, "by": "..." or null} or null, "condition": "good"|"fair"|"poor"|"not working"|null}]}
+        Reply with one JSON object and nothing else, in this short form. Leave out any key whose answer is null, unknown or empty. 1 means yes (true), 0 means no (false). Boxes are [x, y, w, h] in whole percent of the photo from the top left, for example [12, 40, 20, 15].
+        {"f": [{"i": "row name", "c": 1|0, "u": 1|0, "w": 1|0, "d": ["scuff", "stain"], "n": "comment, only when there is something to note", "p": [3, 5, 8], "b": {"3": [x, y, w, h], "5": [x, y, w, h]}, "lo": 1, "q": 1}],
+         "ns": ["rows seen in none of these photos"],
+         "a": ["rows for things this room clearly does not have"],
+         "o": {"c": 1|0, "u": 1|0, "n": "the room as a whole, at most 12 words"},
+         "sa": [{"p": 2, "l": "hallway ceiling", "b": [x, y, w, h], "su": 0, "on": 1|0}],
+         "me": [{"t": "water"|"electricity"|"gas", "p": 4, "r": "01234.5", "b": [x, y, w, h], "su": 0}],
+         "ap": [{"t": "oven"|"cooktop"|"rangehood"|"dishwasher"|"microwave"|"hot water system"|"split system air conditioner"|"ducted air conditioning"|"heater"|"washing machine"|"dryer"|"garbage disposal"|"pool pump", "fu": "gas"|"electric"|"solar"|"heat pump", "pl": "under the cooktop", "p": 3, "b": [x, y, w, h], "ps": 1|0, "pp": [4, 6], "pb": {"4": [x, y, w, h]}, "br": "...", "mo": "...", "se": "...", "ma": "...", "ur": ["serial"], "sv": {"d": "...", "by": "..."}, "sc": {"t": "gas"|"electrical", "d": "...", "by": "..."}, "co": "good"|"fair"|"poor"|"not working"}]}
 
         Rules:
-        - Give one object for EVERY row on the list, using the row's exact name. No row may be left out.
-        - "seen": true when the item appears in at least one photo, even partly or in the background. Then answer "clean" and "undamaged" with true or false. If it looks clean, say true. If you can see no damage, say true. If your comment would say "intact", "clean", "no damage" or "good condition", the matching answer must be true, never null.
-        - "seen": false when the item is in none of these photos. Then give only {"item": "...", "seen": false, "present": true} and nothing else.
-        - "present": false only when the photos show enough of the room to be sure the home doesn't have the thing (no dishwasher, no bath, no pool, no blinds or curtains). List those rows in "absent" too. Otherwise true.
-        - Only say clean or undamaged is false when a photo clearly shows dirt, a stain, mould, a scuff, a crack, a chip, a hole or something broken. Shadows and reflections are not damage.
-        - The ticks are about the row's item ITSELF. Things lying on, against or in front of it (loose cables or cords across a floor, furniture, boxes, bins, personal belongings, rubbish) are not damage to it: never set "undamaged" false for them, and don't call the item loose or damaged because of them. Mention them in the comment only as what they are ("cables lie across the floor").
-        - "working" is only for things that work: lights, switches, fans, taps, appliances, locks, blinds, doors and windows. Say true only when a photo shows it working (a light that is on, a blind that is drawn), false when it is visibly broken, otherwise null. For walls, floors, ceilings, skirting boards and other surfaces it is always null.
-        - "uncertain": true only when a seen item is mostly hidden or too dark or blurred to judge at all. Then leave clean and undamaged null and say why in the comment. Otherwise false.
-        - "other": anything worth noting that has no row of its own; if there is nothing, answer it from the room as a whole with comment "".
-        - In a kitchen, look for each appliance and answer its row when you can see it: oven, griller, cooktop or stove, range hood or exhaust fan, dishwasher, sink and taps. Say in the comment which one you saw, for example "Oven and cooktop, stainless steel, clean".
+        - Every row on the list goes in exactly one place, by the row's exact name: "f" when the item appears in at least one photo, even partly or in the background; "ns" when it is in none of these photos; "a" only when the photos show enough of the room to be sure it doesn't have the thing (no dishwasher, no bath, no pool, no blinds or curtains). No row may be left out.
+        - In "f", answer "c" (clean) and "u" (undamaged) for every row. If it looks clean, "c": 1. If you can see no damage, "u": 1. Only give 0 when a photo clearly shows dirt, a stain, mould, a scuff, a crack, a chip, a hole or something broken. Shadows and reflections are not damage.
+        - The ticks are about the row's item ITSELF. Things lying on, against or in front of it (loose cables or cords across a floor, furniture, boxes, bins, personal belongings, rubbish) are not damage to it: never give "u": 0 for them, and don't call the item loose or damaged because of them.
+        - "w" (working) is only for things that work: lights, switches, fans, taps, appliances, locks, blinds, doors and windows. 1 only when a photo shows it working (a light that is on, a blind that is drawn), 0 when it is visibly broken, otherwise leave it out. Never for walls, floors, ceilings, skirting boards and other surfaces.
+        - "q": 1 only when a seen item is mostly hidden or too dark or blurred to judge at all. Then leave out "c" and "u" and say why in "n".
+        - "other": anything worth noting that has no row of its own; if there is nothing, answer it from the room as a whole with no "n".
+        - In a kitchen, look for each appliance and answer its row when you can see it: oven, griller, cooktop or stove, range hood or exhaust fan, dishwasher, sink and taps.
         - Look at EVERY photo that shows the item before answering, at full attention to small things: scuffs and marks low on walls and around light switches and door frames, chipped paint and edges, small holes, stains on carpet and grout, peeling paint, hairline cracks in tiles and ceilings, mould in corners and on silicone, dust and grease, missing parts (handles, covers, globes, screens, stoppers).
-        - "defects": the kinds of defect you can SEE on the item, from this list only: \(DefectType.promptWords.joined(separator: ", ")). Give ["none visible"] when there are none. Never list a defect you cannot see.
-        - "comment": 2 to 4 short sentences in plain third person, about the item only. Never write "I", and never mention photos, the video or the camera. Say what is visible and where ("near the skirting", "beside the window"), count things where you can ("2 ceiling light fittings", "6 picture hooks"), name each defect by its kind, and end with an overall judgement ("structurally intact", "appears clean and in good condition"). Every defect in "defects" must be named in the comment, and the comment must name no defect that is not in "defects". When there is no defect, say the item appears clean and in good condition. Never leave a clause empty or end a list with a comma. For an item not seen, give no comment.
-        - Ticks must agree with the defects: a stain, mould, marks or dirt means "clean": false; a scratch, scuff, chip, crack, peeling, hole, dent, tear, missing part or broken part means "undamaged": false; not working means "working": false.
-        - "photos": the numbers of EVERY photo that shows the item, best first. "frameIndex" is the first of them. The best photo shows the item itself clearly: for walls, floors and ceilings a good stretch of that surface, not furniture, a plant or a person in front of it. Put photos with people in them last, after every photo without people that shows the item.
-        - "confidence": "low" when the item is small, far away, dark or partly hidden in every photo that shows it, so a defect could be missed; otherwise "high".
+        - "d": the kinds of defect you can SEE on the item, from this list only: \(DefectType.promptWords.joined(separator: ", ")). Leave it out when there are none. Never list a defect you cannot see.
+        - "n" (comment): ONLY where there is something to note: a 0 tick, a defect, a count worth recording ("2 ceiling light fittings", "6 picture hooks"), something missing, new, replaced, locked or not tested; and for walls, floor coverings and ceiling a short overall judgement ("Walls appear clean and in good condition"). Leave "n" out on every other row: its ticks say it. One or two short sentences in plain third person, about the item only. Never write "I", and never mention photos, the video or the camera. Say what is visible and where ("near the skirting", "beside the window"), and name each defect by its kind. Every defect in "d" must be named in "n", and "n" must name no defect that is not in "d". Never leave a clause empty or end a list with a comma.
+        - Ticks must agree with the defects: a stain, mould, marks or dirt means "c": 0; a scratch, scuff, chip, crack, peeling, hole, dent, tear, missing part or broken part means "u": 0; not working means "w": 0.
+        - "p": the photos that show the item, best first, at most 6 (walls, floor and ceiling up to 10). The first shows the item best: sharp, straight (not tilted), with the item filling a good part of it; for walls, floors and ceilings a good stretch of that surface, not furniture, a plant or a person in front of it. Put photos with people in them last.
+        - "lo": 1 when the item is small, far away, dark or partly hidden in every photo that shows it, so a defect could be missed.
         \(wholeBuilding ? Self.wholeBuildingRule(room) : Self.oneRoomRule(room))
-        - "frameIndex": the number of the photo that shows the item best: sharp, straight (not tilted), and with the item filling a good part of it.
-        - "box": where the item ITSELF is in the frameIndex photo, as [x, y, width, height] in fractions of the photo from the top left. "boxes": the item's box in every photo in "photos" where it is clearly visible; leave out a photo where it isn't. Box only the item named by the row, never something that looks like it: lights and smoke alarms are on the ceiling or high on a wall, floors and floor coverings are the floor at the bottom of the photo, blinds and curtains hang at a window, doors are tall door-shaped panels. A mirror is not a light, a toy is not a door, a toaster is not a floor covering. If you can't box the item exactly, give null and "confidence": "low".
-        - "safety": every smoke alarm (smoke detector) you can see, once each even if several photos show it, with the photo that shows it best, where it is in a few words and whether its indicator light is visibly on; and every water, electricity or gas meter, with its reading only when every digit can be read clearly (otherwise null). "sure": false when it might be something else (a sensor, a light, a sprinkler). Give empty lists when there are none.
-        - "overall": your impression of the whole room from all the photos: is it clean, is it undamaged.
-        - "appliances": every appliance supplied with the property that you can see (oven, cooktop, rangehood, dishwasher, built-in microwave, hot water system, air conditioner indoor or outdoor unit, ducted unit, heater, washing machine or dryer, garbage disposal, pool pump), once each however many photos show it, with the photo that shows it best and its box there. Give [] when there are none.
-        - "plate": the photos that show its data plate or compliance sticker (inside the oven door frame or drawer, on the edge of a dishwasher door, on the side of a hot water system, under the cover of an air conditioner) and the plate's box in each. "plateSeen": true when any photo shows the plate.
-        - Copy "brand", "model", "serial" and "made" (manufacture date, year or date code) EXACTLY as printed on the plate, only when every character is clearly legible. NEVER guess, complete or correct a serial or model number: if any character is unclear, give null and name the field in "unreadable". The brand may be read from the badge on the front.
-        - "service": a service tag or sticker, with the last service date and who did it as written; "safetyCheck": a gas or electrical safety check sticker, with its date and who did it. Copy dates exactly as written. null when there is none.
-        \(style.isEmpty ? "" : "\n" + style)
+        - "b": where the item ITSELF is in each photo in "p" where it is clearly visible; leave out a photo where it isn't. Box only the item named by the row, never something that looks like it: lights and smoke alarms are on the ceiling or high on a wall, floors and floor coverings are the floor at the bottom of the photo, blinds and curtains hang at a window, doors are tall door-shaped panels. A mirror is not a light, a toy is not a door, a toaster is not a floor covering. If you can't box the item exactly, leave it out of "b" and give "lo": 1.
+        - "sa": every smoke alarm (smoke detector) you can see, once each even if several photos show it, with the photo that shows it best, where it is in a few words ("l"), and "on": whether its indicator light is visibly on. "me": every water, electricity or gas meter, with its reading "r" only when every digit can be read clearly. "su": 0 when it might be something else (a sensor, a light, a sprinkler).
+        - "o": your impression of the whole room from all the photos: is it clean, is it undamaged.
+        - "ap": every appliance supplied with the property that you can see (oven, cooktop, rangehood, dishwasher, built-in microwave, hot water system, air conditioner indoor or outdoor unit, ducted unit, heater, washing machine or dryer, garbage disposal, pool pump), once each however many photos show it, with the photo that shows it best and its box there.
+        - "pp": the photos that show its data plate or compliance sticker (inside the oven door frame or drawer, on the edge of a dishwasher door, on the side of a hot water system, under the cover of an air conditioner), "pb" the plate's box in each, and "ps": 1 when any photo shows the plate.
+        - Copy "br" (brand), "mo" (model), "se" (serial) and "ma" (manufacture date, year or date code) EXACTLY as printed on the plate, only when every character is clearly legible. NEVER guess, complete or correct a serial or model number: if any character is unclear, leave it out and name the field ("brand", "model", "serial", "made") in "ur". The brand may be read from the badge on the front.
+        - "sv": a service tag or sticker, with the last service date "d" and who did it "by" as written; "sc": a gas or electrical safety check sticker, with its date and who did it. Copy dates exactly as written.
+        \(style.isEmpty ? "" : "\n" + style + "\nThese show how to word a comment when a row needs one; most rows need none.")
         """
     }
 
@@ -257,13 +299,30 @@ struct ClaudeAnalyzer: InspectionAnalyzer {
         var safety: [SafetySighting] = []
         /// Appliances seen, with what their plates said.
         var appliances: [ApplianceSighting] = []
+        /// Stills sent in a request that answered the whole form: the AI's boxes on them say where
+        /// every item it saw is. Stills next to them may give more close-ups (`NeighbourShots`).
+        var wholeRead: Set<Int> = []
     }
 
-    /// Reads the video room by room: the whole of each room's footage, a batch of stills a request,
-    /// every visit to the room together. `only` narrows it to named rooms (the ones left last time).
-    /// `read` and `unread` name the rooms that had footage and were, or were not, sent.
+    typealias BatchReply = (findings: [InspectionFinding], impression: RoomImpression?, safety: [SafetySighting], appliances: [ApplianceSighting])
+
+    /// Areas read at once: a typical home's areas all go in one round.
+    static let parallelAreas = 12
+    /// Room for a reply that writes ticks for every row and words only where there is something to
+    /// note; a reply cut off at this is asked again once with `longReplyTokens`.
+    static let replyTokens = 4000
+    static let longReplyTokens = 12000
+
+    /// Reads the video area by area: about 20 stills of each area spread through all of its footage
+    /// (every visit, marked stills always) in one request that answers the whole form, and for an area
+    /// filmed for a long time a second request with the stills between them, asked only for what they
+    /// add. Every area's requests go out together. `only` narrows it to named rooms (the ones left last
+    /// time). `read` and `unread` name the rooms that had footage and were, or were not, sent.
+    /// `onAppliances` hears each area's appliances as soon as its request answers, so their plates can
+    /// be read while the other areas are still being read.
     func analyseRooms(frames: [KeyFrame], report: ConditionReport, only: [String]?,
-                      progress: ((String) -> Void)? = nil) async -> RoomsResult {
+                      progress: ((String) -> Void)? = nil,
+                      onAppliances: (@Sendable ([ApplianceSighting]) -> Void)? = nil) async -> RoomsResult {
         var result = RoomsResult(findings: [], note: nil, read: [], unread: [], impressions: [:])
         var counts: [(room: String, stills: Int)] = []
         // A building-wide area (Fire and services) has no footage of its own: it is read from stills of
@@ -280,52 +339,97 @@ struct ClaudeAnalyzer: InspectionAnalyzer {
         let filmed = max(1, counts.filter { $0.stills > 0 }.count)
         let perRoom = FrameSampling.perRoom(filmedRooms: filmed)
         for (k, c) in counts.enumerated() where c.stills == 0 {
-            if wideNames.contains(c.room) { counts[k].stills = min(frames.count, perRoom) }
+            if wideNames.contains(c.room) { counts[k].stills = min(frames.count, FrameSampling.perCall) }
         }
         let plan = ConditionReport.roomsWithinBudget(counts, perRoom: perRoom, budget: Self.stillBudget)
         result.unread = plan.unread
-        // Every room's batches go out together (a few at a time) instead of room after room, so reading the
-        // scan takes about as long as the slowest batch rather than the sum of all of them.
         struct RoomJob {
             let room: ReportRoom
-            let chosen: [KeyFrame]
-            let batches: [[KeyFrame]]
+            /// Sent in the request that answers the whole form.
+            let full: [KeyFrame]
+            /// Sent in a second request, asked only for what they add (long footage only).
+            let extra: [KeyFrame]
         }
         var jobs: [RoomJob] = []
         for room in report.rooms where plan.read.contains(room.name) {
             let everywhere = wideNames.contains(room.name)
             let mine = everywhere ? frames : frames.filter { $0.room == room.name }
             let list = mine.map { (index: $0.index, time: $0.time, marked: $0.marked) }
-            let picked = Set(everywhere ? FrameSampling.buildingWideSample(list, cap: perRoom) : FrameSampling.sample(list, cap: perRoom))
-            let chosen = mine.filter { picked.contains($0.index) }.sorted { $0.time < $1.time }
-            guard !chosen.isEmpty else { continue }
-            jobs.append(RoomJob(room: room, chosen: chosen, batches: FrameSampling.batches(chosen)))
+            // Stills the phone's own guess put somewhere else may show something unusual: a few more of them are read.
+            let family = RoomMatcher.family(of: room.name)
+            let unusual = Set(mine.filter { f in
+                guard let guess = f.guess, !RoomMatcher.isMeaningless(guess) else { return false }
+                let theirs = RoomMatcher.family(of: guess)
+                if let mine = family, let other = theirs { return mine != other }
+                return ConditionReport.normalise(guess) != ConditionReport.normalise(room.name)
+            }.map(\.index))
+            let picked: (full: [Int], extra: [Int])
+            if everywhere {
+                picked = (FrameSampling.buildingWideSample(list, cap: min(perRoom, FrameSampling.perCall)), [])
+            } else {
+                picked = FrameSampling.areaRead(list, cap: perRoom, prefer: unusual)
+            }
+            let fullSet = Set(picked.full), extraSet = Set(picked.extra)
+            let full = mine.filter { fullSet.contains($0.index) }.sorted { $0.time < $1.time }
+            let extra = mine.filter { extraSet.contains($0.index) }.sorted { $0.time < $1.time }
+            guard !full.isEmpty else { continue }
+            jobs.append(RoomJob(room: room, full: full, extra: extra))
+            result.wholeRead.formUnion(full.map(\.index))
         }
-        struct Flat { let job: Int; let k: Int; let parts: Int }
-        var flat: [Flat] = []
-        for (j, job) in jobs.enumerated() {
-            for k in job.batches.indices { flat.append(Flat(job: j, k: k, parts: job.batches.count)) }
+        // Every area's whole-form request first, so they all go in the first round; the short adding ones after.
+        struct Flat: Sendable { let job: Int; let adding: Bool }
+        let areaJobs = jobs
+        let flat: [Flat] = jobs.indices.map { Flat(job: $0, adding: false) }
+            + jobs.indices.filter { !jobs[$0].extra.isEmpty }.map { Flat(job: $0, adding: true) }
+        struct Outcome: @unchecked Sendable { let flat: Flat; let reply: BatchReply?; let error: Error? }
+        let areaCount = jobs.count
+        let total = flat.count
+        let tally = ReadTally()
+        let started = Date()
+        // Replies only arrive once complete, and every area is read at once: words and ring move on
+        // every few seconds while they are out, not only when each one answers.
+        let ticker: Task<Void, Never>? = progress.map { tell in
+            Task {
+                while !Task.isCancelled {
+                    try? await Task.sleep(nanoseconds: 3_000_000_000)
+                    if Task.isCancelled { break }
+                    let counts = await tally.counts()
+                    let share = ProgressWords.readingShare(done: counts.all, total: total, elapsed: Date().timeIntervalSince(started))
+                    tell(ProgressWords.readingLine(areas: areaCount, done: counts.areas, share: share))
+                }
+            }
         }
-        struct Outcome: @unchecked Sendable { let flat: Flat; let reply: (findings: [InspectionFinding], impression: RoomImpression?, safety: [SafetySighting], appliances: [ApplianceSighting])?; let error: Error? }
-        let roomCount = jobs.count
-        let counter = InspectionParallel.Counter()
-        // Six at once: a long walk-through (400+ stills, 10+ rooms) otherwise ran out of time with rooms unread.
-        let done: [Outcome] = await InspectionParallel.map(flat, limit: 6) { f in
-            let job = jobs[f.job]
+        progress?(ProgressWords.readingLine(areas: areaCount, done: 0, share: 0))
+        let work: @Sendable (Flat) async -> Outcome = { f in
+            let job = areaJobs[f.job]
             if Task.isCancelled { return Outcome(flat: f, reply: nil, error: CancellationError()) }
             if AnalysisDeadline.passed { return Outcome(flat: f, reply: nil, error: AnalysisDeadline.Expired()) }
             do {
-                let reply = try await readBatch(job.batches[f.k], room: job.room.name, items: job.room.items.map(\.name), report: report,
-                                                part: f.k + 1, parts: f.parts, wholeBuilding: wideNames.contains(job.room.name))
-                let n = await counter.next()
-                progress?("Read \(min(n, flat.count)) of \(flat.count) batches across \(roomCount) rooms…")
+                let reply = try await readBatch(f.adding ? job.extra : job.full, room: job.room.name, items: job.room.items.map(\.name),
+                                                report: report, mode: f.adding ? .adding : .whole, wholeBuilding: wideNames.contains(job.room.name))
+                // Plates can be read now, while the other areas are still being read.
+                if !wideNames.contains(job.room.name), !reply.appliances.isEmpty { onAppliances?(reply.appliances) }
+                let counts = await tally.add(adding: f.adding)
+                let share = ProgressWords.readingShare(done: counts.all, total: total, elapsed: Date().timeIntervalSince(started))
+                progress?(ProgressWords.readingLine(areas: areaCount, done: counts.areas, share: share))
                 return Outcome(flat: f, reply: reply, error: nil)
             } catch {
                 return Outcome(flat: f, reply: nil, error: error)
             }
         }
+        var done: [Outcome] = await InspectionParallel.map(flat, limit: Self.parallelAreas, work)
+        // A request the service was too busy for (after its own retries), or that lost the connection,
+        // gets one more go while there is time, a few at a time, rather than leaving its area unread.
+        let again = done.indices.filter { done[$0].reply == nil && Self.worthAnotherGo(done[$0].error) }
+        if !again.isEmpty, !Task.isCancelled, !AnalysisDeadline.passed {
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            let firstGo = done
+            let retried: [(Int, Outcome)] = await InspectionParallel.map(again, limit: 4) { i in (i, await work(firstGo[i].flat)) }
+            for (i, o) in retried { done[i] = o }
+        }
+        ticker?.cancel()
         for (j, job) in jobs.enumerated() {
-            let mine = done.filter { $0.flat.job == j }.sorted { $0.flat.k < $1.flat.k }
+            let mine = done.filter { $0.flat.job == j }.sorted { !$0.flat.adding && $1.flat.adding }
             var found: [InspectionFinding] = []
             var impressions: [RoomImpression] = []
             var anyRead = false
@@ -337,8 +441,10 @@ struct ClaudeAnalyzer: InspectionAnalyzer {
                         result.safety += reply.safety
                         result.appliances += reply.appliances
                     }
-                    if let i = reply.impression { impressions.append(i) }
-                    anyRead = true
+                    // The adding request gives no view of the whole room: only the whole-form one speaks for it.
+                    if !o.flat.adding, let i = reply.impression { impressions.append(i) }
+                    // An area counts as read once its whole form was answered.
+                    if !o.flat.adding { anyRead = true }
                 } else if let error = o.error, !(error is CancellationError) {
                     if error is AnalysisDeadline.Expired || error is ClaudeAPI.TooSlow || (error as? URLError)?.code == .timedOut {
                         result.note = Self.timeUpNote
@@ -358,9 +464,32 @@ struct ClaudeAnalyzer: InspectionAnalyzer {
         return result
     }
 
-    /// One request: a batch of a room's stills and every row of its form.
+    /// A failed request worth one more go: the service was busy, or the connection dropped.
+    static func worthAnotherGo(_ error: Error?) -> Bool {
+        guard let failure = error as? ClaudeAPI.Failure else { return false }
+        switch failure {
+        case .busy, .network, .empty: return true
+        default: return false
+        }
+    }
+
+    /// Counts finished requests, and the areas whose whole form is answered, for progress words.
+    actor ReadTally {
+        private var all = 0
+        private var areas = 0
+        func add(adding: Bool) -> (all: Int, areas: Int) {
+            all += 1
+            if !adding { areas += 1 }
+            return (all, areas)
+        }
+        func counts() -> (all: Int, areas: Int) { (all, areas) }
+    }
+
+    /// One request: an area's stills and every row of its form (or, for the second request of a long
+    /// area, only what its stills add). A reply cut off at the token limit is asked again once with
+    /// room for everything, so no row is lost.
     private func readBatch(_ batch: [KeyFrame], room: String, items: [String], report: ConditionReport,
-                           part: Int, parts: Int, wholeBuilding: Bool = false) async throws -> (findings: [InspectionFinding], impression: RoomImpression?, safety: [SafetySighting], appliances: [ApplianceSighting]) {
+                           mode: ReadMode, wholeBuilding: Bool = false) async throws -> BatchReply {
         var content: [ClaudeAPI.Part] = []
         var indexes: [Int] = []
         for f in batch {
@@ -371,11 +500,16 @@ struct ClaudeAnalyzer: InspectionAnalyzer {
         }
         guard !indexes.isEmpty else { return ([], nil, [], []) }
         content.append(.text(Self.prompt(room: room, kind: report.kind.rawValue, items: items, count: indexes.count,
-                                         commercial: report.isCommercial, part: part, parts: parts, wholeBuilding: wholeBuilding)))
-        // Two to four sentences for every row, plus the appliances and their plates: room for them all.
-        // The reply only arrives once it is complete, so the wait must cover writing all of it: a kitchen
-        // with its appliances ran past 3 minutes, timed out, and the room was never read.
-        let text = try await ClaudeAPI.send(key: key, model: model, system: Self.system, parts: content, maxTokens: 12000, timeout: 480)
+                                         commercial: report.isCommercial, mode: mode, wholeBuilding: wholeBuilding)))
+        // Ticks for every row and words only where there is something to note: a short reply, so the
+        // wait is short. The reply only arrives once complete, so the timeout covers writing all of it.
+        var reply = try await ClaudeAPI.sendReply(key: key, model: model, system: Self.system, parts: content,
+                                                  maxTokens: Self.replyTokens, timeout: 300)
+        if reply.cutOff {
+            reply = try await ClaudeAPI.sendReply(key: key, model: model, system: Self.system, parts: content,
+                                                  maxTokens: Self.longReplyTokens, timeout: 480)
+        }
+        let text = FindingParser.expandCompact(reply.text)
         return (FindingParser.findings(from: text, room: room, items: items, photoIndexes: indexes),
                 FindingParser.impression(from: text, items: items),
                 FindingParser.safety(from: text, room: room, photoIndexes: indexes),
@@ -402,9 +536,9 @@ struct ClaudeAnalyzer: InspectionAnalyzer {
     /// the property, or a poor picture: mostly ceiling, a plain wall, blurry or tilted). Small copies go
     /// a batch at a time; the model answers with the report's room names, or a plain name for a room
     /// the report lacks. Returns still index → label. Empty when nothing could be read.
-    func labelRooms(frames: [KeyFrame], roomNames: [String]) async -> [Int: PhotoLabel] {
+    func labelRooms(frames: [KeyFrame], roomNames: [String], progress: (@Sendable (Int, Int) -> Void)? = nil) async -> [Int: PhotoLabel] {
         let urls = frames.map { (key: $0.index, url: InspectionStore.frameURL(inspectionID, $0.index)) }
-        return await Self.label(urls, roomNames: roomNames, key: key)
+        return await Self.label(urls, roomNames: roomNames, key: key, progress: progress)
     }
 
     /// The same reading for photos already on the report (made before photos were labelled, or added
@@ -414,7 +548,11 @@ struct ClaudeAnalyzer: InspectionAnalyzer {
         return await label(urls, roomNames: roomNames, key: key)
     }
 
-    static func label<K: Hashable & Sendable>(_ items: [(key: K, url: URL)], roomNames: [String], key: String) async -> [K: PhotoLabel] {
+    /// Batches read at once when sorting stills into rooms (small pictures, short replies).
+    static let parallelLabels = 6
+
+    static func label<K: Hashable & Sendable>(_ items: [(key: K, url: URL)], roomNames: [String], key: String,
+                                              progress: (@Sendable (Int, Int) -> Void)? = nil) async -> [K: PhotoLabel] {
         // Batches go out together (a few at a time) instead of one after another, so labelling a scan takes
         // about as long as one batch. The prompt judges each photo on what it shows, not on the one before.
         let batch = 16
@@ -424,7 +562,9 @@ struct ClaudeAnalyzer: InspectionAnalyzer {
             slices.append(Array(items[start..<min(start + batch, items.count)]))
             start += batch
         }
-        let results: [(Int, [K: PhotoLabel])] = await InspectionParallel.map(Array(slices.enumerated()), limit: 3) { entry in
+        let counter = InspectionParallel.Counter()
+        let parts = slices.count
+        let results: [(Int, [K: PhotoLabel])] = await InspectionParallel.map(Array(slices.enumerated()), limit: parallelLabels) { entry in
             let (index, slice) = entry
             if Task.isCancelled || AnalysisDeadline.passed { return (index, [:]) }
             var parts: [ClaudeAPI.Part] = []
@@ -445,6 +585,8 @@ struct ClaudeAnalyzer: InspectionAnalyzer {
                 // A photo the model skipped is unsure, and is left off the routine report.
                 out[id] = labels[k + 1] ?? PhotoLabel(room: "Unknown", view: nil)
             }
+            let n = await counter.next()
+            progress?(min(n, parts), parts)
             return (index, out)
         }
         var out: [K: PhotoLabel] = [:]

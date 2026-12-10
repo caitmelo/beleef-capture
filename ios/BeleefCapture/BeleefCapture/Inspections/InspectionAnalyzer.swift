@@ -224,11 +224,18 @@ enum InspectionAnalysis {
         // garage the report didn't have, so nothing filmed is left out.
         // Every still is read, not only those on Auto: what it shows decides whether it can be a photo,
         // and in which room (a glance into the laundry from the hall is the laundry, or nothing).
+        let id = report.id
+        // How good each still is (measured on the phone) doesn't depend on its room: it is measured while
+        // the AI sorts the stills, not after.
+        let measuring = Task.detached(priority: .userInitiated) { FrameMeasure.qualities(given, report: id) }
         let seen: [Int: PhotoLabel]
         if wantsAI, online { progress?("Sorting the video into rooms…") }
         if let key = InspectionAI.key, online, onlyRooms == nil || given.contains(where: { $0.chosen != true }) {
             let analyzer = ClaudeAnalyzer(key: key, model: InspectionAI.model, inspectionID: report.id)
-            seen = await analyzer.labelRooms(frames: given, roomNames: report.rooms.map(\.name))
+            let tell = progress
+            seen = await analyzer.labelRooms(frames: given, roomNames: report.rooms.map(\.name)) { n, m in
+                tell?("Sorting the video into rooms: \(n) of \(m) parts…")
+            }
         } else {
             seen = [:]
         }
@@ -247,8 +254,7 @@ enum InspectionAnalysis {
 
         // How good each still is: grey, dark and smeared ones are never sent or used as photos, and nor
         // are ones the AI called mostly ceiling, a plain wall, blurry or tilted, or of another room.
-        let id = report.id
-        let qualities = await Task.detached(priority: .userInitiated) { FrameMeasure.qualities(frames, report: id) }.value
+        let qualities = await measuring.value
         var planner = PhotoPlanner(frames: frames.map {
             PhotoCandidate(index: $0.index, time: $0.time, room: $0.room, marked: $0.marked, quality: qualities[$0.index],
                            label: seen[$0.index]?.room, view: seen[$0.index]?.view, placed: $0.placed == true,
@@ -292,10 +298,23 @@ enum InspectionAnalysis {
         var impressions: [String: RoomImpression] = [:]
         var safety: [SafetySighting] = []
         var appliances: [ApplianceSighting] = []
+        // Stills whose every item the AI boxed (nil when no reading said): close-ups may come from those beside them.
+        var wholeRead: Set<Int>?
+        let sharp = qualities.mapValues(\.sharpness)
+        let plates = EarlyPlates()
         // The user's own key first, then an analysis server, then nothing.
         if let key = InspectionAI.key {
             let analyzer = ClaudeAnalyzer(key: key, model: InspectionAI.model, inspectionID: id)
-            let result = await analyzer.analyseRooms(frames: readable, report: report, only: onlyRooms, progress: progress)
+            // Each area's appliance plates are read as soon as the area's reply names them, beside the other areas.
+            let result = await analyzer.analyseRooms(frames: readable, report: report, only: onlyRooms, progress: progress) { found in
+                for s in found {
+                    guard let best = ApplianceFrames.sharpest(s.plateFrames, boxed: Set(s.plateBoxes.keys), sharpness: sharp) else { continue }
+                    let box = s.plateBoxes[best]
+                    let kind = s.kind.title.lowercased()
+                    Task { await plates.start(frame: best) { await InspectionAnalysis.readPlate(id, frame: best, box: box, kind: kind, key: key) } }
+                }
+            }
+            wholeRead = result.wholeRead
             findings = result.findings
             impressions = result.impressions
             safety = result.safety
@@ -349,8 +368,7 @@ enum InspectionAnalysis {
         // Appliances go on the register, each with a photo and a close-up of its data plate.
         if !appliances.isEmpty {
             progress?("Reading the appliance plates…")
-            let sharp = qualities.mapValues(\.sharpness)
-            await addAppliances(appliances, to: &report, sharpness: sharp, frameTime: frameTime, photo: photo)
+            await addAppliances(appliances, to: &report, sharpness: sharp, early: plates, frameTime: frameTime, photo: photo)
         }
         // Every row of every room that was read gets an answer: what the video showed, N/A for things
         // the home doesn't have, the room's overall impression, or "Not seen in video".
@@ -365,7 +383,11 @@ enum InspectionAnalysis {
         // Marked moments were placed the first time; a later reading only fills in rows.
         if !keepFilled { addMarked(to: &report, frames: frames, planner: &planner, positions: positions, homeID: homeID, track: track) }
         // Several different photos of every room filmed, spread through the time spent in it.
-        addPhotos(to: &report, findings: findings, frames: frames, planner: &planner, positions: positions, homeID: homeID, seen: seen)
+        let neighbours = wholeRead.map { read in
+            (read: read, stills: neighbourStills(frames, qualities: qualities, positions: positions, track: track))
+        }
+        addPhotos(to: &report, findings: findings, frames: frames, planner: &planner, positions: positions, homeID: homeID, seen: seen,
+                  neighbours: neighbours)
         if report.usesRoutineFormat {
             addCover(to: &report, planner: planner, frames: frames, seen: seen)
             // A note for every area with photos or findings, written as one or two natural sentences.
@@ -382,6 +404,7 @@ enum InspectionAnalysis {
     /// it, at full size, and read again on its own so small print is legible; what still can't be
     /// read is left blank and marked "Not readable".
     private static func addAppliances(_ seen: [ApplianceSighting], to report: inout ConditionReport, sharpness: [Int: Double],
+                                      early: EarlyPlates? = nil,
                                       frameTime: (Int) -> Double?, photo: (Int) -> ReportPhoto?) async {
         let id = report.id
         let phase = report.phase
@@ -391,14 +414,23 @@ enum InspectionAnalysis {
             guard let best = ApplianceFrames.sharpest(s.plateFrames, boxed: Set(s.plateBoxes.keys), sharpness: sharpness) else { continue }
             plates[k] = (best, s.plateBoxes[best])
         }
-        if let key = InspectionAI.key, !plates.isEmpty, !AnalysisDeadline.passed {
+        // Plates already read while the areas were being read (the same still) are not read again.
+        var waiting = Set(plates.keys)
+        if let early = early {
+            for k in plates.keys.sorted() {
+                guard let plate = plates[k], let reading = await early.result(frame: plate.frame) else { continue }
+                waiting.remove(k)
+                if let read = reading { list[k].adopt(read) }
+            }
+        }
+        if let key = InspectionAI.key, !waiting.isEmpty, !AnalysisDeadline.passed {
             // All the plates are read together rather than one after another, and none once the time limit passed.
-            let jobs: [(k: Int, jpeg: Data, kind: String)] = plates.keys.sorted().compactMap { k in
+            let jobs: [(k: Int, jpeg: Data, kind: String)] = waiting.sorted().compactMap { k in
                 guard let plate = plates[k], let crop = plateCrop(id, frame: plate.frame, box: plate.box),
                       let jpeg = ServerAnalyzer.smallJPEG(crop, maxSide: 1400, quality: 0.85) else { return nil }
                 return (k, jpeg, list[k].kind.title.lowercased())
             }
-            let readings: [(Int, PlateReading?)] = await InspectionParallel.map(jobs, limit: 3) { job in
+            let readings: [(Int, PlateReading?)] = await InspectionParallel.map(jobs, limit: 6) { job in
                 if AnalysisDeadline.passed { return (job.k, nil) }
                 return (job.k, await ClaudeAnalyzer.readPlate(key: key, appliance: job.kind, jpeg: job.jpeg))
             }
@@ -414,6 +446,30 @@ enum InspectionAnalysis {
                 out.plate = p
             }
             return out
+        }
+    }
+
+    /// One plate read on its own: cut from the full-size still and sent at a size its small print can be read.
+    static func readPlate(_ id: UUID, frame: Int, box: [Double]?, kind: String, key: String) async -> PlateReading? {
+        if AnalysisDeadline.passed { return nil }
+        guard let crop = plateCrop(id, frame: frame, box: box),
+              let jpeg = ServerAnalyzer.smallJPEG(crop, maxSide: 1400, quality: 0.85) else { return nil }
+        return await ClaudeAnalyzer.readPlate(key: key, appliance: kind, jpeg: jpeg)
+    }
+
+    /// Each still for close-ups beside the ones read: its room, level, look, and where the camera was.
+    static func neighbourStills(_ frames: [KeyFrame], qualities: [Int: FrameQuality], positions: [Int: Point2],
+                                track: WalkTrack?) -> [NeighbourShots.Still] {
+        let cameras = track?.cameras ?? []
+        return frames.map { f in
+            var still = NeighbourShots.Still(index: f.index, time: f.time, room: f.room, level: f.level, hash: qualities[f.index]?.hash)
+            if !cameras.isEmpty, let cam = PinGeometry.camera(at: f.time, in: cameras) {
+                still.position = cam.position
+                still.facing = cam.back
+            } else if let spot = positions[f.index] {
+                still.position = Vec3(spot.x, 0, spot.y)
+            }
+            return still
         }
     }
 
@@ -533,18 +589,23 @@ enum InspectionAnalysis {
     /// Ingoing and outgoing: photos on every row, as the reference report has them (17 to 40 an
     /// area). A routine report keeps its few photos an area.
     private static func addPhotos(to report: inout ConditionReport, findings: [InspectionFinding], frames: [KeyFrame], planner: inout PhotoPlanner,
-                                  positions: [Int: Point2], homeID: UUID?, seen: [Int: PhotoLabel]) {
+                                  positions: [Int: Point2], homeID: UUID?, seen: [Int: PhotoLabel],
+                                  neighbours: (read: Set<Int>, stills: [NeighbourShots.Still])? = nil) {
         if report.usesRoutineFormat || report.isShortPeriodic {
             addGallery(to: &report, frames: frames, planner: &planner, positions: positions, homeID: homeID, seen: seen)
         } else {
-            addItemPhotos(to: &report, findings: findings, frames: frames, planner: &planner, positions: positions, homeID: homeID, seen: seen)
+            addItemPhotos(to: &report, findings: findings, frames: frames, planner: &planner, positions: positions, homeID: homeID, seen: seen,
+                          neighbours: neighbours)
         }
     }
 
     /// For each area filmed: the stills the AI said show each row, a still for every row that has
     /// none, and more of the area's good stills up to its share, each on the row it shows.
+    /// `neighbours`: the stills read for the whole form, and every still, so an item boxed on a read
+    /// still can also get a close-up from the still beside it where the camera barely moved.
     private static func addItemPhotos(to report: inout ConditionReport, findings: [InspectionFinding], frames: [KeyFrame],
-                                      planner: inout PhotoPlanner, positions: [Int: Point2], homeID: UUID?, seen: [Int: PhotoLabel]) {
+                                      planner: inout PhotoPlanner, positions: [Int: Point2], homeID: UUID?, seen: [Int: PhotoLabel],
+                                      neighbours: (read: Set<Int>, stills: [NeighbourShots.Still])? = nil) {
         let id = report.id
         let phase = report.phase
         // Stills a second and a quarter apart are different moments; near-repeats are still caught by their look.
@@ -561,7 +622,11 @@ enum InspectionAnalysis {
                 let said = findings.first { ConditionReport.normalise($0.room) == key && ConditionReport.normalise($0.item) == ConditionReport.normalise(item.name) }
                 requests.append(ItemPhotoRequest(id: item.id, key: item.stableKey, asked: said?.frames ?? said?.frameIndex.map { [$0] } ?? [],
                                                  have: item.photos.filter { $0.phase == phase }.count,
-                                                 name: item.name, boxes: said.map(FrameBoxes.of) ?? []))
+                                                 name: item.name, boxes: said.map { f in
+                    let boxes = FrameBoxes.of(f)
+                    guard let near = neighbours else { return boxes }
+                    return NeighbourShots.extend(boxes, stills: near.stills, read: near.read)
+                } ?? []))
             }
             let existing = room.loosePhotos.filter { $0.phase == phase }.count + requests.reduce(0) { $0 + $1.have }
             // Each item's photos, close-ups cropped to its box; rows in the area's order.
@@ -755,4 +820,22 @@ struct PendingAnalysis: Codable {
     }
 
     static func clear(_ id: UUID) { try? FileManager.default.removeItem(at: url(id)) }
+}
+
+/// Plates read while the areas are still being read: one read per still, started as soon as an area's
+/// reply names an appliance with a plate, and picked up when the register is filled.
+actor EarlyPlates {
+    private var reads: [Int: Task<PlateReading?, Never>] = [:]
+
+    func start(frame: Int, _ read: @escaping @Sendable () async -> PlateReading?) {
+        guard reads[frame] == nil else { return }
+        reads[frame] = Task { await read() }
+    }
+
+    /// The reading of the plate on `frame`: nil when it was never started, `.some(nil)` when it was
+    /// started and couldn't be read.
+    func result(frame: Int) async -> PlateReading?? {
+        guard let task = reads[frame] else { return nil }
+        return .some(await task.value)
+    }
 }

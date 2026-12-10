@@ -788,7 +788,7 @@ extension FindingParser {
     /// "service": {"date": "03/2023", "by": "ABC Gas"}, "safetyCheck": {"type": "gas", "date": "..."},
     /// "condition": "fair", "place": "under the cooktop"}]`.
     public static func appliances(from text: String, room: String, photoIndexes: [Int]) -> [ApplianceSighting] {
-        guard let data = jsonSlice(text), let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+        guard let data = jsonSlice(expandCompact(text)), let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let list = object["appliances"] as? [[String: Any]] else { return [] }
         func frame(_ v: Any?) -> Int? {
             let n = (v as? NSNumber)?.intValue ?? (v as? String).flatMap { Int($0) }

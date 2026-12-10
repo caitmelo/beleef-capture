@@ -174,7 +174,7 @@ public enum FindingParser {
     /// Findings for one room. `photoIndexes[k]` is the key-frame index of the photo the model was
     /// shown as "Photo k+1". Rows the form doesn't have, and rows that say nothing, are dropped.
     public static func findings(from text: String, room: String, items: [String], photoIndexes: [Int]) -> [InspectionFinding] {
-        guard let data = jsonSlice(text), let json = try? JSONSerialization.jsonObject(with: data) else { return [] }
+        guard let data = jsonSlice(expandCompact(text)), let json = try? JSONSerialization.jsonObject(with: data) else { return [] }
         let rows: [[String: Any]]
         if let list = json as? [[String: Any]] {
             rows = list

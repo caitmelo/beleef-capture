@@ -97,10 +97,14 @@ final class InspectionFillTests: XCTestCase {
     }
 
     func testBatchesAreEvenAndUnderTheImageLimit() {
-        XCTAssertEqual(FrameSampling.batches(Array(0..<40)).map(\.count), [14, 13, 13])
-        XCTAssertEqual(FrameSampling.batches(Array(0..<16)).map(\.count), [16])
+        // At most 20 stills a request (the image limit); split evenly.
+        XCTAssertEqual(FrameSampling.perCall, 20)
+        XCTAssertEqual(FrameSampling.batches(Array(0..<50)).map(\.count), [17, 17, 16])
+        XCTAssertEqual(FrameSampling.batches(Array(0..<20)).map(\.count), [20])
         XCTAssertEqual(FrameSampling.batches([Int]()).count, 0)
-        XCTAssertEqual(FrameSampling.batches(Array(0..<40)).flatMap { $0 }, Array(0..<40))
+        XCTAssertEqual(FrameSampling.batches(Array(0..<50)).flatMap { $0 }, Array(0..<50))
+        // An area is read in two requests at most.
+        XCTAssertEqual(FrameSampling.maxPerRoom, 2 * FrameSampling.perCall)
         XCTAssertLessThanOrEqual(FrameSampling.perRoom(filmedRooms: 30), FrameSampling.maxPerRoom)
         XCTAssertGreaterThanOrEqual(FrameSampling.perRoom(filmedRooms: 30), FrameSampling.minPerRoom)
         XCTAssertEqual(FrameSampling.perRoom(filmedRooms: 1), FrameSampling.maxPerRoom)
