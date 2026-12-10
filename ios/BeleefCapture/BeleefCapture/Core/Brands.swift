@@ -13,6 +13,10 @@ public struct Brand: Codable, Hashable, Identifiable, Sendable {
     /// The brand's look for each plan style, keyed by the style's raw value ("colour", "mono", "iso3D").
     /// Optional so brands saved before templates still load.
     public var templates: [String: BrandTemplate]?
+    /// The office's address and phone number, printed at the top of every inspection report page.
+    /// Optional so brands saved before reports carried them still load.
+    public var officeAddress: String?
+    public var phone: String?
 
     public init(id: UUID = UUID(), name: String, agencyName: String = "", disclaimer: String = Project.defaultDisclaimer,
                 accentHex: String = "#14B3B8", logoPlacement: LogoPlacement = .corner(.topRight), hasLogo: Bool = false) {

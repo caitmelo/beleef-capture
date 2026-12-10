@@ -184,6 +184,8 @@ struct BrandEditor: View {
     @State private var logoItem: PhotosPickerItem?
     @State private var logo: UIImage?
     @State private var confirmDelete = false
+    /// The inspector's name, kept for every report (the same setting the routine report asks for).
+    @AppStorage("inspectorName") private var inspectorName = ""
 
     private var isDefault: Bool { brand.id == store.defaultBrand?.id }
 
@@ -270,8 +272,17 @@ struct BrandEditor: View {
                 HelpHeader(title: "Style", help: "Match this brand's plans to a floor plan you already use: colours, lettering, font and layout.")
             }
 
-            Section("Agency") {
+            Section {
                 TextField("Agency name", text: $brand.agencyName)
+                TextField("Office address", text: Binding(get: { brand.officeAddress ?? "" },
+                                                          set: { brand.officeAddress = $0.isEmpty ? nil : $0 }), axis: .vertical)
+                    .lineLimit(1...3)
+                TextField("Phone", text: Binding(get: { brand.phone ?? "" }, set: { brand.phone = $0.isEmpty ? nil : $0 }))
+                    .keyboardType(.phonePad)
+                TextField("Inspector name", text: $inspectorName)
+                    .textContentType(.name)
+            } header: {
+                HelpHeader(title: "Agency", help: "Printed at the top of every page of an inspection report, with the logo: agency name, office address, phone and the inspector's name.")
             }
 
             Section {

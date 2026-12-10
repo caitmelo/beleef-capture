@@ -73,6 +73,21 @@ enum RoutineReportPDF {
         return typed.isEmpty ? InspectorProfile.name : typed
     }
 
+    /// The agency as printed at the top of every report page: the name, and the office address and
+    /// phone from the default brand (Settings → Brands → Agency), else the first brand that has them.
+    static func agency(_ report: ConditionReport) -> AgencyDetails {
+        let list = brands
+        func first(_ value: (Brand) -> String?) -> String {
+            for b in list {
+                let v = (value(b) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                if !v.isEmpty { return v }
+            }
+            return ""
+        }
+        return AgencyDetails(name: agencyName, officeAddress: first { $0.officeAddress }, phone: first { $0.phone },
+                             inspector: inspector(report))
+    }
+
     /// Upright size of a report photo, without loading it. Nil when unreadable.
     static func size(_ report: ConditionReport, _ p: ReportPhoto) -> CGSize? {
         ReportPhotoTools.pixelSize(InspectionStore.photoURL(report.id, p.fileName))

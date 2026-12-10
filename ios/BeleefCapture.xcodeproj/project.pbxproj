@@ -46,6 +46,8 @@
 		CC0E000200000000000000B1 /* CommercialReport.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0E000200000000000000A1 /* CommercialReport.swift */; };
 		CC0E000100000000000000B1 /* Commercial.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0E000100000000000000A1 /* Commercial.swift */; };
 		CC0F0001000000000000B0D1 /* LevelSteps.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0F0001000000000000A0D1 /* LevelSteps.swift */; };
+		DE52D2304637B2B43BC91CFD /* ReferenceLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD52D2304637B2B43BC91CFD /* ReferenceLayout.swift */; };
+		DE3FAC0CDF0B1AC4C9EA9AC0 /* FrontDetails.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD3FAC0CDF0B1AC4C9EA9AC0 /* FrontDetails.swift */; };
 		DE940AA47E3527365E4F5400 /* ItemCloseUps.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD940AA47E3527365E4F5400 /* ItemCloseUps.swift */; };
 		DE1C437308038C3F3C82A6A8 /* VideoUploadInspection.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD1C437308038C3F3C82A6A8 /* VideoUploadInspection.swift */; };
 		DE0E85799574E7BBF2730232 /* VideoUpload.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD0E85799574E7BBF2730232 /* VideoUpload.swift */; };
@@ -285,6 +287,8 @@
 		CC0E000200000000000000A1 /* CommercialReport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "CommercialReport.swift"; path = "Core/CommercialReport.swift"; sourceTree = "<group>"; };
 		CC0E000100000000000000A1 /* Commercial.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "Commercial.swift"; path = "Core/Commercial.swift"; sourceTree = "<group>"; };
 		CC0F0001000000000000A0D1 /* LevelSteps.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "LevelSteps.swift"; path = "Core/LevelSteps.swift"; sourceTree = "<group>"; };
+		DD52D2304637B2B43BC91CFD /* ReferenceLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ReferenceLayout.swift"; path = "Core/ReferenceLayout.swift"; sourceTree = "<group>"; };
+		DD3FAC0CDF0B1AC4C9EA9AC0 /* FrontDetails.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "FrontDetails.swift"; path = "Core/FrontDetails.swift"; sourceTree = "<group>"; };
 		DD940AA47E3527365E4F5400 /* ItemCloseUps.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ItemCloseUps.swift"; path = "Core/ItemCloseUps.swift"; sourceTree = "<group>"; };
 		DD1C437308038C3F3C82A6A8 /* VideoUploadInspection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "VideoUploadInspection.swift"; path = "Inspections/VideoUploadInspection.swift"; sourceTree = "<group>"; };
 		DD0E85799574E7BBF2730232 /* VideoUpload.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "VideoUpload.swift"; path = "Core/VideoUpload.swift"; sourceTree = "<group>"; };
@@ -545,6 +549,8 @@
 				CC0E000200000000000000A1 /* CommercialReport.swift */,
 				CC0E000100000000000000A1 /* Commercial.swift */,
 				CC0F0001000000000000A0D1 /* LevelSteps.swift */,
+				DD52D2304637B2B43BC91CFD /* ReferenceLayout.swift */,
+				DD3FAC0CDF0B1AC4C9EA9AC0 /* FrontDetails.swift */,
 				DD940AA47E3527365E4F5400 /* ItemCloseUps.swift */,
 				DD1C437308038C3F3C82A6A8 /* VideoUploadInspection.swift */,
 				DD0E85799574E7BBF2730232 /* VideoUpload.swift */,
@@ -879,6 +885,8 @@
 				CC0E000200000000000000B1 /* CommercialReport.swift in Sources */,
 				CC0E000100000000000000B1 /* Commercial.swift in Sources */,
 				CC0F0001000000000000B0D1 /* LevelSteps.swift in Sources */,
+				DE52D2304637B2B43BC91CFD /* ReferenceLayout.swift in Sources */,
+				DE3FAC0CDF0B1AC4C9EA9AC0 /* FrontDetails.swift in Sources */,
 				DE940AA47E3527365E4F5400 /* ItemCloseUps.swift in Sources */,
 				DE1C437308038C3F3C82A6A8 /* VideoUploadInspection.swift in Sources */,
 				DE0E85799574E7BBF2730232 /* VideoUpload.swift in Sources */,

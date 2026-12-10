@@ -140,6 +140,11 @@ public struct ReportEdgeData: Codable, Equatable, Sendable {
     public var clips: [ReportClip]?
     /// Put where each photo was taken in its caption and in the file.
     public var addLocation: Bool?
+    /// Page 1 of the reference report: the lease's end date, the rent, and where the water meter is
+    /// (the lease start is kept with the capture, see `frontDetails`).
+    public var leaseEnd: String?
+    public var rent: String?
+    public var waterMeterLocation: String?
     /// A photo the tenant attached to their comment on a row is kept in `tenantRowNotes`.
     /// Rows whose order was changed by hand keep that order; nothing to store.
 

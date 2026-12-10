@@ -235,6 +235,18 @@ struct ReportPeopleCard: View {
             LabeledField(title: "Inspected on", text: inspectedOn, placeholder: "dd/mm/yyyy")
             if !model.report.isCommercial, model.report.kind != .periodic {
                 LabeledField(title: "Lease start", text: leaseStart, placeholder: "dd/mm/yyyy")
+                if model.report.kind == .outgoing {
+                    LabeledField(title: "Lease end", text: front(.leaseEnd), placeholder: "dd/mm/yyyy")
+                }
+                LabeledField(title: "Water meter location", text: front(.waterMeterLocation), placeholder: "Front garden, left of the driveway")
+            }
+            // Page 1 of the report prints these; only what is still blank is asked for. What is typed
+            // is kept on the property, so the next report at this address starts with it.
+            let missing = model.report.frontDetails(inspector: InspectorProfile.name)
+                .missing(kind: model.report.kind, commercial: model.report.isCommercial)
+            if !missing.isEmpty {
+                Text("Still needed for page 1: " + missing.map(\.title).joined(separator: ", ") + ".")
+                    .font(.caption).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
             }
 
             ForEach(model.report.tenants) { tenant in
@@ -287,6 +299,12 @@ struct ReportPeopleCard: View {
     private var inspectedBy: Binding<String> {
         Binding(get: { model.report.edgeData.inspectedBy ?? "" },
                 set: { value in model.report.editEdge { $0.inspectedBy = value.isEmpty ? nil : value } })
+    }
+
+    /// One of page 1's details, read and written where the report keeps it.
+    private func front(_ field: FrontDetails.Field) -> Binding<String> {
+        Binding(get: { model.report.frontDetails().value(field) },
+                set: { value in model.report.setFront(field, value) })
     }
 
     private var leaseStart: Binding<String> {

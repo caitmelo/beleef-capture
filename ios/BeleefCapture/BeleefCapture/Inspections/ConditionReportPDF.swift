@@ -15,8 +15,10 @@ enum ConditionReportPDF {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(report.fileName())
         // A first pass without the pictures counts the pages, so every page can say "3 of 12".
         var pages = 0
+        let look = Look(report)
         _ = UIGraphicsPDFRenderer(bounds: page).pdfData { ctx in
             var counter = Printer(ctx: ctx, report: report)
+            counter.look = look
             counter.measuring = true
             counter.everything()
             pages = counter.pageNumber
@@ -26,6 +28,7 @@ enum ConditionReportPDF {
         do {
             try UIGraphicsPDFRenderer(bounds: page).writePDF(to: url) { ctx in
                 var printer = Printer(ctx: ctx, report: report)
+                printer.look = look
                 printer.pageTotal = pages
                 printer.everything()
             }
@@ -41,6 +44,51 @@ enum ConditionReportPDF {
         "At the end of the tenancy this report is used to compare the condition of the premises at the start and at the end. Photographs and video recordings are not a substitute for accurate written descriptions.",
     ]
 
+    /// What the reference layout prints on every page, read once: the agency's heading, the logo,
+    /// the signatures in the footer, page 1's details and the photos' numbers.
+    struct Look {
+        var agency = AgencyDetails()
+        var logo: UIImage?
+        var agentSignature: UIImage?
+        var tenantSignature: UIImage?
+        var agentDate = ""
+        var tenantDate = ""
+        var front = FrontDetails()
+        var images: [AreaImage] = []
+        var references: [UUID: [ReportPhase: [Int]]] = [:]
+
+        init() {}
+
+        init(_ report: ConditionReport) {
+            agency = RoutineReportPDF.agency(report)
+            // Kept as it is (a PNG keeps its transparent background); the one picture is reused on every page.
+            logo = RoutineReportPDF.logo.map { ReportPhotoTools.fitted($0, side: 500) }
+            let end = report.phase == .end
+            let agent = end ? report.endAgent : report.startAgent
+            let tenant = end ? report.endTenant : report.startTenant
+            func signature(_ s: ReportSignature) -> UIImage? {
+                guard let name = s.fileName else { return nil }
+                return UIImage(contentsOfFile: InspectionStore.signatureURL(report.id, name).path)
+            }
+            agentSignature = signature(agent)
+            // The first tenant who signed when the form's own tenant signature is blank.
+            tenantSignature = signature(tenant) ?? report.tenants.first { $0.signature.isSigned }.flatMap { signature($0.signature) }
+            agentDate = agent.date
+            tenantDate = tenant.date.isEmpty ? (report.tenants.first { $0.signature.isSigned }?.signature.date ?? "") : tenant.date
+            front = report.frontDetails(inspector: RoutineReportPDF.inspector(report))
+            images = report.numberedImages
+            references = report.imageReferences
+        }
+    }
+
+    /// The reference report's words for page 1, in short.
+    static let importantInformation = [
+        "It is a requirement that a condition report be completed by the landlord and the tenant. This condition report is an important record of the condition of the residential premises when the tenancy begins and may be used as evidence of the state of repair or general condition of the premises at the start of the tenancy. It is important to complete the report accurately.",
+        "At the end of the tenancy the premises will be inspected and their condition at that time compared with the condition stated in this report.",
+        "A condition report should be filled out whether or not a rental bond is paid. If you do not have enough space on the report, attach a separate sheet.",
+        "Call Fair Trading on 13 32 20 or visit the website for information about the rights and responsibilities of landlords and tenants before completing the condition report.",
+    ]
+
     // Column edges of the room table.
     private static let colItem: CGFloat = 28
     private static let colStart: CGFloat = 178
@@ -54,6 +102,7 @@ enum ConditionReportPDF {
     private struct Printer {
         let ctx: UIGraphicsPDFRendererContext
         let report: ConditionReport
+        var look = Look()
         var y: CGFloat = 0
         var pageNumber = 0
         /// Pages in the whole report, once counted. 0 while counting.
@@ -93,7 +142,7 @@ enum ConditionReportPDF {
             checks()
             details()
             signatures()
-            rooms()
+            areaTables()
             appliances()
             handover()
             sitePhotoPages()
@@ -136,12 +185,12 @@ enum ConditionReportPDF {
             let m = ConditionReportPDF.margin
             let cols = 3, rowsPerPage = 2
             let cellW = (ConditionReportPDF.page.width - 2 * m - CGFloat(cols - 1) * 14) / CGFloat(cols)
-            let cellH: CGFloat = 235
+            let cellH = (bottom - top0 - 14) / CGFloat(rowsPerPage)
             for (n, entry) in entries.enumerated() {
                 let slot = n % (cols * rowsPerPage)
                 if slot == 0 { newPage(heading) }
                 let x = m + CGFloat(slot % cols) * (cellW + 14)
-                let top = 62 + CGFloat(slot / cols) * (cellH + 14)
+                let top = top0 + CGFloat(slot / cols) * (cellH + 14)
                 let frame = CGRect(x: x, y: top, width: cellW, height: cellH - 34)
                 ctx.cgContext.setFillColor(UIColor(white: 0.95, alpha: 1).cgColor)
                 ctx.cgContext.fill(frame)
@@ -182,7 +231,7 @@ enum ConditionReportPDF {
             let files = report.referenceFiles
             guard !files.isEmpty else { return }
             let m = ConditionReportPDF.margin, w = ConditionReportPDF.page.width - 2 * m
-            let area = CGRect(x: m, y: 62, width: w, height: ConditionReportPDF.page.height - 62 - 40)
+            let area = CGRect(x: m, y: top0, width: w, height: bottom - top0 - 8)
             for name in files {
                 let url = InspectionStore.referenceURL(report.id, name)
                 if name.lowercased().hasSuffix(".pdf"), let doc = CGPDFDocument(url as CFURL) {
@@ -252,6 +301,10 @@ enum ConditionReportPDF {
         }
 
         mutating func newPage(_ heading: String) {
+            if byArea {
+                referencePage(heading)
+                return
+            }
             ctx.beginPage()
             pageNumber += 1
             let m = ConditionReportPDF.margin, w = ConditionReportPDF.page.width
@@ -268,7 +321,90 @@ enum ConditionReportPDF {
             y = 60
         }
 
-        var bottom: CGFloat { ConditionReportPDF.page.height - 30 }
+        var bottom: CGFloat { ConditionReportPDF.page.height - (byArea ? 46 : 30) }
+        /// Where a page's content starts under its heading.
+        var top0: CGFloat { byArea ? 92 : 62 }
+        /// Page 1 has the address in its own box, not under the heading.
+        var onCover = false
+
+        let navy = UIColor(red: 0.04, green: 0.07, blue: 0.13, alpha: 1)
+        let tickGreen = UIColor(red: 0.30, green: 0.69, blue: 0.40, alpha: 1)
+        let linkBlue = UIColor(red: 0.13, green: 0.45, blue: 0.75, alpha: 1)
+        let band = UIColor(white: 0.93, alpha: 1)
+
+        func fill(_ rect: CGRect, _ color: UIColor) {
+            ctx.cgContext.setFillColor(color.cgColor)
+            ctx.cgContext.fill(rect)
+        }
+
+        /// A page in the reference layout: the agency's heading at the top (logo, name, office, phone,
+        /// inspector, the report's title), the address of the premises, and the signature footer with
+        /// the page number at the bottom.
+        mutating func referencePage(_ heading: String) {
+            ctx.beginPage()
+            pageNumber += 1
+            let m = ConditionReportPDF.margin, W = ConditionReportPDF.page.width, H = ConditionReportPDF.page.height
+            let a = look.agency
+            // The logo, or the agency's name in a dark box as the reference prints it.
+            let logoBox = CGRect(x: m, y: 12, width: 104, height: 42)
+            var textX = m
+            if let logo = look.logo, logo.size.width > 0 {
+                if !measuring { drawFitted(logo, in: logoBox) }
+                textX = logoBox.maxX + 14
+            } else if !a.name.isEmpty {
+                fill(logoBox, navy)
+                draw(a.name.uppercased(), in: CGRect(x: logoBox.minX + 4, y: logoBox.midY - 7, width: logoBox.width - 8, height: 14),
+                     font: font(9, .semibold), color: .white, align: .center)
+                textX = logoBox.maxX + 14
+            }
+            draw(a.name.uppercased(), in: CGRect(x: textX, y: 13, width: 260, height: 14), font: font(11, .bold))
+            for (i, text) in a.addressLines.enumerated() {
+                draw(text, in: CGRect(x: textX, y: 29 + CGFloat(i) * 10, width: 150, height: 10), font: font(7.5))
+            }
+            if !a.phone.isEmpty { draw("T: \(a.phone)", in: CGRect(x: textX + 150, y: 29, width: 110, height: 10), font: font(7.5)) }
+            let inspector = look.front.inspector
+            if !inspector.isEmpty { draw("Inspector: \(inspector)", in: CGRect(x: textX + 265, y: 29, width: 170, height: 10), font: font(7.5)) }
+            let title = ReportHeading.title(kind: report.kind, commercial: report.isCommercial)
+            draw(title, in: CGRect(x: W - m - 260, y: 13, width: 260, height: 14), font: font(11, .bold), align: .right)
+            for (i, text) in ReportHeading.subtitle(kind: report.kind, commercial: report.isCommercial).enumerated() {
+                draw(text, in: CGRect(x: W - m - 260, y: 29 + CGFloat(i) * 10, width: 260, height: 10), font: font(7.5), color: grey, align: .right)
+            }
+            line(m, 58, W - m, 58, width: 1, color: ink)
+            if !onCover {
+                draw("Address of premises", in: CGRect(x: m, y: 62, width: 300, height: 9), font: font(6.5), color: grey)
+                draw(report.address, in: CGRect(x: m, y: 71, width: W - 2 * m - 260, height: 14), font: font(10.5, .bold))
+                if !heading.isEmpty { draw(heading, in: CGRect(x: W - m - 250, y: 73, width: 250, height: 11), font: font(8, .semibold), color: grey, align: .right) }
+            }
+            // The footer: who signed, when, and the page.
+            let fy = H - 36
+            line(m, fy - 4, W - m, fy - 4, width: 0.5, color: rule)
+            draw("Inspector Signature", in: CGRect(x: m, y: fy + 6, width: 80, height: 10), font: font(7))
+            if !measuring, let sig = look.agentSignature { drawFitted(sig, in: CGRect(x: m + 82, y: fy, width: 70, height: 20)) }
+            draw("Date", in: CGRect(x: m + 160, y: fy + 6, width: 24, height: 10), font: font(7))
+            draw(look.agentDate, in: CGRect(x: m + 186, y: fy + 6, width: 70, height: 10), font: font(7.5, .semibold))
+            draw(report.partyWord, in: CGRect(x: m + 280, y: fy + 6, width: 50, height: 10), font: font(7))
+            if !measuring, let sig = look.tenantSignature { drawFitted(sig, in: CGRect(x: m + 330, y: fy, width: 70, height: 20)) }
+            draw("Date", in: CGRect(x: m + 410, y: fy + 6, width: 24, height: 10), font: font(7))
+            draw(look.tenantDate, in: CGRect(x: m + 436, y: fy + 6, width: 70, height: 10), font: font(7.5, .semibold))
+            draw(pageTotal > 0 ? "\(pageNumber)/\(pageTotal)" : "\(pageNumber)", in: CGRect(x: W - m - 60, y: fy + 6, width: 60, height: 10),
+                 font: font(7.5), align: .right)
+            if let stamp = ReportSeal.stamp(report) {
+                draw(stamp, in: CGRect(x: m, y: H - 13, width: W - 2 * m, height: 9), font: font(6), color: grey)
+            }
+            y = onCover ? 68 : top0
+        }
+
+        /// A round Y or N, green or red, as the reference prints ticks; NT, NI and N/A in grey.
+        func tick(_ letter: String, centre: CGPoint) {
+            guard !letter.isEmpty else { return }
+            let r: CGFloat = letter.count > 1 ? 7 : 5.5
+            let dot = CGRect(x: centre.x - r, y: centre.y - r, width: 2 * r, height: 2 * r)
+            let colour = letter == "Y" ? tickGreen : letter == "N" ? red : UIColor(white: 0.62, alpha: 1)
+            ctx.cgContext.setFillColor(colour.cgColor)
+            ctx.cgContext.fillEllipse(in: dot)
+            draw(letter, in: CGRect(x: dot.minX - 2, y: centre.y - 4.2, width: dot.width + 4, height: 9),
+                 font: font(letter.count > 1 ? 5.5 : 6.5, .bold), color: .white, align: .center)
+        }
 
         /// The reference report's layout for a residential ingoing or outgoing: front pages first,
         /// a Keys column, "Refer to image: 3 4" and photos numbered within each area, four a page.
@@ -420,6 +556,165 @@ enum ConditionReportPDF {
             }
         }
 
+        // MARK: The reference layout's area tables
+
+        /// Column edges of the reference table: the ingoing report has one set of ticks (Clean,
+        /// Undamaged, Working, Keys), the inspector's comments, the tenant's agreement and comments; the
+        /// outgoing report adds the END of tenancy ticks and comments beside the START ones.
+        struct RefColumns {
+            var item: CGFloat, ticks: CGFloat, comment: CGFloat, commentW: CGFloat, agree: CGFloat
+            var tenant: CGFloat, tenantW: CGFloat
+            var endTicks: CGFloat?, endComment: CGFloat?, endCommentW: CGFloat
+            static let tickW: CGFloat = 26
+
+            init(outgoing: Bool, left m: CGFloat, right r: CGFloat) {
+                item = m
+                if outgoing {
+                    ticks = m + 118
+                    comment = ticks + 4 * RefColumns.tickW + 4
+                    commentW = 196
+                    agree = comment + commentW + 4
+                    tenant = agree + 30
+                    tenantW = 0
+                    endTicks = tenant + 4
+                    endComment = tenant + 4 + 4 * RefColumns.tickW + 4
+                    endCommentW = r - (endComment ?? r)
+                } else {
+                    ticks = m + 150
+                    comment = ticks + 4 * RefColumns.tickW + 8
+                    commentW = 300
+                    agree = comment + commentW + 8
+                    tenant = agree + 40
+                    tenantW = r - tenant
+                    endTicks = nil
+                    endComment = nil
+                    endCommentW = 0
+                }
+            }
+        }
+
+        var refColumns: RefColumns {
+            RefColumns(outgoing: report.kind == .outgoing, left: ConditionReportPDF.margin,
+                       right: ConditionReportPDF.page.width - ConditionReportPDF.margin)
+        }
+
+        mutating func areaTableHeader() {
+            let k = refColumns
+            let f = font(7, .semibold)
+            let right = ConditionReportPDF.page.width - ConditionReportPDF.margin
+            if let e = k.endTicks {
+                draw("START of tenancy", in: CGRect(x: k.ticks, y: y, width: k.agree + 30 - k.ticks, height: 9), font: font(7, .bold), align: .center)
+                draw("END of tenancy", in: CGRect(x: e, y: y, width: right - e, height: 9), font: font(7, .bold), align: .center)
+                y += 11
+            }
+            for (i, t) in ["Clean", "Undamaged", "Working", "Keys"].enumerated() {
+                draw(t, in: CGRect(x: k.ticks + CGFloat(i) * RefColumns.tickW - 4, y: y + 6, width: RefColumns.tickW + 8, height: 9), font: font(6.5), align: .center)
+                if let e = k.endTicks {
+                    draw(t, in: CGRect(x: e + CGFloat(i) * RefColumns.tickW - 4, y: y + 6, width: RefColumns.tickW + 8, height: 9), font: font(6.5), align: .center)
+                }
+            }
+            draw("Inspector Comments", in: CGRect(x: k.comment, y: y + 6, width: k.commentW, height: 9), font: f)
+            draw("\(report.partyWord) Agrees", in: CGRect(x: k.agree - 4, y: y + 1, width: 36, height: 18), font: font(6.5), align: .center)
+            if k.tenantW > 0 { draw("\(report.partyWord) Comments", in: CGRect(x: k.tenant, y: y + 6, width: k.tenantW, height: 9), font: f) }
+            if let e = k.endComment { draw("Comments", in: CGRect(x: e, y: y + 6, width: k.endCommentW, height: 9), font: f) }
+            y += 22
+        }
+
+        /// One table per area, as the reference prints them: a dark bar with the area's name, then a row
+        /// for each item with round Y and N ticks, the comment only where there is something to note,
+        /// and "Refer to image: 182 183" for the item's photographs.
+        mutating func areaTables() {
+            let k = refColumns
+            let m = ConditionReportPDF.margin
+            let right = ConditionReportPDF.page.width - m
+            newPage("\(report.partyWord) received a copy of this report on: \(report.tenantReceivedCopyOn)")
+            areaTableHeader()
+            let body = font(7.5)
+            let refs = look.references
+            for room in report.rooms {
+                if y + 46 > bottom {
+                    newPage("")
+                    areaTableHeader()
+                }
+                fill(CGRect(x: m, y: y, width: right - m, height: 20), navy)
+                let notApplicable = report.isNotApplicable(room)
+                let title = room.name + (notApplicable ? "   ·   N/A (not applicable to this property)" : report.isNotVisible(room) ? "   ·   not clearly visible at this inspection" : "")
+                draw(title, in: CGRect(x: m + 6, y: y + 5, width: right - m - 12, height: 11), font: font(9, .bold), color: .white)
+                y += 22
+                if notApplicable { continue }
+                for (rowIndex, original) in room.items.enumerated() {
+                    var item = original
+                    let wear = report.wearNote(original)
+                    if !wear.isEmpty { item.end.comment += (item.end.comment.isEmpty ? "" : " ") + "Fair wear and tear: \(wear)" }
+                    var tenantStart = item.start.tenantComment
+                    if let said = report.tenantNote(original), !said.comment.isEmpty {
+                        if report.phase == .start {
+                            tenantStart += (tenantStart.isEmpty ? "" : " ") + said.comment
+                        } else {
+                            item.end.comment += (item.end.comment.isEmpty ? "" : " ") + "\(report.partyWord): \(said.comment)"
+                        }
+                    }
+                    // Only a comment with something to note; the fair wear and tear and the tenant's words always.
+                    var startText = CommentRule.printed(item.start)
+                    let endText = wear.isEmpty && report.tenantNote(original) == nil ? CommentRule.printed(item.end) : item.end.comment
+                    if k.tenantW == 0, !tenantStart.isEmpty { startText += (startText.isEmpty ? "" : " ") + "\(report.partyWord): \(tenantStart)" }
+                    let startRefs = ConditionReport.referText(refs[original.id]?[.start] ?? [])
+                    let endRefs = ConditionReport.referText(refs[original.id]?[.end] ?? [])
+                    let commentW = k.commentW - 6
+                    var h = max(height(item.name, width: k.ticks - k.item - 8, font: body),
+                                height(startText, width: commentW, font: body) + (startRefs.isEmpty ? 0 : height(startRefs, width: commentW, font: body) + 2))
+                    if k.tenantW > 0 { h = max(h, height(tenantStart, width: k.tenantW - 6, font: body)) }
+                    if k.endComment != nil {
+                        h = max(h, height(endText, width: k.endCommentW - 6, font: body) + (endRefs.isEmpty ? 0 : height(endRefs, width: k.endCommentW - 6, font: body) + 2))
+                    }
+                    h = max(20, h + 8)
+                    if y + h > bottom {
+                        newPage("")
+                        areaTableHeader()
+                        fill(CGRect(x: m, y: y, width: right - m, height: 16), navy)
+                        draw("\(room.name) (continued)", in: CGRect(x: m + 6, y: y + 3, width: right - m - 12, height: 11), font: font(8.5, .bold), color: .white)
+                        y += 18
+                    }
+                    if rowIndex % 2 == 1 { fill(CGRect(x: m, y: y, width: right - m, height: h), band) }
+                    draw(item.name, in: CGRect(x: k.item + 4, y: y + 4, width: k.ticks - k.item - 8, height: h), font: body)
+                    let cy = y + h / 2
+                    let untested = report.isNotTested(original), notSeen = report.isNotInspected(original)
+                    func letters(_ state: ItemState, _ phase: ReportPhase) -> [String] {
+                        guard report.phase == phase || phase == .start else { return ["", "", "", ""] }
+                        var out = [state.clean, state.undamaged, state.working].enumerated().map { i, v -> String in
+                            if notSeen && report.phase == phase { return "NI" }
+                            if i == 2 && untested && report.phase == phase && v == .unset { return "NT" }
+                            return v.letter
+                        }
+                        out.append(report.phase == phase ? report.keysAnswer(original).letter : "")
+                        return out
+                    }
+                    for (i, letter) in letters(item.start, .start).enumerated() {
+                        tick(letter, centre: CGPoint(x: k.ticks + CGFloat(i) * RefColumns.tickW + RefColumns.tickW / 2, y: cy))
+                    }
+                    var cyText = y + 4
+                    if !startText.isEmpty { cyText += draw(startText, in: CGRect(x: k.comment, y: cyText, width: commentW, height: h), font: body) + 2 }
+                    if !startRefs.isEmpty { draw(startRefs, in: CGRect(x: k.comment, y: cyText, width: commentW, height: 30), font: body, color: linkBlue) }
+                    if report.phase == .start || item.start.tenantAgrees != .unset {
+                        tick(item.start.tenantAgrees.letter, centre: CGPoint(x: k.agree + 14, y: cy))
+                    }
+                    if k.tenantW > 0, !tenantStart.isEmpty {
+                        draw(tenantStart, in: CGRect(x: k.tenant + 3, y: y + 4, width: k.tenantW - 6, height: h), font: body)
+                    }
+                    if let e = k.endTicks, let ec = k.endComment {
+                        for (i, letter) in letters(item.end, .end).enumerated() {
+                            tick(letter, centre: CGPoint(x: e + CGFloat(i) * RefColumns.tickW + RefColumns.tickW / 2, y: cy))
+                        }
+                        var ey = y + 4
+                        if !endText.isEmpty { ey += draw(endText, in: CGRect(x: ec, y: ey, width: k.endCommentW - 6, height: h), font: body) + 2 }
+                        if !endRefs.isEmpty { draw(endRefs, in: CGRect(x: ec, y: ey, width: k.endCommentW - 6, height: 30), font: body, color: linkBlue) }
+                    }
+                    y += h
+                }
+                y += 4
+            }
+        }
+
         // MARK: Keys, furniture and other notes
 
         /// What the form has no table for: keys handed over, furniture let with the premises, pets, garden, bins.
@@ -527,13 +822,13 @@ enum ConditionReportPDF {
                 let generator = FileManager.default.fileExists(atPath: video.path) ? PinFrames.generator(video) : nil
                 let cols = 5, rows = 2
                 let cellW = (w - CGFloat(cols - 1) * 12) / CGFloat(cols)
-                let cellH: CGFloat = 245
+                let cellH = (bottom - top0 - 8) / CGFloat(rows)
                 let c = ctx.cgContext
                 for (n, area) in areas.enumerated() {
                     let slot = n % (cols * rows)
                     if slot == 0 { newPage("Area notes") }
                     let x = m + CGFloat(slot % cols) * (cellW + 12)
-                    let top = 62 + CGFloat(slot / cols) * (cellH + 8)
+                    let top = top0 + CGFloat(slot / cols) * (cellH + 8)
                     let frame = CGRect(x: x, y: top, width: cellW, height: cellH - 50)
                     c.setFillColor(UIColor(white: 0.95, alpha: 1).cgColor)
                     c.fill(frame)
@@ -711,12 +1006,12 @@ enum ConditionReportPDF {
             let m = ConditionReportPDF.margin, w = ConditionReportPDF.page.width - 2 * m
             let pairs = rows.filter { ($0.kind.isDamage || $0.kind == .cleaning) && !($0.after.photos.isEmpty && ($0.before?.photos.isEmpty ?? true)) }
             guard !pairs.isEmpty else { return }
-            let cellW = (w - 24) / 2, cellH: CGFloat = 150
+            let cellW = (w - 24) / 2, cellH = (bottom - top0 - 32) / 3
             for (n, pair) in pairs.enumerated() {
                 let slot = n % 6
                 if slot == 0 { newPage("Compared with ingoing: photos") }
                 let x = m + CGFloat(slot % 2) * (cellW + 24)
-                let top = 62 + CGFloat(slot / 2) * (cellH + 16)
+                let top = top0 + CGFloat(slot / 2) * (cellH + 16)
                 draw("\(pair.title) · \(pair.summary)", in: CGRect(x: x, y: top, width: cellW, height: 11), font: font(8.5, .semibold))
                 for (i, side) in [pair.before, pair.after].enumerated() {
                     let frame = CGRect(x: x + CGFloat(i) * (cellW / 2 + 3), y: top + 14, width: cellW / 2 - 6, height: cellH - 30)
@@ -838,12 +1133,12 @@ enum ConditionReportPDF {
             let m = ConditionReportPDF.margin
             let cols = 3, rows = 2
             let cellW = (ConditionReportPDF.page.width - 2 * m - CGFloat(cols - 1) * 14) / CGFloat(cols)
-            let cellH: CGFloat = 235
+            let cellH = (bottom - top0 - 14) / CGFloat(rows)
             for (n, entry) in all.enumerated() {
                 let slot = n % (cols * rows)
                 if slot == 0 { newPage("Photographs") }
                 let x = m + CGFloat(slot % cols) * (cellW + 14)
-                let top = 62 + CGFloat(slot / cols) * (cellH + 14)
+                let top = top0 + CGFloat(slot / cols) * (cellH + 14)
                 let frame = CGRect(x: x, y: top, width: cellW, height: cellH - 34)
                 ctx.cgContext.setFillColor(UIColor(white: 0.95, alpha: 1).cgColor)
                 ctx.cgContext.fill(frame)
@@ -870,70 +1165,120 @@ enum ConditionReportPDF {
 
         // MARK: The reference layout's front page and photo pages
 
-        /// The first page: the premises, the people, the dates, and how the report is used in NSW.
+        /// Page 1 as the reference prints it: the premises, the tenants, the lease start and the
+        /// inspection date, the water meter, the condition codes, then how to complete the report and
+        /// the important information.
         mutating func cover() {
-            let m = ConditionReportPDF.margin, w = ConditionReportPDF.page.width - 2 * m
+            let m = ConditionReportPDF.margin, W = ConditionReportPDF.page.width
+            onCover = true
             newPage("")
-            draw(report.kind.reportTitle.uppercased(), in: CGRect(x: m, y: y, width: w, height: 20), font: font(16, .bold))
-            y += 28
-            let f = DateFormatter()
-            f.dateFormat = "dd/MM/yyyy"
-            let names = report.tenants.map(\.name).filter { !$0.isEmpty }
-            let rows: [(String, String)] = [
-                ("Address of premises", report.address),
-                ("\(report.partyWord)(s)", names.isEmpty ? "" : names.joined(separator: ", ")),
-                ("Lease start date", report.capture?.leaseStart ?? ""),
-                ("Inspection date", edge.inspectedOn ?? f.string(from: report.createdAt)),
-                ("Inspected by", edge.inspectedBy ?? ""),
-                ("Areas inspected", "\(report.applicableRooms.count)" + (report.capture?.layout.map { " (\($0.summary))" } ?? "")),
-            ]
-            for (label, value) in rows {
-                draw(label, in: CGRect(x: m, y: y + 2, width: 200, height: 14), font: font(9.5, .semibold))
-                draw(value.isEmpty ? " " : value, in: CGRect(x: m + 210, y: y + 2, width: w - 210, height: 14), font: font(9.5))
-                y += 18
-                line(m, y, m + w, y)
+            onCover = false
+            let f = look.front
+            let leftW: CGFloat = 300
+            func box(_ label: String, _ value: String, height h: CGFloat) {
+                fill(CGRect(x: m, y: y, width: leftW, height: h), band)
+                draw(label, in: CGRect(x: m + 12, y: y + 7, width: leftW - 24, height: 12), font: font(9, .semibold))
+                draw(value.isEmpty ? " " : value, in: CGRect(x: m + 12, y: y + 21, width: leftW - 24, height: h - 24), font: font(9))
+                y += h + 6
             }
-            y += 16
-            draw("INSTRUCTIONS", in: CGRect(x: m, y: y, width: w, height: 12), font: font(9.5, .bold))
-            y += 15
-            for text in ConditionReportPDF.instructions {
-                let h = height(text, width: w - 12, font: font(8.5)) + 4
-                if y + h > bottom { newPage("") }
-                draw("•", in: CGRect(x: m, y: y, width: 10, height: 12), font: font(8.5))
-                draw(text, in: CGRect(x: m + 12, y: y, width: w - 12, height: h), font: font(8.5))
-                y += h
+            box("Address of premises", report.address, height: 44)
+            box("\(report.partyWord)'s name(s)", f.tenants.joined(separator: ", "), height: 44)
+            // The dates, side by side in dark pills.
+            var dates: [(String, String)] = [("Lease Start Date:", f.leaseStart), ("Inspection Date:", f.inspectionDate)]
+            if report.kind == .outgoing { dates.insert(("Lease End Date:", f.leaseEnd), at: 1) }
+            let dw = (leftW - CGFloat(dates.count - 1) * 6) / CGFloat(dates.count)
+            for (i, d) in dates.enumerated() {
+                let x = m + CGFloat(i) * (dw + 6)
+                fill(CGRect(x: x, y: y, width: dw, height: 44), band)
+                draw(d.0, in: CGRect(x: x, y: y + 6, width: dw, height: 11), font: font(8, .semibold), align: .center)
+                let pill = CGRect(x: x + 12, y: y + 21, width: dw - 24, height: 16)
+                fill(pill, navy)
+                draw(d.1, in: CGRect(x: pill.minX, y: pill.minY + 3, width: pill.width, height: 11), font: font(8.5, .bold), color: .white, align: .center)
             }
+            y += 50
+            if !report.isCommercial {
+                fill(CGRect(x: m, y: y, width: leftW, height: 40), band)
+                draw("Water Meter Location", in: CGRect(x: m + 12, y: y + 6, width: 150, height: 11), font: font(8, .semibold))
+                draw("Water Meter Reading", in: CGRect(x: m + 170, y: y + 6, width: 120, height: 11), font: font(8, .semibold))
+                draw(f.waterMeterLocation, in: CGRect(x: m + 12, y: y + 20, width: 150, height: 18), font: font(8.5))
+                draw(f.waterMeterReading, in: CGRect(x: m + 170, y: y + 20, width: 120, height: 18), font: font(8.5))
+                y += 46
+            }
+            // The codes the tables use.
+            draw("CONDITION/ ACTION CODES", in: CGRect(x: m, y: y + 6, width: 170, height: 14), font: font(10, .semibold))
+            tick("Y", centre: CGPoint(x: m + 200, y: y + 12))
+            draw("YES", in: CGRect(x: m + 188, y: y + 20, width: 24, height: 9), font: font(6.5), color: grey, align: .center)
+            tick("N", centre: CGPoint(x: m + 240, y: y + 12))
+            draw("NO", in: CGRect(x: m + 228, y: y + 20, width: 24, height: 9), font: font(6.5), color: grey, align: .center)
+            y += 34
+            if !(edge.notTested ?? []).isEmpty || !(edge.notInspected ?? []).isEmpty {
+                draw("NT = not tested (power or water off).  NI = not inspected (locked or out of reach).",
+                     in: CGRect(x: m, y: y, width: leftW, height: 20), font: font(7), color: grey)
+            }
+            // How to complete the report, and the important information, on the right.
+            let rx = m + leftW + 18, rw = W - m - rx
+            var ry: CGFloat = 68
+            func bar(_ title: String) {
+                fill(CGRect(x: rx, y: ry, width: rw, height: 16), navy)
+                draw(title, in: CGRect(x: rx + 8, y: ry + 3, width: rw - 16, height: 11), font: font(8.5, .bold), color: .white)
+                ry += 20
+            }
+            func bullets(_ list: [String]) {
+                for text in list {
+                    let h = height(text, width: rw - 12, font: font(7.5)) + 3
+                    guard ry + h < bottom else { return }
+                    draw("•", in: CGRect(x: rx, y: ry, width: 10, height: 10), font: font(7.5))
+                    draw(text, in: CGRect(x: rx + 10, y: ry, width: rw - 12, height: h), font: font(7.5))
+                    ry += h
+                }
+                ry += 6
+            }
+            bar("HOW TO COMPLETE THIS REPORT")
+            bullets(ConditionReportPDF.instructions)
+            if !report.isCommercial {
+                bar("IMPORTANT INFORMATION")
+                bullets(ConditionReportPDF.importantInformation)
+            }
+            y = max(y, ry)
         }
 
-        /// The photographs after the tables, four a page, each with its area, when it was taken and
-        /// "Image N: Item", as the reference report prints them.
+        /// The photographs after the tables, four a page in a 2 × 2 grid: each with its area in a dark
+        /// bar, the date and time it was taken and "Image N: Item", numbered through the report as
+        /// the rows refer to them.
         mutating func areaPhotos() {
-            let all = report.areaImages
+            let all = look.images
             guard !all.isEmpty else { return }
             let stampFormat = DateFormatter()
-            stampFormat.dateFormat = "dd/MM/yyyy h:mm a"
+            stampFormat.dateFormat = "dd/MM/yyyy  h:mm a"
             let m = ConditionReportPDF.margin
-            let cols = 2, rows = 2, gap: CGFloat = 16
+            let cols = 2, rows = 2, gap: CGFloat = 10
             let cellW = (ConditionReportPDF.page.width - 2 * m - gap) / CGFloat(cols)
-            let cellH = (ConditionReportPDF.page.height - 62 - 34 - gap) / CGFloat(rows)
+            let cellH = (bottom - top0 - gap) / CGFloat(rows)
+            let c = ctx.cgContext
             for (n, entry) in all.enumerated() {
                 let slot = n % (cols * rows)
                 if slot == 0 { newPage("Photographs") }
                 let x = m + CGFloat(slot % cols) * (cellW + gap)
-                let top = 62 + CGFloat(slot / cols) * (cellH + gap)
-                let frame = CGRect(x: x, y: top + 14, width: cellW, height: cellH - 30)
-                draw(entry.area, in: CGRect(x: x, y: top, width: cellW, height: 12), font: font(9, .bold))
-                ctx.cgContext.setFillColor(UIColor(white: 0.95, alpha: 1).cgColor)
-                ctx.cgContext.fill(frame)
+                let top = top0 + CGFloat(slot / cols) * (cellH + gap)
+                let cell = CGRect(x: x, y: top, width: cellW, height: cellH)
+                c.setStrokeColor(rule.cgColor)
+                c.setLineWidth(0.6)
+                c.stroke(cell)
+                // The photo on the left, the words on the right.
+                let photoW = (cellW * 0.6).rounded()
+                let frame = CGRect(x: x + 1, y: top + 1, width: photoW - 2, height: cellH - 2)
                 if !measuring {
                     autoreleasepool {
                         if let loaded = InspectionStore.image(report.id, entry.photo) { drawFitted(printable(loaded), in: frame) }
                     }
                 }
+                let tx = x + photoW + 4, tw = cellW - photoW - 8
+                fill(CGRect(x: tx - 4, y: top, width: tw + 8, height: 16), navy)
+                draw(entry.area, in: CGRect(x: tx, y: top + 3, width: tw, height: 11), font: font(8, .semibold), color: .white)
                 var stamp = entry.photo.takenAt.map { stampFormat.string(from: $0) } ?? ""
-                if report.kind == .outgoing { stamp = (entry.photo.phase == .start ? "Start of tenancy" : "End of tenancy") + (stamp.isEmpty ? "" : " · " + stamp) }
-                draw(entry.label, in: CGRect(x: x, y: frame.maxY + 3, width: cellW - 150, height: 12), font: font(8.5, .semibold))
-                draw(stamp, in: CGRect(x: x + cellW - 150, y: frame.maxY + 3, width: 150, height: 12), font: font(8), color: grey, align: .right)
+                if report.kind == .outgoing { stamp = (entry.photo.phase == .start ? "Ingoing" : "Outgoing") + (stamp.isEmpty ? "" : "  " + stamp) }
+                draw(stamp, in: CGRect(x: tx, y: top + 20, width: tw, height: 10), font: font(7.5))
+                draw(entry.label, in: CGRect(x: tx, y: top + 33, width: tw, height: 24), font: font(8.5, .semibold), color: linkBlue)
             }
         }
 
@@ -970,13 +1315,13 @@ enum ConditionReportPDF {
             let generator = FileManager.default.fileExists(atPath: video.path) ? PinFrames.generator(video) : nil
             let cols = 5, rows = 2
             let cellW = (w - CGFloat(cols - 1) * 12) / CGFloat(cols)
-            let cellH: CGFloat = 245
+            let cellH = (bottom - top0 - 8) / CGFloat(rows)
             let c = ctx.cgContext
             for (n, pin) in all.enumerated() {
                 let slot = n % (cols * rows)
                 if slot == 0 { newPage("Walk-through pins") }
                 let x = m + CGFloat(slot % cols) * (cellW + 12)
-                let top = 62 + CGFloat(slot / cols) * (cellH + 8)
+                let top = top0 + CGFloat(slot / cols) * (cellH + 8)
                 let frame = CGRect(x: x, y: top, width: cellW, height: cellH - 50)
                 c.setFillColor(UIColor(white: 0.95, alpha: 1).cgColor)
                 c.fill(frame)

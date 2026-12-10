@@ -27,6 +27,8 @@ public struct PropertyRecord: Codable, Equatable, Identifiable, Sendable {
     public var landlordName: String?
     public var landlordEmail: String?
     public var tenantEmail: String?
+    /// Where the water meter is, from the last report that said so: printed on page 1 of every report.
+    public var waterMeterLocation: String?
     public var createdAt: Date
     public var updatedAt: Date
 
@@ -126,6 +128,7 @@ public struct LinkableReport: Sendable {
     public var tenancyStart: String
     public var tenancyEnd: String
     public var rent: String
+    public var waterMeterLocation: String = ""
 
     public init(id: UUID, kind: InspectionKind, address: String, date: Date, finalised: Bool = false, comparedWith: UUID? = nil,
                 tenants: [String] = [], tenancyStart: String = "", tenancyEnd: String = "", rent: String = "") {
@@ -142,14 +145,12 @@ public struct LinkableReport: Sendable {
     }
 
     public init(_ r: ConditionReport) {
-        let routine = r.routine
-        var names = r.tenants.map(\.name).filter { !$0.isEmpty }
-        if names.isEmpty, let typed = routine?.tenantNames, !typed.isEmpty {
-            names = typed.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-        }
+        // Page 1's details, wherever the report keeps them (an ingoing report's lease start, a
+        // routine report's tenancy box).
+        let front = r.frontDetails()
         self.init(id: r.id, kind: r.kind, address: r.address, date: r.createdAt, finalised: r.isLocked, comparedWith: r.comparedWith,
-                  tenants: names, tenancyStart: routine?.tenancyStart ?? "", tenancyEnd: routine?.tenancyEnd ?? "",
-                  rent: routine?.rentAmount ?? "")
+                  tenants: front.tenants, tenancyStart: front.leaseStart, tenancyEnd: front.leaseEnd, rent: front.rent)
+        waterMeterLocation = front.waterMeterLocation
     }
 }
 
@@ -185,6 +186,10 @@ public enum PropertyLinker {
             let (entries, tenancies) = timeline(list, keeping: p.tenancies)
             p.inspections = entries
             p.tenancies = tenancies
+            // The meter stays where it is between tenancies: the latest report that says where wins.
+            if let meter = list.last(where: { !$0.waterMeterLocation.trimmingCharacters(in: .whitespaces).isEmpty })?.waterMeterLocation {
+                p.waterMeterLocation = meter.trimmingCharacters(in: .whitespaces)
+            }
             p.floorPlanIDs = plans.filter { ConditionReport.addressKey($0.address) == key }.map(\.id)
             if p != old[key] { p.updatedAt = now }
             out.append(p)

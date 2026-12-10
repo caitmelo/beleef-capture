@@ -85,6 +85,8 @@ public struct VisitPrefill: Equatable, Sendable {
     public var landlordEmail = ""
     public var tenantEmail = ""
     public var inspectedBy = ""
+    /// Where the water meter is: the property's, whatever the tenancy.
+    public var waterMeterLocation = ""
     /// The address has been inspected or planned on this phone before.
     public var isRepeat = false
 
@@ -118,6 +120,8 @@ public enum RepeatVisit {
         if out.landlordName.isEmpty { out.landlordName = pick { $0.edgeData.landlordName ?? "" } }
         out.inspectedBy = pick { $0.edgeData.inspectedBy ?? "" }
         if out.inspectedBy.isEmpty { out.inspectedBy = inspector.trimmingCharacters(in: .whitespaces) }
+        out.waterMeterLocation = (property?.waterMeterLocation ?? "").trimmingCharacters(in: .whitespaces)
+        if out.waterMeterLocation.isEmpty { out.waterMeterLocation = pick { $0.edgeData.waterMeterLocation ?? "" } }
         // A new tenancy: nobody from the last one carries over.
         let carriesTenancy = kind != .ingoing && property?.currentTenancy?.isOpen != false
         guard carriesTenancy else { return out }
@@ -135,9 +139,9 @@ public enum RepeatVisit {
             out.tenants = pick { $0.routineData.tenantNames }.split(separator: ",")
                 .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         }
-        if out.tenancyStart.isEmpty { out.tenancyStart = pick { $0.routineData.tenancyStart } }
-        if out.tenancyEnd.isEmpty { out.tenancyEnd = pick { $0.routineData.tenancyEnd } }
-        if out.rent.isEmpty { out.rent = pick { $0.routineData.rentAmount } }
+        if out.tenancyStart.isEmpty { out.tenancyStart = pick { $0.frontDetails().leaseStart } }
+        if out.tenancyEnd.isEmpty { out.tenancyEnd = pick { $0.frontDetails().leaseEnd } }
+        if out.rent.isEmpty { out.rent = pick { $0.frontDetails().rent } }
         return out
     }
 }
@@ -155,6 +159,13 @@ extension ConditionReport {
         if data.rentAmount.isEmpty { data.rentAmount = p.rent }
         if data.landlordEmail.isEmpty { data.landlordEmail = p.landlordEmail }
         if data != before || (routine == nil && usesRoutineFormat) { routine = data }
+        // Page 1 of an ingoing or outgoing report: the lease start and the water meter's place.
+        if (capture?.leaseStart ?? "").isEmpty, !p.tenancyStart.isEmpty { captureEdit { $0.leaseStart = p.tenancyStart } }
+        editEdge { e in
+            if (e.waterMeterLocation ?? "").isEmpty, !p.waterMeterLocation.isEmpty { e.waterMeterLocation = p.waterMeterLocation }
+            if (e.leaseEnd ?? "").isEmpty, !p.tenancyEnd.isEmpty { e.leaseEnd = p.tenancyEnd }
+            if (e.rent ?? "").isEmpty, !p.rent.isEmpty { e.rent = p.rent }
+        }
         editEdge { e in
             if (e.tenants ?? []).isEmpty, !p.tenants.isEmpty { e.tenants = p.tenants.map { TenantParty(name: $0) } }
             if (e.inspectedBy ?? "").isEmpty, !p.inspectedBy.isEmpty { e.inspectedBy = p.inspectedBy }
