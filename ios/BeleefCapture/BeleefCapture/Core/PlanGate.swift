@@ -63,9 +63,11 @@ public enum PlanGate {
         return why
     }
 
-    /// Serious problems on the level: the ones that block export.
+    /// Serious problems on the level: the export blockers, plus a big room closed by a guess and an item
+    /// far outside the rooms (notes on the plan now, but a step that clears them is still kept).
     public static func blockerCount(_ floor: Floor) -> Int {
-        PlanQuality.check(floor).filter(\.isBlocker).count
+        // `serious`, not `isBlocker`: what stops export was relaxed, the gate's judgement was not.
+        PlanQuality.check(floor).filter(\.serious).count
     }
 
     /// True when `result` has fewer serious problems than `raw` and still has most of its walls and rooms.

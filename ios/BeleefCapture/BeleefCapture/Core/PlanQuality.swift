@@ -36,11 +36,17 @@ public struct PlanIssue: Identifiable, Hashable, Sendable {
     /// About the printed sheet (names, address, north) rather than the drawing. Only stops export,
     /// never the scan review.
     public var forSheet: Bool
+    /// Counted by the quality gate as a serious problem a clean-up step may clear, even when it
+    /// no longer stops export (a big room closed by a guessed wall, an item far outside the rooms).
+    /// Keeps every automatic step deciding exactly as before the export rules were relaxed.
+    public var serious: Bool
 
+    /// Stops export. Only what would make the exported plan wrong or unreadable.
     public var isBlocker: Bool { severity == .blocker }
 
     init(kind: Kind, severity: Severity, floorID: UUID, location: Point2,
-         wallIDs: [UUID] = [], roomIDs: [UUID] = [], iconIDs: [UUID] = [], text: String, fixes: [Fix], forSheet: Bool = false) {
+         wallIDs: [UUID] = [], roomIDs: [UUID] = [], iconIDs: [UUID] = [], text: String, fixes: [Fix], forSheet: Bool = false,
+         serious: Bool? = nil) {
         let ids = (wallIDs + roomIDs + iconIDs).map(\.uuidString).sorted().joined(separator: ",")
         // Where it is, too: one wall can have two open ends.
         self.id = kind.rawValue + ":" + ids + "@" + String(Int((location.x * 10).rounded())) + "," + String(Int((location.y * 10).rounded()))
@@ -54,6 +60,7 @@ public struct PlanIssue: Identifiable, Hashable, Sendable {
         self.text = text
         self.fixes = fixes
         self.forSheet = forSheet
+        self.serious = serious ?? (severity == .blocker)
     }
 }
 
@@ -292,10 +299,12 @@ public enum PlanQuality {
             if area > largestGuessedRoom {
                 let guessed = floor.walls(of: r).filter { $0.isAssumed }
                 if !guessed.isEmpty {
-                    issues.append(PlanIssue(kind: .oversizedRoom, severity: .blocker, floorID: fid, location: centre,
+                    // A quiet note, never a blocker: the guessed (dashed) wall prints as dashed, so the
+                    // plan is still honest. The gate still counts it, so clean-up steps decide as before.
+                    issues.append(PlanIssue(kind: .oversizedRoom, severity: .warning, floorID: fid, location: centre,
                                             wallIDs: guessed.map(\.id), roomIDs: [r.id],
                                             text: "\(r.name.isEmpty ? "A room" : r.name) is \(Int(area.rounded())) m² and closed by a guessed wall",
-                                            fixes: [.keepScanning, .remove, .showMe]))
+                                            fixes: [.keepScanning, .remove, .showMe], serious: true))
                 }
             }
         }
@@ -356,10 +365,11 @@ public enum PlanQuality {
             let inRoom = roomPolys.contains { Geometry.contains($0, icon.position) }
             if !inRoom {
                 let gap = roomPolys.map { Geometry.distance(from: icon.position, toPolygon: $0) }.min() ?? .infinity
-                issues.append(PlanIssue(kind: .strayItem, severity: gap > 0.5 ? .blocker : .warning, floorID: fid,
+                // A piece of furniture never stops export: the walls and rooms are still right.
+                issues.append(PlanIssue(kind: .strayItem, severity: .warning, floorID: fid,
                                         location: icon.position, iconIDs: [icon.id],
                                         text: "\(FixtureName.of(icon.symbol)) is outside the rooms",
-                                        fixes: [.remove, .showMe]))
+                                        fixes: [.remove, .showMe], serious: gap > 0.5))
                 continue
             }
             let core = 0.25 * min(icon.width, icon.depth)

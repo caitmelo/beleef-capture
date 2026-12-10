@@ -162,14 +162,20 @@ final class PlanQualityTests: XCTestCase {
         XCTAssertTrue(PlanQuality.check(f).contains { $0.kind == .overlappingRooms && $0.isBlocker })
     }
 
-    func testBigRoomClosedByAGuessIsABlockerAndIsLeftOpen() {
+    func testBigRoomClosedByAGuessIsANoteNotABlockerAndIsLeftOpen() {
         var f = Floor(name: "Ground Floor")
         box(&f, x: 0, y: 0, w: 10, h: 8)
         if let i = f.walls.firstIndex(where: { w in f.ends(of: w).map { abs($0.0.y - 8) < 0.01 && abs($0.1.y - 8) < 0.01 } ?? false }) {
             f.walls[i].isAssumed = true
         }
         _ = f.addRoom(at: Point2(5, 4), kind: .living)
-        XCTAssertTrue(PlanQuality.check(f).contains { $0.kind == .oversizedRoom && $0.isBlocker })
+        // Never stops export (164A Belmore Rd: "Kitchen is 82 m² and closed by a guessed wall"), but the
+        // gate still counts it, so the clean-up steps decide exactly as before.
+        XCTAssertTrue(PlanQuality.check(f).contains { $0.kind == .oversizedRoom && !$0.isBlocker && $0.serious })
+        XCTAssertEqual(PlanGate.blockerCount(f), 1)
+        var p = Project(addressLine1: "12 Smith Street", floors: [f])
+        p.planUpBearing = 0
+        XCTAssertFalse(p.exportBlockers.contains { $0.kind == .oversizedRoom })
         f.tidyForQuality()
         XCTAssertFalse(PlanQuality.check(f).contains { $0.isBlocker })
     }
@@ -185,7 +191,8 @@ final class PlanQualityTests: XCTestCase {
         f.icons = [near, far]
         let before = PlanQuality.check(f).filter { $0.kind == .strayItem }
         XCTAssertEqual(before.count, 2)
-        XCTAssertEqual(before.filter(\.isBlocker).count, 1, "only the far one blocks")
+        XCTAssertEqual(before.filter(\.isBlocker).count, 0, "furniture never stops export")
+        XCTAssertEqual(before.filter(\.serious).count, 1, "only the far one counts for the gate")
         f.tidyForQuality()
         XCTAssertEqual(f.icons.map(\.id), [near.id])
         XCTAssertLessThan(f.icons[0].position.x, 4)

@@ -97,6 +97,16 @@ final class RealScanHomeTests: XCTestCase {
         }
     }
 
+    /// 166 Belmore Rd, a two-storey office (commercial): printed for the CI log like the homes.
+    func testBelmorePipelineOutput() throws {
+        let run = try FaithfulPlanTests.pipeline("Belmore", commercial: true)
+        Self.report("166 Belmore Rd", run)
+        for f in run.project.floors {
+            let issues = PlanQuality.check(f).map { "\($0.isBlocker ? "BLOCKER" : "note") \($0.kind.rawValue): \($0.text)" }
+            FaithfulPlanTests.emit(issues.map { "  issue \($0)" }.joined(separator: "\n"))
+        }
+    }
+
     func testUhrigPipelineOutput() throws {
         let run = try FaithfulPlanTests.pipeline("UhrigRd", commercial: false)
         Self.report("5 Uhrig Rd", run)
