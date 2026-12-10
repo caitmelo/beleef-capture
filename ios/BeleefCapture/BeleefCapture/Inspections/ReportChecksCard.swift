@@ -60,6 +60,8 @@ struct ReportChecksCard: View {
                                 Image(systemName: "trash").font(.system(size: 13)).foregroundStyle(Theme.ink).frame(width: 34, height: 34)
                             }
                             .accessibilityLabel("Remove this alarm")
+                            CheckPhotoButton(reportID: model.id, fileName: $alarm.photo, prefix: "smoke alarm",
+                                             videoSeconds: model.report.videoSeconds)
                         }
                         HStack(spacing: 6) {
                             TriPill(value: $alarm.present, yes: "Present", no: "Missing", unset: "Present?", fills: true)
@@ -96,22 +98,39 @@ struct ReportChecksCard: View {
                         .keyboardType(.numbersAndPunctuation)
                         .padding(.horizontal, 10).frame(height: 34)
                         .background(Theme.paper, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                    MeterPhotoButton(reportID: model.id, fileName: check.photo, prefix: title)
+                    CheckPhotoButton(reportID: model.id, fileName: check.photo, prefix: title,
+                                     videoSeconds: model.report.videoSeconds)
                 }
             }
         }
     }
 }
 
-/// Adds or shows the photo of a meter.
-private struct MeterPhotoButton: View {
+/// Adds or shows the photo of a smoke alarm or meter: a still from the walk-through video (scrub to it),
+/// a new photo with the camera, or one from the phone's photos.
+private struct CheckPhotoButton: View {
     var reportID: UUID
     @Binding var fileName: String?
     var prefix: String
+    var videoSeconds: Double
     @State private var item: PhotosPickerItem?
+    @State private var library = false
+    @State private var camera = false
+    @State private var fromVideo = false
+
+    private var hasVideo: Bool { FileManager.default.fileExists(atPath: InspectionStore.videoURL(reportID).path) }
 
     var body: some View {
-        PhotosPicker(selection: $item, matching: .images) {
+        Menu {
+            if hasVideo {
+                Button("From the video", systemImage: "film") { fromVideo = true }
+            }
+            Button("Take a photo", systemImage: "camera") { camera = true }
+            Button("Choose from photos", systemImage: "photo") { library = true }
+            if fileName != nil {
+                Button("Remove photo", systemImage: "trash", role: .destructive) { fileName = nil }
+            }
+        } label: {
             if let fileName, let image = UIImage(contentsOfFile: InspectionStore.photoURL(reportID, fileName).path) {
                 Image(uiImage: image).resizable().scaledToFill().frame(width: 34, height: 34)
                     .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
@@ -121,18 +140,29 @@ private struct MeterPhotoButton: View {
             }
         }
         .accessibilityLabel("Photo of the \(prefix.lowercased())")
+        .photosPicker(isPresented: $library, selection: $item, matching: .images)
         .onChange(of: item) { _, picked in
             guard let picked else { return }
             Task {
-                guard let data = try? await picked.loadTransferable(type: Data.self), let image = UIImage(data: data),
-                      let jpeg = image.jpegData(compressionQuality: 0.8) else { return }
-                let name = "meter-\(prefix.lowercased().replacingOccurrences(of: " ", with: "-"))-\(Int(Date().timeIntervalSince1970)).jpg"
-                let url = InspectionStore.photoURL(reportID, name)
-                try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-                guard (try? jpeg.write(to: url, options: .atomic)) != nil else { return }
-                await MainActor.run { fileName = name }
+                guard let data = try? await picked.loadTransferable(type: Data.self), let image = UIImage(data: data) else { return }
+                await MainActor.run { save(image) }
             }
         }
+        .sheet(isPresented: $fromVideo) {
+            VideoFramePicker(reportID: reportID, length: videoSeconds) { image, _ in save(image) }
+        }
+        .fullScreenCover(isPresented: $camera) {
+            CameraPicker { image in save(image) }.ignoresSafeArea()
+        }
+    }
+
+    private func save(_ image: UIImage) {
+        guard let jpeg = image.jpegData(compressionQuality: 0.8) else { return }
+        let name = "check-\(prefix.lowercased().replacingOccurrences(of: " ", with: "-"))-\(Int(Date().timeIntervalSince1970)).jpg"
+        let url = InspectionStore.photoURL(reportID, name)
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        guard (try? jpeg.write(to: url, options: .atomic)) != nil else { return }
+        fileName = name
     }
 }
 
