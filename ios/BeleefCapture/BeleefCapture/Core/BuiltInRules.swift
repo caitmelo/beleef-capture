@@ -92,6 +92,48 @@ public enum BuiltInEvidence {
         return .draw(hugs ? "against a wall, \(sure)" : sure)
     }
 
+    /// Longer than this (metres), a storage run in an office is not one cupboard: it is the scanner joining
+    /// desks, filing and the wall into a bar along the room (166 Belmore Rd, 10 Dec rescan).
+    public static let longestOfficeRun = 4.0
+    /// Swivel chairs that make a room an office (a home has one at a desk, if any).
+    public static let officeChairs = 3
+
+    /// Why a storage unit in an office is not drawn as a cupboard, or nil when it may be (or the room is not an
+    /// office). Only in a room with three or more swivel (office) chairs, and never near a sink, cooktop, oven,
+    /// fridge or dishwasher (kitchen joinery is real): a run over 4 m, a run of 2.5 m or more along 70% of the
+    /// room, an unsure (low-confidence) run of 2 m or more, or an unsure unit under a table or desk.
+    public static func notOfficeJoinery(_ o: ScanObject, home poly: [Point2]?, objects: [ScanObject],
+                                        walls: [(Point2, Point2)]) -> String? {
+        guard o.userLabel == nil, let poly = poly, poly.count >= 3 else { return nil }
+        let inRoom = objects.filter { Geometry.contains(poly, $0.center) }
+        let swivels = inRoom.filter { $0.category == "chair" && $0.subtype == "swivel" }.count
+        guard swivels >= officeChairs else { return nil }
+        let ax = Point2(cos(o.rotation), sin(o.rotation))
+        let u = o.width >= o.depth ? ax : ax.perpendicular
+        let long = max(o.width, o.depth)
+        let a = o.center - u * (long / 2), b = o.center + u * (long / 2)
+        let kitchen: Set<String> = ["sink", "stove", "oven", "refrigerator", "dishwasher"]
+        if objects.contains(where: { kitchen.contains($0.category) && Geometry.distance(from: $0.center, toSegment: a, b) <= 1.5 }) {
+            return nil
+        }
+        if long > longestOfficeRun {
+            return String(format: "%.1f m long in an office: longer than a cupboard run", long)
+        }
+        let along = poly.map { $0.dot(u) }
+        let span = (along.max() ?? 0) - (along.min() ?? 0)
+        if long >= 2.5, span > 0, long >= span * 0.7 {
+            return String(format: "runs %.1f m of the room's %.1f m in an office: not one cupboard", long, span)
+        }
+        if o.confidence == 0 {
+            if long >= 2.0 { return "the scanner was unsure of a long run in an office (low confidence)" }
+            let under = inRoom.contains { t in
+                (t.category == "table" || t.category == "chair") && PlanBuilder.overlapShare(o, t) > 0.25
+            }
+            if under { return "the scanner was unsure of it and it stands under a desk or chair (low confidence)" }
+        }
+        return nil
+    }
+
     /// The same checks for an item already on the plan: against a wall with a robe's shape.
     public static func looksLikeRobe(_ icon: PlacedIcon, walls: [(Point2, Point2)]) -> Bool {
         let long = max(icon.width, icon.depth), short = min(icon.width, icon.depth)

@@ -525,6 +525,12 @@ extension Floor {
 
     /// Cleans up after rooms are added or retyped: Bed 1, Bed 2, and so on.
     public mutating func renumberRooms() {
+        // An office: a room closed off after the office names were given is named the same way, never "ROOM".
+        if rooms.contains(where: { $0.commercialKind != nil }),
+           rooms.contains(where: { !$0.isSection && !$0.isVoid && $0.commercialKind == nil && $0.kind == .other
+               && PlanQuality.isPlaceholderName($0.name, section: false) }) {
+            nameCommercialRooms(leftoversOnly: true)
+        }
         // Only rooms that are on the plan count: a hidden section or a void is not a second laundry.
         var counts: [RoomKind: Int] = [:]
         // A room with its own name ("Butler's Pantry", a kitchen kind) does not make the kitchen "Kitchen 1".

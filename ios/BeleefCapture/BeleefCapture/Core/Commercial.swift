@@ -146,6 +146,7 @@ public struct RoomContents: Sendable, Equatable {
     public var sinks = 0
     public var fridges = 0
     public var cooktops = 0
+    public var dishwashers = 0
     public var toilets = 0
     public var stairs = 0
     public var sofas = 0
@@ -185,7 +186,7 @@ public enum CommercialNaming {
             return .corridor
         }
         if !large {
-            if c.sinks > 0 && c.fridges > 0 && c.cooktops == 0 { return .kitchenette }
+            if c.sinks > 0 && (c.fridges > 0 || c.dishwashers > 0) && c.cooktops == 0 { return .kitchenette }
             if c.cooktops > 0 { return .kitchenette }
         }
         // One big table with seats round it is a room for meeting in.
@@ -202,6 +203,9 @@ public enum CommercialNaming {
         if area >= 40 { return .openPlan }
         return .office
     }
+
+    /// Bigger than this (m²) a space is never named Kitchenette by the app: it is an open plan office.
+    public static let largestKitchenette = 25.0
 
     /// "Office 1", "Office 2", or just "Boardroom" when there is only one.
     public static func name(for kind: CommercialKind, index: Int, of count: Int) -> String {
@@ -234,6 +238,7 @@ extension Floor {
             case "chair.fill", "chair.office": c.chairs += 1
             case "sink.fill", "sink.kitchen", "vanity.double": c.sinks += 1
             case "refrigerator.fill": c.fridges += 1
+            case "dishwasher.fill": c.dishwashers += 1
             case "stove.fill", "oven.fill": c.cooktops += 1
             case "toilet.fill": c.toilets += 1
             case "stairs", "stairs.down": c.stairs += 1
@@ -247,17 +252,25 @@ extension Floor {
     }
 
     /// Gives every room a commercial kind and name. A room the user already named or set is left alone.
-    public mutating func nameCommercialRooms() {
+    /// With `leftoversOnly`, only rooms still without a name or kind ("ROOM": a strip a later tidy closed off)
+    /// are named, and nothing else changes.
+    public mutating func nameCommercialRooms(leftoversOnly: Bool = false) {
         let total = rooms.filter { !$0.isSection && !$0.isVoid && !$0.kind.isExternal }.reduce(0.0) { $0 + area(of: $1) }
         for i in rooms.indices where rooms[i].commercial == nil {
             if rooms[i].isSection || rooms[i].isVoid { continue }
+            if leftoversOnly, !(rooms[i].kind == .other && PlanQuality.isPlaceholderName(rooms[i].name, section: false)) { continue }
             let named = CommercialKind.kind(forName: rooms[i].name)
             // Names the scan reading gave (an open-plan or pantry name) are the app's, not the user's.
             let userNamed = !rooms[i].name.isEmpty && !PlanNames.isAutomatic(rooms[i].name) && named == nil
                 && !ScanRoomNames.isReadName(rooms[i].name)
             if userNamed { continue }
-            let kind: CommercialKind
-            if let named {
+            var kind: CommercialKind
+            // A kitchen name the app gave by itself (a room RoomPlan called "kitchen", named "Kitchen" by the
+            // residential steps) is only a hint: the room is named from what stands in it and its size, so a
+            // whole office floor with a sink is never "Kitchenette" (166 Belmore Rd, 10 Dec rescan).
+            let guessedKitchen = named == .kitchenette && (PlanNames.isAutomatic(rooms[i].name)
+                || ScanRoomNames.isReadName(rooms[i].name) || CommercialNaming.isAutomatic(rooms[i].name))
+            if let named, !guessedKitchen {
                 kind = named
             } else if rooms[i].kind.isExternal && rooms[i].kind != .garage {
                 kind = .terrace
@@ -269,22 +282,41 @@ extension Floor {
                 let here = area(of: rooms[i])
                 kind = CommercialNaming.kind(area: here, contents: contents(of: rooms[i]), shape: shape,
                                              floorShare: total > 0 ? here / total : 0)
+                // A strip under a metre wide that nothing opens into is a store (a cupboard run or a void
+                // behind the wall), never a corridor or "ROOM".
+                if let shape, shape.width < 1.0, isClosedStrip(rooms[i]) { kind = .store }
+            }
+            // Never a kitchenette as a room once it is a big space: its kitchen corner is a zone label.
+            if kind == .kitchenette, !(named != nil && !guessedKitchen), area(of: rooms[i]) >= CommercialNaming.largestKitchenette {
+                kind = .openPlan
             }
             setCommercial(kind, at: i)
         }
         renumberCommercialRooms()
-        labelKitchenZones()
+        if !leftoversOnly { labelKitchenZones() }
+    }
+
+    /// No door, opening or divider on any of the room's walls: nothing leads into it.
+    func isClosedStrip(_ room: Room) -> Bool {
+        let ids = Set(walls(of: room).map(\.id))
+        guard !ids.isEmpty else { return false }
+        if walls(of: room).contains(where: { $0.isDivider }) { return false }
+        return !openings.contains { ids.contains($0.wallID) && $0.kind != .window }
     }
 
     /// A kitchen corner inside an open plan office: a small "Kitchenette" zone label by the appliances, never
-    /// the whole room's name. Added once.
+    /// the whole room's name. Added once, and only for a real kitchen: two different kitchen fittings (a sink
+    /// and a cooktop, oven, fridge or dishwasher, or a cooktop and a fridge). A sink alone, a fridge alone or
+    /// cupboards are no kitchenette.
     mutating func labelKitchenZones() {
-        let kitchen: Set<String> = ["stove.fill", "oven.fill", "refrigerator.fill", "sink.kitchen", "dishwasher.fill"]
+        let kitchen: [String: String] = ["stove.fill": "cook", "oven.fill": "cook", "refrigerator.fill": "fridge",
+                                         "sink.kitchen": "sink", "sink.fill": "sink", "dishwasher.fill": "dishwasher"]
         for room in rooms where room.commercial == .openPlan {
             let poly = polygon(of: room)
             guard poly.count >= 3 else { continue }
-            let spots = icons.filter { kitchen.contains($0.symbol) && Geometry.contains(poly, $0.position) }.map(\.position)
-            guard !spots.isEmpty else { continue }
+            let found = icons.filter { kitchen[$0.symbol] != nil && Geometry.contains(poly, $0.position) }
+            guard Set(found.compactMap { kitchen[$0.symbol] }).count >= 2 else { continue }
+            let spots = found.map(\.position)
             let at = spots.reduce(Point2(0, 0), +) / Double(spots.count)
             let title = CommercialKind.kitchenette.title
             if labels.contains(where: { $0.text.caseInsensitiveCompare(title) == .orderedSame && Geometry.contains(poly, $0.position) }) { continue }
@@ -480,5 +512,28 @@ extension Project {
             floors[i].nameCommercialRooms()
             floors[i].useOfficeFurniture(true)
         }
+    }
+}
+
+// MARK: - One headline area
+
+extension Project {
+    /// The one area to quote for the whole plan, the same figure the sheet prints: the internal size
+    /// (indoor rooms, stairs once) for a home; NLA, GLA or internal size (the chosen basis) for an office.
+    /// The scan's check screen and the editor both use this, so they never disagree.
+    public var headlineArea: (label: String, area: Double) {
+        guard isCommercial else { return ("Internal", internalArea) }
+        switch basis {
+        case .nla: return ("NLA", netLettableArea)
+        case .gla: return ("GLA", grossLettableArea)
+        case .internalSize: return ("Internal", internalArea)
+        }
+    }
+
+    /// The headline area for levels not yet saved as a plan (the scan's check screen).
+    public static func headlineArea(_ floors: [Floor], commercial: Bool) -> (label: String, area: Double) {
+        var p = Project(floors: floors)
+        if commercial { p.property = .commercial }
+        return p.headlineArea
     }
 }

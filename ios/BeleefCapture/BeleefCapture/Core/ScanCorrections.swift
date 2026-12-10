@@ -407,6 +407,63 @@ extension Floor {
 }
 
 extension Floor {
+    /// Glass between two rooms is a glass wall, not a window or an open way through (166 Belmore Rd, 10 Dec
+    /// rescan: the meeting room's glass front came out as a dotted opening). On a wall with a room of at least
+    /// 4 m² and 1.5 m across on each side (never a bedroom, robe, wet room, laundry, store, stairs, garage or
+    /// outdoor area), covering 60% of the wall or more:
+    /// - a window from the floor to door height (`floorToCeiling`) at least 1.3 m wide, or
+    /// - an opening with a door between the same two rooms right beside it on the same line (within 40 cm): a
+    ///   partition the scanner saw through, with its door.
+    /// The wall becomes glass and the window or opening goes; the door stays, a swing door. `kept` are
+    /// openings the user named. Returns how many walls were made glass.
+    @discardableResult
+    public mutating func glassPartitions(floorToCeiling: Set<UUID>, except kept: Set<UUID> = []) -> Int {
+        let closed: Set<RoomKind> = [.bedroom, .wir, .storage, .bathroom, .ensuite, .wc, .laundry, .garage, .stairs]
+        func roomy(_ r: Room) -> Bool {
+            guard !r.isSection, !r.isVoid, !r.kind.isExternal, !closed.contains(r.kind),
+                  let e = Geometry.orientedExtents(polygon(of: r)) else { return false }
+            return area(of: r) >= 4 && e.width >= 1.5
+        }
+        let doors = openings.filter { $0.kind == .door || $0.kind == .doubleDoor }
+        var glassWalls = Set<UUID>()
+        var gone = Set<UUID>()
+        for o in openings where !kept.contains(o.id) && (o.kind == .window || o.kind == .opening) {
+            guard let w = wall(o.wallID), !w.isDivider, !w.isGlass, case let (a, b)? = ends(of: w) else { continue }
+            let len = a.distance(to: b)
+            guard len > 0.3, o.width >= len * 0.6 else { continue }
+            let sides = rooms(besideWall: w.id).filter { !$0.isSection }
+            guard sides.count == 2, sides.allSatisfy(roomy) else { continue }
+            var partition = false
+            if o.kind == .window {
+                partition = floorToCeiling.contains(o.id) && o.width >= 1.3
+            } else if let c = center(of: o) {
+                let u = (b - a) / len
+                partition = doors.contains { d in
+                    // A door between the same two rooms: the partition's own door.
+                    guard let dc = center(of: d),
+                          Set(rooms(besideWall: d.wallID).filter { !$0.isSection }.map(\.id)) == Set(sides.map(\.id)) else { return false }
+                    let off = dc - c
+                    // On the same line, and its edge within 40 cm of the opening's edge.
+                    guard abs(off.cross(u)) <= 0.15 else { return false }
+                    return abs(off.dot(u)) - (o.width + d.width) / 2 <= 0.4
+                }
+            }
+            guard partition else { continue }
+            glassWalls.insert(w.id)
+            gone.insert(o.id)
+        }
+        guard !glassWalls.isEmpty else { return 0 }
+        openings.removeAll { gone.contains($0.id) }
+        for i in walls.indices where glassWalls.contains(walls[i].id) { walls[i].isGlass = true }
+        // A door left in a wall that is now glass is a glass door, still hinged.
+        for i in openings.indices where glassWalls.contains(openings[i].wallID) && (openings[i].kind == .door || openings[i].kind == .doubleDoor) {
+            openings[i].isGlassDoor = true
+        }
+        return glassWalls.count
+    }
+}
+
+extension Floor {
     /// Applies a correction to a plan already built (an answer given on the review, after the plan was
     /// made): names the room, swaps or removes the fixture, changes or removes the door or window.
     /// `transform` takes the scan's axes onto this plan. Returns false when nothing here matched.
@@ -425,6 +482,8 @@ extension Floor {
                 icons.remove(at: i)
                 return true
             }
+            // A window, door or glass named on a thing: the thing stays as scanned and no box is drawn.
+            if MarkCatalog.namesBuildingShell(c.label) { return false }
             if LiveLabels.roomPick(c.label).kind == .wir { applyUserRoom("Walk-in robe", at: at) }
             guard let symbol = LiveLabels.symbol(forLabel: c.label) else {
                 if let i = near { icons.remove(at: i) }

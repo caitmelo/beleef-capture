@@ -50,6 +50,9 @@ public struct ScanObject: Sendable {
     public var identifier: UUID? = nil
     /// What the user said it is during the scan ("Walk-in robe", "Linen", typed words), if they corrected it.
     public var userLabel: String? = nil
+    /// RoomPlan's finer type, when the file gives one: a chair's ChairType ("swivel", "dining"), a storage
+    /// unit's StorageType ("cabinet", "shelf").
+    public var subtype: String? = nil
 }
 
 public struct ScanSectionMark: Sendable {
@@ -224,7 +227,8 @@ public enum ScanParser {
                     centerY: t[13],
                     confidence: ScanDoubles.confidence(item["confidence"]),
                     height: dims.count > 1 ? dims[1] : nil,
-                    identifier: (item["identifier"] as? String).flatMap(UUID.init(uuidString:))
+                    identifier: (item["identifier"] as? String).flatMap(UUID.init(uuidString:)),
+                    subtype: Self.subtype(item["attributes"])
                 ))
             }
             for item in src["sections"] as? [[String: Any]] ?? [] {
@@ -233,6 +237,15 @@ public enum ScanParser {
                 scan.sections.append(ScanSectionMark(label: label, center: Point2(c[0], c[2]), story: Int(number(item["story"]) ?? 0), centerY: c[1]))
             }
         }
+    }
+
+    /// A chair's or storage unit's type from RoomPlan's attributes, if the file has one.
+    static func subtype(_ value: Any?) -> String? {
+        guard let a = value as? [String: Any] else { return nil }
+        for key in ["ChairType", "StorageType", "TableType", "SofaType"] {
+            if let t = a[key] as? String, !t.isEmpty, t != "unidentified" { return t }
+        }
+        return nil
     }
 
     static func surface(_ item: [String: Any], kind: ScanSurface.Kind) -> ScanSurface? {
@@ -958,6 +971,8 @@ public enum PlanBuilder {
         var openingConfidence: [UUID: Int] = [:]
         /// Openings the user named during the scan: no rule below changes them.
         var userOpenings = Set<UUID>()
+        /// Windows that start at the floor and reach door height: glass from floor to ceiling.
+        var floorToCeiling = Set<UUID>()
         for s in scan.surfaces where s.kind != .wall && s.story == story {
             var kind: OpeningKind
             switch s.kind {
@@ -997,6 +1012,7 @@ public enum PlanBuilder {
             let sill = kind == .window ? max(0, s.centerY - s.height / 2) : 0
             var opening = Opening(wallID: w.id, kind: kind, offset: t, width: width, height: s.height, sill: sill)
             if glass { opening.isGlassDoor = true }
+            if kind == .window, s.height >= 1.8, (s.centerY - s.height / 2) - (w.baseHeight ?? 0) <= 0.3 { floorToCeiling.insert(opening.id) }
             if let c = s.confidence { openingConfidence[opening.id] = c }
             if s.userLabel != nil { userOpenings.insert(opening.id) }
             floor.openings.append(opening)
@@ -1084,6 +1100,9 @@ public enum PlanBuilder {
         // Full-height glass on a wall between a bedroom and its robe is mirrored sliding robe doors.
         let userGlass = scan.surfaces.filter { $0.story == story && $0.glass && $0.userLabel != nil }.map(\.center)
         floor.mirroredRobeDoors(except: userOpenings, keepGlassNear: userGlass)
+        // Glass between two rooms (an office's meeting room): a glass wall, with its door kept a swing door.
+        let partitions = floor.glassPartitions(floorToCeiling: floorToCeiling, except: userOpenings)
+        if partitions > 0 { log.append("Glass partition, not an opening (\(floor.name)): \(partitions) wall\(partitions == 1 ? "" : "s") between two rooms made glass") }
         // Walls and doors the scanner was unsure of and that make no sense where they are: a wall cutting
         // a sliver off a room or standing loose inside one, a door between nothing, a door twice.
         floor.dropPhantoms(lowWalls: lowWalls, openingConfidence: openingConfidence)
@@ -1116,7 +1135,8 @@ public enum PlanBuilder {
         for (index, o) in objects.enumerated() {
             if dropped.contains(index) { continue }
             // What the user said it is: drawn as that, without second-guessing.
-            if let said = o.userLabel {
+            // A window, door or glass named on a thing (a chair seen against the glass): drawn as the scanner saw it.
+            if let said = o.userLabel, !MarkCatalog.namesBuildingShell(said) {
                 guard let symbol = LiveLabels.symbol(forLabel: said) else {
                     floor.addMark(label: said, at: o.center)
                     continue
@@ -1166,6 +1186,11 @@ public enum PlanBuilder {
                 }
                 symbol = FixtureSymbols.builtIn(inRoomOf: home?.kind)
                 log.append("Built-in drawn (\(floor.name)): \(FixtureSymbols.builtInLabel(symbol) ?? "JOINERY") \(BuiltInEvidence.size(o)) — scanned as a wall, drawn as cupboards")
+            } else if symbol == "cabinet.fill", let why = BuiltInEvidence.notOfficeJoinery(
+                o, home: floor.room(containing: o.center).map { floor.polygon(of: $0) }, objects: objects, walls: floor.wallSegments) {
+                // An office: a run along most of the room, a low-confidence one, or one under a desk is not joinery.
+                log.append("Built-in left off (\(floor.name), office): storage \(BuiltInEvidence.size(o)) — \(why)")
+                continue
             } else if symbol == "cabinet.fill" {
                 let home = floor.room(containing: o.center)
                 let verdict = BuiltInEvidence.judge(o, roomKind: home?.kind, walls: floor.wallSegments)

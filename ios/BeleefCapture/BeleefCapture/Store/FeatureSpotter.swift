@@ -56,7 +56,7 @@ enum ScanMarkImporter {
             let index = project.floors.firstIndex { $0.level == level && $0.building == nil }
                 ?? project.floors.firstIndex { $0.level == level } ?? 0
             guard project.floors.indices.contains(index) else { continue }
-            project.floors[index].addMark(label: mark.label, at: built.transform.apply(Point2(mark.x, mark.z)))
+            guard project.floors[index].addMark(label: mark.label, at: built.transform.apply(Point2(mark.x, mark.z))) != nil else { continue }
             added += 1
         }
         for item in typedNames {
@@ -200,7 +200,7 @@ extension EditorModel {
                 guard project.floors.indices.contains(item.floor) else { continue }
                 let p = Point2(item.x, item.y)
                 let roomName = project.floors[item.floor].room(containing: p).map { ApproximateText.name($0) }
-                let iconID = project.floors[item.floor].addMark(label: item.what, at: p)
+                guard let iconID = project.floors[item.floor].addMark(label: item.what, at: p) else { continue }
                 var checks = project.floors[item.floor].checks ?? []
                 checks.append(PlanCheck(kind: "feature", text: roomName.map { "\(item.what) in \($0)" } ?? item.what, roomID: iconID))
                 project.floors[item.floor].checks = checks

@@ -112,6 +112,20 @@ public enum MarkCatalog {
         return .fixture(symbol: hit.item.symbol, width: hit.item.width, depth: hit.item.depth)
     }
 
+    /// Labels that name part of the building's shell (a window, a glass wall, a door), not a thing standing in
+    /// a room. A box for one of these lands on the wall line as a grey "Rectangle" with a WINDOW label over the
+    /// wall (166 Belmore Rd, 10 Dec rescan): doors, windows and glass are drawn by the walls, never as marks.
+    static let shellWords: Set<String> = [
+        "window", "windows", "glass", "glazing", "glass wall", "glass walls", "glass partition", "partition", "glass panel",
+        "glass window", "window wall", "wall", "walls", "door", "doors", "glass door", "glass doors", "sliding door",
+        "sliding glass door", "sliding doors", "doorway", "opening", "blind", "blinds", "curtain", "curtains",
+    ]
+
+    /// True when a label names a window, door, wall or glass rather than a thing.
+    public static func namesBuildingShell(_ label: String) -> Bool {
+        shellWords.contains(tidy(label))
+    }
+
     /// Whether two labels name the same thing ("Fire place", "fireplace").
     public static func same(_ a: String, _ b: String) -> Bool {
         let x = tidy(a), y = tidy(b)
@@ -137,9 +151,11 @@ public enum MarkCatalog {
 extension Floor {
     /// Puts a marked thing on this floor at `p`: its own symbol when the plan has one, otherwise a
     /// small labelled box. Something marked on a wall is turned to sit along it. Returns the new icon's id.
+    /// A label naming a window, door, wall or glass adds nothing (nil): those are drawn by the walls.
     @discardableResult
-    public mutating func addMark(label: String, at p: Point2) -> UUID {
+    public mutating func addMark(label: String, at p: Point2) -> UUID? {
         let name = label.trimmingCharacters(in: .whitespacesAndNewlines)
+        if MarkCatalog.namesBuildingShell(name) { return nil }
         var width = 1.0, depth = 0.6
         var symbol = "shape.rect"
         if case .fixture(let s, let w, let d) = MarkCatalog.item(for: name) {
@@ -209,7 +225,7 @@ public enum FeatureSpotParser {
             guard let d = entry as? [String: Any], let frame = (d["frame"] as? NSNumber)?.intValue, frame >= 0, frame < frames,
                   let raw = d["what"] as? String else { continue }
             let what = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !what.isEmpty, what.count <= 40, !ignored.contains(what.lowercased()) else { continue }
+            guard !what.isEmpty, what.count <= 40, !ignored.contains(what.lowercased()), !MarkCatalog.namesBuildingShell(what) else { continue }
             let x = min(1, max(0, (d["x"] as? NSNumber)?.doubleValue ?? 0.5))
             let y = min(1, max(0, (d["y"] as? NSNumber)?.doubleValue ?? 0.5))
             // The same thing seen in several stills is kept once per still here; the caller merges by place.

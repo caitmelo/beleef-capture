@@ -60,6 +60,15 @@ house, so a walk through the yard can't scramble the plan. They are kept for the
     line, so the bathroom stays one room. This happens before the anchor, so the guard never sees a wall go.
   - A small room (under 8 m²) opening straight into the kitchen with joinery, a sink or a fridge is the
     **Butler's Pantry** (a plain **Pantry** under 2 m² with no sink).
+  - Glass between two rooms is a **glass wall** (`glassPartitions`): on a wall with a room of 4 m²+ and 1.5 m+
+    across on each side (never a bedroom, robe, wet room, laundry, store, stairs, garage or outdoor), covering 60%
+    of the wall, a window from the floor to door height (1.3 m+ wide), or an opening with a door between the same
+    two rooms right beside it (within 40 cm). The window or opening goes; the door stays a swing (glass) door.
+  - Storage in an **office** (a room with 3+ swivel chairs), away from any sink, cooktop, oven, fridge or
+    dishwasher (1.5 m), is not drawn as cupboards when it runs over 4 m, runs 2.5 m+ along 70% of the room, is a
+    low-confidence run of 2 m+, or is a low-confidence unit under a table or chair (`notOfficeJoinery`).
+  - An object or mark named for part of the shell (Window, Glass wall, Door…) is never drawn as a labelled box:
+    the object is drawn as scanned, a mark is left off (`MarkCatalog.namesBuildingShell`).
   - Stair boxes RoomPlan reported end to end, lined up, are one flight (`StairPieces`); a flight whose top is
     at its level's floor is drawn going down (DN) there. A flight belongs to the room its middle stands in.
 - `completePlan` closes the gaps the scanner left (dashed, "assumed" walls).
@@ -135,7 +144,12 @@ Scored by what stands in the room **and** its shape:
   tables or chairs it is an **Open Plan Office**; a kitchen corner in it gets a small **Kitchenette**
   zone label, not the room's name
 - one or two tables with four or more chairs → **Meeting Room** (Boardroom over 20 m²)
-- a small room with a cooktop, or a sink and fridge → **Kitchenette**
+- a small room with a cooktop, or a sink and a fridge or dishwasher → **Kitchenette**
+- a kitchen name the app gave itself (RoomPlan's "kitchen") is only a hint: the room is named from its contents
+  and size, and a space of 25 m² or more is never a Kitchenette unless the user typed it. The Kitchenette zone
+  label needs two different kitchen fittings (sink, cooktop/oven, fridge, dishwasher), never a sink or cupboards alone
+- an office strip under 1 m wide that nothing opens into is a **Store**; a room closed off after the office
+  names were given is named the same way when rooms are renumbered, never left "ROOM"
 
 Stairs stay stairs: the old rule that turned a short "stair" into a cupboard or robe is gone.
 
@@ -148,6 +162,14 @@ line on the scan review with **Rescan this room** (no pop-up over the plan):
 - walls that cross
 - 2 or more rooms the app had to estimate
 - more than 25% of a level's walls dashed (filled in by the app)
+
+Export is blocked only by what makes the export wrong or unreadable: walls crossing, a turned part, a small
+piece away from the plan, a tangled room outline, overlapping rooms, a sure scale error, an empty level, no
+address, a level that scanned badly. A big room closed by a guessed wall and an item outside the rooms are
+notes; the quality gate still counts them (`PlanIssue.serious`), so the automatic steps decide as before.
+
+The one area quoted for a plan is `Project.headlineArea` (internal size for a home; the sheet's basis,
+NLA by default, for an office); `Project.headlineArea(_:commercial:)` gives it for levels not yet saved.
 
 ## 7. Tests
 
