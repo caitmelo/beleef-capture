@@ -64,6 +64,9 @@ struct StartSheet: View {
     var start: (StartChoice) -> Void
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var properties = PropertyStore.shared
+    @EnvironmentObject private var store: ProjectStore
+    /// "Floor plan style: … ›": upload, see or change the template.
+    @State private var showStyle = false
     @StateObject private var finder = AddressFinder()
     @AppStorage("startJob") private var jobRaw = ""
     @State private var address = ""
@@ -95,6 +98,7 @@ struct StartSheet: View {
                     if job.inspects, !trimmed.isEmpty { kindSection }
                     if job.inspects, layoutKnown { layoutLine }
                     if job.scans {
+                        styleLine
                         PropertyTypeRow()
                         permissionRow
                     }
@@ -119,6 +123,27 @@ struct StartSheet: View {
         }
         .onAppear { typing = true }
         .onReceive(heatClock) { _ in heat = BeforeFilmingSheet.heatAdvice() }
+        .sheet(isPresented: $showStyle) { PlanStyleDoor().environmentObject(store) }
+    }
+
+    /// One line saying how the plan will be drawn, and the way to a template of your own.
+    private var styleLine: some View {
+        let brand = store.defaultBrand
+        let own = brand?.hasTemplate == true
+        return Button { showStyle = true } label: {
+            HStack(spacing: 4) {
+                Text("Floor plan style: ").foregroundColor(Theme.muted)
+                + Text(own ? "\(brand?.title ?? "Your template") template" : "Standard, no branding").foregroundColor(Theme.ink)
+                + Text(own ? "" : " · Upload template").foregroundColor(Theme.muted)
+                Image(systemName: "chevron.right").font(.caption2.weight(.semibold)).foregroundStyle(Theme.muted)
+                Spacer(minLength: 0)
+            }
+            .font(.footnote)
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            .frame(minHeight: 36)
+        }
+        .buttonStyle(.plain)
     }
 
     /// The permission tick, the same words as before filming.

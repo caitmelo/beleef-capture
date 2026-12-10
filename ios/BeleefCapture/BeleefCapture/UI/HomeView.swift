@@ -39,8 +39,6 @@ struct HomeView: View {
     /// The "Your plan style" screen, shown once before the first scan while no style has been matched.
     @AppStorage("planStyleAsked") private var styleAsked = false
     @State private var askStyle = false
-    /// "Floor plan style: … ›" under Start scanning: upload, see or change the template.
-    @State private var showStyle = false
     @AppStorage("tenantMode") private var tenantMode = false
     /// The "I'm a tenant" row goes once either answer is known: it was tapped, or a scan was started.
     @AppStorage("tenantAsked") private var tenantAsked = false
@@ -58,10 +56,7 @@ struct HomeView: View {
                     header
                     // One obvious thing to do. A phone that can't scan says so; Inspections is its start.
                     if Device.canScan {
-                        VStack(alignment: .leading, spacing: 10) {
-                            StartButton(title: "Start scanning", icon: "viewfinder")
-                            styleLine
-                        }
+                        StartButton(title: "Start scanning", icon: "viewfinder")
                     } else {
                         scanCardNeedsPro
                     }
@@ -242,7 +237,6 @@ struct HomeView: View {
         }) {
             PlanStyleDoor().environmentObject(store)
         }
-        .sheet(isPresented: $showStyle) { PlanStyleDoor().environmentObject(store) }
         // No pop-up offering to rebuild: each plan has its own Rebuild plan button (More, or hold the home).
         .alert("Rebuild with the latest fixes?", isPresented: $showRebuildOffer) {
             Button("Rebuild (keeps the old plan)") {
@@ -394,25 +388,6 @@ struct HomeView: View {
             wantsReport = true
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { openReportIfReady() }
         }
-    }
-
-    /// One line saying how the plan will be drawn, and the way to a template of your own.
-    private var styleLine: some View {
-        let brand = store.defaultBrand
-        let own = brand?.hasTemplate == true
-        return Button { showStyle = true } label: {
-            HStack(spacing: 4) {
-                Text("Floor plan style: ").foregroundColor(Theme.muted)
-                + Text(own ? "\(brand?.title ?? "Your template") template" : "Standard, no branding").foregroundColor(Theme.ink)
-                + Text(own ? "" : " · Upload template").foregroundColor(Theme.muted)
-                Image(systemName: "chevron.right").font(.caption2.weight(.semibold)).foregroundStyle(Theme.muted)
-                Spacer(minLength: 0)
-            }
-            .font(.footnote)
-            .lineLimit(1)
-            .minimumScaleFactor(0.8)
-        }
-        .buttonStyle(.plain)
     }
 
     private var preparingCard: some View {

@@ -35,6 +35,7 @@ struct RootTabView: View {
                 starter.pending = choice
                 tab = choice.job.scans ? 0 : 1
             }
+            .environmentObject(store)
         }
         // Reports filmed with no connection read their video once there is one, while the app is open.
         .onAppear {
