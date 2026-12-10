@@ -615,6 +615,9 @@ public enum PlanBuilder {
                 scan.objects.append(foot)
             }
         }
+        // A flight with a shorter box at one end (the winders where it turns): one turning flight, its arrow
+        // climbing round the turn. A single flight the walk went up gets its arrow from the walk.
+        StairPieces.turning(&scan.objects, paths: scan.stairPaths)
         for path in scan.stairPaths {
             guard let first = path.points.first, let last = path.points.last else { continue }
             let run = last - first
@@ -667,6 +670,14 @@ public enum PlanBuilder {
             var top = flight
             top.story = flight.story + 1
             top.tag = "down"
+            top.centerY = nil
+            scan.objects.append(top)
+        }
+        // The turn at the top of a flight reaches the level above too.
+        for turn in scan.objects where turn.category == "stairs" && turn.tag == StairPieces.turnTag && stories.contains(turn.story + 1) {
+            var top = turn
+            top.story = turn.story + 1
+            top.tag = StairPieces.turnTopTag
             top.centerY = nil
             scan.objects.append(top)
         }
@@ -850,6 +861,21 @@ public enum PlanBuilder {
             let n = cupboardFronts.drop.count + cupboardFronts.moveBack.count
             log.append("Cupboards, not walls (\(floor.name)): \(n) wall\(n == 1 ? "" : "s") along tall storage")
         }
+        // Tall kitchen cupboards scanned as a wall with no storage object beside it: in front of the real wall,
+        // or a step in the kitchen wall beside the fridge (8 Short St). Drawn as built-in joinery.
+        let tallCupboards = TallCupboardWalls.find(walls: walls, openings: scan.surfaces.filter { $0.kind != .wall && $0.story == story },
+                                                   objects: storyObjects, sections: scan.sections.filter { $0.story == story })
+        if !tallCupboards.isEmpty {
+            for (i, m) in tallCupboards.move {
+                walls[i].center = m.center
+                walls[i].width = m.width
+            }
+            walls = walls.enumerated().filter { !tallCupboards.drop.contains($0.offset) }.map(\.element)
+            for c in tallCupboards.cupboards {
+                log.append(String(format: "Cupboards, not walls (%@): a %.1f m wall %.2f m in front of the kitchen wall is tall cupboards",
+                                  floor.name, c.width, c.depth))
+            }
+        }
 
         // A glass or part-height screen standing inside a bathroom is the shower's screen, not a wall: it is
         // drawn as a thin line, so the bathroom stays one room (never glass the user named: that is a wall).
@@ -1030,7 +1056,8 @@ public enum PlanBuilder {
         floor.replaceTinyLoopsWithColumns()
 
         // 6. Rooms from the enclosed areas, named from RoomPlan's room types and what's inside.
-        let objects = scan.objects.filter { $0.story == story }
+        let objects = scan.objects.filter { $0.story == story } + tallCupboards.cupboards
+        let firstTallCupboard = objects.count - tallCupboards.cupboards.count
         let sections = scan.sections.filter { $0.story == story }
         let faces = PlanTopology.faces(vertices: floor.vertices, walls: floor.walls)
         let ringPolys = faces.map { $0.compactMap { floor.point($0) } }
@@ -1181,13 +1208,14 @@ public enum PlanBuilder {
             }
             if symbol == "stairs", o.tag == "down" || o.tag == StairPieces.seenDown { symbol = "stairs.down" }
             if symbol == "stairs", o.tag == "spiral" { symbol = "stairs.spiral" }
+            if symbol == "stairs", o.tag == StairPieces.turnTag || o.tag == StairPieces.turnTopTag { symbol = "stairs.turn" }
             // Stairs never stand in a bedroom, robe or wet room: a guess of ours that lands in one (the top of a
             // flight copied up from the level below) is dropped. Stairs RoomPlan itself reported always stay.
-            if symbol.hasPrefix("stairs"), o.tag != nil, o.tag != StairPieces.seenDown, let k = floor.room(containing: o.center)?.kind, PlanBuilder.noStairsKinds.contains(k) { continue }
+            if symbol.hasPrefix("stairs"), o.tag != nil, o.tag != StairPieces.seenDown, o.tag != StairPieces.turnTag, let k = floor.room(containing: o.center)?.kind, PlanBuilder.noStairsKinds.contains(k) { continue }
             // Storage the scanner saw is built-in joinery (a robe in a bedroom, a cupboard elsewhere), but
             // only on evidence: against a wall, the right size, full height for a robe, and a scanner that
             // was sure enough. A bedside table or chest of drawers is never drawn as a robe.
-            if symbol == "cabinet.fill", cupboardFronts.cupboards.contains(index) {
+            if symbol == "cabinet.fill", cupboardFronts.cupboards.contains(index) || index >= firstTallCupboard {
                 // Tall cupboards that were scanned as a wall: built-in joinery, named by the room they stand in.
                 let home = floor.room(containing: o.center) ?? floor.rooms.min { a, b in
                     Geometry.distance(from: o.center, toPolygon: floor.polygon(of: a)) < Geometry.distance(from: o.center, toPolygon: floor.polygon(of: b))
@@ -1234,6 +1262,7 @@ public enum PlanBuilder {
                                       width: max(0.3, o.width), depth: max(0.3, o.depth))
                 icon.source = "scan"
                 icon.confidence = o.confidence
+                if symbol == "stairs.turn", o.subtype == StairPieces.mirrored { icon.mirrored = true }
                 floor.icons.append(icon)
             }
         }
@@ -1665,7 +1694,7 @@ public enum FixtureSymbols {
         "toilet.fill", "bathtub.fill", "shower.fill", "sink.fill", "stove.fill", "oven.fill", "refrigerator.fill",
         "dishwasher.fill", "washer.fill", "dryer.fill", "fireplace.fill", "stairs", "stairs.down", "steps.level", "garden.zen", "garden.indoor", "wine.wall", "water.feature", "bench.builtin", "bench.island", "sink.kitchen", "vanity.double", "bar.builtin", "skylight", "shape.rect", "shape.ellipse", "shape.line", "air.conditioner.horizontal.fill",
         "fan.ceiling.fill", "cabinet.fill", "robe.builtin", "pantry.builtin", "linen.builtin", "store.builtin", "joinery.builtin",
-        "landing.stair", "screen.glass",
+        "landing.stair", "screen.glass", "stairs.turn",
     ]
 
     /// Built-in joinery: drawn as a light grey box with its name, not as loose furniture.
@@ -1698,7 +1727,7 @@ public enum FixtureSymbols {
     /// Part of the building, drawn whatever the two switches say: stairs, steps, a lift, a tree in the
     /// garden and the north arrow. Neither switch lists them, so neither hides them.
     /// Kitchen benches and every cupboard are part of the building too (F13): "Fixed items" off never hides them.
-    public static let alwaysShown: Set<String> = ["stairs", "stairs.down", "stairs.spiral", "landing.stair", "steps.level", "lift",
+    public static let alwaysShown: Set<String> = ["stairs", "stairs.down", "stairs.spiral", "stairs.turn", "landing.stair", "steps.level", "lift",
                                                   "tree.fill", "location.north.fill",
                                                   "bench.builtin", "bench.island", "sink.kitchen", "bar.builtin",
                                                   "cabinet.fill", "robe.builtin", "pantry.builtin", "linen.builtin", "store.builtin",

@@ -489,6 +489,8 @@ enum PlanRenderer {
             ctx.saveGState()
             ctx.translateBy(x: c.x, y: c.y)
             ctx.rotate(by: CGFloat(icon.rotation))
+            // The turn of a flight that turns left is the right-hand turn drawn in a mirror.
+            if icon.mirrored == true { ctx.scaleBy(x: -1, y: 1) }
             let rect = CGRect(x: -w / 2, y: -h / 2, width: w, height: h)
             let selected = options.editing && options.selection == .icon(icon.id)
             if icon.isShape {

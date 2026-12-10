@@ -208,6 +208,14 @@ enum PlanScene {
         for icon in floor.icons {
             if icon.isShape || icon.symbol == "skylight" { continue }
             guard icon.isShown(fixtures: options.showFixtures, furniture: options.showFurniture) else { continue }
+            if icon.symbol == "stairs.turn" {
+                let node = SCNNode()
+                node.position = SCNVector3(Float(icon.position.x), Float(elevation), Float(icon.position.y))
+                node.eulerAngles.y = -Float(icon.rotation)
+                node.addChildNode(turnModel(icon, base: turnBase(icon, in: floor)))
+                root.addChildNode(node)
+                continue
+            }
             if let node = furnitureNode(icon, elevation: elevation) { root.addChildNode(node) }
         }
         if options.dressEmptyRooms, options.showFurniture {
@@ -347,6 +355,44 @@ enum PlanScene {
             n.position = SCNVector3(0, Float(height / 2), Float(z))
             group.addChildNode(n)
         }
+        return group
+    }
+
+    /// How high the turn of a flight starts: at the top of the flight it turns from (nil on the level above,
+    /// where the top of the flight is drawn flat).
+    static func turnBase(_ icon: PlacedIcon, in floor: Floor) -> Double? {
+        let flights = floor.icons.filter { ($0.symbol == "stairs" || $0.symbol == "stairs.down") && $0.position.distance(to: icon.position) < 3.5 }
+        guard let flight = flights.min(by: { $0.position.distance(to: icon.position) < $1.position.distance(to: icon.position) }) else { return 0 }
+        if flight.symbol == "stairs.down" { return nil }
+        let up = Point2(sin(flight.rotation), -cos(flight.rotation))
+        guard (icon.position - flight.position).dot(up) > 0 else { return 0 }
+        let run = max(0.6, flight.depth)
+        return 0.18 * Double(max(3, min(18, Int((run / 0.27).rounded()))))
+    }
+
+    /// The turn of a flight as steps: treads climbing in along the icon's −z, then round to its +x side
+    /// (mirrored for a flight that turns left), from `base` up. Flat stripes on the level above (`base` nil).
+    static func turnModel(_ icon: PlacedIcon, base: Double?) -> SCNNode {
+        let group = SCNNode()
+        let w = max(0.6, icon.width), d = max(0.6, icon.depth)
+        let rise = 0.18
+        // Two treads coming in from the bottom edge, a winder at the corner, two going out to the side.
+        let treads: [(x: Double, z: Double, sx: Double, sz: Double)] = [
+            (-w * 0.2, d * 0.375, w * 0.6, d * 0.25),
+            (-w * 0.2, d * 0.125, w * 0.6, d * 0.25),
+            (-w * 0.2, -d * 0.25, w * 0.6, d * 0.5),
+            (w * 0.225, -d * 0.2, w * 0.25, d * 0.6),
+            (w * 0.425, -d * 0.2, w * 0.15, d * 0.6),
+        ]
+        for (k, t) in treads.enumerated() {
+            let height = base.map { $0 + rise * Double(k + 1) } ?? 0.04
+            let box = SCNBox(width: CGFloat(t.sx * 0.98), height: CGFloat(max(0.04, height)), length: CGFloat(t.sz * 0.98), chamferRadius: 0.005)
+            box.materials = [material(UIColor(white: k % 2 == 0 ? 0.93 : 0.86, alpha: 1))]
+            let n = SCNNode(geometry: box)
+            n.position = SCNVector3(Float(t.x), Float(height / 2), Float(t.z))
+            group.addChildNode(n)
+        }
+        if icon.mirrored == true { group.scale = SCNVector3(-1, 1, 1) }
         return group
     }
 

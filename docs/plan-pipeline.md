@@ -71,6 +71,16 @@ house, so a walk through the yard can't scramble the plan. They are kept for the
     the object is drawn as scanned, a mark is left off (`MarkCatalog.namesBuildingShell`).
   - Stair boxes RoomPlan reported end to end, lined up, are one flight (`StairPieces`); a flight whose top is
     at its level's floor is drawn going down (DN) there. A flight belongs to the room its middle stands in.
+  - A flight with a shorter box against one end (within 0.6 m; turned, or standing out to one side) turns there
+    (`StairPieces.turning`, 8 Short St's winders): the flight's arrow climbs towards the higher box, and that box
+    is drawn as the turn (`stairs.turn`: treads fanning round the corner, the arrow bending to the side it
+    stands out on; mirrored for a left turn), on both levels, and as steps in 3D. A single flight the walk went
+    up has its arrow set the way the walk climbed.
+  - Tall kitchen cupboards RoomPlan gave as a wall with no storage object (`TallCupboardWalls`), in a kitchen
+    (a cooktop, oven, fridge or dishwasher within 2.5 m) and with no door or window in it: a 0.6–4 m wall
+    0.25–0.7 m in front of a longer wall, joined to nothing at either end, goes; a 1–3 m wall from a corner to a
+    0.25–0.7 m step back to the kitchen wall, with a fridge, oven, cooktop, dishwasher or base cupboard against
+    that wall right beside the step, goes back onto the wall's line. The cupboards are drawn as joinery.
 - `completePlan` closes the gaps the scanner left (dashed, "assumed" walls).
 
 **The anchor.** The levels as built and closed (`PlanPipeline.closed`) are what every later step is

@@ -174,6 +174,25 @@ enum FixtureDrawing {
             // The landing where a flight turns: a plain square with its name.
             ctx.stroke(r)
             text("LANDING", in: CGRect(x: r.minX, y: r.midY - min(w, h) * 0.15, width: w, height: min(w, h) * 0.3), ctx: ctx, color: color)
+        case "stairs.turn":
+            // Where a flight turns: winder treads fanning from the inner corner, and the red arrow carried on
+            // round the corner. Entered from the bottom edge, left through the right edge (mirrored by the
+            // renderer for a flight that turns left).
+            ctx.stroke(r)
+            let pivot = CGPoint(x: r.maxX, y: r.maxY)
+            for p in [CGPoint(x: r.minX, y: r.maxY - h * 0.45), CGPoint(x: r.minX, y: r.minY),
+                      CGPoint(x: r.maxX - w * 0.45, y: r.minY)] {
+                seg(pivot, p)
+            }
+            ctx.setStrokeColor(PlanStyle.arrowRed.cgColor)
+            let bend = CGPoint(x: r.midX - w * 0.1, y: r.midY - h * 0.1)
+            let tip = CGPoint(x: r.maxX - w * 0.06, y: bend.y)
+            seg(CGPoint(x: bend.x, y: r.maxY), bend)
+            seg(bend, tip)
+            let head = min(w, h) * 0.13
+            seg(tip, CGPoint(x: tip.x - head, y: tip.y - head * 0.8))
+            seg(tip, CGPoint(x: tip.x - head, y: tip.y + head * 0.8))
+            ctx.setStrokeColor(color.cgColor)
         case "stairs.down":
             // The top of a flight, on the upper level: treads, an arrow down the flight and "DN".
             ctx.stroke(r)

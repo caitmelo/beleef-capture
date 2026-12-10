@@ -319,6 +319,9 @@ public struct PlacedIcon: Codable, Hashable, Identifiable, Sendable {
     public var source: String?
     /// RoomPlan's confidence when it came from the scan: 0 low, 1 medium, 2 high.
     public var confidence: Int?
+    /// Drawn mirrored left to right: the turn of a flight of stairs ("stairs.turn") that turns left as it
+    /// climbs. Nil (not mirrored) on everything else, and on homes saved before this existed.
+    public var mirrored: Bool?
 
     /// A rectangle, ellipse or line drawn by hand, not a fixture.
     public var isShape: Bool { symbol.hasPrefix("shape.") }

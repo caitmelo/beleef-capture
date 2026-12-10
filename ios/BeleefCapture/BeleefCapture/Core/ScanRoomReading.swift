@@ -156,6 +156,108 @@ public enum StairPieces {
         return out
     }
 
+    /// The tag of the piece where a flight turns (the winders or landing at its top or foot), and of its copy on
+    /// the level above. Drawn "stairs.turn": treads fanning round the corner and the arrow bending with them.
+    public static let turnTag = "turn"
+    public static let turnTopTag = "turnTop"
+    /// A turn piece drawn mirrored left to right (the flight turns left as it climbs).
+    public static let mirrored = "mirrored"
+
+    /// Stairs RoomPlan reported as a flight and a second, shorter box against one end of it, turned or set to
+    /// one side (an L or U turn: 8 Short St's flight with winders at the top). The flight's arrow is set to
+    /// climb towards the higher box, and that box becomes the turn: entered along the flight, left to the side
+    /// it stands out on (the walk up the stairs decides when it stands square in line). A single flight the walk
+    /// went up has its arrow set the way the walk climbed. Returns how many turns were found.
+    @discardableResult
+    public static func turning(_ objects: inout [ScanObject], paths: [ScanStairPath]) -> Int {
+        var found = 0
+        var done = Set<Int>()
+        let stairs = objects.indices.filter { objects[$0].category == "stairs" && objects[$0].tag == nil }
+        // Longest flights first: each claims at most one turn piece.
+        let order = stairs.sorted { max(objects[$0].width, objects[$0].depth) > max(objects[$1].width, objects[$1].depth) }
+        for m in order where !done.contains(m) {
+            var main = objects[m]
+            // The flight's length along its depth (the drawing's treads run across it).
+            if main.width > main.depth {
+                (main.width, main.depth) = (main.depth, main.width)
+                main.rotation += .pi / 2
+            }
+            var u = Point2(sin(main.rotation), -cos(main.rotation))
+            var best: (index: Int, along: Double, side: Point2)?
+            for t in order where t != m && !done.contains(t) && objects[t].story == main.story {
+                let o = objects[t]
+                guard max(o.width, o.depth) < main.depth else { continue }
+                let v = o.center - main.center
+                let along = v.dot(u)
+                let side = v - u * along
+                // Its reach along the flight and across it.
+                let ax = Point2(cos(o.rotation), sin(o.rotation)), ay = Point2(-sin(o.rotation), cos(o.rotation))
+                let reachAlong = (abs(ax.dot(u)) * o.width + abs(ay.dot(u)) * o.depth) / 2
+                let reachSide = (abs(ax.dot(u.perpendicular)) * o.width + abs(ay.dot(u.perpendicular)) * o.depth) / 2
+                guard abs(along) >= main.depth / 2 - 0.2, abs(along) - reachAlong - main.depth / 2 <= 0.6,
+                      side.length <= main.width / 2 + reachSide + 0.6 else { continue }
+                if best == nil || abs(along) < abs(best!.along) { best = (t, along, side) }
+            }
+            guard let hit = best else { continue }
+            let turn = objects[hit.index]
+            // Which is higher: the boxes' heights, else the order the walk reached them.
+            var turnOnTop: Bool?
+            if let a = main.centerY, let b = turn.centerY, abs(a - b) >= 0.2 { turnOnTop = b > a }
+            if turnOnTop == nil, let path = paths.first(where: { $0.lowerStory == main.story }), path.points.count >= 2 {
+                func first(near p: Point2) -> Int? { path.points.firstIndex { $0.distance(to: p) <= 1.0 } }
+                if let i = first(near: main.center), let j = first(near: turn.center), i != j { turnOnTop = j > i }
+            }
+            guard let onTop = turnOnTop else { continue }
+            // The flight climbs towards the turn at its top, away from one at its foot.
+            if (hit.along > 0) != onTop {
+                main.rotation += .pi
+                u = -u
+            }
+            // The side the turn goes off to: where the box stands out, else the walk's last (or first) steps.
+            var sideDir: Point2?
+            if hit.side.length >= 0.15 {
+                sideDir = hit.side.normalized
+            } else if let path = paths.first(where: { $0.lowerStory == main.story }), path.points.count >= 3 {
+                let pts = onTop ? Array(path.points.suffix(3)) : Array(path.points.prefix(3))
+                let d = pts[pts.count - 1] - pts[0]
+                let across = d - u * d.dot(u)
+                if across.length >= 0.2 { sideDir = (onTop ? across : -across).normalized }
+            }
+            guard let out = sideDir else { continue }
+            let inDir = onTop ? u : -out
+            let outDir = onTop ? out : u
+            var piece = turn
+            let r = atan2(inDir.x, -inDir.y)
+            let ax0 = Point2(cos(turn.rotation), sin(turn.rotation)), ax = Point2(cos(r), sin(r))
+            if abs(ax0.dot(ax)) < 0.5 { (piece.width, piece.depth) = (piece.depth, piece.width) }
+            piece.rotation = r
+            piece.tag = turnTag
+            piece.subtype = outDir.dot(ax) < 0 ? mirrored : nil
+            objects[hit.index] = piece
+            objects[m] = main
+            done.formUnion([m, hit.index])
+            found += 1
+        }
+        // A single flight the walk went up: the arrow climbs the way the walk did.
+        for i in stairs where !done.contains(i) {
+            let o = objects[i]
+            guard let path = paths.first(where: { $0.lowerStory == o.story }) else { continue }
+            let near = path.points.filter { $0.distance(to: o.center) <= max(o.width, o.depth) / 2 + 0.3 }
+            guard near.count >= 2, let a = near.first, let b = near.last else { continue }
+            var flight = o
+            if flight.width > flight.depth {
+                (flight.width, flight.depth) = (flight.depth, flight.width)
+                flight.rotation += .pi / 2
+            }
+            let u = Point2(sin(flight.rotation), -cos(flight.rotation))
+            let walk = b - a
+            guard walk.length >= 0.5, abs(walk.normalized.dot(u)) >= 0.6 else { continue }
+            if walk.dot(u) < 0 { flight.rotation += .pi }
+            objects[i] = flight
+        }
+        return found
+    }
+
     /// Whether a flight RoomPlan saw runs down from a level whose floor is at `floorY`: its top at the floor,
     /// its foot well below it.
     public static func goesDown(_ o: ScanObject, floorY: Double) -> Bool {

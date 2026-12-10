@@ -773,6 +773,139 @@ public enum StorageWalls {
     }
 }
 
+/// Tall kitchen cupboards RoomPlan reported as a wall with no storage object to go by (8 Short St: the
+/// floor-to-ceiling cupboards beside the fridge came back as the room's wall, 0.4 m in front of the real one).
+/// Two narrow shapes, in a kitchen only (a cooktop, oven, fridge or dishwasher within 2.5 m, or RoomPlan's
+/// "kitchen" label within 5 m), on a wall with no door or window in it:
+/// - **in front of a wall**: a short wall (0.6–4 m) standing 0.25–0.7 m in front of a longer wall that runs
+///   along it, joined to nothing at either end: the cupboard fronts. It goes.
+/// - **a step in the kitchen wall**: a wall (1–3 m) from a corner to a step of 0.25–0.7 m back to the wall the
+///   kitchen runs along, with a fridge, oven, cooktop, dishwasher or base cupboard standing against that wall
+///   right beside the step: the cupboards stand in front of the wall's line. The face goes back onto that line
+///   (the step goes, the corner wall reaches it).
+/// Either way the cupboards are drawn as built-in joinery in the strip they fill.
+public enum TallCupboardWalls {
+    public struct Finding: Sendable {
+        /// Walls (indices into the list given) that go.
+        public var drop = Set<Int>()
+        /// Walls moved: index to (new centre, new width).
+        public var move: [Int: (center: Point2, width: Double)] = [:]
+        /// The cupboards, as storage objects to draw.
+        public var cupboards: [ScanObject] = []
+        public var isEmpty: Bool { cupboards.isEmpty }
+    }
+
+    static let fittings: Set<String> = ["stove", "oven", "refrigerator", "dishwasher"]
+
+    public static func find(walls: [ScanSurface], openings: [ScanSurface], objects: [ScanObject],
+                            sections: [ScanSectionMark]) -> Finding {
+        var out = Finding()
+        func inKitchen(_ p: Point2) -> Bool {
+            if objects.contains(where: { fittings.contains($0.category) && $0.center.distance(to: p) <= 2.5 }) { return true }
+            guard let near = sections.min(by: { $0.center.distance(to: p) < $1.center.distance(to: p) }) else { return false }
+            return near.label == "kitchen" && near.center.distance(to: p) <= 5
+        }
+        func parallel(_ u: ScanSurface, _ v: ScanSurface) -> Bool { abs(u.axis.cross(v.axis)) < 0.14 }
+        func square(_ u: ScanSurface, _ v: ScanSurface) -> Bool { abs(u.axis.dot(v.axis)) < 0.14 }
+        // Wall ends (or a wall's side) within `reach` of `p`, other than the walls in `except`.
+        func touching(_ p: Point2, except: Set<Int>, reach: Double = 0.25) -> [Int] {
+            walls.indices.filter { j in
+                guard !except.contains(j) else { return false }
+                let w = walls[j]
+                let t = (p - w.center).dot(w.axis)
+                let q = w.center + w.axis * max(-w.width / 2, min(w.width / 2, t))
+                return q.distance(to: p) <= reach
+            }
+        }
+        func pierced(_ w: ScanSurface) -> Bool {
+            openings.contains { o in
+                let d = o.center - w.center
+                return abs(o.axis.cross(w.axis)) < 0.26 && abs(d.cross(w.axis)) < 0.3 && abs(d.dot(w.axis)) < w.width / 2
+            }
+        }
+        var used = Set<Int>()
+        for (i, w) in walls.enumerated() where w.kind == .wall && !w.glass && w.userLabel == nil && !used.contains(i) {
+            guard w.width >= 0.6, w.width <= 4, w.height >= 1.8, !pierced(w), inKitchen(w.center) else { continue }
+            let n = w.axis.perpendicular
+            // In front of a longer wall, joined to nothing.
+            let behind = walls.indices.first { j in
+                guard j != i, walls[j].kind == .wall, !walls[j].glass, parallel(w, walls[j]), walls[j].width >= w.width else { return false }
+                let d = (walls[j].center - w.center).dot(n)
+                guard abs(d) >= 0.25, abs(d) <= 0.7 else { return false }
+                let t = (w.center - walls[j].center).dot(walls[j].axis)
+                return abs(t) + w.width / 2 <= walls[j].width / 2 + 0.1
+            }
+            if let j = behind, touching(w.a, except: [i]).isEmpty, touching(w.b, except: [i]).isEmpty {
+                let d = (walls[j].center - w.center).dot(n)
+                out.drop.insert(i)
+                used.insert(i)
+                out.cupboards.append(cupboard(w, toward: n * (d >= 0 ? 1 : -1), depth: abs(d)))
+                continue
+            }
+            // A step back to the kitchen wall at one end, a corner at the other.
+            guard w.width >= 1, w.width <= 3 else { continue }
+            for (end, other) in [(w.b, w.a), (w.a, w.b)] {
+                let away = (end - other).normalized
+                let steps = touching(end, except: [i]).filter { j in
+                    walls[j].kind == .wall && square(w, walls[j]) && walls[j].width >= 0.25 && walls[j].width <= 0.75
+                }
+                var found = false
+                for k in steps {
+                    let step = walls[k]
+                    // The step's far end, and the kitchen wall running on from it, away from this wall.
+                    let far = step.a.distance(to: end) > step.b.distance(to: end) ? step.a : step.b
+                    let depth = (far - end).dot(n)
+                    guard abs(depth) >= 0.25, abs(depth) <= 0.7 else { continue }
+                    let back = n * (depth >= 0 ? 1 : -1)
+                    let runs = touching(far, except: [i, k]).filter { j in
+                        guard walls[j].kind == .wall, parallel(w, walls[j]), walls[j].width >= 1 else { return false }
+                        return (walls[j].center - far).dot(away) > 0
+                    }
+                    guard let r = runs.first else { continue }
+                    // Something of the kitchen's against that wall, right beside the step.
+                    let fitted = objects.contains { o in
+                        guard fittings.contains(o.category) || (o.category == "storage" && (o.height ?? 0) >= 0.7) else { return false }
+                        let along = (o.center - end).dot(away)
+                        let off = (o.center - far).dot(-back)
+                        return along >= 0 && along <= 1.2 && off >= 0 && off <= 0.9
+                    }
+                    guard fitted else { continue }
+                    // A corner at the other end: a wall square to this one.
+                    let corners = touching(other, except: [i, k]).filter { square(w, walls[$0]) }
+                    guard let c = corners.first else { continue }
+                    out.cupboards.append(cupboard(w, toward: back, depth: abs(depth)))
+                    out.move[i] = (w.center + back * abs(depth), w.width)
+                    out.drop.insert(k)
+                    // The corner wall reaches the wall's line, when it ends at the corner.
+                    let cw = walls[c]
+                    let cornerEnd = cw.a.distance(to: other) < cw.b.distance(to: other) ? cw.a : cw.b
+                    if cornerEnd.distance(to: other) <= 0.25, (cw.center - cornerEnd).dot(back) < 0 {
+                        let grow = abs(depth)
+                        out.move[c] = (cw.center + back * (grow / 2), cw.width + grow)
+                        used.insert(c)
+                    }
+                    used.formUnion([i, k, r])
+                    found = true
+                    break
+                }
+                if found { break }
+            }
+        }
+        return out
+    }
+
+    /// The cupboards in the strip from the face `w` back by `depth` along `toward`.
+    static func cupboard(_ w: ScanSurface, toward: Point2, depth: Double) -> ScanObject {
+        var o = ScanObject(category: "storage", center: w.center + toward * (depth / 2), rotation: atan2(w.axis.y, w.axis.x),
+                           width: w.width, depth: depth, story: w.story)
+        o.height = w.height
+        o.centerY = w.centerY
+        o.confidence = w.confidence
+        o.subtype = "cabinet"
+        return o
+    }
+}
+
 // MARK: - Rescanning a level or a room
 
 extension Floor {
