@@ -13,8 +13,10 @@ enum ScanInspection {
     }
 
     @MainActor
-    static func make(from project: Project, kind: InspectionKind, inspections: InspectionStore) async -> ConditionReport? {
+    static func make(from project: Project, kind: InspectionKind, inspections: InspectionStore,
+                     progress: ((Double, String) -> Void)? = nil) async -> ConditionReport? {
         guard ProjectStore.hasVideo(project.id) else { return nil }
+        progress?(0, "Taking stills from the video…")
         let address = [project.addressLine1, project.addressLine2].filter { !$0.isEmpty }.joined(separator: ", ")
         let ingoing = kind == .outgoing ? inspections.ingoing(for: address) : nil
         // An address typed a little differently is not paired silently: the report asks, once it is open.
@@ -81,9 +83,15 @@ enum ScanInspection {
         let fallback = report.rooms.first?.name ?? "General"
         let id = report.id
         let home = project
+        // Stills from the video: the first 15% of the ring.
+        let tell = progress
         let extracted = await Task.detached(priority: .userInitiated) {
-            extract(home: home, into: id, roomNames: names, fallback: fallback)
+            extract(home: home, into: id, roomNames: names, fallback: fallback) { done in
+                guard let tell = tell else { return }
+                Task { @MainActor in tell(0.15 * done, "Taking stills from the video…") }
+            }
         }.value
+        progress?(0.15, "Sorting the video into rooms…")
         guard !extracted.frames.isEmpty else {
             inspections.delete(id)
             return nil
@@ -99,7 +107,14 @@ enum ScanInspection {
         if let track, let data = try? JSONEncoder().encode(track) { try? data.write(to: InspectionStore.trackURL(id), options: .atomic) }
 
         let (filled, note) = await InspectionAnalysis.run(report: report, frames: extracted.frames, server: inspections.analysisServer,
-                                                          positions: extracted.positions, homeID: project.id, track: track)
+                                                          positions: extracted.positions, homeID: project.id, track: track,
+                                                          progress: { message in
+            guard let tell = tell else { return }
+            // Rooms take 25–95%; the analysis's own words say which room it is on. -1: words only.
+            let value = ReportHandoff.fraction(for: message)
+            Task { @MainActor in tell(value ?? -1, message) }
+        })
+        progress?(0.95, "Finishing the report…")
         var report2 = filled
         // Damage recorded with Mark during the scan goes on its row, in the room it was seen in.
         for damage in extracted.damage {
@@ -122,6 +137,7 @@ enum ScanInspection {
         }
         inspections.save(report2)
         if let note { UserDefaults.standard.set(note, forKey: "inspectionNote-\(filled.id.uuidString)") }
+        progress?(1, "Done")
         return report2
     }
 
@@ -167,7 +183,8 @@ enum ScanInspection {
     }
 
     /// A still every `FrameSampling.keyFrameEvery` seconds, plus every marked moment.
-    static func extract(home: Project, into reportID: UUID, roomNames: [UUID: String], fallback: String) -> Extracted {
+    static func extract(home: Project, into reportID: UUID, roomNames: [UUID: String], fallback: String,
+                        done: ((Double) -> Void)? = nil) -> Extracted {
         var out = Extracted()
         let sidecar = (try? Data(contentsOf: ProjectStore.framesURL(home.id)))
             .flatMap { try? JSONDecoder().decode(ScanVideoRecorder.Sidecar.self, from: $0) } ?? ScanVideoRecorder.Sidecar()
@@ -197,7 +214,11 @@ enum ScanInspection {
         let floorHeights = sidecar.floors ?? []
 
         var lastRoom = fallback
+        var taken = 0
         for (time, marked) in times {
+            taken += 1
+            // About twenty updates over the whole video is plenty for the ring.
+            if taken % max(1, times.count / 20) == 0 { done?(Double(taken) / Double(times.count)) }
             guard let cg = try? generator.copyCGImage(at: CMTime(seconds: time, preferredTimescale: 600), actualTime: nil),
                   let data = UIImage(cgImage: cg).jpegData(compressionQuality: 0.8) else { continue }
             let index = out.frames.count

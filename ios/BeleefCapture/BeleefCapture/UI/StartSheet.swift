@@ -36,11 +36,14 @@ final class StartCenter: ObservableObject {
 
 /// The big black Start button at the top of both tabs.
 struct StartButton: View {
+    var title = "Start"
+    var icon = "play.fill"
+
     var body: some View {
         Button { StartCenter.shared.asking = true } label: {
             HStack(spacing: 10) {
-                Image(systemName: "play.fill").font(.system(size: 18, weight: .semibold))
-                Text("Start").font(.system(size: 22, weight: .semibold))
+                Image(systemName: icon).font(.system(size: 18, weight: .semibold))
+                Text(title).font(.system(size: 22, weight: .semibold))
             }
             .foregroundStyle(.white)
             .frame(maxWidth: .infinity, minHeight: 64)

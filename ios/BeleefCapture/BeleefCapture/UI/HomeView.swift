@@ -49,8 +49,6 @@ struct HomeView: View {
     @State private var quick: StartChoice?
     /// The scan is finished and its files are made: the one screen left before sending.
     @State private var ready: ReadyTarget?
-    /// "Practice (2 min)" is offered on the home screen until it has been opened once.
-    @AppStorage(PracticeRun.offeredKey) private var practiceOffered = false
     @State private var practising = false
 
     var body: some View {
@@ -58,8 +56,15 @@ struct HomeView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     header
-                    StartButton()
-                    scanCard
+                    // One obvious thing to do. A phone that can't scan says so; Inspections is its start.
+                    if Device.canScan {
+                        VStack(alignment: .leading, spacing: 10) {
+                            StartButton(title: "Start scanning", icon: "viewfinder")
+                            styleLine
+                        }
+                    } else {
+                        scanCardNeedsPro
+                    }
                     if wantsReport && handoff.preparing { preparingCard }
                     if reportFailed {
                         HStack(alignment: .top, spacing: 10) {
@@ -76,16 +81,6 @@ struct HomeView: View {
                         .padding(14)
                         .cardStyle()
                     }
-                    if !tenantAsked {
-                        // Asked once, on first run: a tenant gets the simple inspection-only app.
-                        Button("I'm a tenant doing my own inspection") {
-                            tenantAsked = true
-                            tenantMode = true
-                        }
-                        .font(.system(size: 15, weight: .medium)).foregroundStyle(Theme.ink)
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                    }
-                    if !practiceOffered && store.projects.allSatisfy(\.isSample) { practiceRow }
                     if canRecover { recoverCard }
                     if !canRecover && canUndiscard { undiscardCard }
                     ForEach(store.unopened) { home in
@@ -131,14 +126,14 @@ struct HomeView: View {
                     if store.projects.isEmpty {
                         emptyState
                     } else {
-                        Text("Homes")
+                        Text("Recent")
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(Theme.muted)
                             .textCase(.uppercase)
                             .padding(.top, 8)
-                        LazyVStack(spacing: 12) {
+                        LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)], spacing: 16) {
                             ForEach(store.projects) { project in
-                                Button { path.append(project.id) } label: { ProjectRow(project: project) }
+                                Button { path.append(project.id) } label: { HomeCard(project: project) }
                                     .buttonStyle(.plain)
                                     .contextMenu {
                                         Button("Duplicate", systemImage: "plus.square.on.square") {
@@ -296,17 +291,6 @@ struct HomeView: View {
         }
     }
 
-    /// First run: one tap into the practice. Settings has it too.
-    private var practiceRow: some View {
-        Button { practising = true } label: {
-            Label(PracticeRun.title, systemImage: "graduationcap")
-                .font(.system(size: 16, weight: .semibold)).foregroundStyle(Theme.ink)
-                .frame(maxWidth: .infinity, minHeight: 48)
-                .overlay(Capsule().stroke(Theme.ink, lineWidth: 1.5))
-        }
-        .buttonStyle(.plain)
-    }
-
     private var header: some View {
         HStack(alignment: .firstTextBaseline) {
             VStack(alignment: .leading, spacing: 4) {
@@ -316,10 +300,16 @@ struct HomeView: View {
             Spacer()
             Menu {
                 Button("Settings", systemImage: "gearshape") { showSettings = true }
+                Button(PracticeRun.title, systemImage: "graduationcap") { practising = true }
                 Button("Import a scan…", systemImage: "square.and.arrow.down") { importing = true }
                 Button("Draw a plan by hand", systemImage: "pencil.and.ruler") {
                     let p = store.createBlank(addressLine1: "", addressLine2: "")
                     path.append(p.id)
+                }
+                // A tenant gets the simple inspection-only app.
+                Button("I'm a tenant doing my own inspection", systemImage: "person") {
+                    tenantAsked = true
+                    tenantMode = true
                 }
             } label: {
                 Image(systemName: "ellipsis")
@@ -331,10 +321,6 @@ struct HomeView: View {
             }
             .accessibilityLabel("More")
         }
-    }
-
-    @ViewBuilder private var scanCard: some View {
-        if Device.canScan { scanCardActive } else { scanCardNeedsPro }
     }
 
     /// An iPhone without LiDAR: scanning is shown greyed out, with what this phone can do instead.
@@ -353,26 +339,6 @@ struct HomeView: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 14)
                 .background(Theme.muted.opacity(0.15), in: Capsule())
-        }
-        .padding(20)
-        .cardStyle()
-    }
-
-    private var scanCardActive: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Image(systemName: "viewfinder")
-                .font(.system(size: 28, weight: .medium))
-                .foregroundStyle(Theme.ink)
-            HStack(spacing: 4) {
-                Text("Scan a home").font(Theme.title(22)).foregroundStyle(Theme.ink)
-                HelpDot(text: "Walk the whole home in one go, room to room and up the stairs. Check the 3D scan, then the plan is ready, labelled and measured.")
-            }
-            Button("Start scanning") {
-                quick = nil
-                beginScan()
-            }
-            .buttonStyle(SecondaryButton())
-            styleLine
         }
         .padding(20)
         .cardStyle()
@@ -446,13 +412,7 @@ struct HomeView: View {
     }
 
     private var preparingCard: some View {
-        HStack(spacing: 12) {
-            ProgressView().tint(Theme.ink)
-            Text("Preparing the inspection report…").font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.ink)
-            Spacer(minLength: 0)
-        }
-        .padding(16)
-        .cardStyle()
+        ReportProgressCard()
     }
 
     /// Starts the inspection report chosen before the scan, once, from the scan's video.
@@ -477,12 +437,17 @@ struct HomeView: View {
         handoff.ready = nil
         wantsReport = false
         handoff.preparing = true
+        handoff.begin()
         reportFailed = false
         let home = project.id
+        let progress = handoff
         Task { @MainActor in
             // The plan as it stands now, with any rooms renamed since.
             let latest = store.projects.first { $0.id == home } ?? project
-            var report = await ScanInspection.make(from: latest, kind: kind, inspections: inspections)
+            var report = await ScanInspection.make(from: latest, kind: kind, inspections: inspections) { value, step in
+                guard progress.homeID == home else { return }
+                progress.advance(value, step: step)
+            }
             // A repeat visit: tenancy, landlord and who inspects carry over (the layout came from the scan).
             if var made = report {
                 var fill = RepeatVisit.prefill(address: made.address, kind: made.kind,
@@ -618,50 +583,88 @@ struct HomeView: View {
     }
 }
 
-struct ProjectRow: View {
+/// A home on the list: a big picture of the plan, then its name and one quiet line.
+struct HomeCard: View {
     var project: Project
 
     var body: some View {
-        HStack(spacing: 14) {
+        VStack(alignment: .leading, spacing: 8) {
             PlanThumbnail(project: project)
-                .frame(width: 84, height: 84)
-                .background(Theme.paper, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 6) {
-                    Text(project.title).font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.ink).lineLimit(1)
+                .aspectRatio(1, contentMode: .fit)
+                .frame(maxWidth: .infinity)
+                .background(Color.white, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Theme.line))
+                .overlay(alignment: .topLeading) {
                     if project.isSample {
                         Text("Sample")
                             .font(.caption2.weight(.semibold))
                             .padding(.horizontal, 7)
                             .frame(height: 18)
                             .background(Theme.paper, in: Capsule())
-                            .overlay(Capsule().stroke(Theme.line))
+                            .padding(8)
                     }
                 }
-                if !project.addressLine2.isEmpty {
-                    Text(project.addressLine2).foregroundStyle(Theme.muted).lineLimit(1)
-                }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(project.title).font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.ink).lineLimit(1)
                 Text(summary).font(.footnote).foregroundStyle(Theme.muted).lineLimit(1)
-                // Only homes that came from a scan say how much of the plan the scanner read.
-                if FileManager.default.fileExists(atPath: ProjectStore.scanURL(project.id).path) {
-                    Text(project.accuracy.title).font(.footnote.weight(.semibold)).foregroundStyle(Theme.ink).lineLimit(1)
-                    if ScanPackage.isOlder(project.madeWithBuild) {
-                        Text("Made with an older version · Rebuild").font(.footnote).foregroundStyle(Theme.muted).lineLimit(1)
-                    }
-                }
             }
-            Spacer()
-            Image(systemName: "chevron.right").foregroundStyle(Theme.muted)
+            .padding(.horizontal, 2)
         }
-        .padding(12)
-        .cardStyle()
+        .contentShape(Rectangle())
     }
 
     private var summary: String {
         let rooms = project.floors.reduce(0) { $0 + $1.rooms.count }
-        let area = PlanNumbers.area(project.internalArea, units: project.planUnits)
         let date = project.updatedAt.formatted(date: .abbreviated, time: .omitted)
-        return "\(rooms) rooms · \(area) · \(date)"
+        return "\(rooms) rooms · \(date)"
+    }
+}
+
+/// The inspection report being made: a ring with how far it is, what it's doing, and the time left.
+struct ReportProgressCard: View {
+    @ObservedObject private var handoff = ReportHandoff.shared
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            HStack(spacing: 16) {
+                ReportProgressRing(fraction: handoff.fraction)
+                    .frame(width: 64, height: 64)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Preparing the inspection report…")
+                        .font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if !handoff.step.isEmpty {
+                        Text(handoff.step).font(.footnote).foregroundStyle(Theme.muted).lineLimit(2)
+                    }
+                    if let left = handoff.timeLeft(now: context.date) {
+                        Text(left).font(.footnote.weight(.medium)).foregroundStyle(Theme.ink)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+        }
+        .padding(16)
+        .cardStyle()
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// A thin black ring filling clockwise, with the percentage inside.
+struct ReportProgressRing: View {
+    var fraction: Double
+
+    var body: some View {
+        ZStack {
+            Circle().stroke(Theme.line, lineWidth: 6)
+            Circle()
+                .trim(from: 0, to: max(0.001, min(1, fraction)))
+                .stroke(Theme.ink, style: StrokeStyle(lineWidth: 6, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+                .animation(.easeOut(duration: 0.4), value: fraction)
+            Text("\(Int((min(1, max(0, fraction)) * 100).rounded()))%")
+                .font(.system(size: 14, weight: .semibold).monospacedDigit())
+                .foregroundStyle(Theme.ink)
+        }
     }
 }
 

@@ -180,12 +180,7 @@ struct ReadyScreen: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color(white: 0.93))
             if waitingForReport {
-                HStack(spacing: 8) {
-                    ProgressView().tint(Theme.ink)
-                    Text("Making the inspection report…").font(.footnote.weight(.medium))
-                    Spacer(minLength: 0)
-                }
-                .padding(.horizontal, 14)
+                ReportProgressCard().padding(.horizontal, 14)
             }
         }
     }

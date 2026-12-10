@@ -295,12 +295,7 @@ struct ExportScreen: View {
                             .fixedSize(horizontal: false, vertical: true)
                         Button("Back to the plan") { dismiss() }.buttonStyle(SecondaryButton())
                     }
-                    if waitingForReport {
-                        HStack(spacing: 10) {
-                            ProgressView().tint(Theme.ink)
-                            Text("Preparing the inspection report…").font(.footnote.weight(.semibold))
-                        }
-                    }
+                    if waitingForReport { ReportProgressCard() }
                     if !exportBlockers.isEmpty {
                         ExportBlockedBox(issues: exportBlockers) { issue, fix in applyFix(fix, to: issue, proxy: proxy) }
                             .id("toFix")
