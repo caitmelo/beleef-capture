@@ -133,5 +133,7 @@ public enum PlanPipeline {
         }
         // A room whose walls stand at clearly different heights has a raked ceiling: labelled low to high.
         log.append(contentsOf: project.markRakedCeilings())
+        // A small top floor is the loft, a floor below with no garage or window the basement (names only).
+        if !project.isCommercial { log.append(contentsOf: project.nameLoftsAndBasements()) }
     }
 }

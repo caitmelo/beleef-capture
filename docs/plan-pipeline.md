@@ -159,6 +159,14 @@ the side no scanned room is on), named "Not accessed" with the date (`Room.notAc
 approximate, never in the internal size, never flagged as missing (the open-wall question is not asked there),
 and the inspection report gets an area "Not accessed (11 Dec 2026)" with nothing to fill in.
 
+**Levels.** A floor change of a few steps (a sunken lounge, a split level up to about 1.8 m) is the same level:
+the floor tracker suggests a new floor only after a 2.2 m climb, and the plan draws the steps where the floor height
+changes (`LevelSteps`). When it does ask, the card offers "Upstairs", "Downstairs" and "Same floor (a few steps)"
+(`FloorQuestion`), the way it thinks the phone went first. After the build (`Project.nameLoftsAndBasements`, homes
+only, only levels still called by their number): a top floor under half the size of the one below (or under 70% with
+most rooms under a raked ceiling) is the **Loft**; the level below ground with no garage and no window is the
+**Basement** (with a garage it stays Lower Ground Floor).
+
 ## 5. Room names
 
 Scored by what stands in the room **and** its shape:

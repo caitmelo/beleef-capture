@@ -163,7 +163,12 @@ final class ScanSession: ObservableObject {
     /// Left unanswered for a while: the card folds down into a small chip on the floor pill.
     @Published var floorQuestionFolded = false
     @Published var floorQuestionIsNew = true
+    /// Which way the tracker thinks the phone went (nil: not known): orders the card's answers.
+    @Published var floorQuestionUp: Bool?
     var onFloorAnswer: (Bool) -> Void = { _ in }
+    var onFloorPick: (FloorQuestion.Answer) -> Void = { _ in }
+    /// "Same floor (a few steps)", "Upstairs" or "Downstairs" on the floor question.
+    func pickFloor(_ answer: FloorQuestion.Answer) { onFloorPick(answer) }
     var onStepFloor: (Bool) -> Void = { _ in }
     func answerFloor(_ yes: Bool) { onFloorAnswer(yes) }
     /// "Next floor" / "Previous floor" from the floor pill.
@@ -767,6 +772,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         session.onStartNextFloor = { [weak self] in self?.startNextFloor() }
         session.onSayInside = { [weak self] in self?.sayInside() }
         session.onFloorAnswer = { [weak self] yes in self?.answerFloor(yes) }
+        session.onFloorPick = { [weak self] answer in self?.pickFloor(answer) }
         session.onStepFloor = { [weak self] up in self?.stepFloor(up: up) }
         session.onLevel = { [weak self] by in self?.beginLevelChange(by) }
         session.onArrived = { [weak self] in self?.arrivedOnLevel() }
@@ -1581,11 +1587,13 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
                 return
             }
             let up = height > from
+            session.floorQuestionUp = up
             text = up ? "Looks like you're upstairs. Start \(tracker.name(level))?"
                       : "Looks like you've gone downstairs. Start \(tracker.name(level))?"
         case .backOn(let level):
             text = "Back on the \(tracker.name(level))?"
             isNew = false
+            if let there = tracker.heights[level], let here = tracker.heights[session.level] { session.floorQuestionUp = there > here }
         }
         if session.floorQuestion != text {
             session.floorQuestion = text
@@ -1616,6 +1624,25 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         session.floorQuestion = nil
         session.floorQuestionFolded = false
         questionAt = 0
+    }
+
+    /// "Same floor (a few steps)", "Upstairs" or "Downstairs": a split level stays this floor; the other two
+    /// take the floor the tracker found when it went that way, or the floor above or below when it didn't.
+    private func pickFloor(_ answer: FloorQuestion.Answer) {
+        let up = session.floorQuestionUp
+        let isNew: Bool
+        if case .newLevel? = tracker.pending { isNew = true } else { isNew = false }
+        switch FloorQuestion.action(answer, suggestedUp: isNew ? up : nil, backUp: isNew ? nil : up) {
+        case .stay:
+            levelLog.append(String(format: "%.0fs same floor, a few steps", CACurrentMediaTime() - stretchBegan))
+            answerFloor(false)
+        case .accept:
+            answerFloor(true)
+        case .step(let goUp):
+            tracker.decline()
+            stepFloor(up: goUp)
+        }
+        session.floorQuestionUp = nil
     }
 
     /// "Next floor" / "Previous floor": the user says where they are, no climb needed.

@@ -546,11 +546,16 @@ struct ScanFlowView: View {
         VStack(spacing: 10) {
             Text(question).font(.headline).multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: 10) {
-                Button(session.floorQuestionIsNew ? "No, same floor" : "No") { session.answerFloor(false) }
-                    .buttonStyle(SecondaryButton())
-                Button("Yes") { session.answerFloor(true) }
-                    .buttonStyle(PrimaryButton())
+            // Split levels and sunken rooms are the same floor; a loft or a basement is a floor of its own.
+            let answers = FloorQuestion.choices(suggestedUp: session.floorQuestionUp)
+            VStack(spacing: 8) {
+                ForEach(answers, id: \.self) { answer in
+                    if answer == answers.first {
+                        Button(answer.rawValue) { session.pickFloor(answer) }.buttonStyle(PrimaryButton())
+                    } else {
+                        Button(answer.rawValue) { session.pickFloor(answer) }.buttonStyle(SecondaryButton())
+                    }
+                }
             }
         }
         .padding(16)
