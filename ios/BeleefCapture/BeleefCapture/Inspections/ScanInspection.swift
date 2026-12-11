@@ -65,6 +65,11 @@ enum ScanInspection {
         let levelled = project.floors.count > 1
         for floor in project.floors {
             for room in floor.rooms {
+                // A room nobody could get into: "Not accessed (date)" on the report, nothing to inspect.
+                if let stamp = room.notAccessed, room.isNotAccessed {
+                    report.addNotAccessedArea(stamp: stamp, where: levelled ? floor.name : "")
+                    continue
+                }
                 if report.isCommercial {
                     // An office plan: each room gets its own section with office rows. A second room of
                     // the same name (the first floor's open plan office) is a section of its own.

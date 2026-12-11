@@ -153,6 +153,12 @@ fixes (each against the anchors rebuilt from the saved scan).
 
 The scan review shows the plan exactly as the pipeline left it; it runs no clean-up of its own.
 
+**Not accessed.** A room nobody could get into (the + on the camera: "Not accessed", or a tap on a closed door:
+"Room behind here not accessed") is a hatched outline behind the nearest door (`Floor.addNotAccessed`, 2.4 m, on
+the side no scanned room is on), named "Not accessed" with the date (`Room.notAccessed`). It is a section: never
+approximate, never in the internal size, never flagged as missing (the open-wall question is not asked there),
+and the inspection report gets an area "Not accessed (11 Dec 2026)" with nothing to fill in.
+
 ## 5. Room names
 
 Scored by what stands in the room **and** its shape:

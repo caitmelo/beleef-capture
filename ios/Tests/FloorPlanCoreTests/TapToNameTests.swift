@@ -36,7 +36,8 @@ final class TapToNameTests: XCTestCase {
         let door = thing(.door, "door", w: 0.82, h: 2.04, d: 0.05, sill: 0)
         let list = TapName.choices(for: .thing(door), room: nil)
         XCTAssertEqual(TapName.menu(for: .thing(door)), .door)
-        XCTAssertEqual(list.choices, ["Swing door", "Sliding door", "Double doors", "Cavity slider", "Opening", "Wardrobe doors"])
+        XCTAssertEqual(list.choices, ["Swing door", "Sliding door", "Double doors", "Cavity slider", "Opening", "Wardrobe doors",
+                                      "Room behind here not accessed"])
         XCTAssertEqual(list.guess, "Swing door")
         XCTAssertEqual(TapName.choices(for: .thing(thing(.door, "door", w: 1.5, h: 2.04, d: 0.05, sill: 0)), room: nil).guess, "Double doors")
         XCTAssertEqual(TapName.choices(for: .thing(thing(.opening, "opening", w: 0.9, h: 2.1, d: 0.05, sill: 0)), room: nil).guess, "Opening")
@@ -76,7 +77,8 @@ final class TapToNameTests: XCTestCase {
         let list = TapName.choices(for: .point(x: 1, y: 0.5, z: 2), room: nil)
         XCTAssertEqual(TapName.menu(for: .point(x: 1, y: 0.5, z: 2)), .point)
         XCTAssertNil(list.guess)
-        XCTAssertEqual(list.choices, ["Toilet", "Shower", "Bath", "Basin", "Oven", "Fridge", "Washer", "Stairs", "Shelves", "Built-in robe"])
+        XCTAssertEqual(list.choices, ["Toilet", "Shower", "Bath", "Basin", "Oven", "Fridge", "Washer", "Stairs", "Shelves", "Built-in robe",
+                                      "Not accessed"])
     }
 
     // MARK: How answers are stored

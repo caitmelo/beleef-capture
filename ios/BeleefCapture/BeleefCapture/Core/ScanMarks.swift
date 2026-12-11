@@ -156,6 +156,8 @@ extension Floor {
     public mutating func addMark(label: String, at p: Point2) -> UUID? {
         let name = label.trimmingCharacters(in: .whitespacesAndNewlines)
         if MarkCatalog.namesBuildingShell(name) { return nil }
+        // "Not accessed" is drawn as the hatched room behind the door (NotAccessed), never as a box.
+        if NotAccessed.means(name) { return nil }
         var width = 1.0, depth = 0.6
         var symbol = "shape.rect"
         if case .fixture(let s, let w, let d) = MarkCatalog.item(for: name) {

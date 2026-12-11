@@ -370,6 +370,8 @@ public enum LiveLabels {
     public static func meaning(ofMark label: String, at p: Point2, things: [LiveThing]) -> MarkMeaning {
         let name = label.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else { return .mark }
+        // "Not accessed" from the + menu: the room behind the nearest door (NotAccessed), never a thing.
+        if NotAccessed.means(name) { return .room(NotAccessed.label) }
         // A thing the scanner sees right there, and a word that is one of that thing's kinds.
         let near = things.filter { $0.kind != .room }.compactMap { t -> (LiveThing, Double)? in
             let d = t.spot.distance(to: p)

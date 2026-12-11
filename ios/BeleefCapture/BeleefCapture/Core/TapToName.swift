@@ -39,7 +39,8 @@ public enum TapName {
     public static let mostNames = 8
 
     public static let surfaceChoices = ["Wall", "Glass wall", "Window", "Sliding door", "Swing door", "Opening", "Balustrade"]
-    public static let doorChoices = ["Swing door", "Sliding door", "Double doors", "Cavity slider", "Opening", "Wardrobe doors"]
+    public static let doorChoices = ["Swing door", "Sliding door", "Double doors", "Cavity slider", "Opening", "Wardrobe doors",
+                                     NotAccessed.doorChoice]
     /// A wide door in an outside wall with no outside behind it (upstairs, nothing past it): most likely a mirror.
     public static let mirrorChoices = ["Mirrored robe doors", "Mirror"]
 
@@ -163,7 +164,8 @@ public enum TapName {
         var guessWord: String?
         switch hit {
         case .point:
-            names = pointChoices
+            // From the + on the camera: a room nobody can get into is said here too.
+            names = pointChoices + [NotAccessed.label]
             guessWord = current
         case .thing(let t):
             switch m {
@@ -230,6 +232,7 @@ public enum TapName {
             case "cavity slider": return .label("Cavity slider")
             case "opening": return .label("Opening")
             case "wardrobe doors": return .label("Wardrobe doors")
+            case MarkCatalog.tidy(NotAccessed.doorChoice): return .label(NotAccessed.label)
             case "mirrored robe doors", "mirror robe doors": return .label("Mirror wardrobe")
             case "mirror": return .label("Mirror")
             default: return .label(text)

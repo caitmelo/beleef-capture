@@ -309,6 +309,12 @@ public enum ScanCorrections {
             scan.sections.append(ScanSectionMark(label: "user", center: b, story: s.story,
                                                  centerY: s.centerY - s.height / 2, userName: c.label))
         }
+        // "Room behind here not accessed" on a closed door: the door stays, the outline goes behind it.
+        if NotAccessed.means(c.label) {
+            let s = scan.surfaces[hits[0]]
+            scan.sections.append(ScanSectionMark(label: "user", center: c.beyond ?? s.center, story: s.story,
+                                                 centerY: s.centerY - s.height / 2, userName: NotAccessed.label))
+        }
     }
 
     /// What the user said is in a plain wall they tapped: a window, a door of some kind or an opening is put
@@ -426,6 +432,8 @@ extension Floor {
     /// Names the room at `p` as the user said. Returns false when no room is there.
     @discardableResult
     public mutating func applyUserRoom(_ name: String, at p: Point2) -> Bool {
+        // A room nobody could get into: the hatched outline behind the door, never a name on a scanned room.
+        if NotAccessed.means(name) { return addNotAccessed(near: p, stamp: NotAccessed.stamp(Date())) != nil }
         guard let room = room(containing: p), let i = rooms.firstIndex(where: { $0.id == room.id }) else { return false }
         let pick = LiveLabels.roomPick(name)
         rooms[i].kind = pick.kind
@@ -574,6 +582,7 @@ extension Floor {
                 let d = p.distance(to: at)
                 return d <= 1.0 ? (i, d) : nil
             }.min { $0.1 < $1.1 }?.0
+            if NotAccessed.means(c.label) { return addNotAccessed(near: at, stamp: NotAccessed.stamp(Date())) != nil }
             if let b = c.beyond, ["balcony", "sunroom", "deck", "patio"].contains(t) {
                 if let i = hit, openings[i].kind == .window { openings[i].kind = .slidingDoor }
                 return applyUserRoom(c.label, at: transform.apply(b))

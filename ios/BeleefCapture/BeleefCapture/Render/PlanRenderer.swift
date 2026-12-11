@@ -173,6 +173,33 @@ enum PlanRenderer {
                 ctx.setStrokeColor(style.wall.cgColor)
                 ctx.setLineWidth(max(0.8, vp.scale * 0.025))
                 ctx.strokePath()
+            } else if room.isNotAccessed {
+                // A room nobody could get into: a fine outline, hatched, labelled "Not accessed".
+                ctx.saveGState()
+                ctx.addPath(path)
+                ctx.setFillColor(UIColor.white.cgColor)
+                ctx.fillPath()
+                ctx.addPath(path)
+                ctx.clip()
+                let box = path.boundingBoxOfPath
+                let gap = max(4, vp.scale * 0.2)
+                var x = box.minX - box.height
+                while x < box.maxX {
+                    ctx.move(to: CGPoint(x: x, y: box.maxY))
+                    ctx.addLine(to: CGPoint(x: x + box.height, y: box.minY))
+                    x += gap
+                }
+                ctx.setStrokeColor(style.thinLine.withAlphaComponent(0.7).cgColor)
+                ctx.setLineWidth(max(0.5, vp.scale * 0.008))
+                ctx.strokePath()
+                ctx.restoreGState()
+                ctx.saveGState()
+                ctx.addPath(path)
+                ctx.setStrokeColor(style.wall.cgColor)
+                ctx.setLineWidth(max(0.8, vp.scale * 0.02))
+                ctx.setLineDash(phase: 0, lengths: [6, 4])
+                ctx.strokePath()
+                ctx.restoreGState()
             } else if room.isSection {
                 // A hand-drawn section reads apart from the white rooms: dark grey, mid grey in black and white.
                 ctx.addPath(path)

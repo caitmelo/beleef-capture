@@ -13,6 +13,8 @@ extension Floor {
         var raised = 0
         for end in openEnds.prefix(1) {
             guard let wall = walls.first(where: { ($0.start == end.vertexID || $0.end == end.vertexID) && !$0.isDivider }) else { continue }
+            // The user already said the room there could not be got into.
+            if notAccessedRooms.contains(where: { Geometry.distance(from: end.position, toPolygon: polygon(of: $0)) < 3 }) { continue }
             if list.contains(where: { $0.kind == "unscanned" }) { continue }
             list.append(PlanCheck(kind: "unscanned", text: "A room past this open wall couldn't be scanned. Add it by hand?", wallID: wall.id))
             raised += 1

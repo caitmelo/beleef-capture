@@ -275,6 +275,9 @@ public struct Room: Codable, Hashable, Identifiable, Sendable {
     /// A raked (sloped) ceiling's lowest and highest height in metres, set from the scan's wall heights.
     /// Nil for a flat ceiling. Optional so older homes still load.
     public var rakedCeiling: [Double]?
+    /// A room nobody could get into, drawn hatched behind its door: the date it was marked (yyyy-MM-dd).
+    /// Nil for every other room. Optional so older homes still load. See NotAccessed.
+    public var notAccessed: String?
     public var isVoid: Bool { voidSpace == true || (isSection && kind == .other && name.trimmingCharacters(in: .whitespaces).lowercased() == "void") }
 
     public var isSection: Bool {
