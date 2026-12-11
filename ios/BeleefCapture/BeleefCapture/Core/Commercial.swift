@@ -3,9 +3,15 @@ import Foundation
 /// Commercial premises: offices, shops and warehouses. A home is residential unless it says otherwise.
 /// Everything here is optional on the saved plan, so homes saved before this existed still load.
 public enum PropertyType: String, Codable, CaseIterable, Identifiable, Sendable {
-    case residential, commercial
+    case residential, apartment, commercial
     public var id: String { rawValue }
-    public var title: String { self == .commercial ? "Commercial" : "Residential" }
+    public var title: String {
+        switch self {
+        case .residential: return "House"
+        case .apartment: return "Apartment/Unit"
+        case .commercial: return "Commercial"
+        }
+    }
     /// Where the choice made before a scan is remembered for the next one.
     public static let defaultsKey = "defaultPropertyType"
 }
@@ -410,7 +416,7 @@ extension Project {
         }
         if type == .commercial, disclaimer == Project.defaultDisclaimer {
             disclaimer = Project.commercialDisclaimer
-        } else if type == .residential, disclaimer == Project.commercialDisclaimer {
+        } else if type != .commercial, disclaimer == Project.commercialDisclaimer {
             disclaimer = Project.defaultDisclaimer
         }
     }

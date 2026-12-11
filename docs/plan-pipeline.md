@@ -93,6 +93,12 @@ house, so a walk through the yard can't scramble the plan. They are kept for the
   mirrored items go, and a room the app named is a bedroom (8 Short St's Bed 2 was "Living" with a 1.8 m door to
   nowhere). On the scan, a wide door upstairs offers "Mirrored robe doors" and "Mirror" first on the tap card.
 
+- **Apartments** (property type Apartment/Unit on Start; `ApartmentRules`, in `PlanPipeline.closed` with
+  `apartment: true`): a corridor outside the unit's front door (5 m+ long, 2.6 m or narrower, reached from the unit
+  through one door, and 8 m+ long or with another door in it to somewhere not scanned) is the building's, not the
+  unit's: its walls (but the unit's front wall and door) and everything in it are left out before the anchor, as
+  the yard is kept apart from a house. The balcony is its own line in the areas (`AreaBreakdown`).
+
 **The anchor.** The levels as built and closed (`PlanPipeline.closed`) are what every later step is
 checked against (`FaithfulAnchor`): the walls the scanner was sure of (medium/high confidence, 0.5 m or
 longer), the doors, windows and openings, the stairs, a point inside each room, and the room count.

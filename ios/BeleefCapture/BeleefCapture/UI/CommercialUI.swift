@@ -18,7 +18,9 @@ struct PropertyTypeRow: View {
             .pickerStyle(.segmented)
             Text(raw == PropertyType.commercial.rawValue
                  ? "Offices, shops and warehouses: office room names, and lettable area (NLA) on the plan. Walk the outside walls first, then cross big open areas every few metres. Scan a large floor in zones: pause between them, or add a zone later with Scan another room."
-                 : "Houses, townhouses and apartments.")
+                 : raw == PropertyType.apartment.rawValue
+                 ? "Just the unit: the building's corridor and lift lobby are left off the plan, and the balcony is counted on its own line."
+                 : "Houses and townhouses.")
                 .font(.footnote).foregroundStyle(Theme.muted)
                 .fixedSize(horizontal: false, vertical: true)
         }

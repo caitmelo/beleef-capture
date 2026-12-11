@@ -384,7 +384,9 @@ final class ScanSession: ObservableObject {
         // automatic step is checked against what the scanner saw (FaithfulGuard); a step that would undo it
         // is put back and noted.
         let commercial = PropertyType.remembered == .commercial
-        let out = built.map { PlanPipeline.finish($0, commercial: commercial) }
+        // An apartment: the building's corridor outside the front door is not part of the unit.
+        let apartment = PropertyType.remembered == .apartment
+        let out = built.map { PlanPipeline.finish($0, commercial: commercial, apartment: apartment) }
         var floors = out?.floors ?? []
         pipelineNotes = out?.notes ?? []
         for i in floors.indices {

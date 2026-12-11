@@ -16,25 +16,27 @@ public enum PlanPipeline {
     }
 
     /// The levels as built and closed into rooms: what every later step is checked against.
-    public static func closed(_ built: PlanBuilder.Result) -> [Floor] {
+    /// `apartment`: the building's common corridor outside the unit's front door is left out (ApartmentRules).
+    public static func closed(_ built: PlanBuilder.Result, apartment: Bool = false) -> [Floor] {
         var floors = built.floors
         for i in floors.indices where !floors[i].walls.isEmpty {
             _ = floors[i].completePlan()
             // Mirrored robe doors read as a door to nowhere: drawn as robe doors with the robe behind, before
             // anything is checked against the scan (MirrorRobes).
             _ = floors[i].mirrorRobes(flags: built.meshFlags(for: floors[i]))
+            if apartment { _ = floors[i].leaveOutCommonCorridor() }
         }
         return floors
     }
 
     /// Anchors for a build: each level closed into rooms, as it is before any clean-up runs.
-    public static func anchors(_ built: PlanBuilder.Result) -> [Int: FaithfulAnchor] {
-        FaithfulAnchor.forLevels(closed(built))
+    public static func anchors(_ built: PlanBuilder.Result, apartment: Bool = false) -> [Int: FaithfulAnchor] {
+        FaithfulAnchor.forLevels(closed(built, apartment: apartment))
     }
 
     /// Builds the plan from a scan's build, closed into rooms, with every clean-up step guarded.
-    public static func finish(_ built: PlanBuilder.Result, commercial: Bool) -> Output {
-        var floors = closed(built)
+    public static func finish(_ built: PlanBuilder.Result, commercial: Bool, apartment: Bool = false) -> Output {
+        var floors = closed(built, apartment: apartment)
         let anchors = FaithfulAnchor.forLevels(floors)
         var notes: [String] = []
         var openPlan: [String] = []
