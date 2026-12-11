@@ -597,12 +597,27 @@ extension ConditionReport {
 // MARK: - Reading the video later
 
 extension ConditionReport {
+    /// `list` in the order of the ids in `order`; a section `order` doesn't have stays after the one
+    /// it followed in `list`.
+    static func ordered(_ list: [ReportRoom], like order: [UUID]) -> [ReportRoom] {
+        let rank = Dictionary(order.enumerated().map { ($0.element, $0.offset) }, uniquingKeysWith: { a, _ in a })
+        var placed = list.filter { rank[$0.id] != nil }.sorted { (rank[$0.id] ?? 0) < (rank[$1.id] ?? 0) }
+        for (k, room) in list.enumerated() where rank[room.id] == nil {
+            let previous: UUID? = k > 0 ? list[k - 1].id : nil
+            let at = previous.flatMap { p in placed.firstIndex { $0.id == p } }.map { $0 + 1 } ?? 0
+            placed.insert(room, at: at)
+        }
+        return placed
+    }
+
     /// Brings the answers from a later reading of the video into the report as it stands now.
     ///
     /// `filled` is `before` after the video was read. `current` is the same report, possibly edited by
     /// hand while that was happening. A row someone has answered or commented on in `current` is never
     /// changed; a row still empty takes what the video gave. Photos, bubbles and the waiting note come
     /// across too.
+    /// Sections the reading took off or marked "not filmed", and its order of sections, come across
+    /// unless changed by hand meanwhile.
     public static func merging(_ filled: ConditionReport, onto current: ConditionReport, since before: ConditionReport) -> ConditionReport {
         var out = current
         let phase = current.phase
@@ -668,6 +683,24 @@ extension ConditionReport {
                 }
             }
         }
+        // Sections the reading took off (copies nothing was filmed in, one whose footage went to the
+        // room it shows) go here too, unless changed meanwhile; 1178 Forest Rd printed Lounge Room 2
+        // to 5 blank because they came back here.
+        let stillThere = Set(filled.rooms.map(\.id))
+        out.rooms.removeAll { room in
+            guard !stillThere.contains(room.id), let was = before.rooms.first(where: { $0.id == room.id }) else { return false }
+            return was == room
+        }
+        // Areas the reading found were never filmed are the one "not filmed" line here too.
+        for room in out.rooms where stillThere.contains(room.id) {
+            let key = room.id.uuidString
+            let now = filled.edgeData.notFilmedRooms?.contains(key) == true
+            let was = before.edgeData.notFilmedRooms?.contains(key) == true
+            let mine = current.edgeData.notFilmedRooms?.contains(key) == true
+            if now != was, mine == was { out.setNotFilmed(now, room: room.id) }
+        }
+        // The sections in the reading's order (an area it found goes ahead of Security and the outside).
+        out.rooms = ConditionReport.ordered(out.rooms, like: filled.rooms.map(\.id))
         // Smoke alarms and meters the video showed, on the Checks card. What was typed meanwhile stays.
         if filled.checks != before.checks, let now = filled.checks {
             var c = out.checkList

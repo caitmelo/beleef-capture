@@ -62,7 +62,7 @@ public enum ScanSorting {
     public static let balconyName = "Balcony"
     public static let stairsName = "Stairs"
     public static let butlersPantryName = "Butler's Pantry"
-    public static let cinemaName = "Cinema"
+    public static let cinemaName = "Cinema / Media room"
     public static let outsideName = "Exterior"
 
     /// Places that are areas of their own, whatever kind of room they are next to: each with the
@@ -236,7 +236,11 @@ extension ConditionReport {
                     LayoutItem("powerpoints", "Powerpoints/Fixtures"), LayoutItem("lights", "Lights/Fixtures"), LayoutItem("ceiling", "Ceiling")]
             areaKey = "other-" + key
         case "cinema"?:
-            rows = ReferenceAreas.items(for: .lounge)
+            // A cinema has no robes or blinds to speak of: its carpet, its walls (often dark), its
+            // screen and speaker points.
+            rows = [LayoutItem("floor", "Floor/Carpet"), LayoutItem("walls", "Walls"), LayoutItem("door", "Door/Doorframe"),
+                    LayoutItem("powerpoints", "Powerpoints/Fixtures"), LayoutItem("tvPoints", "TV/Speaker/Data Points"),
+                    LayoutItem("lights", "Lights/Fixtures"), LayoutItem("windows", "Windows/Blinds"), LayoutItem("ceiling", "Ceiling")]
             areaKey = "other-" + key
         default:
             rows = ReferenceAreas.items(forName: name)
@@ -268,10 +272,12 @@ extension ConditionReport {
     public mutating func sortScanStills(_ stills: [ScanSorting.Still]) -> (areas: [String], trusted: [Bool]) {
         guard !stills.isEmpty else { return ([], []) }
         let commercial = isCommercial
+        // Footage that never went upstairs is all on the ground: a "balcony" in it is the alfresco.
+        let upstairs = ScanSorting.filmedUpstairs(stills)
         // The sorter's words as sections: the alfresco never the balcony downstairs.
         var labels: [String?] = stills.map { s in
             guard let l = s.label, !RoomMatcher.isMeaningless(l) else { return s.label }
-            return commercial ? l : scanAreaName(for: l, floor: s.floor ?? s.level)
+            return commercial ? l : scanAreaName(for: l, floor: s.floor ?? s.level ?? (upstairs ? nil : 0))
         }
         let trust = ScanSorting.trusted(stills, labels: labels)
         // Places of their own seen long enough get a section; a glance at one is no reading at all.
@@ -307,14 +313,22 @@ extension ConditionReport {
         }
         let names = frameRooms(filmed: filmed, chosen: trust, labels: given, things: things, numberOn: true)
         // A still that kept its plan room stays in it; one the picture moved never goes back to it.
-        let locked = FrameRoomLock.apply(assigned: names, original: filmed, placed: trust,
-                                         levels: stills.indices.map { trust[$0] ? stills[$0].level : nil })
+        let held = FrameRoomLock.apply(assigned: names, original: filmed, placed: trust,
+                                       levels: stills.indices.map { trust[$0] ? stills[$0].level : nil })
+        // Each section is named by what its footage shows, and one room filmed in two goes is one
+        // section (see `nameByFootage`).
+        let locked = commercial ? held : nameByFootage(held, stills: stills, labels: labels)
         // A section made for a place that the sorting then folded into its neighbours goes again.
         let used = Set(locked.map(ConditionReport.normalise))
         rooms.removeAll { room in
             created.contains(room.name) && !used.contains(ConditionReport.normalise(room.name)) && !ConditionReport.hasContent(room)
         }
-        return (locked, trust)
+        // A still renamed by its footage no longer keeps its plan room.
+        var kept = trust
+        for i in kept.indices where kept[i] {
+            kept[i] = ConditionReport.normalise(stills[i].planRoom ?? "") == ConditionReport.normalise(locked[i])
+        }
+        return (locked, kept)
     }
 
     /// Sections the form was given (from the plan's rooms or the property's remembered layout) that

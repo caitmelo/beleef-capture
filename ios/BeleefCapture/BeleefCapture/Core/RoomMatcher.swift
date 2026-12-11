@@ -86,6 +86,10 @@ public enum RoomMatcher {
                 let alike = same.filter { ScanSorting.placeKind(of: names[$0]) == kind }
                 if !alike.isEmpty { same = alike }
             }
+            // A living room is never the cinema ("Cinema / Media room" says "media"), unless a cinema is asked for.
+            if fam == "lounge", ScanSorting.placeKind(of: name) != "cinema" {
+                same = same.filter { ScanSorting.placeKind(of: names[$0]) != "cinema" }
+            }
             if !same.isEmpty {
                 let wanted = number(in: name)
                 if fam == "bedroom" {

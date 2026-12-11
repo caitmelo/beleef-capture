@@ -288,7 +288,9 @@ enum InspectionAnalysis {
 
         // How good each still is: grey, dark and smeared ones are never sent or used as photos, and nor
         // are ones the AI called mostly ceiling, a plain wall, blurry or tilted, or of another room.
-        let qualities = await measuring.value
+        // Someone the sorter saw in a still (a swimmer, a back turned to the camera) counts as much as a face.
+        let measured = await measuring.value
+        let qualities = FrameQuality.withPeople(measured, things: seen.mapValues(\.things))
         var planner = PhotoPlanner(frames: frames.map {
             PhotoCandidate(index: $0.index, time: $0.time, room: $0.room, marked: $0.marked, quality: qualities[$0.index],
                            label: seen[$0.index]?.room, view: seen[$0.index]?.view, placed: $0.placed == true,
@@ -434,6 +436,19 @@ enum InspectionAnalysis {
         }
         addPhotos(to: &report, findings: findings, frames: frames, planner: &planner, positions: positions, homeID: homeID, seen: seen,
                   neighbours: neighbours)
+        if !report.usesRoutineFormat, !report.isShortPeriodic {
+            // Nothing is claimed without a still: a Y or N stands only on a row with a photo, a reading that
+            // pointed at a still of it, or words about it. Not tried is NT, never N. A row seen and ticked
+            // with a photo has a few words.
+            var seenRows = Set<String>()
+            for f in findings where f.uncertain != true && (f.frameIndex != nil || !(f.frames ?? []).isEmpty) {
+                guard let r = report.roomIndex(named: f.room), let i = report.itemIndex(named: f.item, inRoom: r) else { continue }
+                seenRows.insert(ConditionReport.rowKey(room: report.rooms[r].name, item: report.rooms[r].items[i].name))
+            }
+            report.withdrawUnbackedTicks(seen: seenRows)
+            report.untestedIsNotBroken()
+            report.fillPlainComments()
+        }
         if report.usesRoutineFormat {
             addCover(to: &report, planner: planner, frames: frames, seen: seen)
             // A note for every area with photos or findings, written as one or two natural sentences.
@@ -875,22 +890,30 @@ enum FrameMeasure {
         }
         guard drawn else { return nil }
         var q = FrameQuality.measure(gray: pixels, width: w, height: h)
-        q.faces = faces(url)
+        let found = people(url)
+        q.faces = found.faces
+        q.people = found.people
         return q
     }
 
-    /// How many people's faces are in the still, so a picture of the room without people is chosen
-    /// before one with them. Nil when it couldn't be looked at.
-    static func faces(_ url: URL) -> Int? {
+    /// How many people's faces, and how many people (a swimmer, someone with their back turned), are
+    /// in the still, so a picture of the room without people is chosen before one with them. Nil
+    /// when it couldn't be looked at.
+    static func people(_ url: URL) -> (faces: Int?, people: Int?) {
         let options = [kCGImageSourceCreateThumbnailFromImageAlways: true,
                        kCGImageSourceCreateThumbnailWithTransform: true,
                        kCGImageSourceThumbnailMaxPixelSize: 640] as CFDictionary
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-              let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, options) else { return nil }
-        let request = VNDetectFaceRectanglesRequest()
-        guard (try? VNImageRequestHandler(cgImage: cg, options: [:]).perform([request])) != nil else { return nil }
+              let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, options) else { return (nil, nil) }
+        let faceRequest = VNDetectFaceRectanglesRequest()
+        let bodyRequest = VNDetectHumanRectanglesRequest()
+        bodyRequest.upperBodyOnly = false
+        guard (try? VNImageRequestHandler(cgImage: cg, options: [:]).perform([faceRequest, bodyRequest])) != nil else { return (nil, nil) }
         // A face smaller than this is someone far off in the background, not a picture of a person.
-        return (request.results ?? []).filter { $0.boundingBox.width * $0.boundingBox.height >= 0.004 }.count
+        let faces = (faceRequest.results ?? []).filter { $0.boundingBox.width * $0.boundingBox.height >= 0.004 }.count
+        // Someone filling less than this of the picture is far off and doesn't spoil it.
+        let bodies = (bodyRequest.results ?? []).filter { $0.confidence >= 0.5 && $0.boundingBox.width * $0.boundingBox.height >= 0.02 }.count
+        return (faces, bodies)
     }
 }
 

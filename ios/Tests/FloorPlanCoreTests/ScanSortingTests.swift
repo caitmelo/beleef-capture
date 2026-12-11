@@ -82,14 +82,14 @@ final class ScanSortingTests: XCTestCase {
         XCTAssertEqual(ScanSorting.lostTracking(stills, labels: stills.map(\.label)).filter { $0 }.count, 19, "lost from the jump on")
         let got = r.sortScanStills(stills)
         let names = r.rooms.map(\.name)
-        for area in ["Butler's Pantry", "Stairs", "Ensuite", "Cinema"] { XCTAssertTrue(names.contains(area), area) }
+        for area in ["Butler's Pantry", "Stairs", "Ensuite", ScanSorting.cinemaName] { XCTAssertTrue(names.contains(area), area) }
         XCTAssertEqual(Array(got.areas[6..<10]), Array(repeating: "Butler's Pantry", count: 4))
         XCTAssertEqual(Array(got.areas[10..<14]), Array(repeating: "Stairs", count: 4))
         XCTAssertFalse(got.areas[14...].contains("Kitchen"), "nothing filmed upstairs goes to the room the lost phone claimed")
         XCTAssertEqual(Set(got.areas[14..<22]).count, 1)
         XCTAssertEqual(RoomMatcher.family(of: got.areas[14]), "bedroom")
         XCTAssertEqual(Array(got.areas[22..<27]), Array(repeating: "Ensuite", count: 5))
-        XCTAssertEqual(Array(got.areas[27...]), Array(repeating: "Cinema", count: 6))
+        XCTAssertEqual(Array(got.areas[27...]), Array(repeating: ScanSorting.cinemaName, count: 6))
         // The stairs and the butler's pantry are not the entrance hall and the kitchen.
         XCTAssertNotEqual(r.rooms.first { $0.name == "Stairs" }?.stableKey, r.rooms.first { $0.name == "Entrance Hall" }?.stableKey)
         XCTAssertNotEqual(r.rooms.first { $0.name == "Butler's Pantry" }?.stableKey, r.rooms.first { $0.name == "Kitchen" }?.stableKey)

@@ -17,9 +17,13 @@ public struct FrameQuality: Codable, Equatable, Sendable {
     public var hash: UInt64
     /// How many people's faces are in the still. Nil when not looked for.
     public var faces: Int? = nil
+    /// How many people are in the still, face or not (a swimmer, someone with their back turned).
+    /// Nil when not looked for.
+    public var people: Int? = nil
 
-    /// The still shows someone's face: used only when no other still shows the item.
-    public var hasFaces: Bool { (faces ?? 0) > 0 }
+    /// The still shows someone (a face, or a person seen another way): used only when no other
+    /// still shows the item.
+    public var hasFaces: Bool { (faces ?? 0) > 0 || (people ?? 0) > 0 }
 
     public init(mean: Double, spread: Double, sharpness: Double, hash: UInt64) {
         self.mean = mean
@@ -407,8 +411,10 @@ public struct PhotoPlanner: Sendable {
         let start = mine.first?.time ?? 0, end = mine.last?.time ?? 0
         for k in 0..<want {
             let target = start + (end - start) * (Double(k) + 0.5) / Double(want)
-            let left = mine.filter { !isDuplicate($0) }
-            // A wide view of the room before a close-up, when there is one.
+            let fresh = mine.filter { !isDuplicate($0) }
+            // A still with nobody in it, when there is one; then a wide view of the room before a close-up.
+            let empty = fresh.filter { $0.quality?.hasFaces != true }
+            let left = empty.isEmpty ? fresh : empty
             let wide = left.filter { $0.photoView == nil || $0.photoView == .wide }
             let pool = wide.isEmpty ? left : wide
             guard let best = pool.min(by: { abs($0.time - target) < abs($1.time - target) }) else { break }
