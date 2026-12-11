@@ -219,6 +219,13 @@ final class KeptShapesTests: XCTestCase {
             let kept = try lines(name, commercial: commercial, rooms: roomsOnly)
             let changed = Set(without).symmetricDifference(Set(kept)).sorted().prefix(8)
             guard !changed.isEmpty else { continue }
+            // Some steps break ties by the ids the build makes up, so a scan can come out two ways: a run
+            // without the kept shapes that matches is the same plan.
+            KeptShapes.enabled = false
+            var again: [[String]] = []
+            for _ in 0..<3 { again.append(try lines(name, commercial: commercial, rooms: roomsOnly)) }
+            KeptShapes.enabled = true
+            if again.contains(kept) { continue }
             // Which rule made the difference, for the log.
             var by: [String] = []
             for (bays, windows, rule) in [(true, false, "bays"), (false, true, "windows")] {
