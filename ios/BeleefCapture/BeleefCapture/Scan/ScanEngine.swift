@@ -788,7 +788,13 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         if arSession.delegate == nil { arSession.delegate = self }
 
         let center = NotificationCenter.default
+        // Pulling down Control Centre (to turn the brightness up) or a notification banner only makes the
+        // app inactive: the camera keeps running, so the scan carries on and is just saved. It pauses only
+        // when the app really goes to the background.
         observers.append(center.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.saveNow()
+        })
+        observers.append(center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
             self?.pauseForBackground()
         })
         observers.append(center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
