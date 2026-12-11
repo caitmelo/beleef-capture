@@ -9,6 +9,8 @@ import Foundation
 public enum KeptShapes {
     /// Off only in tests, to show what keeping these shapes changes on a real scan.
     static var enabled = true
+    static var bays = true
+    static var windows = true
     /// The angle a bay's side walls make with the wall the bay stands out of (30–60°, a little slack).
     public static let bayAngles = 25.0...65.0
     /// How far a bay stands out of its wall, metres.
@@ -17,8 +19,8 @@ public enum KeptShapes {
     public static let bayMirror = 10.0
     /// A side wall of a bay is short: no longer than this.
     public static let bayWallLength = 3.0
-    /// A wall with a window in it, turned at least this far off the level, is angled on purpose.
-    public static let windowWallDegrees = 20.0
+    /// A wall with a window in it, turned this far off the level, is angled on purpose.
+    public static let windowWallDegrees = 30.0...60.0
     /// Walls of one room differing in height by more than this: a raked ceiling.
     public static let rakedSpread = 0.4
 
@@ -56,16 +58,18 @@ extension Floor {
         guard KeptShapes.enabled else { return [] }
         var out = Set(walls.filter { $0.isCurved }.map(\.id))
         guard walls.count >= 3 else { return out }
-        out.formUnion(bayWalls())
-        out.formUnion(angledWindowWalls())
+        if KeptShapes.bays { out.formUnion(bayWalls()) }
+        if KeptShapes.windows { out.formUnion(angledWindowWalls()) }
         return out
     }
 
     /// The angled side walls of bays: a chain of two or three walls leaving a straight wall and coming back
     /// to its line, the sides at 30–60° to it mirroring each other, standing 0.3–1.5 m out of it.
     public func bayWalls() -> Set<UUID> {
+        guard let main = PlanQuality.mainDirection(self) else { return [] }
         var byVertex: [UUID: [Wall]] = [:]
-        let real = walls.filter { !$0.isDivider && !$0.isAssumed && !$0.isCurved }
+        // Only walls the scanner was sure of (or drawn by hand): a bay is never made of scanning noise.
+        let real = walls.filter { !$0.isDivider && !$0.isAssumed && !$0.isCurved && $0.scanConfidence != 0 }
         for w in real {
             byVertex[w.start, default: []].append(w)
             byVertex[w.end, default: []].append(w)
@@ -76,10 +80,10 @@ extension Floor {
             for from in [first.start, first.end] {
                 let p1 = far(first, from)
                 for second in byVertex[p1] ?? [] where second.id != first.id {
-                    if let sides = baySides([first, second], from: from) { out.formUnion(sides) }
+                    if let sides = baySides([first, second], from: from, main: main) { out.formUnion(sides) }
                     let p2 = far(second, p1)
                     for third in byVertex[p2] ?? [] where third.id != second.id && third.id != first.id {
-                        if let sides = baySides([first, second, third], from: from) { out.formUnion(sides) }
+                        if let sides = baySides([first, second, third], from: from, main: main) { out.formUnion(sides) }
                     }
                 }
             }
@@ -95,7 +99,7 @@ extension Floor {
     }
 
     /// The side walls of a bay when `chain` (walls joined end to end, starting at corner `from`) is one.
-    func baySides(_ chain: [Wall], from: UUID) -> [UUID]? {
+    func baySides(_ chain: [Wall], from: UUID, main: Double) -> [UUID]? {
         var ids = [from]
         for w in chain {
             guard let last = ids.last, w.start == last || w.end == last else { return nil }
@@ -107,6 +111,10 @@ extension Floor {
         let ab = b - a
         let span = ab.length
         guard span >= 0.6, span <= 6 else { return nil }
+        // The wall it stands out of runs along the level's directions.
+        guard abs(PlanQuality.turn(PlanQuality.folded(ab), from: main)) <= 5 else { return nil }
+        // Its walls cross no other wall.
+        for k in 0..<(pts.count - 1) where crossesAnother(pts[k], pts[k + 1], except: Set(chain.map(\.id))) { return nil }
         let along = ab / span
         let side = along.perpendicular
         // Every side wall short.
@@ -139,23 +147,39 @@ extension Floor {
         return [chain[0].id, chain[chain.count - 1].id]
     }
 
-    /// Walls turned well off the level (20°+) with a window in them, standing on their own at that angle
-    /// (no wall joined to them shares it, so they are not part of a piece that drifted): a deliberate
-    /// angled wall, such as a corner window.
+    /// Walls at 30–60° to the level with a window in them, between square walls at both ends and crossing
+    /// nothing (so not part of a piece that drifted): a deliberate angled wall, such as a corner window.
+    /// Whether the segment p–q crosses a wall other than `except` (ends touching don't count).
+    func crossesAnother(_ p: Point2, _ q: Point2, except: Set<UUID>) -> Bool {
+        walls.contains { o in
+            guard !except.contains(o.id), !o.isDivider, case let (c, d)? = ends(of: o) else { return false }
+            return PlanQuality.crossing(p, q, c, d, endSlack: 0.1) != nil
+        }
+    }
+
     public func angledWindowWalls() -> Set<UUID> {
         guard let main = PlanQuality.mainDirection(self) else { return [] }
         let windowed = Set(openings.filter { $0.kind == .window }.map(\.wallID))
         guard !windowed.isEmpty else { return [] }
         var out = Set<UUID>()
-        for w in walls where windowed.contains(w.id) && !w.isDivider {
-            guard let t = repairTurn(w, main: main), abs(t) >= KeptShapes.windowWallDegrees, case let (a, b)? = ends(of: w) else { continue }
-            let folded = PlanQuality.folded(b - a)
-            let shared = walls.contains { o in
-                guard o.id != w.id, !o.isDivider, o.start == w.start || o.start == w.end || o.end == w.start || o.end == w.end,
-                      case let (p, q)? = ends(of: o), p.distance(to: q) >= 0.3 else { return false }
-                return abs(PlanQuality.turn(PlanQuality.folded(q - p), from: folded)) <= 3
+        for w in walls where windowed.contains(w.id) && !w.isDivider && w.scanConfidence != 0 {
+            guard let t = repairTurn(w, main: main), KeptShapes.windowWallDegrees.contains(abs(t)),
+                  case let (a, b)? = ends(of: w), a.distance(to: b) >= 0.6 else { continue }
+            // Square walls on either side, and nothing crossing it: an angle between square rooms, not drift.
+            var squareAtBothEnds = true
+            for corner in [w.start, w.end] {
+                let joined = walls.filter { o in
+                    guard o.id != w.id, !o.isDivider, o.start == corner || o.end == corner,
+                          case let (p, q)? = ends(of: o) else { return false }
+                    return p.distance(to: q) >= 0.3
+                }
+                let square = joined.allSatisfy { o in
+                    guard case let (p, q)? = ends(of: o) else { return false }
+                    return abs(PlanQuality.turn(PlanQuality.folded(q - p), from: main)) <= 5
+                }
+                if joined.isEmpty || !square { squareAtBothEnds = false }
             }
-            if !shared { out.insert(w.id) }
+            if squareAtBothEnds && !crossesAnother(a, b, except: [w.id]) { out.insert(w.id) }
         }
         return out
     }

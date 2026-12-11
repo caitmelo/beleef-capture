@@ -135,7 +135,7 @@ final class KeptShapesTests: XCTestCase {
 
     func testAnAngledWallWithAWindowIsKept() {
         var f = Floor(name: "Ground")
-        let drop = 2 * tan(25 * Double.pi / 180)
+        let drop = 2 * tan(35 * Double.pi / 180)
         let pts = [Point2(0, 0), Point2(6, 0), Point2(6, 3), Point2(2, 3), Point2(0, 3 - drop)]
         ring(&f, pts, inside: Point2(3, 1.5))
         guard let angled = wallID(f, pts[3], pts[4]) else { return XCTFail("angled wall") }
@@ -200,7 +200,12 @@ final class KeptShapesTests: XCTestCase {
         let run = try FaithfulPlanTests.pipeline(name, commercial: commercial)
         let text = run.project.floors.map { FaithfulPlanTests.describe($0, walls: !only) }.joined()
         let all = text.split(separator: "\n").map(String.init)
-        return only ? all.filter { $0.hasPrefix("  room") }.sorted() : all
+        // Rooms only: kind, size and place (numbering of equal rooms may swap).
+        let rooms = all.filter { $0.hasPrefix("  room") }.map { line -> String in
+            guard let i = line.firstIndex(of: "[") else { return line }
+            return String(line[i...])
+        }
+        return (only ? rooms : all).sorted()
     }
 
     /// Keeping curves, bays and angled window walls changes nothing on the real scans that have none, and on
@@ -212,11 +217,23 @@ final class KeptShapesTests: XCTestCase {
             let without = try lines(name, commercial: commercial, rooms: roomsOnly)
             KeptShapes.enabled = true
             let kept = try lines(name, commercial: commercial, rooms: roomsOnly)
-            let changed = zip(without, kept).filter { $0.0 != $0.1 }.prefix(6).map { "\($0.0) -> \($0.1)" }
-            XCTAssertEqual(without.count, kept.count, name)
-            XCTAssertTrue(changed.isEmpty, "\(name): \(changed.joined(separator: " | "))")
+            let changed = Set(without).symmetricDifference(Set(kept)).sorted().prefix(8)
+            guard !changed.isEmpty else { continue }
+            // Which rule made the difference, for the log.
+            var by: [String] = []
+            for (bays, windows, rule) in [(true, false, "bays"), (false, true, "windows")] {
+                KeptShapes.bays = bays
+                KeptShapes.windows = windows
+                let one = try lines(name, commercial: commercial, rooms: roomsOnly)
+                by.append("\(rule): \(Set(without).symmetricDifference(Set(one)).count)")
+            }
+            KeptShapes.bays = true
+            KeptShapes.windows = true
+            XCTFail("\(name) [\(by.joined(separator: ", "))]: \(changed.joined(separator: " | "))")
         }
         KeptShapes.enabled = true
+        KeptShapes.bays = true
+        KeptShapes.windows = true
     }
 
     func testTheRealScansKeepTheirCurveAndFlatCeilingsStayFlat() throws {
