@@ -23,6 +23,8 @@ public enum KeptShapes {
     public static let windowWallDegrees = 30.0...60.0
     /// Walls of one room differing in height by more than this: a raked ceiling.
     public static let rakedSpread = 0.4
+    /// The low side of a raked ceiling stands at an ordinary wall height.
+    public static let rakedLowSide = 2.1...2.8
 
     /// "Raked ceiling 2.4–3.6 m" (or in feet and inches).
     public static func rakedText(_ range: ClosedRange<Double>, units: PlanNumbers.Units = PlanNumbers.units) -> String {
@@ -213,7 +215,8 @@ extension Floor {
         }
         guard sides.count >= 3, let low = sides.min(by: { $0.h < $1.h }), let high = sides.max(by: { $0.h < $1.h }) else { return nil }
         let lo = low.h, hi = high.h, spread = hi - lo
-        guard spread > KeptShapes.rakedSpread else { return nil }
+        // A raked ceiling starts at an ordinary wall height on its low side.
+        guard spread > KeptShapes.rakedSpread, KeptShapes.rakedLowSide.contains(lo) else { return nil }
         // A slope: the lowest wall and the highest face each other across the room ...
         let along = (low.b - low.a).normalized
         guard abs(along.cross((high.b - high.a).normalized)) < 0.34 else { return nil }

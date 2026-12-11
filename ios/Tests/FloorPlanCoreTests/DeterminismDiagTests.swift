@@ -56,4 +56,44 @@ final class DeterminismDiagTests: XCTestCase {
             }
         }
     }
+
+    func testDiagShortStGroundSteps() throws { try steps("ShortSt") }
+    func testDiagUhrigGroundSteps() throws { try steps("UhrigRd") }
+
+    func steps(_ name: String) throws {
+        Self.print2("== \(name)")
+        var runs: [[(String, String)]] = []
+        for _ in 0..<8 {
+            guard let scan = ScanParser.parse(try FaithfulPlanTests.fixture(name)) else { return XCTFail("parse") }
+            let built = PlanBuilder.build(scan)
+            let closed = PlanPipeline.closed(built)
+            guard var f = closed.first(where: { $0.level == 0 }) else { return XCTFail("ground") }
+            var steps: [(String, String)] = []
+            func mark(_ name: String, _ lines: [String] = []) { steps.append((name, Self.fp([f]).joined() + " NOTES " + lines.joined(separator: ","))) }
+            mark("0closed")
+            _ = built.applyMesh(to: &f); mark("1mesh")
+            var l = f.refitDriftedParts(); mark("2drift", l)
+            let n = f.squareToMainDirections(within: FloorRepair.squareWithin); mark("3square", ["\(n)"])
+            l = f.removeJunkDiagonals(); mark("4junk", l)
+            l = f.removeFakeRooms(); mark("5fake", l)
+            let m = f.squareItemsToMainDirections(within: FloorRepair.squareWithin); mark("6items", ["\(m)"])
+            l = f.attachStairs(); mark("7stairs", l)
+            l = f.findMissingEnsuite(); mark("8ensuite", l)
+            let pw = f.separatePowderRooms(); mark("9powder", ["\(pw)"])
+            l = f.tidyOpenPlan(); mark("A openplan", l)
+            l = f.tidyForQuality(atBuild: true); mark("B tidy", l)
+            l = f.settleForReview(); mark("C settle", l)
+            runs.append(steps)
+        }
+        for k in runs[0].indices {
+            let variants = Array(Set(runs.map { $0[k].1 }))
+            Self.print2("step \(runs[0][k].0): \(variants.count) variant(s)")
+            if variants.count > 1 {
+                let a = Set(variants[0].split(separator: ";").map(String.init)), b = Set(variants[1].split(separator: ";").map(String.init))
+                Self.print2("  only A: " + a.subtracting(b).sorted().prefix(30).joined(separator: " |"))
+                Self.print2("  only B: " + b.subtracting(a).sorted().prefix(30).joined(separator: " |"))
+                break
+            }
+        }
+    }
 }
