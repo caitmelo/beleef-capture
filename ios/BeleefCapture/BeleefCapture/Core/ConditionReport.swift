@@ -103,6 +103,9 @@ public struct ReportPhoto: Codable, Equatable, Identifiable, Sendable {
     /// that item in it and the box is where such a thing can be), "unsure" (shown without its row's
     /// name until someone keeps it), "kept" (kept by hand). Nil for photos put on a row by hand.
     public var labelCheck: String?
+    /// Only the day of `takenAt` is known (a video from the library with no date of its own): the
+    /// photo is stamped with the date alone, never a made-up time.
+    public var dayOnly: Bool?
 
     public init(id: UUID = UUID(), fileName: String, time: Double? = nil, phase: ReportPhase, caption: String = "",
                 planX: Double? = nil, planY: Double? = nil, homeID: UUID? = nil) {

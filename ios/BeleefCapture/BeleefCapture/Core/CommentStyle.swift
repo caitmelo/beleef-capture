@@ -225,7 +225,9 @@ public enum TickConsistency {
     /// True when the ticks and the comment agree: no defect named with its tick left Y or blank.
     public static func agrees(_ f: InspectionFinding) -> Bool {
         let defects = DefectReader.defects(in: f.comment ?? "").union((f.defects ?? []).compactMap { DefectType(word: $0) })
-        if defects.contains(where: { $0.tick == .clean }), f.clean != false { return false }
+        // A few marks named in the comment leave the row clean (see `MinorMarks`).
+        let minor = f.clean == true && MinorMarks.onlyMinorMarks(comment: f.comment ?? "", defects: f.defects, item: f.item)
+        if defects.contains(where: { $0.tick == .clean }), f.clean != false, !minor { return false }
         if defects.contains(where: { $0.tick == .undamaged }), f.undamaged != false { return false }
         if defects.contains(.notWorking), f.working != false { return false }
         return true

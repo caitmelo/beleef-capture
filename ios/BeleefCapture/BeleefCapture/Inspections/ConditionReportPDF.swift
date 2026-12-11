@@ -1191,6 +1191,8 @@ enum ConditionReportPDF {
             guard !all.isEmpty else { return }
             let stampFormat = DateFormatter()
             stampFormat.dateFormat = "dd/MM/yyyy HH:mm"
+            let dayFormat = DateFormatter()
+            dayFormat.dateFormat = "dd/MM/yyyy"
             let m = ConditionReportPDF.margin
             let cols = 3, rows = 2
             let cellW = (ConditionReportPDF.page.width - 2 * m - CGFloat(cols - 1) * 14) / CGFloat(cols)
@@ -1220,7 +1222,7 @@ enum ConditionReportPDF {
                 if !entry.photo.caption.isEmpty { title += " · \(entry.photo.caption)" }
                 let when = report.kind == .periodic ? "This inspection" : (entry.photo.phase == .start ? "Start of tenancy" : "End of tenancy")
                 var stamp = entry.photo.timeLabel.isEmpty ? when : "\(when) · video \(entry.photo.timeLabel)"
-                if let taken = entry.photo.takenAt { stamp += " · \(stampFormat.string(from: taken))" }
+                if let taken = entry.photo.takenAt { stamp += " · \((entry.photo.dayOnly == true ? dayFormat : stampFormat).string(from: taken))" }
                 if let lat = entry.photo.latitude, let lon = entry.photo.longitude {
                     stamp += " · \(ConditionReport.locationText(latitude: lat, longitude: lon))"
                 }
@@ -1316,6 +1318,9 @@ enum ConditionReportPDF {
             guard !all.isEmpty else { return }
             let stampFormat = DateFormatter()
             stampFormat.dateFormat = "dd/MM/yyyy  h:mm a"
+            // A video with no date of its own: the day alone, never a made-up time.
+            let dayFormat = DateFormatter()
+            dayFormat.dateFormat = "dd/MM/yyyy"
             let m = ConditionReportPDF.margin
             let cols = 2, rows = 2, gap: CGFloat = 10
             let cellW = (ConditionReportPDF.page.width - 2 * m - gap) / CGFloat(cols)
@@ -1341,7 +1346,7 @@ enum ConditionReportPDF {
                 let tx = x + photoW + 4, tw = cellW - photoW - 8
                 fill(CGRect(x: tx - 4, y: top, width: tw + 8, height: 16), navy)
                 draw(entry.area, in: CGRect(x: tx, y: top + 3, width: tw, height: 11), font: font(8, .semibold), color: .white)
-                var stamp = entry.photo.takenAt.map { stampFormat.string(from: $0) } ?? ""
+                var stamp = entry.photo.takenAt.map { (entry.photo.dayOnly == true ? dayFormat : stampFormat).string(from: $0) } ?? ""
                 if report.kind == .outgoing { stamp = (entry.photo.phase == .start ? report.ingoingLabel : "Outgoing") + (stamp.isEmpty ? "" : "  " + stamp) }
                 draw(stamp, in: CGRect(x: tx, y: top + 20, width: tw, height: 10), font: font(7.5))
                 draw(entry.label, in: CGRect(x: tx, y: top + 33, width: tw, height: 24), font: font(8.5, .semibold), color: linkBlue)

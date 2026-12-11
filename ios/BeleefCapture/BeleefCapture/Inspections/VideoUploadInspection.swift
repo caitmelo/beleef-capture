@@ -30,7 +30,8 @@ struct PickedVideo: Transferable, Sendable {
         if let line = VideoUpload.problem(seconds: duration, bytes: nil, freeBytes: nil) { return PickedVideo(problem: line) }
         guard duration.isFinite, duration > 0 else { return PickedVideo(problem: VideoUpload.unreadable) }
         let metadata = await VideoStills.metadataDate(asset)
-        let filmed = VideoUpload.filmedAt(metadata: metadata, file: values?.creationDate)
+        // Nil when the video says nothing of when it was filmed: photos then carry the date alone.
+        let filmed = VideoUpload.knownFilmedAt(metadata: metadata, file: values?.creationDate)
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("Uploads", isDirectory: true)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let ext = file.pathExtension.isEmpty ? "mov" : file.pathExtension
@@ -201,7 +202,7 @@ enum VideoInspection {
             }
         }
         let filmedAt = picked.filmedAt ?? Date()
-        InspectionStore.saveVideoSource(VideoSource(uploaded: true, filmedAt: filmedAt), for: id)
+        InspectionStore.saveVideoSource(VideoSource(uploaded: true, filmedAt: picked.filmedAt), for: id)
 
         let names = report.rooms.map(\.name)
         let fallback = names.first ?? "General"
@@ -221,7 +222,7 @@ enum VideoInspection {
         report.videoSeconds = extracted.seconds
         report.addClip(endingAt: extracted.seconds, now: filmedAt.addingTimeInterval(extracted.seconds), startedAt: filmedAt)
         // Filmed on another day: that is the day inspected, as on the photo stamps.
-        if !Calendar.current.isDate(filmedAt, inSameDayAs: Date()) {
+        if picked.filmedAt != nil, !Calendar.current.isDate(filmedAt, inSameDayAs: Date()) {
             let f = DateFormatter()
             f.dateFormat = "dd/MM/yyyy"
             let day = f.string(from: filmedAt)

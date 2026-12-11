@@ -342,7 +342,7 @@ enum InspectionAnalysis {
         if let key = InspectionAI.key {
             let analyzer = ClaudeAnalyzer(key: key, model: InspectionAI.model, inspectionID: id)
             // Each area's appliance plates are read as soon as the area's reply names them, beside the other areas.
-            let result = await analyzer.analyseRooms(frames: readable, report: report, only: onlyRooms, progress: progress) { found in
+            let result = await analyzer.analyseRooms(frames: readable, report: report, only: onlyRooms, sharpness: sharp, progress: progress) { found in
                 for s in found {
                     guard let best = ApplianceFrames.sharpest(s.plateFrames, boxed: Set(s.plateBoxes.keys), sharpness: sharp) else { continue }
                     let box = s.plateBoxes[best]
@@ -416,6 +416,8 @@ enum InspectionAnalysis {
                 t.room = placed.applianceArea(s, stillAreas: stillAreas)
                 return t
             }
+            // A stove seen from the dining room is the kitchen's; one ducted system, once.
+            appliances = ApplianceSighting.rehome(appliances, areas: placed.rooms.map(\.name))
             await addAppliances(appliances, to: &report, sharpness: sharp, early: plates, frameTime: frameTime, photo: photo)
         }
         // Every row of every room that was read gets an answer: what the video showed, N/A for things
@@ -579,8 +581,13 @@ enum InspectionAnalysis {
         // A still keeps the room the camera stood in, and never goes to a room on another level.
         let locked = FrameRoomLock.apply(assigned: names, original: sorted.map(\.room), placed: sorted.map { $0.placed == true },
                                          levels: sorted.map(\.level))
+        // The area changes only at a doorway: a glance of a still or two between two stretches of the
+        // same area is that area, unless it shows a fitting of another room (a toilet, a stove).
+        let joined = RoomSegments.joinSandwiched(locked, times: sorted.map(\.time),
+                                                 evidence: sorted.map { RoomEvidence.family(of: things[$0.index] ?? []) },
+                                                 keep: sorted.map { $0.placed == true })
         var byIndex: [Int: String] = [:]
-        for (i, f) in sorted.enumerated() { byIndex[f.index] = locked[i] }
+        for (i, f) in sorted.enumerated() { byIndex[f.index] = joined[i] }
         return frames.map { f in
             var g = f
             g.room = byIndex[f.index] ?? f.room

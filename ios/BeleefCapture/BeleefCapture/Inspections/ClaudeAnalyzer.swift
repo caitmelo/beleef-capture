@@ -238,16 +238,19 @@ struct ClaudeAnalyzer: InspectionAnalyzer {
 
         Rules:
         - Every row on the list goes in exactly one place, by the row's exact name: "f" when the item appears in at least one photo, even partly or in the background; "ns" when it is in none of these photos; "a" only when the photos show enough of the room to be sure it doesn't have the thing (no dishwasher, no bath, no pool, no blinds or curtains). No row may be left out.
-        - In "f", answer "c" (clean) and "u" (undamaged) for every row. If it looks clean, "c": 1. If you can see no damage, "u": 1. Only give 0 when a photo clearly shows dirt, a stain, mould, a scuff, a crack, a chip, a hole or something broken. Shadows and reflections are not damage.
+        - In "f", answer "c" (clean) and "u" (undamaged) for every row. If it looks clean, "c": 1. If you can see no damage, "u": 1. Shadows and reflections are neither.
+        - "c": 0 ONLY for real dirt: grime, dust, grease, stains or rubbish over an area, mould, or a fitting that is clearly unclean (a greasy cooktop, a dirty toilet or sink). An isolated small mark or a few scuffs on a wall, door, floor or cupboard is NOT dirty: give "c": 1 and name each mark in "n" ("Minor mark near the light switch", "Some scuffs on the lower door"), as an inspector writes "Some marks" with Clean Y.
+        - "u": 0 for real damage: a crack, chip, burn, hole, dent, tear, peeling or flaking paint, water damage, swelling, something broken or missing.
         - The ticks are about the row's item ITSELF, the property's own surface or fitting. The tenant's things lying on, against or in front of it (loose cables or cords, boxes, toys, clothes, shoes, bags, personal items, the tenant's furniture, bins) are not damage to it: never give "u": 0 for them, and don't call the item loose or damaged because of them. Clutter is not dirt either: give "c": 0 only when the item's own surface is dirty, stained or marked (not for untidy rooms, dirty clothes or dishes lying about). Mention belongings in "n" only when they hide the item ("Partly obscured by boxes"), never as a defect.
         - "w" (working) is only for things that work: lights, switches, fans, taps, appliances, locks, blinds, doors and windows. 1 only when a photo shows it working (a light that is on, a blind that is drawn), 0 ONLY when it is visibly broken or faulty, otherwise leave it out: an oven, light or tap that is simply off was not tested, never 0. Never for walls, floors, ceilings, skirting boards and other surfaces.
         - "q": 1 only when a seen item is mostly hidden or too dark or blurred to judge at all. Then leave out "c" and "u" and say why in "n".
         - "other": anything worth noting that has no row of its own; if there is nothing, answer it from the room as a whole with no "n".
         - In a kitchen, look for each appliance and answer its row when you can see it: oven, griller, cooktop or stove, range hood or exhaust fan, dishwasher, sink and taps.
+        - Look specifically for cracks (benchtops, tiles, walls, ceilings), chips (benchtop edges, door edges, tiles), burns (benchtops near the cooktop), patched or repainted areas on walls and doors (paint a slightly different colour or sheen: name them in "n", "Paint patch above the bed"), holes, peeling paint and water damage (stains, bubbling or swelling) on benchtops, walls, doors and floors. A line across a benchtop is a crack, not a mark. Use the closest, sharpest photo of each surface to judge it.
         - Look at EVERY photo that shows the item before answering, at full attention to small things: scuffs and marks low on walls and around light switches and door frames, chipped paint and edges, small holes, stains on carpet and grout, peeling paint, hairline cracks in tiles and ceilings, mould in corners and on silicone, dust and grease, missing parts (handles, covers, globes, screens, stoppers).
         - "d": the kinds of defect you can SEE on the item, from this list only: \(DefectType.promptWords.joined(separator: ", ")). Leave it out when there are none. Never list a defect you cannot see.
         - "n" (comment): on EVERY row in "f", as a professional inspector writes it: what the item is (material, colour, how many) and its condition, in at most 10 words when nothing is wrong ("White panel door and frame, clean and intact", "Grey large-format floor tiles, clean, no chips", "2 recessed downlights, both lit", "Stainless steel sink and mixer tap, clean"). Where there is a 0 tick, a defect, something missing, new, replaced, locked or not tested, say so in one or two short sentences. Plain third person, about the item only. Never write "I", and never mention photos, the video or the camera. Say what is visible and where ("near the skirting", "beside the window"), and name each defect by its kind. Every defect in "d" must be named in "n", and "n" must name no defect that is not in "d". Never leave a clause empty or end a list with a comma.
-        - Ticks must agree with the defects: a stain, mould, marks or dirt means "c": 0; a scratch, scuff, chip, crack, peeling, hole, dent, tear, missing part or broken part means "u": 0; not working means "w": 0.
+        - Ticks must agree with the defects: a stain, mould or dirt means "c": 0 (a few small marks alone do not); a scratch, scuff, chip, crack, peeling, hole, dent, tear, missing part or broken part means "u": 0; not working means "w": 0.
         - "p": the photos that show the item, best first, at most 6 (walls, floor and ceiling up to 10). The first shows the item best: sharp, straight (not tilted), with the item filling a good part of it; for walls, floors and ceilings a good stretch of that surface, not furniture, a plant or a person in front of it. Put photos with people in them last.
         - "lo": 1 when the item is small, far away, dark or partly hidden in every photo that shows it, so a defect could be missed.
         \(wholeBuilding ? Self.wholeBuildingRule(room) : Self.oneRoomRule(room))
@@ -321,6 +324,7 @@ struct ClaudeAnalyzer: InspectionAnalyzer {
     /// `onAppliances` hears each area's appliances as soon as its request answers, so their plates can
     /// be read while the other areas are still being read.
     func analyseRooms(frames: [KeyFrame], report: ConditionReport, only: [String]?,
+                      sharpness: [Int: Double] = [:],
                       progress: ((String) -> Void)? = nil,
                       onAppliances: (@Sendable ([ApplianceSighting]) -> Void)? = nil) async -> RoomsResult {
         var result = RoomsResult(findings: [], note: nil, read: [], unread: [], impressions: [:])
@@ -367,7 +371,12 @@ struct ClaudeAnalyzer: InspectionAnalyzer {
             if everywhere {
                 picked = (FrameSampling.buildingWideSample(list, cap: min(perRoom, FrameSampling.perCall)), [])
             } else {
-                picked = FrameSampling.areaRead(list, cap: perRoom, prefer: unusual)
+                let even = FrameSampling.areaRead(list, cap: perRoom, prefer: unusual)
+                // The sharpest still of each moment is read: a smeared one hides cracks and chips.
+                let sharpFull = FrameSampling.sharper(even.full, frames: list, sharpness: sharpness)
+                let inFull = Set(sharpFull)
+                let sharpExtra = FrameSampling.sharper(even.extra, frames: list.filter { !inFull.contains($0.index) }, sharpness: sharpness)
+                picked = (sharpFull, sharpExtra)
             }
             let fullSet = Set(picked.full), extraSet = Set(picked.extra)
             let full = mine.filter { fullSet.contains($0.index) }.sorted { $0.time < $1.time }
@@ -493,7 +502,9 @@ struct ClaudeAnalyzer: InspectionAnalyzer {
         var content: [ClaudeAPI.Part] = []
         var indexes: [Int] = []
         for f in batch {
-            guard let jpeg = ServerAnalyzer.smallJPEG(InspectionStore.frameURL(inspectionID, f.index), maxSide: 896, quality: 0.6) else { continue }
+            // Kitchens and bathrooms at more detail: hairline cracks in benchtops and tiles.
+            let side = CGFloat(FrameSampling.side(forArea: room))
+            guard let jpeg = ServerAnalyzer.smallJPEG(InspectionStore.frameURL(inspectionID, f.index), maxSide: side, quality: 0.6) else { continue }
             indexes.append(f.index)
             content.append(.text("Photo \(indexes.count)" + (f.marked ? " (the agent marked this moment)" : "")))
             content.append(.jpeg(jpeg))

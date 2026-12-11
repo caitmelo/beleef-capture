@@ -13,9 +13,10 @@ public enum ItemPhotoQuota {
     /// At least this many photos an area when the footage has them (the reference's smallest area has 17).
     public static let minPerArea = 17
     /// The aim, as near the reference's average (about 35 an area) as the footage allows.
-    public static let target = 36
-    /// Never more than this in an area (close-ups of every item included).
-    public static let maxPerArea = 70
+    public static let target = 48
+    /// Never more than this in an area (close-ups of every item included). Inspectors want more
+    /// photos rather than fewer; near-repeats and blurred ones are still left out.
+    public static let maxPerArea = 90
 
     /// Photos the AI's own picks for a row may give it: three to six an item, walls up to ten.
     public static func want(forKey key: String) -> Int {
@@ -120,11 +121,22 @@ extension PhotoPlanner {
         }
         // 1. The stills the AI said show each row, up to the row's share: the best first (sharp, level,
         //    the item filling the picture), never one whose box is somewhere the item can't be.
+        //    Sharp stills first: a blurred one is printed only when the row has nothing sharper, and a
+        //    sharp still a moment either side (the camera barely moved) takes its place when there is one.
+        func sharp(_ i: Int) -> Bool { frames.first { $0.index == i }.map { isSharpEnough($0) } ?? true }
         for item in items {
-            for index in ranked(item) where count(item) < ItemPhotoQuota.want(forKey: item.key) {
+            let order = ranked(item)
+            for index in order.filter(sharp) + order.filter({ !sharp($0) }) where count(item) < ItemPhotoQuota.want(forKey: item.key) {
                 guard let asked = frames.first(where: { $0.index == index }) else { continue }
                 let verdict: LabelVerdict = item.boxes.isEmpty ? .unsure : self.verdict(item: item.name, frame: index, boxes: item.boxes)
                 if verdict == .rejected { continue }
+                if !isSharpEnough(asked) {
+                    if let better = sharperNear(asked, room: room) {
+                        if take(better, for: item) { labelVerdicts[better.index] = .unsure }
+                        continue
+                    }
+                    if count(item) > 0 { continue }
+                }
                 // That still, or the nearest good one a moment either side (whose box wasn't checked).
                 let near = pool.filter { abs($0.time - asked.time) <= 0.7 && !isDuplicate($0) }
                 guard let best = near.min(by: { abs($0.time - asked.time) < abs($1.time - asked.time) }) else { continue }
@@ -150,8 +162,9 @@ extension PhotoPlanner {
         //    camera pointed); walls take any good wide view. Other rows get a photo only from the AI's
         //    own picks: better none than the oven's name on a picture of the fridge.
         for item in items where count(item) == 0 && item.isSurface {
-            let fitting = pool.filter { !isDuplicate($0) && $0.quality?.hasFaces != true && ItemPhotoQuota.itemKey(view: $0.view, aim: aims[$0.index]) == item.key }
-            let wide = item.key == "walls" ? pool.filter { !isDuplicate($0) && $0.quality?.hasFaces != true && ($0.photoView == nil || $0.photoView == .wide) } : []
+            func sharpFirst(_ list: [PhotoCandidate]) -> [PhotoCandidate] { list.filter { isSharpEnough($0) } + list.filter { !isSharpEnough($0) } }
+            let fitting = sharpFirst(pool.filter { !isDuplicate($0) && $0.quality?.hasFaces != true && ItemPhotoQuota.itemKey(view: $0.view, aim: aims[$0.index]) == item.key })
+            let wide = item.key == "walls" ? sharpFirst(pool.filter { !isDuplicate($0) && $0.quality?.hasFaces != true && ($0.photoView == nil || $0.photoView == .wide) }) : []
             // A wide view only shows the walls in passing (a sofa, a plant): its name is checked by hand.
             if let f = fitting.first { if take(f, for: item) { labelVerdicts[f.index] = .verified } } else if let f = wide.first, take(f, for: item) { labelVerdicts[f.index] = .unsure }
         }
@@ -159,8 +172,8 @@ extension PhotoPlanner {
         //    surface it shows (walls when it shows the room), never past twice a row's share. A close-up
         //    goes to the row whose own picks are a moment away, unchecked; otherwise it is left out.
         while total < target {
-            // Extra views never have people in them.
-            let left = pool.filter { !isDuplicate($0) && $0.quality?.hasFaces != true }
+            // Extra views never have people in them, and are never blurred.
+            let left = pool.filter { !isDuplicate($0) && $0.quality?.hasFaces != true && isSharpEnough($0) }
             let mine = used.filter { $0.room == room }.map(\.time)
             guard let next = left.max(by: { a, b in
                 (mine.map { abs($0 - a.time) }.min() ?? .infinity) < (mine.map { abs($0 - b.time) }.min() ?? .infinity)
@@ -179,7 +192,14 @@ extension PhotoPlanner {
             }
             let shown = ItemPhotoQuota.itemKey(view: next.view, aim: aims[next.index])
             let key = shown ?? "walls"
-            guard let item = items.first(where: { $0.key == key && room2x($0) }) ?? items.first(where: { $0.key == "walls" && room2x($0) }) else {
+            // An overview of a part of the area the row has no photo of yet: each wall is shown.
+            func overview(_ item: ItemPhotoRequest) -> Bool {
+                guard item.isSurface, count(item) < ItemPhotoQuota.overviewMost(forKey: item.key) else { return false }
+                let times = (out[item.id] ?? []).compactMap { i in frames.first { $0.index == i }?.time }
+                return times.allSatisfy { abs($0 - next.time) >= ItemPhotoQuota.overviewGap }
+            }
+            guard let item = items.first(where: { $0.key == key && room2x($0) }) ?? items.first(where: { $0.key == "walls" && room2x($0) })
+                    ?? items.first(where: { $0.key == key && overview($0) }) else {
                 claim(next.index)
                 continue
             }

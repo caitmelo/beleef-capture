@@ -249,6 +249,22 @@ public struct RoomImpression: Equatable, Sendable {
 }
 
 public enum RowAnswers {
+    /// The comment for a row read more than once (see `merge`).
+    public static func oneComment(problems: [String], all said: [String]) -> String? {
+        guard let first = problems.first else { return said.max { $0.count < $1.count } }
+        var parts = [first]
+        var kinds = DefectReader.defects(in: first)
+        for c in problems.dropFirst() {
+            let k = DefectReader.defects(in: c)
+            guard !k.isSubset(of: kinds), !parts.contains(where: { ConditionReport.similarClauses($0, c) }) else { continue }
+            parts.append(c)
+            kinds.formUnion(k)
+            if parts.count == 2 { break }
+        }
+        if parts.count == 1 { return first }
+        return parts.map { CommentCleaner.clean($0) }.joined(separator: " ")
+    }
+
     /// Findings from several requests about the same rooms, one per row: a "No" beats a "Yes", a
     /// "Yes" beats no answer, the photo comes from the reading that found the problem, and comments
     /// that say different things are both kept.
@@ -277,15 +293,11 @@ public enum RowAnswers {
             let source = bad.first(where: { $0.frameIndex != nil }) ?? sure ?? list.first(where: { $0.frameIndex != nil })
             out.frameIndex = source?.frameIndex
             out.box = source?.box
-            // Problems first, then what else was said; near-repeats once.
+            // One coherent comment: the reading that names a problem wins, and what another reading
+            // said against it ("clean, no cracks") is dropped; a second problem reading is added only
+            // when it names a different kind of defect. With no problem, the fullest comment.
             let said = (bad + list.filter { !flagged($0) }).compactMap(\.comment).filter { !$0.isEmpty }
-            if said.contains(where: { CommentCleaner.isSentences($0) }) {
-                // Comments in sentences are whole: the one about the problem, else the fullest one.
-                out.comment = bad.compactMap(\.comment).first { !$0.isEmpty } ?? said.max { $0.count < $1.count }
-            } else {
-                let distinct = ConditionReport.distinctClauses(said)
-                out.comment = distinct.isEmpty ? nil : distinct.prefix(2).joined(separator: "; ")
-            }
+            out.comment = Self.oneComment(problems: bad.compactMap(\.comment).filter { !$0.isEmpty }, all: said)
             // Every defect named and every still that shows the item, from every reading.
             let named = list.compactMap(\.defects)
             if !named.isEmpty { out.defects = Array(Set(named.flatMap { $0 })).sorted() }
@@ -293,7 +305,7 @@ public enum RowAnswers {
             for f in list.flatMap({ $0.frames ?? [] }) where !frames.contains(f) { frames.append(f) }
             out.frames = frames.isEmpty ? nil : frames
             out.lowConfidence = list.allSatisfy { $0.lowConfidence == true } ? true : nil
-            out = TickConsistency.clutterIsNotDamage(TickConsistency.apply(out))
+            out = TickConsistency.settle(out)
             out.uncertain = list.allSatisfy { $0.uncertain == true } ? true : nil
             if out.clean != nil || out.undamaged != nil || out.working != nil { out.uncertain = nil }
             return out

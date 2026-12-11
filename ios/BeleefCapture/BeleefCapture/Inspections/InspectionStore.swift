@@ -142,6 +142,12 @@ final class InspectionStore: ObservableObject {
     /// when their own clip was filmed.
     nonisolated static func recordClips(of report: ConditionReport) {
         let list = report.clips
+        // Filmed in the app in one go: its start is kept too, so each photo is stamped with the moment
+        // it was filmed, not when the video was read.
+        if list.count == 1, videoSource(report.id) == nil, let first = list.first {
+            saveVideoSource(VideoSource(uploaded: false, filmedAt: ClipTimeline.startDate(first)), for: report.id)
+            return
+        }
         guard list.count > 1 else { return }
         var source = videoSource(report.id) ?? VideoSource(uploaded: false, filmedAt: list.first.map(ClipTimeline.startDate))
         source.clips = list
@@ -298,12 +304,14 @@ final class InspectionStore: ObservableObject {
         // A still from an uploaded video is stamped with when that moment was filmed, not when it was read.
         var now = Date()
         // A video in more than one clip: by the clock of the clip the moment is in.
-        if let t = time, let when = videoSource(id)?.date(at: t) { now = when }
+        let source = time == nil ? nil : videoSource(id)
+        if let t = time, let when = source?.date(at: t) { now = when }
         guard let data = ReportPhotoTools.jpeg(image, taken: now, location: location) else { return nil }
         let name = "\(UUID().uuidString).jpg"
         do { try data.write(to: photoURL(id, name), options: .atomic) } catch { return nil }
         var photo = ReportPhoto(fileName: name, time: time, phase: phase, caption: caption)
         photo.takenAt = now
+        if VideoUpload.dayOnly(source) { photo.dayOnly = true }
         photo.latitude = location?.latitude
         photo.longitude = location?.longitude
         return photo

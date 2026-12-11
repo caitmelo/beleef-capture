@@ -79,6 +79,25 @@ public enum VideoUpload {
         return believable(metadata) ?? believable(file) ?? now
     }
 
+    /// When the video was filmed, only when that is really known: its own metadata, or a file date
+    /// from before it was picked (a copy made as it is picked is dated now, which is not when it was
+    /// filmed). Nil otherwise: photos then carry the date alone, never the time it was uploaded.
+    public static func knownFilmedAt(metadata: Date?, file: Date?, now: Date = Date()) -> Date? {
+        let earliest = Date(timeIntervalSince1970: 1_104_537_600) // 1 January 2005
+        if let d = metadata, d >= earliest, d <= now.addingTimeInterval(86_400) { return d }
+        if let d = file, d >= earliest, d <= now.addingTimeInterval(-copyMargin) { return d }
+        return nil
+    }
+
+    /// A file dated within this many seconds of picking it is the copy, not the film.
+    public static let copyMargin: Double = 15 * 60
+
+    /// Whether a photo from this video is stamped with the day alone: uploaded, with no known start.
+    public static func dayOnly(_ source: VideoSource?) -> Bool {
+        guard let s = source, s.uploaded, s.filmedAt == nil else { return false }
+        return (s.clips ?? []).count < 2
+    }
+
     /// A creation date written as text in a video's metadata: "2026-11-03T10:15:42+1100" and the like.
     public static func date(fromMetadata text: String) -> Date? {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)

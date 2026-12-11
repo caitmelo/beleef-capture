@@ -246,7 +246,7 @@ public enum FindingParser {
             let boxes = itemBoxes(row, photoIndexes: photoIndexes, sure: finding.lowConfidence != true, frame: frame, box: finding.box)
             finding.itemBoxes = boxes.isEmpty ? nil : boxes
             // A defect named means its tick is N.
-            out.append(TickConsistency.clutterIsNotDamage(TickConsistency.apply(finding, itemName: item)))
+            out.append(TickConsistency.settle(finding, itemName: item))
         }
         return out
     }

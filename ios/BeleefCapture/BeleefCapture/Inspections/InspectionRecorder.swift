@@ -95,6 +95,8 @@ final class InspectionRecorder: NSObject, ObservableObject, AVCaptureVideoDataOu
     // Guidance and what is kept about each area. Touched only on frameQueue.
     private var coach = CaptureCoach()
     private var tracker = AreaStatsTracker()
+    /// Areas already told "Get close to benchtops and marks".
+    private var closeTipAreas: Set<String> = []
     /// The latest on-device guess of the area, and how many checks in a row it has differed from the area picked.
     private var lastGuess: String?
     private var guessStreak = 0
@@ -598,7 +600,10 @@ final class InspectionRecorder: NSObject, ObservableObject, AVCaptureVideoDataOu
         pendingLabels = []
         tracker.add(sample, area: currentRoom, seconds: 0.5)
         lastAim = sample.aim?.rawValue
-        let prompt = coach.update(sample, time: t)
+        let askClose = !closeTipAreas.contains(currentRoom)
+            && CaptureCoach.wantsCloseUp(area: currentRoom, stats: tracker.stats(for: currentRoom))
+        let prompt = coach.update(sample, time: t, askClose: askClose)
+        if prompt == .getClose { closeTipAreas.insert(currentRoom) }
         let reading = FrameReading(brightness: stats.brightness, sharpness: stats.sharpness, contrast: stats.contrast,
                                    rotation: rotation, change: stats.change, possibleDamage: t < damageUntil,
                                    room: currentRoom, secondsInRoom: t - roomSince)
@@ -730,19 +735,9 @@ final class InspectionRecorder: NSObject, ObservableObject, AVCaptureVideoDataOu
         return (nil, labels)
     }
 
+    /// The kind of area a classifier label means (see `RoomGuessWords`: a door is in every room).
     static func roomKind(_ identifier: String) -> String? {
-        let id = identifier.lowercased()
-        let table: [(String, [String])] = [
-            ("kitchen", ["kitchen", "oven", "stove", "refrigerator", "dishwasher"]),
-            ("bath", ["bathroom", "bathtub", "shower", "toilet"]),
-            ("laundry", ["laundry", "washing_machine", "dryer"]),
-            ("bed", ["bedroom", "bed"]),
-            ("dining", ["dining"]),
-            ("lounge", ["living_room", "sofa", "couch", "television", "fireplace"]),
-            ("entrance", ["hallway", "corridor", "entryway", "foyer", "door"]),
-            ("general", ["outdoor", "garden", "yard", "patio", "garage", "lawn", "grass", "fence", "driveway", "pool", "sky"]),
-        ]
-        return table.first { $0.1.contains { id.contains($0) } }?.0
+        RoomGuessWords.kind(forIdentifier: identifier)
     }
 
     /// The report's room for a kind of space, by any of its names ("Formal living" is a lounge).
@@ -1353,13 +1348,14 @@ struct InspectionRecordView: View {
                     .background(Color.black.opacity(0.6), in: Capsule())
                     .padding(.horizontal, 20)
             } else if recorder.cue == .none, recorder.coachPrompt != .none, !recorder.paused {
-                // "Move closer" or "Hold still": a nudge, never a stop.
+                // "Move closer", "Slow down" or "Get close to benchtops and marks": a nudge, never a stop.
                 Text(recorder.coachPrompt.text)
                     .font(.system(size: 17, weight: .bold))
                     .foregroundStyle(Color.black)
+                    .multilineTextAlignment(.center)
                     .padding(.horizontal, 20)
                     .padding(.vertical, 12)
-                    .background(Color.yellow, in: Capsule())
+                    .background(recorder.coachPrompt == .getClose ? Color.white : Color.yellow, in: Capsule())
             } else if recorder.cue != .none {
                 Text(recorder.cue.text)
                     .font(.system(size: 16, weight: .semibold))

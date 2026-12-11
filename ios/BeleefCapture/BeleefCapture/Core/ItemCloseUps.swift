@@ -127,6 +127,8 @@ extension PhotoPlanner {
             for (box, f, _) in ranked {
                 guard mine.count < most, total < cap else { break }
                 if f.quality?.hasFaces == true && !mine.isEmpty { continue }
+                // A blurred close-up only when the item has no photo at all.
+                if !isSharpEnough(f) && !mine.isEmpty { continue }
                 guard LabelSanity.verdict(item: item.name, box: box, aim: f.aim ?? aims[f.index], view: f.view) == .verified else { continue }
                 // Not the same moment as one of this item's shots.
                 let times = mine.compactMap { frame($0.index)?.time }

@@ -178,13 +178,15 @@ public struct AreaStatsTracker: Sendable {
 }
 
 public enum CoachPrompt: String, Sendable {
-    case none, moveCloser, holdStill
+    case none, moveCloser, holdStill, getClose
 
     public var text: String {
         switch self {
         case .none: return ""
         case .moveCloser: return "Move closer"
-        case .holdStill: return "Hold still"
+        // Smeared by moving: the camera is going too fast for the picture.
+        case .holdStill: return "Slow down"
+        case .getClose: return "Get close to benchtops and marks"
         }
     }
 }
@@ -201,9 +203,22 @@ public struct CaptureCoach: Sendable {
     /// Lens position above which it is focused across the room.
     public static let farAbove = 0.82
 
+    /// "Get close to benchtops and marks" once in a kitchen, bathroom or laundry filmed this long
+    /// with nothing close up.
+    public static let closeTipAfter = 12.0
+
+    /// A kitchen, bathroom or laundry filmed for a while without the camera ever focusing close: the
+    /// benchtops, tiles and marks need a close look.
+    public static func wantsCloseUp(area: String, stats: AreaCaptureStats?) -> Bool {
+        guard let s = stats, s.seconds >= closeTipAfter, s.focusCount > 0, s.closeSeconds < 0.5 else { return false }
+        return ["kitchen", "bathroom", "ensuite", "laundry", "toilet"].contains(RoomMatcher.family(of: area) ?? "")
+    }
+
     public private(set) var current: CoachPrompt = .none
     private var shownAt: Double = -100
     private var blurSince: Double?
+    /// Times of recent smeared readings: blur on and off (walking and turning) adds up too.
+    private var blurTimes: [Double] = []
     private var farSince: Double?
     private var quietUntil: [CoachPrompt: Double] = [:]
     public var showFor: Double = 2.5
@@ -212,13 +227,20 @@ public struct CaptureCoach: Sendable {
     public init() {}
 
     /// Called every half second with the time since filming started.
-    public mutating func update(_ s: CaptureSample, time: Double) -> CoachPrompt {
+    /// `askClose`: the area wants "Get close to benchtops and marks" (see `wantsCloseUp`); the caller
+    /// asks once an area.
+    public mutating func update(_ s: CaptureSample, time: Double, askClose: Bool = false) -> CoachPrompt {
         blurSince = s.isMovingBlur ? (blurSince ?? time) : nil
+        if s.isMovingBlur { blurTimes.append(time) }
+        blurTimes.removeAll { time - $0 > 3 }
         let far = s.isSteady && (s.lensPosition ?? 0) > CaptureCoach.farAbove
         farSince = far ? (farSince ?? time) : nil
         var wanted = CoachPrompt.none
         if let b = blurSince, time - b >= 1 { wanted = .holdStill }
+        // Smeared in half the readings of the last three seconds: moving too fast.
+        if wanted == .none, blurTimes.count >= 3 { wanted = .holdStill }
         if wanted == .none, let f = farSince, time - f >= 4 { wanted = .moveCloser }
+        if wanted == .none, askClose { wanted = .getClose }
         if current != .none {
             if time - shownAt < showFor { return current }
             quietUntil[current] = time + quietFor
@@ -228,6 +250,7 @@ public struct CaptureCoach: Sendable {
             current = wanted
             shownAt = time
             if wanted == .moveCloser { farSince = nil }
+            if wanted == .holdStill { blurTimes = [] }
         }
         return current
     }
@@ -237,6 +260,7 @@ public struct CaptureCoach: Sendable {
         current = .none
         blurSince = nil
         farSince = nil
+        blurTimes = []
     }
 }
 
@@ -294,7 +318,13 @@ public struct AreaSelectionLog: Codable, Equatable, Sendable {
     public var line: String {
         guard guessed > 0 else { return "Areas were picked by hand; no automatic guess was made." }
         let pct = Int((Double(agreed) / Double(guessed) * 100).rounded())
-        return "Areas picked by hand on \(chosen) stills. The automatic guess matched on \(agreed) of \(guessed) (\(pct)%)."
+        var text = "Areas picked by hand on \(chosen) stills. The automatic guess matched on \(agreed) of \(guessed) (\(pct)%)."
+        // The commonest wrong guess, so the cause can be seen on the report.
+        if let worst = misses.max(by: { $0.value != $1.value ? $0.value < $1.value : $0.key > $1.key }) {
+            let pair = worst.key.components(separatedBy: "→")
+            if pair.count == 2 { text += " Most often wrong: \(pair[0]) guessed as \(pair[1]) (\(worst.value))." }
+        }
+        return text
     }
 }
 
