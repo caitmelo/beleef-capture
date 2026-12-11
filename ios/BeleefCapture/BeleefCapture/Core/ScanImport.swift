@@ -594,7 +594,62 @@ public enum PlanBuilder {
         return best?.room
     }
 
+    /// Whether the walk went up or down stairs at this box: the traced walk up the stairs passes within 1.5 m of
+    /// it, or a one-level scan whose floor tracker saw a real change of level (where is not known, so anywhere).
+    /// A scan made before the floor tracker kept a record might have, so it counts as climbed.
+    static func climbedThere(_ o: ScanObject, scan: ScanData) -> Bool {
+        guard let events = scan.capture.levelEvents else { return true }
+        let reach = 1.5 + max(o.width, o.depth) / 2
+        for path in scan.stairPaths {
+            let pts = path.points
+            if pts.count == 1, pts[0].distance(to: o.center) <= reach { return true }
+            for k in pts.indices.dropFirst() where Geometry.distance(from: o.center, toSegment: pts[k - 1], pts[k]) <= reach {
+                return true
+            }
+        }
+        if scan.stories.count <= 1 { return StairShelves.changedLevel(events) }
+        return false
+    }
+
+    /// "Stairs" that are shelving, in any room (1178 Forest Rd's butler's pantry, a garage, a linen press):
+    /// shallow and tall (StairShelves.isTallShelving), where the walk never went up or down. They get the
+    /// shelves category before flights are joined or copied to the level above, so neither level draws them as
+    /// stairs and no room is named Stairs for them. What the user said a box is always wins. A home of two or
+    /// more levels has a flight somewhere: when none would be left and the walk up was not traced, the tallest
+    /// box stays stairs. Returns how many were marked.
+    @discardableResult
+    static func markTallShelves(_ scan: inout ScanData) -> Int {
+        let candidates = scan.objects.indices.filter { i in
+            let o = scan.objects[i]
+            return o.category == "stairs" && o.tag == nil && o.userLabel == nil
+                && StairShelves.isTallShelving(width: o.width, depth: o.depth, height: o.height)
+                && !climbedThere(o, scan: scan)
+        }
+        guard !candidates.isEmpty else { return 0 }
+        var marked = candidates
+        let othersLeft = scan.objects.indices.contains { i in scan.objects[i].category == "stairs" && !candidates.contains(i) }
+        if scan.stories.count > 1, scan.stairPaths.isEmpty, !othersLeft,
+           let keep = candidates.max(by: { (scan.objects[$0].height ?? 0) < (scan.objects[$1].height ?? 0) }) {
+            marked.removeAll { $0 == keep }
+        }
+        for i in marked { scan.objects[i].category = StairShelves.shelvesCategory }
+        return marked.count
+    }
+
+    /// What shelving read as stairs is drawn as, from the room it stands in: a pantry in a kitchen, a butler's
+    /// pantry or an unnamed room (linen on an upper level); otherwise the room's own built-in (a store in a
+    /// garage, a robe in a bedroom).
+    static func shelvesSymbol(inRoomOf kind: RoomKind?, upstairs: Bool) -> String {
+        switch kind {
+        case .kitchen?, .dining?: return "pantry.builtin"
+        case nil, .other?, .stairs?, .storage?, .hallway?: return upstairs ? "linen.builtin" : (kind == .hallway ? "cabinet.fill" : "pantry.builtin")
+        default: return FixtureSymbols.builtIn(inRoomOf: kind)
+        }
+    }
+
     static func addStairs(to scan: inout ScanData) {
+        // Shelves RoomPlan read as stairs are taken out of the stairs first.
+        markTallShelves(&scan)
         let stories = scan.stories
         // One flight RoomPlan reported as two boxes end to end is one flight, with one arrow.
         StairPieces.join(&scan.objects)
@@ -1212,6 +1267,33 @@ public enum PlanBuilder {
                 log.append(String(format: "Shelves, not stairs (%@): %.1f × %.1f m in a %.1f m² room, and the walk never changed floor",
                                   floor.name, max(o.width, o.depth), min(o.width, o.depth), floor.area(of: home)))
             }
+            // Shallow, tall "stairs" where the walk never changed level (markTallShelves): shelves in any room. In or
+            // at the door of a small room they are its pantry, as above.
+            if o.category == StairShelves.shelvesCategory {
+                let home = floor.room(containing: o.center)
+                let upstairs = story > (scan.stories.first ?? story)
+                symbol = PlanBuilder.shelvesSymbol(inRoomOf: home?.kind, upstairs: upstairs)
+                var area = home.map { floor.area(of: $0) } ?? 0
+                if !upstairs, let small = PlanBuilder.shelvesRoom(for: o, in: floor),
+                   let k = floor.rooms.firstIndex(where: { $0.id == small.id }), [.stairs, .other, .storage].contains(floor.rooms[k].kind) {
+                    symbol = "pantry.builtin"
+                    floor.rooms[k].kind = .storage
+                    floor.rooms[k].name = "Pantry"
+                    area = floor.area(of: small)
+                }
+                log.append(String(format: "Shelves, not stairs (%@): %.1f × %.1f m, %.1f m tall, in a %.1f m² room, and the walk never changed level there",
+                                  floor.name, max(o.width, o.depth), min(o.width, o.depth), o.height ?? 0, area))
+            }
+            // Stairs RoomPlan reported in a bedroom, robe, wet room, laundry or pantry, where the walk never went up or
+            // down: shelves or a cupboard. In a home of two or more levels only a box no whole flight could be.
+            if symbol == "stairs", o.tag == nil, let home = floor.room(containing: o.center),
+               PlanBuilder.noStairsKinds.contains(home.kind) || home.name.lowercased().contains("pantry"),
+               scan.stories.count <= 1 || StairShelves.shelfFootprint(width: o.width, depth: o.depth),
+               !PlanBuilder.climbedThere(o, scan: scan) {
+                symbol = home.name.lowercased().contains("pantry") ? "pantry.builtin" : FixtureSymbols.builtIn(inRoomOf: home.kind)
+                log.append(String(format: "Shelves, not stairs (%@): %.1f × %.1f m in the %@, and the walk never changed level there",
+                                  floor.name, max(o.width, o.depth), min(o.width, o.depth), home.name.isEmpty ? home.kind.title : home.name))
+            }
             if symbol == "stairs", o.tag == "down" || o.tag == StairPieces.seenDown { symbol = "stairs.down" }
             if symbol == "stairs", o.tag == "spiral" { symbol = "stairs.spiral" }
             if symbol == "stairs", o.tag == StairPieces.turnTag || o.tag == StairPieces.turnTopTag { symbol = "stairs.turn" }
@@ -1221,19 +1303,21 @@ public enum PlanBuilder {
             // Storage the scanner saw is built-in joinery (a robe in a bedroom, a cupboard elsewhere), but
             // only on evidence: against a wall, the right size, full height for a robe, and a scanner that
             // was sure enough. A bedside table or chest of drawers is never drawn as a robe.
-            if symbol == "cabinet.fill", cupboardFronts.cupboards.contains(index) || index >= firstTallCupboard {
+            // Shelves read as stairs are drawn as decided above, never judged again as storage.
+            let fromStairs = o.category == "stairs" || o.category == StairShelves.shelvesCategory
+            if symbol == "cabinet.fill", !fromStairs, cupboardFronts.cupboards.contains(index) || index >= firstTallCupboard {
                 // Tall cupboards that were scanned as a wall: built-in joinery, named by the room they stand in.
                 let home = floor.room(containing: o.center) ?? floor.rooms.min { a, b in
                     Geometry.distance(from: o.center, toPolygon: floor.polygon(of: a)) < Geometry.distance(from: o.center, toPolygon: floor.polygon(of: b))
                 }
                 symbol = FixtureSymbols.builtIn(inRoomOf: home?.kind)
                 log.append("Built-in drawn (\(floor.name)): \(FixtureSymbols.builtInLabel(symbol) ?? "JOINERY") \(BuiltInEvidence.size(o)) — scanned as a wall, drawn as cupboards")
-            } else if symbol == "cabinet.fill", let why = BuiltInEvidence.notOfficeJoinery(
+            } else if symbol == "cabinet.fill", !fromStairs, let why = BuiltInEvidence.notOfficeJoinery(
                 o, home: floor.room(containing: o.center).map { floor.polygon(of: $0) }, objects: objects, walls: floor.wallSegments) {
                 // An office: a run along most of the room, a low-confidence one, or one under a desk is not joinery.
                 log.append("Built-in left off (\(floor.name), office): storage \(BuiltInEvidence.size(o)) — \(why)")
                 continue
-            } else if symbol == "cabinet.fill" {
+            } else if symbol == "cabinet.fill", !fromStairs {
                 let home = floor.room(containing: o.center)
                 let verdict = BuiltInEvidence.judge(o, roomKind: home?.kind, walls: floor.wallSegments)
                 let place = home.map { $0.name.isEmpty ? $0.kind.title : $0.name } ?? "no room"
@@ -1763,6 +1847,7 @@ public enum FixtureSymbols {
         case "washerDryer": return "washer.fill"
         case "fireplace": return "fireplace.fill"
         case "stairs": return "stairs"
+        case StairShelves.shelvesCategory: return "pantry.builtin"
         case "landing": return "landing.stair"
         default: return nil
         }

@@ -235,9 +235,11 @@ public enum LiveLabels {
     /// "Walk-in robe?" in a small robe-lined room), else RoomPlan's word. A guess the scanner isn't sure of ends in "?".
     public static func chipText(_ thing: LiveThing, room: LiveRoomFacts?, corrected: String?, climbed: Bool? = nil) -> String {
         if let said = corrected, !said.isEmpty { return said }
-        // "Stairs" on shelves in a pantry or cupboard, with the phone still on its floor: shelves.
+        // "Stairs" on shelves in a pantry or cupboard, or shallow and tall anywhere, with the phone still on its
+        // floor: shelves.
         if thing.kind == .object, thing.category == "stairs", climbed == false,
-           StairShelves.isShelving(width: thing.width, depth: thing.depth, roomArea: room?.area, smallKind: false) {
+           StairShelves.isShelving(width: thing.width, depth: thing.depth, roomArea: room?.area, smallKind: false)
+            || StairShelves.isTallShelving(width: thing.width, depth: thing.depth, height: thing.height) {
             return "Shelves"
         }
         switch thing.kind {
@@ -522,12 +524,27 @@ public struct LiveQuestionPlanner: Equatable, Sendable {
 /// "stairs" for 4 s before it was back on the same floor. Shelves read as stairs are shallow (under 0.7 m deep)
 /// or shorter than a flight (under 1.8 m), stand in or across the doorway of a small room (under 4 m², or a
 /// cupboard, pantry, robe or laundry), and the walk never changed floor. All three, and they are shelves.
+/// 1178 Forest Rd: shelving in a butler's pantry, kitchen and garage came out as six sets of stairs. A box under
+/// 0.7 m deep and 1 m or more tall is shelves in any room, unless the walk went up or down there.
 public enum StairShelves {
     public static let shallow = 0.7
     public static let shortRun = 1.8
     public static let smallRoom = 4.0
     /// A stair event that comes back to the same floor within this many seconds is not a change of floor.
     public static let returnWithin = 10.0
+
+    /// Shelving is tall: a box this high (metres) or more that is also shallow is shelves, not a step or two.
+    public static let tallBox = 1.0
+    /// The scan category a "stairs" box gets once it is known to be shelving (PlanBuilder.markTallShelves).
+    public static let shelvesCategory = "stairShelves"
+
+    /// Shallow and tall: under 0.7 m deep (no flight is that narrow) and 1 m or more high (one to three steps
+    /// between split levels are low). Shelves in any room, a butler's pantry, a kitchen, a garage or a study.
+    /// `height` nil or 0: not known, so never (the small-room rule still applies).
+    public static func isTallShelving(width: Double, depth: Double, height: Double?) -> Bool {
+        guard let h = height, h > 0, width > 0, depth > 0 else { return false }
+        return min(width, depth) < shallow && h >= tallBox
+    }
 
     /// Shallow or short: a footprint no whole flight has.
     public static func shelfFootprint(width: Double, depth: Double) -> Bool {

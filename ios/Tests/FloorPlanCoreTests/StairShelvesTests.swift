@@ -86,10 +86,108 @@ final class StairShelvesTests: XCTestCase {
         XCTAssertTrue(StairShelves.changedLevel(["10s stairs from Ground floor", "18s on First floor"]))
     }
 
+    // MARK: Shallow, tall shelves in any room (1178 Forest Rd: six "stairs" on the ground floor)
+
+    private func tall(_ x: Double, _ y: Double, _ w: Double, _ d: Double, height: Double) -> ScanObject {
+        ScanObject(category: "stairs", center: Point2(x, y), rotation: 0, width: w, depth: d, story: 0,
+                   centerY: height / 2, confidence: 1, height: height)
+    }
+
+    /// A 5 × 4 m kitchen with a 2.8 × 2.5 m (7 m²) butler's pantry off it, through a door.
+    private func butlersPantry(_ objects: [ScanObject], events: [String]?) -> ScanData {
+        var scan = ScanData()
+        scan.surfaces = box(0, 0, 5, 4) + [wall(Point2(5, 0), Point2(7.8, 0)), wall(Point2(7.8, 0), Point2(7.8, 2.5)),
+                                           wall(Point2(7.8, 2.5), Point2(5, 2.5))]
+        scan.surfaces.append(ScanSurface(kind: .door, center: Point2(5, 1.25), axis: Point2(0, 1), width: 0.8,
+                                         height: 2.04, centerY: 1.02, story: 0))
+        scan.objects = objects
+        scan.capture.levelEvents = events
+        return scan
+    }
+
+    private func anyStairs(_ f: Floor) -> Bool { f.icons.contains { $0.symbol.hasPrefix("stairs") } }
+
+    func testTallShallowShelvesInAButlersPantryAreShelves() {
+        guard let f = pipeline(butlersPantry([tall(6.4, 0.3, 2.0, 0.45, height: 2.1)], events: oneFloor)) else { return XCTFail("a floor") }
+        XCTAssertFalse(anyStairs(f), "no stairs in a 7 m² butler's pantry")
+        XCTAssertTrue(f.icons.contains { $0.symbol == "pantry.builtin" }, f.icons.map(\.symbol).joined(separator: " "))
+    }
+
+    func testTallShallowShelvesInABigGarageAreShelves() {
+        var scan = house([tall(2.5, 0.3, 2.4, 0.5, height: 1.8)], events: oneFloor)
+        scan.sections.append(ScanSectionMark(label: "unidentified", center: Point2(2.5, 2), story: 0, userName: "Garage"))
+        guard let f = pipeline(scan) else { return XCTFail("a floor") }
+        XCTAssertFalse(anyStairs(f), "no stairs along a 20 m² garage's wall")
+        XCTAssertTrue(f.icons.contains { FixtureSymbols.builtIns.contains($0.symbol) }, f.icons.map(\.symbol).joined(separator: " "))
+    }
+
+    func testLowShallowStepsStayStairs() {
+        // Two steps between split levels: 0.5 m deep but only 0.4 m high.
+        guard let f = pipeline(house([tall(2.0, 2.0, 1.2, 0.5, height: 0.4)], events: oneFloor)) else { return XCTFail("a floor") }
+        XCTAssertTrue(f.icons.contains { $0.symbol.hasPrefix("stairs") || $0.symbol == "steps.level" })
+        XCTAssertFalse(f.icons.contains { FixtureSymbols.builtIns.contains($0.symbol) })
+    }
+
+    func testARealFlightStaysStairs() {
+        guard let f = pipeline(house([tall(1.0, 2.0, 0.9, 3.0, height: 2.7)], events: oneFloor)) else { return XCTFail("a floor") }
+        XCTAssertTrue(anyStairs(f))
+    }
+
+    func testTallShallowWhereThePhoneClimbedStaysStairs() {
+        let climbed = ["100s stairs from Ground floor", "112s new level First floor at 2.8 m"]
+        guard let f = pipeline(butlersPantry([tall(6.4, 0.3, 2.0, 0.45, height: 2.1)], events: climbed)) else { return XCTFail("a floor") }
+        XCTAssertTrue(anyStairs(f))
+        // No floor-tracker record: never shelves.
+        guard let g = pipeline(butlersPantry([tall(6.4, 0.3, 2.0, 0.45, height: 2.1)], events: nil)) else { return XCTFail("a floor") }
+        XCTAssertTrue(anyStairs(g))
+        // Height not known: today's rule (a 7 m² room is not small), so stairs.
+        var unknown = tall(6.4, 0.3, 2.0, 0.45, height: 2.1)
+        unknown.height = nil
+        guard let h = pipeline(butlersPantry([unknown], events: oneFloor)) else { return XCTFail("a floor") }
+        XCTAssertTrue(anyStairs(h))
+    }
+
+    func testTwoLevelsOnlyWhereTheWalkWentUpCounts() {
+        var scan = ScanData()
+        scan.surfaces = box(0, 0, 8, 6)
+        var upper = box(0, 0, 8, 6)
+        for i in upper.indices { upper[i].story = 1 }
+        scan.surfaces += upper
+        scan.capture.levelEvents = ["100s stairs from Ground floor", "112s new level First floor at 2.8 m"]
+        let shelves = tall(1.0, 0.3, 2.0, 0.4, height: 2.0)
+        let flight = tall(6.0, 3.0, 1.0, 3.0, height: 2.7)
+        // The walk went up the flight, far from the shelves: shelves.
+        scan.objects = [shelves, flight]
+        scan.stairPaths = [ScanStairPath(points: [Point2(6, 4.5), Point2(6, 1.5)], lowerStory: 0)]
+        var a = scan
+        XCTAssertEqual(PlanBuilder.markTallShelves(&a), 1)
+        XCTAssertEqual(a.objects[0].category, StairShelves.shelvesCategory)
+        XCTAssertEqual(a.objects[1].category, "stairs")
+        // The walk went up right beside the box: stairs.
+        var b = scan
+        b.stairPaths = [ScanStairPath(points: [Point2(1.5, 1.5), Point2(1.5, 4.5)], lowerStory: 0)]
+        XCTAssertEqual(PlanBuilder.markTallShelves(&b), 0)
+        // No walk traced and no other flight in a two-level home: the box is kept as the stairs.
+        var c = scan
+        c.objects = [shelves]
+        c.stairPaths = []
+        XCTAssertEqual(PlanBuilder.markTallShelves(&c), 0)
+    }
+
     // MARK: Live labels
 
-    private func thing(_ w: Double, _ d: Double) -> LiveThing {
-        LiveThing(id: UUID(), kind: .object, category: "stairs", x: 0, y: 1, z: 0, width: w, height: 2, depth: d, confidence: 1)
+    private func thing(_ w: Double, _ d: Double, height: Double = 2) -> LiveThing {
+        LiveThing(id: UUID(), kind: .object, category: "stairs", x: 0, y: 1, z: 0, width: w, height: height, depth: d, confidence: 1)
+    }
+
+    func testTheLiveChipSaysShelvesForTallShallowBoxesAnywhere() {
+        let butlers = LiveRoomFacts(area: 7, perimeter: 10.6, categories: ["stairs"])
+        let garage = LiveRoomFacts(area: 20, perimeter: 18, categories: ["stairs"])
+        XCTAssertEqual(LiveLabels.chipText(thing(2.0, 0.45), room: butlers, corrected: nil, climbed: false), "Shelves")
+        XCTAssertEqual(LiveLabels.chipText(thing(2.4, 0.5, height: 1.8), room: garage, corrected: nil, climbed: false), "Shelves")
+        XCTAssertNotEqual(LiveLabels.chipText(thing(2.0, 0.45), room: butlers, corrected: nil, climbed: true), "Shelves")
+        XCTAssertNotEqual(LiveLabels.chipText(thing(1.2, 0.5, height: 0.4), room: garage, corrected: nil, climbed: false), "Shelves")
+        XCTAssertNotEqual(LiveLabels.chipText(thing(0.9, 3.0, height: 2.7), room: garage, corrected: nil, climbed: false), "Shelves")
     }
 
     func testTheLiveChipSaysShelvesInAPantry() {
@@ -98,7 +196,8 @@ final class StairShelvesTests: XCTestCase {
         XCTAssertNotEqual(LiveLabels.chipText(thing(1.2, 0.45), room: pantry, corrected: nil, climbed: true), "Shelves")
         XCTAssertNotEqual(LiveLabels.chipText(thing(1.0, 3.0), room: pantry, corrected: nil, climbed: false), "Shelves")
         let hall = LiveRoomFacts(area: 14, perimeter: 16, categories: ["stairs"])
-        XCTAssertNotEqual(LiveLabels.chipText(thing(1.2, 0.45), room: hall, corrected: nil, climbed: false), "Shelves")
+        // In a big room only a shallow box that is also tall is shelves; a low one is steps.
+        XCTAssertNotEqual(LiveLabels.chipText(thing(1.2, 0.45, height: 0.5), room: hall, corrected: nil, climbed: false), "Shelves")
     }
 
     func testStairsRoomPlanIsUnsureOfAreAskedWithShelvesOffered() {
