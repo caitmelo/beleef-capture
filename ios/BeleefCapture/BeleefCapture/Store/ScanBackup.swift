@@ -34,6 +34,8 @@ enum ScanBackup {
     /// Backs the home up once it has been left alone for a little while, so an editing session
     /// makes one copy at its end rather than one for every change.
     static func schedule(_ id: UUID, name: String) {
+        // Also to the backup folder picked in Settings, when there is one (ReportBackup.swift).
+        BackupCenter.shared.scanChanged(id, name: name)
         pending[id]?.cancel()
         pending[id] = Task { @MainActor in
             try? await Task.sleep(nanoseconds: UInt64(quiet * 1_000_000_000))
@@ -44,6 +46,7 @@ enum ScanBackup {
 
     /// Backs the home up now (after a scan).
     static func backUpNow(_ id: UUID, name: String) {
+        BackupCenter.shared.scanChanged(id, name: name)
         pending[id] = nil
         queue.async { write(id, name: name) }
     }

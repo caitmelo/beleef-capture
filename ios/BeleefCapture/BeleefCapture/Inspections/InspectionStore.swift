@@ -193,6 +193,8 @@ final class InspectionStore: ObservableObject {
         } else {
             reports.insert(r, at: 0)
         }
+        // Copied to the backup folder a short while after the last change (ReportBackup.swift).
+        BackupCenter.shared.reportChanged(r.id)
     }
 
     func delete(_ id: UUID) {

@@ -46,6 +46,9 @@
 		CC0E000200000000000000B1 /* CommercialReport.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0E000200000000000000A1 /* CommercialReport.swift */; };
 		CC0E000100000000000000B1 /* Commercial.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0E000100000000000000A1 /* Commercial.swift */; };
 		CC0F0001000000000000B0D1 /* LevelSteps.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0F0001000000000000A0D1 /* LevelSteps.swift */; };
+		DED417EE7560F223FCA36A7E /* BackupSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDD417EE7560F223FCA36A7E /* BackupSettings.swift */; };
+		DE1DE2FB6C2AB5EC4ECBAA1E /* ReportBackup.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD1DE2FB6C2AB5EC4ECBAA1E /* ReportBackup.swift */; };
+		DE8B3E6B19B503415DA39068 /* BackupRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD8B3E6B19B503415DA39068 /* BackupRules.swift */; };
 		DECDA0756105A4067242B4A8 /* ClipTimeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDCDA0756105A4067242B4A8 /* ClipTimeline.swift */; };
 		DEB839CBC2C9B5E45DC44E4F /* OutdoorNamer.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDB839CBC2C9B5E45DC44E4F /* OutdoorNamer.swift */; };
 		DE7AF9C2315B0D1680541BF6 /* OutdoorSpotting.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD7AF9C2315B0D1680541BF6 /* OutdoorSpotting.swift */; };
@@ -299,6 +302,9 @@
 		CC0E000200000000000000A1 /* CommercialReport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "CommercialReport.swift"; path = "Core/CommercialReport.swift"; sourceTree = "<group>"; };
 		CC0E000100000000000000A1 /* Commercial.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "Commercial.swift"; path = "Core/Commercial.swift"; sourceTree = "<group>"; };
 		CC0F0001000000000000A0D1 /* LevelSteps.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "LevelSteps.swift"; path = "Core/LevelSteps.swift"; sourceTree = "<group>"; };
+		DDD417EE7560F223FCA36A7E /* BackupSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "BackupSettings.swift"; path = "UI/BackupSettings.swift"; sourceTree = "<group>"; };
+		DD1DE2FB6C2AB5EC4ECBAA1E /* ReportBackup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ReportBackup.swift"; path = "Store/ReportBackup.swift"; sourceTree = "<group>"; };
+		DD8B3E6B19B503415DA39068 /* BackupRules.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "BackupRules.swift"; path = "Core/BackupRules.swift"; sourceTree = "<group>"; };
 		DDCDA0756105A4067242B4A8 /* ClipTimeline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ClipTimeline.swift"; path = "Core/ClipTimeline.swift"; sourceTree = "<group>"; };
 		DDB839CBC2C9B5E45DC44E4F /* OutdoorNamer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "OutdoorNamer.swift"; path = "Scan/OutdoorNamer.swift"; sourceTree = "<group>"; };
 		DD7AF9C2315B0D1680541BF6 /* OutdoorSpotting.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "OutdoorSpotting.swift"; path = "Core/OutdoorSpotting.swift"; sourceTree = "<group>"; };
@@ -573,6 +579,9 @@
 				CC0E000200000000000000A1 /* CommercialReport.swift */,
 				CC0E000100000000000000A1 /* Commercial.swift */,
 				CC0F0001000000000000A0D1 /* LevelSteps.swift */,
+				DDD417EE7560F223FCA36A7E /* BackupSettings.swift */,
+				DD1DE2FB6C2AB5EC4ECBAA1E /* ReportBackup.swift */,
+				DD8B3E6B19B503415DA39068 /* BackupRules.swift */,
 				DDCDA0756105A4067242B4A8 /* ClipTimeline.swift */,
 				DDB839CBC2C9B5E45DC44E4F /* OutdoorNamer.swift */,
 				DD7AF9C2315B0D1680541BF6 /* OutdoorSpotting.swift */,
@@ -921,6 +930,9 @@
 				CC0E000200000000000000B1 /* CommercialReport.swift in Sources */,
 				CC0E000100000000000000B1 /* Commercial.swift in Sources */,
 				CC0F0001000000000000B0D1 /* LevelSteps.swift in Sources */,
+				DED417EE7560F223FCA36A7E /* BackupSettings.swift in Sources */,
+				DE1DE2FB6C2AB5EC4ECBAA1E /* ReportBackup.swift in Sources */,
+				DE8B3E6B19B503415DA39068 /* BackupRules.swift in Sources */,
 				DECDA0756105A4067242B4A8 /* ClipTimeline.swift in Sources */,
 				DEB839CBC2C9B5E45DC44E4F /* OutdoorNamer.swift in Sources */,
 				DE7AF9C2315B0D1680541BF6 /* OutdoorSpotting.swift in Sources */,

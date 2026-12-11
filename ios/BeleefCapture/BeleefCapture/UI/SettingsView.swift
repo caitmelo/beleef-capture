@@ -34,12 +34,7 @@ struct SettingsView: View {
                     LabeledContent("Scanning", value: Device.canScan ? "LiDAR available" : "Not available on this device")
                 }
 
-                Section {
-                    HStack {
-                        LabeledContent("Scan backups", value: ScanBackup.lastPlace?.text ?? "After your first scan")
-                        HelpDot(text: "Every scan is copied here as a .beleefscan file (without video) after scanning and after editing. Open one in the app to get the home back.")
-                    }
-                }
+                BackupSection()
             }
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
