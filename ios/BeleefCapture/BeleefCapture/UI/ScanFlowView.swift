@@ -275,9 +275,9 @@ struct ScanFlowView: View {
                         Text(pausedShortLine).font(.footnote.weight(.semibold))
                         HelpDot(text: pausedHelp)
                     }
-                    Button("Resume scanning") { session.resume() }.buttonStyle(PrimaryButton())
+                    Button(CaptureGuard.carryOn) { session.resume() }.buttonStyle(PrimaryButton())
                         .disabled(!resumeAllowed)
-                    Button("Finish with what I have") { session.complete() }.buttonStyle(SecondaryButton())
+                    Button(CaptureGuard.finishWithWhatsThere) { session.complete() }.buttonStyle(SecondaryButton())
                 }
                 .padding(20)
                 .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 24, style: .continuous))

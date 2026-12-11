@@ -490,9 +490,9 @@ struct HomeView: View {
             HStack(spacing: 14) {
                 Image(systemName: "arrow.counterclockwise.circle.fill").font(.title2).foregroundStyle(Theme.accent)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(canCarryOn ? "Resume scan" : "Recover your last scan")
+                    Text(canCarryOn ? "Your scan was interrupted" : "Recover your last scan")
                         .font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.ink)
-                    Text(canCarryOn ? "The app closed mid-scan. Every room so far is kept: carry on scanning, or make the plan from what you have."
+                    Text(canCarryOn ? "The app closed mid-scan. Every room so far is kept: carry on scanning, or finish with what's there."
                                     : "The app closed before it was saved. What was scanned is still on this iPhone.")
                         .font(.footnote).foregroundStyle(Theme.muted)
                         .fixedSize(horizontal: false, vertical: true)
@@ -515,8 +515,8 @@ struct HomeView: View {
 
     private var recoverButtons: some View {
         HStack(spacing: 10) {
-            Button("Resume scan") { resumeSavedScan() }.buttonStyle(PrimaryButton())
-            Button("Make plan") { recover() }.buttonStyle(SecondaryButton())
+            Button(CaptureGuard.carryOn) { resumeSavedScan() }.buttonStyle(PrimaryButton())
+            Button(CaptureGuard.finishWithWhatsThere) { recover() }.buttonStyle(SecondaryButton())
         }
     }
 

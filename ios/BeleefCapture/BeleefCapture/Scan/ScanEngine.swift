@@ -2506,6 +2506,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         // iOS stops the camera in the background; the map saved now (and every 20 s) lets the resume
         // find its place. Every room so far goes to disk too, in case the app is closed from here.
         arWasStopped = true
+        backgroundAt = Date()
         keepWorldMap()
         checkpoint()
         logHeat(session.heatLevel.name, "app in the background: paused and saved")
@@ -2525,6 +2526,18 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
 
     private func returnFromBackground() {
         guard interrupted, !completing else { return }
+        // A short look away carries on by itself. After longer the user chooses: Carry on scanning (the camera
+        // finds its place on the saved map) or Finish with what's there. The scan is saved either way.
+        let away = backgroundAt.map { Date().timeIntervalSince($0) } ?? 0
+        backgroundAt = nil
+        if CaptureGuard.asksAfterBackground(seconds: away) {
+            interrupted = false
+            pausedAwake = true
+            UIApplication.shared.isIdleTimerDisabled = true
+            session.phase = .paused(CaptureGuard.backLine)
+            session.coach = CoachCopy.relocalize
+            return
+        }
         resume()
     }
 
@@ -2924,6 +2937,9 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
     private var darkSeen = false
     private var darkWatch = DarkWatch()
     private var lowBatteryPaused = false
+    private var batterySaved = false
+    /// When the app went to the background mid-scan (a call, another app, the screen locked).
+    private var backgroundAt: Date?
 
     /// The room cue the scan would show now, if any.
     private func wantedCue() -> ScanCue? {
@@ -2951,9 +2967,20 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         if battery >= 0, battery < 0.2 { notes.append(CoachCopy.battery) }
         // Under 10% and not charging: pause and save while there is power to do it properly.
         let charging = UIDevice.current.batteryState == .charging || UIDevice.current.batteryState == .full
-        if battery >= 0, battery < 0.1, !charging, running, !completing, !lowBatteryPaused {
-            lowBatteryPaused = true
-            pauseByUser("Battery is under 10%, so the scan paused and saved. Plug in, then carry on.")
+        switch CaptureGuard.batteryWhileScanning(level: Double(battery), charging: charging) {
+        case .stop:
+            if running, !completing, !lowBatteryPaused {
+                lowBatteryPaused = true
+                pauseByUser(CaptureGuard.batteryStopLine)
+            }
+        case .save:
+            // Under 15%: everything so far to disk once, so a flat phone loses nothing.
+            if !batterySaved {
+                batterySaved = true
+                saveNow()
+            }
+        case .fine:
+            break
         }
         // Heat says nothing here: serious is handled quietly, critical pauses with its own card.
         // Free space is looked at every ten seconds: a warning first, then a pause that saves the scan.

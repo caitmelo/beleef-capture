@@ -61,6 +61,30 @@ public enum CaptureGuard {
         return .ok
     }
 
+    /// What the battery asks for while scanning: under 15% (not charging) everything so far is saved once; under
+    /// 10% the scan saves and stops, with a clear line, while there is still power to do it properly.
+    public enum BatteryStep: Equatable, Sendable { case fine, save, stop }
+    public static let batterySaveBelow = 0.15
+    public static let batteryStopBelow = 0.10
+    public static let batteryStopLine = "Battery is under 10%, so the scan stopped and saved everything so far. Plug in, then carry on scanning."
+
+    /// `level` is 0…1, or negative when the phone won't say.
+    public static func batteryWhileScanning(level: Double, charging: Bool) -> BatteryStep {
+        guard level >= 0, !charging else { return .fine }
+        if level < batteryStopBelow { return .stop }
+        if level < batterySaveBelow { return .save }
+        return .fine
+    }
+
+    /// Back from the background (a call, another app, the screen locked): a short look away carries on by
+    /// itself; after longer the user picks "Carry on scanning" (the camera finds its place on its saved map)
+    /// or "Finish with what's there".
+    public static let carryOnByItselfWithin: Double = 10
+    public static func asksAfterBackground(seconds: Double) -> Bool { seconds > carryOnByItselfWithin }
+    public static let carryOn = "Carry on scanning"
+    public static let finishWithWhatsThere = "Finish with what's there"
+    public static let backLine = "Welcome back. Everything you scanned is saved."
+
     /// A scan needs at least a few walls and one closed or closable room before a plan is made from it.
     public static func enoughToPlan(walls: Int) -> Bool { walls >= 3 }
 
