@@ -148,24 +148,26 @@ public struct RoomDoneWatch: Equatable, Sendable {
         announced.insert(room)
         return true
     }
+}
 
+public extension RoomClosure {
     // MARK: Rooms already done stay done
 
     /// The middle of an outline (average of its corners).
-    public static func centre(_ poly: [Point2]) -> Point2 {
+    static func centre(_ poly: [Point2]) -> Point2 {
         guard !poly.isEmpty else { return Point2(0, 0) }
         let n = Double(poly.count)
         return Point2(poly.reduce(0) { $0 + $1.x } / n, poly.reduce(0) { $0 + $1.y } / n)
     }
 
     /// Whether a point is inside an outline.
-    public static func contains(_ poly: [Point2], _ p: Point2) -> Bool {
+    static func contains(_ poly: [Point2], _ p: Point2) -> Bool {
         poly.count >= 3 && Geometry.contains(poly, p)
     }
 
     /// Whether a wall lies along one of the outline's sides: both its ends within `within` metres of the
     /// outline's edges. Used to keep a wall green once its room has closed, after the user walks on.
-    public static func lies(_ wall: Segment, on poly: [Point2], within: Double) -> Bool {
+    static func lies(_ wall: Segment, on poly: [Point2], within: Double) -> Bool {
         guard poly.count >= 3 else { return false }
         func near(_ p: Point2) -> Bool {
             for k in poly.indices {
