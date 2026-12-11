@@ -680,6 +680,9 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
     private var liveWallEntities: [ModelEntity] = []
     private var lastLiveWallsAt: CFTimeInterval = 0
     private var roomDoneWatch = RoomDoneWatch()
+    /// Rooms that have closed around the user this stretch (outlines on the floor, in metres). A wall on one
+    /// of them stays green after the user walks on, so a wall already captured never looks undone again.
+    private var doneOutlines: [[Point2]] = []
     private lazy var liveOpenMaterial = UnlitMaterial(color: .white)
     private lazy var liveEdgeMaterial = UnlitMaterial(color: LidarMesh.scanColour)
     private lazy var liveWallMaterial: UnlitMaterial = {
@@ -2124,7 +2127,10 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
 
     private func start() {
         cancelled = false
-        if scanStartedAt == nil { scanStartedAt = Date() }
+        if scanStartedAt == nil {
+            scanStartedAt = Date()
+            doneOutlines = []
+        }
         let quiet = quietRestart
         quietRestart = false
         if !quiet {
@@ -2529,7 +2535,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         var near: Set<String>?
         var stretch: StretchFacts?
         var seenIDs: [UUID]?
-        var liveWalls: [(transform: simd_float4x4, size: SIMD3<Float>)]?
+        var liveWalls: [(transform: simd_float4x4, size: SIMD3<Float>, sure: Bool)]?
         let eye = frame.map { Point2(Double($0.camera.transform.columns.3.x), Double($0.camera.transform.columns.3.z)) }
         let now = CACurrentMediaTime()
         if now - lastGapCheck >= 1 {
@@ -2546,7 +2552,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
                 near = names
             }
             stretch = Self.stretchFacts(room, frame: frame)
-            liveWalls = room.walls.map { (transform: $0.transform, size: $0.dimensions) }
+            liveWalls = room.walls.map { (transform: $0.transform, size: $0.dimensions, sure: $0.confidence == .high) }
         }
         // The live labels read RoomPlan's result twice a second at most (every 3 s when hot, never at critical).
         var snapshot: LiveSnapshot?
@@ -3376,11 +3382,13 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
     /// solid green walls with a green floor once they close round the user. The first time a room closes:
     /// "Room done" on the pill at the top and a soft tap. Redrawn no more often than the wireframe (every 3 s
     /// when the phone is hot), never while paused for heat.
-    private func showLiveWalls(_ live: [(transform: simd_float4x4, size: SIMD3<Float>)], eye: Point2?, now: CFTimeInterval) {
+    private func showLiveWalls(_ walls: [(transform: simd_float4x4, size: SIMD3<Float>, sure: Bool)], eye: Point2?, now: CFTimeInterval) {
         guard running, !lowPower, now - lastLiveWallsAt >= wireEvery else { return }
         lastLiveWallsAt = now
+        let live = walls.map { (transform: $0.transform, size: $0.size) }
         var segments: [RoomClosure.Segment] = []
-        for w in live {
+        var kept: [Int] = []
+        for (i, w) in live.enumerated() {
             let c = w.transform.columns.3, x = w.transform.columns.0
             let axis = SIMD2<Float>(x.x, x.z)
             let len = simd_length(axis)
@@ -3388,8 +3396,16 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
             let half = axis / len * (w.size.x / 2)
             segments.append(RoomClosure.Segment(Point2(Double(c.x - half.x), Double(c.z - half.y)),
                                                 Point2(Double(c.x + half.x), Double(c.z + half.y))))
+            kept.append(i)
         }
         let closed = RoomClosure.isClosed(segments, around: eye)
+        if closed, let outline = RoomClosure.outline(segments, around: eye) {
+            // Remember the room once; a room already remembered (its middle inside an earlier one) is replaced.
+            let middle = RoomClosure.centre(outline)
+            doneOutlines.removeAll { RoomClosure.contains($0, middle) }
+            doneOutlines.append(outline)
+            if doneOutlines.count > 40 { doneOutlines.removeFirst() }
+        }
         if roomDoneWatch.feed(closed: closed, room: stretches, now: now) {
             session.roomDone = true
             UIImpactFeedbackGenerator(style: .soft).impactOccurred()
@@ -3400,21 +3416,27 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         }
         clearLiveWalls()
         guard !live.isEmpty else { return }
+        // A wall is done (green) when the scanner is sure of it or it is a side of a room that has closed;
+        // it stays green when the user walks on. Only walls still being worked out are thin outlines.
+        var done: [(transform: simd_float4x4, size: SIMD3<Float>)] = []
+        var open: [(transform: simd_float4x4, size: SIMD3<Float>)] = []
+        for (k, i) in kept.enumerated() {
+            let seg = segments[k]
+            let onRoom = doneOutlines.contains { RoomClosure.lies(seg, on: $0, within: 0.35) }
+            if walls[i].sure || onRoom { done.append(live[i]) } else { open.append(live[i]) }
+        }
         var drawn: [(MeshDescriptor, UnlitMaterial)] = []
-        if closed {
-            for d in LidarMesh.wallPanels(live) { drawn.append((d, liveWallMaterial)) }
-            var edges: [(SIMD3<Float>, SIMD3<Float>)] = []
-            for w in live { edges += LidarMesh.wallOutline(transform: w.transform, width: w.size.x, height: w.size.y) }
-            for d in LidarMesh.ribbonDescriptors(edges, halfWidth: 0.01) { drawn.append((d, liveEdgeMaterial)) }
-            if let outline = RoomClosure.outline(segments, around: eye) {
-                let floorY = live.map { $0.transform.columns.3.y - $0.size.y / 2 }.min() ?? 0
-                let points = outline.map { SIMD2<Float>(Float($0.x), Float($0.y)) }
-                for d in LidarMesh.floorFill(points, triangles: RoomClosure.triangles(outline), y: floorY) { drawn.append((d, liveFloorMaterial)) }
-            }
-        } else {
-            var edges: [(SIMD3<Float>, SIMD3<Float>)] = []
-            for w in live { edges += LidarMesh.wallOutline(transform: w.transform, width: w.size.x, height: w.size.y) }
-            for d in LidarMesh.ribbonDescriptors(edges, halfWidth: 0.006) { drawn.append((d, liveOpenMaterial)) }
+        for d in LidarMesh.wallPanels(done) { drawn.append((d, liveWallMaterial)) }
+        var doneEdges: [(SIMD3<Float>, SIMD3<Float>)] = []
+        for w in done { doneEdges += LidarMesh.wallOutline(transform: w.transform, width: w.size.x, height: w.size.y) }
+        for d in LidarMesh.ribbonDescriptors(doneEdges, halfWidth: 0.01) { drawn.append((d, liveEdgeMaterial)) }
+        var openEdges: [(SIMD3<Float>, SIMD3<Float>)] = []
+        for w in open { openEdges += LidarMesh.wallOutline(transform: w.transform, width: w.size.x, height: w.size.y) }
+        for d in LidarMesh.ribbonDescriptors(openEdges, halfWidth: 0.006) { drawn.append((d, liveOpenMaterial)) }
+        let floorY = live.map { $0.transform.columns.3.y - $0.size.y / 2 }.min() ?? 0
+        for outline in doneOutlines {
+            let points = outline.map { SIMD2<Float>(Float($0.x), Float($0.y)) }
+            for d in LidarMesh.floorFill(points, triangles: RoomClosure.triangles(outline), y: floorY) { drawn.append((d, liveFloorMaterial)) }
         }
         for (d, material) in drawn {
             guard let mesh = try? MeshResource.generate(from: [d]) else { continue }
