@@ -76,7 +76,16 @@ public enum RoomMatcher {
         guard !key.isEmpty else { return nil }
         if let i = names.firstIndex(where: { ConditionReport.normalise($0) == key }) { return i }
         if let fam = family(of: name) {
-            let same = names.indices.filter { family(of: names[$0]) == fam }
+            var same = names.indices.filter { family(of: names[$0]) == fam }
+            // An alfresco or pool is never the balcony, nor a balcony the alfresco (1178 Forest Rd:
+            // the outdoor kitchen and pool printed as "Balcony").
+            if fam == "outside", let kind = ScanSorting.placeKind(of: name), kind == "alfresco" || kind == "balcony" {
+                let other = kind == "alfresco" ? "balcony" : "alfresco"
+                same = same.filter { ScanSorting.placeKind(of: names[$0]) != other }
+                if same.isEmpty { return nil }
+                let alike = same.filter { ScanSorting.placeKind(of: names[$0]) == kind }
+                if !alike.isEmpty { same = alike }
+            }
             if !same.isEmpty {
                 let wanted = number(in: name)
                 if fam == "bedroom" {

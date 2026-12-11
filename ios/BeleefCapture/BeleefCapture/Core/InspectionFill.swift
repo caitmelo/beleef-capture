@@ -68,8 +68,10 @@ extension ConditionReport {
     /// report's rooms.
     /// `byFloor`: commercial premises filmed without a plan, where the same kind of area on two floors is
     /// two areas (a scan's stills keep the plan's rooms, which already say their floor).
+    /// `numberOn`: bedrooms and bathrooms beyond the report's are numbered on ("Bedroom 4") even when
+    /// the report was built from a layout (a scan whose plan missed the upstairs rooms).
     public mutating func frameRooms(filmed: [String], chosen: [Bool], labels: [String?], things: [[String]]? = nil,
-                                    byFloor: Bool = false) -> [String] {
+                                    byFloor: Bool = false, numberOn: Bool = false) -> [String] {
         guard !filmed.isEmpty, chosen.count == filmed.count, labels.count == filmed.count else { return filmed }
         let seen = things.flatMap { $0.count == filmed.count ? $0 : nil } ?? Array(repeating: [], count: filmed.count)
         let evidence: [String?] = filmed.indices.map { RoomEvidence.family(of: seen[$0], label: labels[$0]) }
@@ -97,10 +99,10 @@ extension ConditionReport {
         var smoothed = labels.contains { $0 != nil } ? RoomSegments.smooth(raw) : raw
         for i in filmed.indices where picked[i] { smoothed[i] = filmed[i] }
         if labels.contains(where: { $0 != nil }) || evidence.contains(where: { $0 != nil }) {
-            smoothed = RoomSplit.instances(smoothed, chosen: picked, report: rooms.map(\.name), fixed: usesLayout)
+            smoothed = RoomSplit.instances(smoothed, chosen: picked, report: rooms.map(\.name), fixed: usesLayout && !numberOn)
             // A second bathroom or a fourth bedroom found this way is a room of its own, not more of the first.
             for name in Set(smoothed) where roomIndex(named: name).map({ ConditionReport.normalise(rooms[$0].name) }) != ConditionReport.normalise(name) {
-                guard RoomMatcher.number(in: name) != nil, ["bedroom", "bathroom", "toilet"].contains(RoomMatcher.family(of: name) ?? "") else { continue }
+                guard RoomMatcher.number(in: name) != nil, ["bedroom", "bathroom", "ensuite", "toilet"].contains(RoomMatcher.family(of: name) ?? "") else { continue }
                 ensureRoom(named: name, like: name)
             }
         }

@@ -339,6 +339,15 @@ public enum RoomSplit {
                     let ensuite = saidEnsuite || (before && after) || ((before || after) && !plainLeft)
                     if ensuite, let e = rooms.first(where: { RoomMatcher.family(of: $0) == "ensuite" && !used.contains($0) }) {
                         name = e
+                    } else if saidEnsuite, !fixed {
+                        // An ensuite the report doesn't have (upstairs, off a bedroom the plan missed) is one of its own.
+                        var candidate = "Ensuite"
+                        var k = 2
+                        while used.contains(candidate) || report.contains(candidate) {
+                            candidate = "Ensuite \(k)"
+                            k += 1
+                        }
+                        name = candidate
                     } else {
                         name = rooms.first { RoomMatcher.family(of: $0) == "bathroom" && !used.contains($0) }
                             ?? rooms.first { !used.contains($0) }

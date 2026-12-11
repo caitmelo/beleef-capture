@@ -228,17 +228,29 @@ enum InspectionAnalysis {
         // How good each still is (measured on the phone) doesn't depend on its room: it is measured while
         // the AI sorts the stills, not after.
         let measuring = Task.detached(priority: .userInitiated) { FrameMeasure.qualities(given, report: id) }
-        let seen: [Int: PhotoLabel]
+        var read: [Int: PhotoLabel] = [:]
+        // A scan's stills are always sorted by what they show, reading the rest included: the plan's
+        // rooms are only a hint.
+        let fromScan = homeID != nil && !positions.isEmpty
         if wantsAI, online { progress?("Sorting the video into rooms…") }
-        if let key = InspectionAI.key, online, onlyRooms == nil || given.contains(where: { $0.chosen != true }) {
+        if let key = InspectionAI.key, online, onlyRooms == nil || fromScan || given.contains(where: { $0.chosen != true }) {
             let analyzer = ClaudeAnalyzer(key: key, model: InspectionAI.model, inspectionID: report.id)
             let tell = progress
-            seen = await analyzer.labelRooms(frames: given, roomNames: RoomMatcher.sortingNames(report.rooms.map(\.name))) { n, m in
+            let sortingNames = RoomMatcher.sortingNames(report.rooms.map(\.name))
+            read = await analyzer.labelRooms(frames: given, roomNames: sortingNames) { n, m in
                 tell?("Sorting the video into rooms: \(n) of \(m) parts…")
             }
-        } else {
-            seen = [:]
+            // Stretches of the video the sorter gave no reading for are sorted again, so no part of the
+            // footage is left out (1178 Forest Rd: 6:50 to 10:00 of a scan's video never used).
+            let ordered = given.sorted { $0.time < $1.time }
+            let gaps: [Range<Int>] = read.isEmpty ? [] : RoomGaps.unread(ordered.map { read[$0.index] != nil })
+            if !gaps.isEmpty, !AnalysisDeadline.passed {
+                let missing = gaps.flatMap { range in range.map { ordered[$0] } }
+                let again = await analyzer.labelRooms(frames: missing, roomNames: sortingNames)
+                read.merge(again) { old, _ in old }
+            }
         }
+        let seen = read
         let autoFrames = Set(given.filter { $0.chosen != true }.map(\.index))
         // Every still's reading goes in: stills on Auto are placed by it, and what a picked still shows
         // (a bath under "Lounge room") can overrule the pick when several in a row agree.
@@ -246,8 +258,15 @@ enum InspectionAnalysis {
         // downstairs are two areas.
         let commercial = report.isCommercial
         let labels = seen.mapValues { commercial ? $0.roomWithFloor : $0.room }
-        let frames = placeInRooms(given, labels: labels, things: seen.mapValues(\.things), report: &report,
+        // A scan's video is sorted by what it shows, with the plan only as a hint: where the plan is wrong
+        // (the phone lost its place, rooms merged, the pool not on it) the picture wins.
+        let frames: [KeyFrame]
+        if fromScan {
+            frames = placeScanStills(given, seen: seen, positions: positions, report: &report)
+        } else {
+            frames = placeInRooms(given, labels: labels, things: seen.mapValues(\.things), report: &report,
                                   byFloor: commercial && positions.isEmpty && homeID == nil)
+        }
         if report.roomSpans == nil || !keepFilled || seen.keys.contains(where: { autoFrames.contains($0) }) {
             let fresh = ConditionReport.spans(from: frames.map { (time: $0.time, room: $0.room) })
             // Reading another clip (or what was left): the rooms known from before those stills stay.
@@ -257,6 +276,9 @@ enum InspectionAnalysis {
         // filmed") and printed as one line, not as a table of blank rows. Only once the AI has sorted
         // most of the stills: an area is never called unfilmed because its part of the video went unread.
         if seen.count * 2 >= given.count, onlyRooms == nil, !report.usesRoutineFormat, !report.isShortPeriodic {
+            // A scan's plan can give the form copies nothing was filmed in (Lounge Room 2 to 5 from one
+            // living area cut in five): they go, rather than print blank.
+            if fromScan { report.dropEmptyCopies(filmed: Set(frames.map(\.room))) }
             report.markNotFilmed(filmed: Set(frames.map(\.room)))
         }
         // What of each area the stills show (ceiling, floor, walls), beside what was seen while filming.
@@ -547,6 +569,35 @@ enum InspectionAnalysis {
         return frames.map { f in
             var g = f
             g.room = byIndex[f.index] ?? f.room
+            return g
+        }
+    }
+
+    /// Every still of a scan's video in an area by what it shows (see `ConditionReport.sortScanStills`):
+    /// the plan room the camera stood in stands only where the picture agrees. A still the picture
+    /// moved is no longer "placed", so its photo isn't tied to the plan room.
+    static func placeScanStills(_ frames: [KeyFrame], seen: [Int: PhotoLabel], positions: [Int: Point2],
+                                report: inout ConditionReport) -> [KeyFrame] {
+        guard !frames.isEmpty else { return frames }
+        let sorted = frames.sorted { $0.time < $1.time }
+        let commercial = report.isCommercial
+        let stills: [ScanSorting.Still] = sorted.map { f in
+            let label = seen[f.index]
+            let floor = label?.floor.flatMap { Int($0) ?? CommercialAreas.floor(of: $0 + " floor") }
+            return ScanSorting.Still(time: f.time, planRoom: f.room, inside: f.placed == true, position: positions[f.index],
+                                     level: f.level, label: label.map { commercial ? $0.roomWithFloor : $0.room },
+                                     floor: floor, things: label?.things ?? [])
+        }
+        let result = report.sortScanStills(stills)
+        guard result.areas.count == sorted.count else { return frames }
+        var byIndex: [Int: (room: String, kept: Bool)] = [:]
+        for (i, f) in sorted.enumerated() { byIndex[f.index] = (result.areas[i], result.trusted[i]) }
+        return frames.map { f in
+            var g = f
+            if let got = byIndex[f.index] {
+                g.room = got.room
+                g.placed = got.kept && f.placed == true
+            }
             return g
         }
     }

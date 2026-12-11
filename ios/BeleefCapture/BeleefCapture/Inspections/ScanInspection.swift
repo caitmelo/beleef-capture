@@ -12,7 +12,8 @@ enum ScanInspection {
     /// room left unread gets "Analyse the rest" on the report.
     static let waitingTimeLimit: TimeInterval = 600
 
-    /// Stills from the scan's video, each placed in a room by where the camera stood on the plan.
+    /// Stills from the scan's video, each with the room the camera stood in on the plan. That room is
+    /// only a hint: reading the video sorts every still by what it shows (see `ScanSorting`).
     struct Extracted {
         var frames: [KeyFrame] = []
         var positions: [Int: Point2] = [:]
@@ -125,6 +126,12 @@ enum ScanInspection {
         if (try? FileManager.default.linkItem(at: from, to: to)) == nil { try? FileManager.default.copyItem(at: from, to: to) }
         report.hasVideo = FileManager.default.fileExists(atPath: to.path)
         report.videoSeconds = extracted.seconds
+        // Photos are stamped with when that moment of the scan was filmed (the scan's start plus the
+        // moment), not when the report was made.
+        let attributes = try? FileManager.default.attributesOfItem(atPath: from.path)
+        let start = VideoUpload.scanStart(created: attributes?[.creationDate] as? Date, modified: attributes?[.modificationDate] as? Date,
+                                          seconds: extracted.seconds)
+        InspectionStore.saveVideoSource(VideoSource(uploaded: false, filmedAt: start), for: id)
 
         // Where the camera was, with the plan's walls, so bubbles on the video stay on what they point at.
         let track = walkTrack(for: project)
