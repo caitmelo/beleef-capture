@@ -202,7 +202,8 @@ public enum PlanQuality {
         }
         var groups: [Int: [Int]] = [:]
         for i in candidates.indices { groups[find(i), default: []].append(i) }
-        return groups.values.map { members -> (walls: [UUID], degrees: Double, length: Double) in
+        // Groups in a fixed order (a dictionary's order changes from run to run).
+        return groups.keys.sorted().compactMap { groups[$0] }.map { members -> (walls: [UUID], degrees: Double, length: Double) in
             let total = members.reduce(0.0) { $0 + candidates[$1].len }
             let mean = members.reduce(0.0) { $0 + candidates[$1].turn * candidates[$1].len } / max(total, 1e-9)
             return (members.map { candidates[$0].id }, mean, total)

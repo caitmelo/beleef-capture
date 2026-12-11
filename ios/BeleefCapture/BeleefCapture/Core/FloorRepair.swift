@@ -122,7 +122,8 @@ extension Floor {
         var groups: [Int: [Int]] = [:]
         for i in ids.indices { groups[root(i), default: []].append(i) }
         var out: [(walls: [UUID], degrees: Double, length: Double)] = []
-        for members in groups.values where members.count >= 2 {
+        // Groups in a fixed order (a dictionary's order changes from run to run).
+        for members in groups.keys.sorted().compactMap({ groups[$0] }) where members.count >= 2 {
             let total = members.reduce(0.0) { $0 + lens[$1] }
             guard total >= 2 else { continue }
             // Square among themselves: two at right angles, or two side by side.
@@ -141,7 +142,9 @@ extension Floor {
             let mean = members.reduce(0.0) { $0 + turns[$1] * lens[$1] } / total
             out.append((members.map { ids[$0] }, mean, total))
         }
-        return out.sorted { $0.length > $1.length }.map { (walls: $0.walls, degrees: $0.degrees) }
+        return out.enumerated().sorted { x, y in
+            x.element.length != y.element.length ? x.element.length > y.element.length : x.offset < y.offset
+        }.map(\.element).map { (walls: $0.walls, degrees: $0.degrees) }
     }
 
     /// Turns each drifted part back square and slides it onto the walls it shares with the rest.

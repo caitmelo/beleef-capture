@@ -352,7 +352,10 @@ extension Floor {
         func length(_ group: [Wall]) -> Double { group.reduce(0.0) { sum, w in sum + (ends(of: w).map { $0.0.distance(to: $0.1) } ?? 0) } }
         let biggest = members.values.map(length).max() ?? 0
         var out: [[UUID]] = []
-        for (_, group) in members {
+        // Groups in the walls' own order (a dictionary's order changes from run to run).
+        var roots: [UUID] = []
+        for w in solid where !roots.contains(find(w.start)) { roots.append(find(w.start)) }
+        for group in roots.compactMap({ members[$0] }) {
             let corners = Set(group.flatMap { [$0.start, $0.end] })
             guard corners.isDisjoint(with: inRooms), length(group) < biggest * 0.5 else { continue }
             let clear = group.allSatisfy { w in
@@ -508,7 +511,8 @@ extension PlanQuality {
         var groups: [Int: [Int]] = [:]
         for i in lines.indices { groups[find(i), default: []].append(i) }
         var out: [(walls: [UUID], degrees: Double, length: Double)] = []
-        for members in groups.values where members.count >= 3 {
+        // Groups in a fixed order (a dictionary's order changes from run to run).
+        for members in groups.keys.sorted().compactMap({ groups[$0] }) where members.count >= 3 {
             let total = members.reduce(0.0) { $0 + lines[$1].len }
             guard total >= 3 else { continue }
             let dirs = members.map { (lines[$0].b - lines[$0].a).normalized }
@@ -717,7 +721,10 @@ extension Floor {
         }
         guard groups.count >= 2 else { return [] }
         func length(_ g: [(id: UUID, a: Point2, b: Point2)]) -> Double { g.reduce(0.0) { $0 + $1.a.distance(to: $1.b) } }
-        let list = Array(groups.values)
+        // Pieces in the walls' own order (a dictionary's order changes from run to run).
+        var roots: [UUID] = []
+        for w in walls where groups[find(w.start)] != nil && !roots.contains(find(w.start)) { roots.append(find(w.start)) }
+        let list = roots.compactMap { groups[$0] }
         guard let biggest = list.indices.max(by: { length(list[$0]) < length(list[$1]) }) else { return [] }
         var out: [[UUID]] = []
         for (i, g) in list.enumerated() where i != biggest {

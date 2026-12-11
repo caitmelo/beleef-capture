@@ -479,7 +479,11 @@ public enum MeshGridPass {
             for (i, p) in points.enumerated() {
                 bins[Int(((horizontal ? p.x : p.y) / 0.1).rounded()), default: []].append(i)
             }
-            for key in bins.keys.sorted(by: { (bins[$0]?.count ?? 0) > (bins[$1]?.count ?? 0) }) {
+            // Fullest first; equal ones in line order, so every run reads the glass the same way.
+            for key in bins.keys.sorted(by: { a, b in
+                let ca = bins[a]?.count ?? 0, cb = bins[b]?.count ?? 0
+                return ca != cb ? ca > cb : a < b
+            }) {
                 guard added < 6 else { break }
                 let members = ((bins[key - 1] ?? []) + (bins[key] ?? []) + (bins[key + 1] ?? [])).filter { !used.contains($0) }
                 guard members.count >= 10 else { continue }

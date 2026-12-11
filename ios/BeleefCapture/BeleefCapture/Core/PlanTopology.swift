@@ -38,7 +38,11 @@ public enum PlanTopology {
         var used = Set<String>()
         var result: [[UUID]] = []
         let limit = max(8, vertices.count + 4)
-        for (start, list) in adj {
+        // In the vertices' own order, never the dictionary's (which differs from one run to the next), so the
+        // same walls always give the same rooms in the same order.
+        for vertex in vertices {
+            let start = vertex.id
+            guard let list = adj[start] else { continue }
             for first in list {
                 if used.contains("\(start)>\(first)") { continue }
                 var ring: [UUID] = []
