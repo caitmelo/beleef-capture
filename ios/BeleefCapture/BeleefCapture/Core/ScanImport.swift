@@ -1651,7 +1651,8 @@ public enum PlanBuilder {
     /// setting shares the space (Dylan's townhouse: the open kitchen, living and dining was "BED 1").
     static func roomKind(section: String?, objects: [String], area: Double) -> RoomKind {
         let has = Set(objects)
-        if has.contains("toilet") && !has.contains("bathtub") && area < 2.6 { return .wc }
+        // A toilet with no bath in a room too small for a shower beside it (a powder room is up to about 3 m²) is a WC.
+        if has.contains("toilet") && !has.contains("bathtub") && area < 3.2 { return .wc }
         // A toilet or bath: a bathroom, whatever the scanner called the space. A toilet at the end of a big
         // room is left to the powder-room split.
         if (has.contains("toilet") || has.contains("bathtub")) && area < 15 {

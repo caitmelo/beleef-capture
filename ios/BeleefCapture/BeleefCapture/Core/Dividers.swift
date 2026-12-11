@@ -465,9 +465,13 @@ extension Floor {
     public mutating func tidyOpenPlan(commercial: Bool = false) -> [String] {
         // An office keeps the names the commercial naming gives it (Office, Boardroom, Kitchenette).
         guard !commercial else { return [] }
+        // Parts the shape gives first (steps across, a kitchen wing), then the split by contents, then the hall.
+        splitAtSteps()
+        let wings = splitKitchenWings()
         let first = splitOpenPlan()
         let second = nameKitchens()
-        return first.isEmpty ? second : first
+        let hall = splitHallOffLounges()
+        return wings + (first.isEmpty ? second : first) + hall
     }
 }
 
