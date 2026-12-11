@@ -231,6 +231,7 @@ enum SheetRenderer {
 
     static let tableWidth: CGFloat = 200
     static let tableRowHeight: CGFloat = 16
+    static let tableNoteHeight: CGFloat = 12
 
     static func sizeStack(_ p: Project) -> SizeStack {
         let m: CGFloat = 48
@@ -266,7 +267,8 @@ enum SheetRenderer {
         if tableShown {
             let rows = p.areaRows
             if rows.count >= 2 {
-                let h = CGFloat(rows.count) * tableRowHeight + 4
+                // Under the figures: stairs counted once, voids not counted.
+                let h = CGFloat(rows.count) * tableRowHeight + CGFloat(p.areaNotes.count) * tableNoteHeight + 4
                 y -= 6 + h
                 stack.table = CGRect(x: right - tableWidth, y: y, width: tableWidth, height: h)
             }
@@ -278,7 +280,7 @@ enum SheetRenderer {
     static func internalSizeRect(_ p: Project) -> CGRect? { sizeStack(p).internalSize }
 
     /// The areas table: level names on the left, square metres on the right, the total under a hairline.
-    static func drawAreaTable(_ rows: [Project.AreaRow], in rect: CGRect, ink: UIColor, ctx: CGContext) {
+    static func drawAreaTable(_ rows: [Project.AreaRow], notes: [String] = [], in rect: CGRect, ink: UIColor, ctx: CGContext) {
         var y = rect.minY + 2
         for row in rows {
             let font = UIFont.systemFont(ofSize: 11.5, weight: row.isTotal ? .bold : .regular)
@@ -297,6 +299,14 @@ enum SheetRenderer {
             name.draw(with: CGRect(x: rect.minX, y: y + 1, width: rect.width - valueSize.width - 8, height: tableRowHeight),
                       options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], context: nil)
             y += tableRowHeight
+        }
+        // What was counted once or left out, small, under the total.
+        let noteFont = UIFont.italicSystemFont(ofSize: 8.5)
+        for note in notes {
+            NSAttributedString(string: note, attributes: [.font: noteFont, .foregroundColor: ink.withAlphaComponent(0.75)])
+                .draw(with: CGRect(x: rect.minX, y: y + 1, width: rect.width, height: tableNoteHeight),
+                      options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], context: nil)
+            y += tableNoteHeight
         }
     }
 
@@ -370,12 +380,14 @@ enum SheetRenderer {
         guard groups.count > 1 else { return [input] }
         let wholeSize = p.internalSizeText
         let wholeRows = p.areaRows
+        let wholeNotes = p.areaNotes
         var out: [Input] = []
         for (n, group) in groups.enumerated() {
             var one = input
             one.project.floors = group.map { p.floors[shown[$0]] }
             one.project.sheetSizeText = wholeSize
             one.project.sheetAreaRows = wholeRows
+            one.project.sheetAreaNotes = wholeNotes
             one.project.sheetPageNote = "Page \(n + 1) of \(groups.count)"
             if n > 0 {
                 one.includeSite = false
@@ -603,7 +615,7 @@ enum SheetRenderer {
             // Same lettering, directly above.
             NSAttributedString(string: landText, attributes: internalSizeAttributes(ink, family: family)).draw(at: r.origin)
         }
-        if let r = stack.table { drawAreaTable(p.areaRows, in: r, ink: ink, ctx: ctx) }
+        if let r = stack.table { drawAreaTable(p.areaRows, notes: p.areaNotes, in: r, ink: ink, ctx: ctx) }
         // On the black and white plan the address runs along the bottom, so the scale bar sits above it.
         // It stays left of whatever is stacked in the bottom right corner.
         let barX = max(m, min(W * 0.4, (stack.bounds?.minX ?? W) - 200))

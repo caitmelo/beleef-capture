@@ -1803,7 +1803,9 @@ private struct ScanReview: View {
         let head = Project.headlineArea(session.preview, commercial: PropertyType.remembered == .commercial)
         let levels = session.preview.count
         let what = head.label == "Internal" ? "inside" : head.label
-        return "\(roomCount) room\(roomCount == 1 ? "" : "s") on \(levels) level\(levels == 1 ? "" : "s"), about \(PlanNumbers.area(head.area)) \(what)."
+        // A home's other areas follow the headline figure: "plus 8 m² balcony and 36 m² garage".
+        let extras = Project.areaExtras(session.preview, commercial: PropertyType.remembered == .commercial).map { ", \($0)" } ?? ""
+        return "\(roomCount) room\(roomCount == 1 ? "" : "s") on \(levels) level\(levels == 1 ? "" : "s"), about \(PlanNumbers.area(head.area)) \(what)\(extras)."
     }
 }
 

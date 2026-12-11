@@ -46,6 +46,7 @@
 		CC0E000200000000000000B1 /* CommercialReport.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0E000200000000000000A1 /* CommercialReport.swift */; };
 		CC0E000100000000000000B1 /* Commercial.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0E000100000000000000A1 /* Commercial.swift */; };
 		CC0F0001000000000000B0D1 /* LevelSteps.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0F0001000000000000A0D1 /* LevelSteps.swift */; };
+		DE23379A7851D16136392FA9 /* AreaBreakdown.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD23379A7851D16136392FA9 /* AreaBreakdown.swift */; };
 		DED911F6B68809A7B88B35BD /* DarkWatch.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDD911F6B68809A7B88B35BD /* DarkWatch.swift */; };
 		DE3D77B380267480639DCB5B /* TenantBelongings.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD3D77B380267480639DCB5B /* TenantBelongings.swift */; };
 		DEBEEE11471DE28A4D7F3157 /* KeptShapes.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDBEEE11471DE28A4D7F3157 /* KeptShapes.swift */; };
@@ -295,6 +296,7 @@
 		CC0E000200000000000000A1 /* CommercialReport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "CommercialReport.swift"; path = "Core/CommercialReport.swift"; sourceTree = "<group>"; };
 		CC0E000100000000000000A1 /* Commercial.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "Commercial.swift"; path = "Core/Commercial.swift"; sourceTree = "<group>"; };
 		CC0F0001000000000000A0D1 /* LevelSteps.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "LevelSteps.swift"; path = "Core/LevelSteps.swift"; sourceTree = "<group>"; };
+		DD23379A7851D16136392FA9 /* AreaBreakdown.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "AreaBreakdown.swift"; path = "Core/AreaBreakdown.swift"; sourceTree = "<group>"; };
 		DDD911F6B68809A7B88B35BD /* DarkWatch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "DarkWatch.swift"; path = "Core/DarkWatch.swift"; sourceTree = "<group>"; };
 		DD3D77B380267480639DCB5B /* TenantBelongings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "TenantBelongings.swift"; path = "Core/TenantBelongings.swift"; sourceTree = "<group>"; };
 		DDBEEE11471DE28A4D7F3157 /* KeptShapes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "KeptShapes.swift"; path = "Core/KeptShapes.swift"; sourceTree = "<group>"; };
@@ -565,6 +567,7 @@
 				CC0E000200000000000000A1 /* CommercialReport.swift */,
 				CC0E000100000000000000A1 /* Commercial.swift */,
 				CC0F0001000000000000A0D1 /* LevelSteps.swift */,
+				DD23379A7851D16136392FA9 /* AreaBreakdown.swift */,
 				DDD911F6B68809A7B88B35BD /* DarkWatch.swift */,
 				DD3D77B380267480639DCB5B /* TenantBelongings.swift */,
 				DDBEEE11471DE28A4D7F3157 /* KeptShapes.swift */,
@@ -909,6 +912,7 @@
 				CC0E000200000000000000B1 /* CommercialReport.swift in Sources */,
 				CC0E000100000000000000B1 /* Commercial.swift in Sources */,
 				CC0F0001000000000000B0D1 /* LevelSteps.swift in Sources */,
+				DE23379A7851D16136392FA9 /* AreaBreakdown.swift in Sources */,
 				DED911F6B68809A7B88B35BD /* DarkWatch.swift in Sources */,
 				DE3D77B380267480639DCB5B /* TenantBelongings.swift in Sources */,
 				DEBEEE11471DE28A4D7F3157 /* KeptShapes.swift in Sources */,

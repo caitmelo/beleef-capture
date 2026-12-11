@@ -55,6 +55,8 @@ private struct EditorContent: View {
     /// The top of the keyboard and the bottom of the screen, in window points: only the stack under the
     /// plan rises with the keyboard; the plan stays where it is.
     @State private var keyboardTop: CGFloat?
+    /// The area line opened up to show every area (internal, balcony, outdoor, garage, total).
+    @State private var areasOpen = false
     @State private var screenBottom: CGFloat = 0
     @Environment(\.scenePhase) private var scenePhase
     @ObservedObject private var net = Connectivity.shared
@@ -267,12 +269,7 @@ private struct EditorContent: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         if model.project.showInternalSize && model.help == nil {
-            Text(model.project.internalSizeText)
-                .font(.system(size: 13, weight: .semibold).monospacedDigit())
-                .foregroundStyle(Theme.ink)
-                .lineLimit(1)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.leading, 6)
+            areaLine
         }
         if !commandFocused, model.help == nil, !model.project.hasSeveralBuildings {
             AddBuildingLine(projectID: model.project.id) { startScan { addingBuilding = true } }
@@ -281,6 +278,51 @@ private struct EditorContent: View {
         }
         CommandBar(model: model, text: $command, focused: $commandFocused)
         if !commandFocused { editorToolbar }
+    }
+
+    /// The headline area; a tap opens every area under it (internal, balcony, outdoor, garage, total, or
+    /// NLA / GLA for an office) and what was counted once or left out.
+    @ViewBuilder private var areaLine: some View {
+        let rows = model.project.areaRows
+        let notes = model.project.areaNotes
+        let units = model.project.planUnits
+        VStack(alignment: .leading, spacing: 3) {
+            Button {
+                withAnimation(.easeInOut(duration: 0.15)) { areasOpen.toggle() }
+            } label: {
+                HStack(spacing: 4) {
+                    Text(model.project.internalSizeText)
+                        .font(.system(size: 13, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(Theme.ink)
+                        .lineLimit(1)
+                    if rows.count >= 2 {
+                        Image(systemName: areasOpen ? "chevron.up" : "chevron.down")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(Theme.muted)
+                    }
+                }
+            }
+            .buttonStyle(.plain)
+            .disabled(rows.count < 2)
+            .accessibilityHint(rows.count >= 2 ? "Shows every area" : "")
+            if areasOpen && rows.count >= 2 {
+                ForEach(rows, id: \.self) { row in
+                    HStack {
+                        Text(row.name)
+                        Spacer(minLength: 8)
+                        Text(PlanNumbers.area(row.area, units: units))
+                    }
+                    .font(.system(size: 12, weight: row.isTotal ? .semibold : .regular).monospacedDigit())
+                    .foregroundStyle(Theme.ink)
+                    .frame(maxWidth: 240)
+                }
+                ForEach(notes, id: \.self) { note in
+                    Text(note).font(.system(size: 11).italic()).foregroundStyle(Theme.muted)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.leading, 6)
     }
 
     /// Canva-like: the few things most plans need, then Done. Everything else is in More.
@@ -956,8 +998,13 @@ private struct DetailsSheet: View {
                         TextField("Disclaimer", text: binding(\.disclaimer), axis: .vertical).lineLimit(3...8)
                     }
                     Section {
-                        LabeledContent("Internal area", value: PlanNumbers.area(model.project.internalArea, units: model.project.planUnits))
-                        LabeledContent("External area", value: PlanNumbers.area(model.project.externalArea, units: model.project.planUnits))
+                        // Every area on its own line, as the sheet's table prints them.
+                        ForEach(model.project.areaRows, id: \.self) { row in
+                            LabeledContent(row.name, value: PlanNumbers.area(row.area, units: model.project.planUnits))
+                        }
+                        ForEach(model.project.areaNotes, id: \.self) { note in
+                            Text(note).font(.footnote).foregroundStyle(.secondary)
+                        }
                         if abs(model.project.calibrationScale - 1) > 0.0001 {
                             LabeledContent("Calibration", value: String(format: "%+.2f%%", (model.project.calibrationScale - 1) * 100))
                         }

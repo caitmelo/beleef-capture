@@ -44,7 +44,14 @@ extension Floor {
     /// the internal size is never more than the area the outer walls enclose.
     public var internalArea: Double {
         let counted = rooms.filter { countsTowardInternal($0) }
-        let covered = Geometry.unionArea(counted.map { insidePolygon(of: $0) })
+        let shapes = counted.map { insidePolygon(of: $0) }
+        var covered = Geometry.unionArea(shapes)
+        // A void (open to the level below) drawn over part of a room is not floor: it is counted once,
+        // on the level below.
+        let voids = rooms.filter { $0.isVoid && !$0.isHiddenOnPlan }.map { insidePolygon(of: $0) }.filter { $0.count >= 3 }
+        if !voids.isEmpty, covered > 0 {
+            covered = max(0, Geometry.unionArea(shapes + voids) - Geometry.unionArea(voids))
+        }
         guard covered > 1, !counted.contains(where: { $0.isSection }), let check = outline(closing: counted) else { return covered }
         return check.closed ? min(covered, check.area) : covered
     }

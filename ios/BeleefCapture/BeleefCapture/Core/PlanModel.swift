@@ -880,6 +880,7 @@ public struct Project: Codable, Hashable, Identifiable, Sendable {
     /// totals. Never saved.
     public var sheetSizeText: String? = nil
     public var sheetAreaRows: [AreaRow]? = nil
+    public var sheetAreaNotes: [String]? = nil
     public var sheetPageNote: String? = nil
 
     public var showLandSize: Bool {
@@ -1005,13 +1006,10 @@ public struct Project: Codable, Hashable, Identifiable, Sendable {
     public var areaRows: [AreaRow] {
         if let fixed = sheetAreaRows { return fixed }
         if isCommercial { return commercialAreaRows }
-        // The breakdown the benchmark plans print: internal, external, garage, then the total.
+        // The breakdown agents and strata quote: internal living, balcony / terrace, outdoor living
+        // (alfresco, deck), garage / carport, then the total (see `areaBreakdown`).
         guard floors.contains(where: { $0.internalArea >= 0.5 }) || garageArea >= 0.5 || externalArea >= 0.5 else { return [] }
-        var rows: [AreaRow] = [AreaRow(name: "Internal Area", area: internalArea, isTotal: false)]
-        if externalArea >= 0.5 { rows.append(AreaRow(name: "External Area", area: externalArea, isTotal: false)) }
-        if garageArea >= 0.5 { rows.append(AreaRow(name: "Garage Area", area: garageArea, isTotal: false)) }
-        rows.append(AreaRow(name: "Total Area", area: totalArea, isTotal: true))
-        return rows
+        return areaBreakdown.rows
     }
 
     /// The line printed in the bottom right, e.g. "Internal Size : 112 m² (approx.)".
