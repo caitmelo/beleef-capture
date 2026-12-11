@@ -28,9 +28,15 @@ public struct InspectionPoint: Codable, Equatable, Hashable, Sendable {
         self.init(reportID: entry.reportID, kind: entry.kind, label: entry.label, date: entry.date)
     }
 
+    /// "Periodic 1 (12 Jan 2027)"; a label that already has its date ("Ingoing (from PDF, dated …)") as it is.
+    public func datedLabel(_ format: (Date) -> String) -> String {
+        label.contains(", dated ") ? label : "\(label) (\(format(date)))"
+    }
+
     /// The point for a report with no property entry: labelled by its kind.
     public init(_ report: ConditionReport) {
-        self.init(reportID: report.id, kind: report.kind, label: report.kind.title, date: report.createdAt)
+        self.init(reportID: report.id, kind: report.kind, label: report.kind == .ingoing ? report.ingoingLabel : report.kind.title,
+                  date: report.createdAt)
     }
 }
 
@@ -158,8 +164,8 @@ public struct Change: Codable, Equatable, Identifiable, Sendable {
 
     /// "Between Periodic 1 (12 Jan 2027) and Periodic 2 (14 Mar 2027)"
     public func betweenText(_ format: (Date) -> String) -> String {
-        guard let from else { return "Found at \(to.label) (\(format(to.date)))" }
-        return "Between \(from.label) (\(format(from.date))) and \(to.label) (\(format(to.date)))"
+        guard let from else { return "Found at \(to.datedLabel(format))" }
+        return "Between \(from.datedLabel(format)) and \(to.datedLabel(format))"
     }
 
     /// One line: "New damage: scratch, dent" or "Not clean (was clean)".
@@ -340,7 +346,7 @@ public enum Comparison {
         }
         guard after.kind == .outgoing else { return [] }
         // The outgoing report's own START columns stand for the ingoing report.
-        var start = beforePoint ?? InspectionPoint(reportID: after.id, kind: .ingoing, label: InspectionKind.ingoing.title, date: after.createdAt)
+        var start = beforePoint ?? InspectionPoint(reportID: after.id, kind: .ingoing, label: after.ingoingLabel, date: after.createdAt)
         start.reportID = after.id
         return compareRows(after, phase: .start, after, from: start, to: to)
     }

@@ -46,6 +46,8 @@ extension ConditionReport {
         e.occupied = old.occupied
         e.blurFaces = old.blurFaces
         e.addLocation = old.addLocation
+        // The outgoing compares with an ingoing read from a PDF: say so wherever the two are compared.
+        e.startFromPDF = old.startFromPDF
         // The same tenants, who have yet to sign the end of the tenancy.
         e.tenants = old.tenants.map { list in list.map { TenantParty(id: $0.id, name: $0.name) } }
         return e == ReportEdgeData() ? nil : e
@@ -288,6 +290,8 @@ extension ConditionReport {
             }
         }
         comparedWith = ingoing.id
+        let fromPDF = ingoing.startFromPDF
+        if fromPDF != nil { editEdge { $0.startFromPDF = fromPDF } }
         startAgent = ingoing.startAgent
         startTenant = ingoing.startTenant
         if tenantReceivedCopyOn.isEmpty { tenantReceivedCopyOn = ingoing.tenantReceivedCopyOn }

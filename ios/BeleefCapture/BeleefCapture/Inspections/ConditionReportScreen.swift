@@ -984,6 +984,8 @@ private struct ConditionReportContent: View {
                     .padding(.top, 6)
             }
             ReportSummaryExtras(model: model, locked: locked, continueFilming: { filmingMore = true })
+            // "Ingoing (from PDF, dated …)" and the original PDF, when the start of tenancy came from one.
+            PDFBaselineLine(report: model.report)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(16)

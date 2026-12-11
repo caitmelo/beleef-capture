@@ -97,21 +97,26 @@ public struct InspectionEntry: Codable, Equatable, Identifiable, Sendable {
     public var tenancyID: UUID?
     /// Finalised (locked) reports only can be relied on as evidence.
     public var finalised: Bool
+    /// An ingoing report read from a PDF someone else made.
+    public var fromPDF: Bool?
 
     public var id: UUID { reportID }
 
-    public init(reportID: UUID, kind: InspectionKind, date: Date, ordinal: Int? = nil, tenancyID: UUID? = nil, finalised: Bool = false) {
+    public init(reportID: UUID, kind: InspectionKind, date: Date, ordinal: Int? = nil, tenancyID: UUID? = nil, finalised: Bool = false,
+                fromPDF: Bool = false) {
         self.reportID = reportID
         self.kind = kind
         self.date = date
         self.ordinal = ordinal
         self.tenancyID = tenancyID
         self.finalised = finalised
+        self.fromPDF = fromPDF ? true : nil
     }
 
-    /// "Ingoing", "Periodic 2", "Outgoing".
+    /// "Ingoing", "Periodic 2", "Outgoing", "Ingoing (from PDF, dated 3 Feb 2024)".
     public var label: String {
         if kind == .periodic { return ordinal.map { "Periodic \($0)" } ?? "Periodic" }
+        if kind == .ingoing, fromPDF == true { return kind.title + " (from PDF, dated " + Comparison.dateText(date) + ")" }
         return kind.title
     }
 }
@@ -129,6 +134,8 @@ public struct LinkableReport: Sendable {
     public var tenancyEnd: String
     public var rent: String
     public var waterMeterLocation: String = ""
+    /// An ingoing report read from a PDF.
+    public var fromPDF = false
 
     public init(id: UUID, kind: InspectionKind, address: String, date: Date, finalised: Bool = false, comparedWith: UUID? = nil,
                 tenants: [String] = [], tenancyStart: String = "", tenancyEnd: String = "", rent: String = "") {
@@ -151,6 +158,7 @@ public struct LinkableReport: Sendable {
         self.init(id: r.id, kind: r.kind, address: r.address, date: r.createdAt, finalised: r.isLocked, comparedWith: r.comparedWith,
                   tenants: front.tenants, tenancyStart: front.leaseStart, tenancyEnd: front.leaseEnd, rent: front.rent)
         waterMeterLocation = front.waterMeterLocation
+        fromPDF = r.kind == .ingoing && r.startFromPDF != nil
     }
 }
 
@@ -251,7 +259,8 @@ public enum PropertyLinker {
                 periodicCount[t.id] = n
                 ordinal = n
             }
-            entries.append(InspectionEntry(reportID: r.id, kind: r.kind, date: r.date, ordinal: ordinal, tenancyID: t.id, finalised: r.finalised))
+            entries.append(InspectionEntry(reportID: r.id, kind: r.kind, date: r.date, ordinal: ordinal, tenancyID: t.id, finalised: r.finalised,
+                                           fromPDF: r.fromPDF))
         }
         for i in tenancies.indices {
             if let kept = old.first(where: { $0.id == tenancies[i].id }), kept.editedByHand == true {

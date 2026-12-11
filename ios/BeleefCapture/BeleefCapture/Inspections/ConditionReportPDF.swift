@@ -1287,7 +1287,7 @@ enum ConditionReportPDF {
                 fill(CGRect(x: tx - 4, y: top, width: tw + 8, height: 16), navy)
                 draw(entry.area, in: CGRect(x: tx, y: top + 3, width: tw, height: 11), font: font(8, .semibold), color: .white)
                 var stamp = entry.photo.takenAt.map { stampFormat.string(from: $0) } ?? ""
-                if report.kind == .outgoing { stamp = (entry.photo.phase == .start ? "Ingoing" : "Outgoing") + (stamp.isEmpty ? "" : "  " + stamp) }
+                if report.kind == .outgoing { stamp = (entry.photo.phase == .start ? report.ingoingLabel : "Outgoing") + (stamp.isEmpty ? "" : "  " + stamp) }
                 draw(stamp, in: CGRect(x: tx, y: top + 20, width: tw, height: 10), font: font(7.5))
                 draw(entry.label, in: CGRect(x: tx, y: top + 33, width: tw, height: 24), font: font(8.5, .semibold), color: linkBlue)
             }

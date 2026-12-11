@@ -15,6 +15,8 @@ struct PropertyScreen: View {
     @State private var changes: ChangesRoute?
     @State private var editing: TenancyRecord?
     @State private var beleefID = ""
+    /// "Use an ingoing report from a PDF" is open.
+    @State private var fromPDF = false
 
     private var property: PropertyRecord? { properties.property(id: propertyID) }
 
@@ -31,6 +33,9 @@ struct PropertyScreen: View {
                                         edit: { editing = t })
                         }
                         plansLine(p)
+                        // Someone else did the ingoing: their PDF becomes this property's ingoing report.
+                        Button("Use an ingoing report from a PDF") { fromPDF = true }
+                            .buttonStyle(SecondaryButton())
                     } else {
                         Text("This property has no inspections on this iPhone.").foregroundStyle(Theme.muted)
                     }
@@ -45,6 +50,12 @@ struct PropertyScreen: View {
         .navigationDestination(item: $changes) { route in ChangesScreen(route: route) }
         .sheet(item: $editing) { t in
             TenancyEditSheet(tenancy: t) { saved in save(tenancy: saved) }
+        }
+        .sheet(isPresented: $fromPDF) {
+            IngoingPDFSheet(address: property?.address ?? "", store: store) { report in
+                properties.sync(reports: store.reports)
+                openReport = report.id
+            }
         }
         .onAppear {
             properties.sync(reports: store.reports)

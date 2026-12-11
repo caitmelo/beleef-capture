@@ -46,6 +46,8 @@
 		CC0E000200000000000000B1 /* CommercialReport.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0E000200000000000000A1 /* CommercialReport.swift */; };
 		CC0E000100000000000000B1 /* Commercial.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0E000100000000000000A1 /* Commercial.swift */; };
 		CC0F0001000000000000B0D1 /* LevelSteps.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0F0001000000000000A0D1 /* LevelSteps.swift */; };
+		DE9A6F651C17C82DC9293022 /* IngoingPDFImport.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD9A6F651C17C82DC9293022 /* IngoingPDFImport.swift */; };
+		DE42C4E051403A4A00BE8546 /* IngoingFromPDF.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD42C4E051403A4A00BE8546 /* IngoingFromPDF.swift */; };
 		DED417EE7560F223FCA36A7E /* BackupSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDD417EE7560F223FCA36A7E /* BackupSettings.swift */; };
 		DE1DE2FB6C2AB5EC4ECBAA1E /* ReportBackup.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD1DE2FB6C2AB5EC4ECBAA1E /* ReportBackup.swift */; };
 		DE8B3E6B19B503415DA39068 /* BackupRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD8B3E6B19B503415DA39068 /* BackupRules.swift */; };
@@ -302,6 +304,8 @@
 		CC0E000200000000000000A1 /* CommercialReport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "CommercialReport.swift"; path = "Core/CommercialReport.swift"; sourceTree = "<group>"; };
 		CC0E000100000000000000A1 /* Commercial.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "Commercial.swift"; path = "Core/Commercial.swift"; sourceTree = "<group>"; };
 		CC0F0001000000000000A0D1 /* LevelSteps.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "LevelSteps.swift"; path = "Core/LevelSteps.swift"; sourceTree = "<group>"; };
+		DD9A6F651C17C82DC9293022 /* IngoingPDFImport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "IngoingPDFImport.swift"; path = "Inspections/IngoingPDFImport.swift"; sourceTree = "<group>"; };
+		DD42C4E051403A4A00BE8546 /* IngoingFromPDF.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "IngoingFromPDF.swift"; path = "Core/IngoingFromPDF.swift"; sourceTree = "<group>"; };
 		DDD417EE7560F223FCA36A7E /* BackupSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "BackupSettings.swift"; path = "UI/BackupSettings.swift"; sourceTree = "<group>"; };
 		DD1DE2FB6C2AB5EC4ECBAA1E /* ReportBackup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ReportBackup.swift"; path = "Store/ReportBackup.swift"; sourceTree = "<group>"; };
 		DD8B3E6B19B503415DA39068 /* BackupRules.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "BackupRules.swift"; path = "Core/BackupRules.swift"; sourceTree = "<group>"; };
@@ -579,6 +583,8 @@
 				CC0E000200000000000000A1 /* CommercialReport.swift */,
 				CC0E000100000000000000A1 /* Commercial.swift */,
 				CC0F0001000000000000A0D1 /* LevelSteps.swift */,
+				DD9A6F651C17C82DC9293022 /* IngoingPDFImport.swift */,
+				DD42C4E051403A4A00BE8546 /* IngoingFromPDF.swift */,
 				DDD417EE7560F223FCA36A7E /* BackupSettings.swift */,
 				DD1DE2FB6C2AB5EC4ECBAA1E /* ReportBackup.swift */,
 				DD8B3E6B19B503415DA39068 /* BackupRules.swift */,
@@ -930,6 +936,8 @@
 				CC0E000200000000000000B1 /* CommercialReport.swift in Sources */,
 				CC0E000100000000000000B1 /* Commercial.swift in Sources */,
 				CC0F0001000000000000B0D1 /* LevelSteps.swift in Sources */,
+				DE9A6F651C17C82DC9293022 /* IngoingPDFImport.swift in Sources */,
+				DE42C4E051403A4A00BE8546 /* IngoingFromPDF.swift in Sources */,
 				DED417EE7560F223FCA36A7E /* BackupSettings.swift in Sources */,
 				DE1DE2FB6C2AB5EC4ECBAA1E /* ReportBackup.swift in Sources */,
 				DE8B3E6B19B503415DA39068 /* BackupRules.swift in Sources */,

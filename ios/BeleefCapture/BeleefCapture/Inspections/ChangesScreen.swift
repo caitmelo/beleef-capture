@@ -256,6 +256,7 @@ struct ChangeSideView: View {
 
     private var title: String {
         guard let side else { return heading }
+        if side.point.label.contains(", dated ") { return "\(heading): \(side.point.label)" }
         return "\(heading): \(side.point.label), \(Comparison.dateText(side.point.date))"
     }
 
@@ -332,7 +333,7 @@ enum ComparisonSource {
         guard report.kind == .outgoing else { return ([], nil) }
         let after = InspectionPoint(reportID: report.id, kind: .outgoing, label: "Outgoing", date: report.createdAt)
         if let id = report.comparedWith, let ingoing = load(id) {
-            let before = InspectionPoint(reportID: ingoing.id, kind: .ingoing, label: "Ingoing", date: ingoing.createdAt)
+            let before = InspectionPoint(reportID: ingoing.id, kind: .ingoing, label: ingoing.ingoingLabel, date: ingoing.createdAt)
             return (Comparison.compare(ingoing, report, beforePoint: before, afterPoint: after), before)
         }
         return (Comparison.compare(nil, report, afterPoint: after), nil)

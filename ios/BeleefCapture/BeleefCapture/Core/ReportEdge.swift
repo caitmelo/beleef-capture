@@ -157,6 +157,8 @@ public struct ReportEdgeData: Codable, Equatable, Sendable {
     public var leaseEnd: String?
     public var rent: String?
     public var waterMeterLocation: String?
+    /// The start of tenancy came from an ingoing report supplied as a PDF (another agency's, or a scanned paper form).
+    public var startFromPDF: PDFBaselineSource?
     /// A photo the tenant attached to their comment on a row is kept in `tenantRowNotes`.
     /// Rows whose order was changed by hand keep that order; nothing to store.
 

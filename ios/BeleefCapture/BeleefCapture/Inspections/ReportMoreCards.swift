@@ -224,6 +224,8 @@ struct ReferenceCard: View {
     var locked: Bool
     @State private var importing = false
     @State private var picked: [PhotosPickerItem] = []
+    /// "Use an ingoing report from a PDF" is open.
+    @State private var readingPDF = false
 
     private var files: [String] { model.report.referenceFiles }
 
@@ -250,6 +252,9 @@ struct ReferenceCard: View {
                 .background(Color.white, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
             if !locked {
+                // Better than attaching: the PDF's rooms and ticks become the start of tenancy, compared row by row.
+                Button("Use an ingoing report from a PDF") { readingPDF = true }
+                    .buttonStyle(SecondaryButton())
                 HStack(spacing: 16) {
                     Button { importing = true } label: {
                         Label("Add a PDF", systemImage: "doc.badge.plus").font(.system(size: 14, weight: .medium)).foregroundStyle(Theme.ink)
@@ -268,6 +273,9 @@ struct ReferenceCard: View {
         .fileImporter(isPresented: $importing, allowedContentTypes: [.pdf, .image], allowsMultipleSelection: true) { result in
             guard case .success(let urls) = result else { return }
             for url in urls { bringIn(url) }
+        }
+        .sheet(isPresented: $readingPDF) {
+            IngoingPDFSheet(address: model.report.address, store: model.store) { ingoing in adopt(ingoing) }
         }
         .onChange(of: picked) { _, items in
             guard !items.isEmpty else { return }
@@ -302,6 +310,23 @@ struct ReferenceCard: View {
     private func remove(_ name: String) {
         try? FileManager.default.removeItem(at: InspectionStore.referenceURL(model.id, name))
         model.report.removeReferenceFile(name)
+    }
+
+    /// The ingoing read from the PDF becomes this report's start of tenancy, with its photos and the original PDF.
+    private func adopt(_ ingoing: ConditionReport) {
+        let fm = FileManager.default
+        let from = InspectionStore.subfolder(ingoing.id, "photos"), to = InspectionStore.subfolder(model.id, "photos")
+        for file in (try? fm.contentsOfDirectory(at: from, includingPropertiesForKeys: nil)) ?? [] {
+            let target = to.appendingPathComponent(file.lastPathComponent)
+            if !fm.fileExists(atPath: target.path) { try? fm.copyItem(at: file, to: target) }
+        }
+        if let source = ingoing.startFromPDF { model.store.copyOriginalPDF(source, from: ingoing.id, to: model.id) }
+        var r = model.report
+        let rows = r.adoptStart(from: ingoing)
+        // Rooms the outgoing form doesn't have yet are added, so nothing recorded at the start is lost.
+        let added = r.addRooms(missingFrom: ingoing)
+        model.report = r
+        model.show(rows + added == 0 ? "The PDF was read, but no rows matched this report" : "Start of tenancy from the PDF brought in for \(rows + added) rows")
     }
 }
 

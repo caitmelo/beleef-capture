@@ -275,7 +275,16 @@ final class InspectionStore: ObservableObject {
         for name in [ingoing.startAgent.fileName, ingoing.startTenant.fileName, ingoing.promiseSignature.fileName].compactMap({ $0 }) {
             try? FileManager.default.copyItem(at: Self.signatureURL(ingoing.id, name), to: Self.signatureURL(r.id, name))
         }
+        // An ingoing read from a PDF: the original PDF travels with the outgoing report too.
+        if let source = ingoing.startFromPDF { copyOriginalPDF(source, from: ingoing.id, to: r.id) }
         return r
+    }
+
+    /// The ingoing report's original PDF, into another report's "reference" folder (same name).
+    nonisolated func copyOriginalPDF(_ source: PDFBaselineSource, from: UUID, to: UUID) {
+        let target = Self.referenceURL(to, source.fileName)
+        guard !FileManager.default.fileExists(atPath: target.path) else { return }
+        try? FileManager.default.copyItem(at: Self.referenceURL(from, source.fileName), to: target)
     }
 
     nonisolated static func image(_ id: UUID, _ photo: ReportPhoto) -> UIImage? {
