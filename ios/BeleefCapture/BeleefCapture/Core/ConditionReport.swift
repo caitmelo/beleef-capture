@@ -649,8 +649,9 @@ extension ConditionReport {
         guard out != s else { return nil }
         var said = f.comment?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         if said.isEmpty {
-            let kinds = (f.defects ?? []).filter { DefectType(word: $0) != nil }
-            said = kinds.isEmpty ? "Problem seen in the added video." : kinds.joined(separator: ", ").prefix(1).uppercased() + kinds.joined(separator: ", ").dropFirst() + " seen in the added video."
+            let kinds = (f.defects ?? []).filter { DefectType(word: $0) != nil }.joined(separator: ", ")
+            let named: String = kinds.prefix(1).uppercased() + String(kinds.dropFirst())
+            said = kinds.isEmpty ? "Problem seen in the added video." : named + " seen in the added video."
         }
         if !s.comment.contains(said) {
             out.comment = s.comment.trimmingCharacters(in: .whitespaces).isEmpty ? said : s.comment + " " + said

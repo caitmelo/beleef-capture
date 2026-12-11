@@ -480,10 +480,10 @@ final class ScanReads: ObservableObject {
     }
 
     /// Reads with a little extra time from the system if the app is sent to the background meanwhile.
-    @MainActor
     private func readKeepingAwake(_ id: UUID, inspections: InspectionStore, meter m: PrepProgress) async {
         awake[id] = UIApplication.shared.beginBackgroundTask(withName: "Reading the video") { [weak self] in
-            self?.letSleep(id)
+            // Called on the main thread when the extra time runs out.
+            MainActor.assumeIsolated { self?.letSleep(id) }
         }
         await ScanInspection.read(id, inspections: inspections) { value, step in m.advance(value, step: step) }
         letSleep(id)
