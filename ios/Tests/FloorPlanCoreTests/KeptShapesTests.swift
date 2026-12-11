@@ -194,6 +194,27 @@ final class KeptShapesTests: XCTestCase {
         XCTAssertNil(rail.rakedCeiling(of: rail.rooms[0]))
     }
 
+    func testOneTallWallIsNotASlope() {
+        // One side wall standing tall (a stairwell or void beside it): the walls don't slope across the room.
+        let side = rakedRoom([2.4, 3.6, 2.4, 2.4])
+        XCTAssertNil(side.rakedCeiling(of: side.rooms[0]))
+        // The far wall tall but the end walls low: not a slope either.
+        let far = rakedRoom([2.4, 2.4, 3.6, 2.4])
+        XCTAssertNil(far.rakedCeiling(of: far.rooms[0]))
+        // A slope, but the high wall is the one it shares with the stairs: left out, the rest is flat.
+        var f = Floor(name: "Ground")
+        ring(&f, [Point2(0, 0), Point2(5, 0), Point2(5, 4), Point2(0, 4)], inside: Point2(2.5, 2))
+        ring(&f, [Point2(0, 4), Point2(5, 4), Point2(5, 7), Point2(0, 7)], inside: Point2(2.5, 5.5), kind: .stairs)
+        guard let room = f.rooms.first(where: { $0.kind != .stairs }) else { return XCTFail("room") }
+        for i in f.walls.indices {
+            guard case let (a, b)? = f.ends(of: f.walls[i]) else { continue }
+            f.walls[i].scanConfidence = 2
+            let y = (a.y + b.y) / 2
+            f.walls[i].height = y >= 4 ? 4.0 : (y > 0.5 ? 3.2 : 2.4)
+        }
+        XCTAssertNil(f.rakedCeiling(of: room))
+    }
+
     // MARK: The real scans
 
     private func lines(_ name: String, commercial: Bool, rooms only: Bool) throws -> [String] {
@@ -244,9 +265,11 @@ final class KeptShapesTests: XCTestCase {
     }
 
     func testTheRealScansKeepTheirCurveAndFlatCeilingsStayFlat() throws {
-        for (name, commercial) in [("Asimus", false), ("UhrigRd", false), ("ShortSt", false)] {
+        // None of these homes has a raked ceiling: 8 Short St's first floor (Bath, BIR, Bed 1) and 166 Belmore
+        // Rd's first-floor corridor have taller walls beside the stairs and voids, not a slope.
+        for (name, commercial) in [("Asimus", false), ("UhrigRd", false), ("ShortSt", false), ("ShortStFirstFloor", false), ("Belmore", true)] {
             let run = try FaithfulPlanTests.pipeline(name, commercial: commercial)
-            for f in run.project.floors where name != "ShortSt" || f.level == 0 {
+            for f in run.project.floors {
                 for r in f.rooms { XCTAssertNil(r.rakedRange, "\(name) \(f.name) \(r.name)") }
             }
             if name == "Asimus" {

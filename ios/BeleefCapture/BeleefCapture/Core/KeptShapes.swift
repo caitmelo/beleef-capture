@@ -186,8 +186,9 @@ extension Floor {
 
     // MARK: Raked ceilings
 
-    /// The lowest and highest ceiling over a room whose full-height walls differ by more than 0.4 m: a
-    /// raked ceiling. Nil for a flat ceiling, a stairwell (tall walls there run up to the level above),
+    /// The lowest and highest ceiling over a room whose full-height walls differ by more than 0.4 m and
+    /// slope consistently (low on one side, high on the opposite one, the walls between in step): a
+    /// raked ceiling. Walls shared with stairs or a void are left out. Nil for a flat ceiling, a stairwell (tall walls there run up to the level above),
     /// a void or a section. `covered` says there is a level above: under it a ceiling is flat, and a tall
     /// room there is double height (open to that level), not raked.
     public func rakedCeiling(of room: Room, covered: Bool = false) -> ClosedRange<Double>? {
@@ -195,10 +196,47 @@ extension Floor {
         let poly = polygon(of: room)
         guard poly.count >= 3 else { return nil }
         if icons.contains(where: { $0.symbol.hasPrefix("stairs") && Geometry.contains(poly, $0.position) }) { return nil }
-        let heights = walls(of: room).filter { w in
-            !w.isDivider && !w.isAssumed && !w.isLow && !w.isGlass && (w.scanConfidence ?? 1) >= 1 && length(of: w) >= 0.8
-        }.map(\.height)
-        guard heights.count >= 3, let lo = heights.min(), let hi = heights.max(), hi - lo > KeptShapes.rakedSpread else { return nil }
+        // Walls shared with stairs or a void run up past the ceiling (a stairwell, a double-height space):
+        // they say nothing about this room's ceiling.
+        var openWalls = Set<UUID>()
+        for other in rooms where other.id != room.id {
+            let otherPoly = polygon(of: other)
+            let open = other.kind == .stairs || other.isVoid
+                || icons.contains { $0.symbol.hasPrefix("stairs") && otherPoly.count >= 3 && Geometry.contains(otherPoly, $0.position) }
+            if open { for w in walls(of: other) { openWalls.insert(w.id) } }
+        }
+        var sides: [(a: Point2, b: Point2, h: Double)] = []
+        for w in walls(of: room) where !openWalls.contains(w.id) {
+            guard !w.isDivider, !w.isAssumed, !w.isLow, !w.isGlass, (w.scanConfidence ?? 1) >= 1,
+                  case let (a, b)? = ends(of: w), a.distance(to: b) >= 0.8 else { continue }
+            sides.append((a, b, w.height))
+        }
+        guard sides.count >= 3, let low = sides.min(by: { $0.h < $1.h }), let high = sides.max(by: { $0.h < $1.h }) else { return nil }
+        let lo = low.h, hi = high.h, spread = hi - lo
+        guard spread > KeptShapes.rakedSpread else { return nil }
+        // A slope: the lowest wall and the highest face each other across the room ...
+        let along = (low.b - low.a).normalized
+        guard abs(along.cross((high.b - high.a).normalized)) < 0.34 else { return nil }
+        var n = along.perpendicular
+        let lowMid = (low.a + low.b) / 2, highMid = (high.a + high.b) / 2
+        var depth = (highMid - lowMid).dot(n)
+        if depth < 0 { n = -n; depth = -depth }
+        guard depth >= 1.5 else { return nil }
+        // ... and every wall in between stands as high as the slope where it is: a wall along the slope
+        // rises with it, an end wall (gable) stands at least as high as the slope's middle.
+        var endWalls = 0
+        for side in sides {
+            let dir = (side.b - side.a).normalized
+            if abs(dir.cross(along)) < 0.34 {
+                let t = min(max(((side.a + side.b) / 2 - lowMid).dot(n) / depth, 0), 1)
+                let expected = lo + spread * t
+                if abs(side.h - expected) > max(0.25, spread * 0.25) { return nil }
+            } else {
+                if side.h < lo + spread * 0.5 - 0.25 { return nil }
+                endWalls += 1
+            }
+        }
+        guard endWalls >= 1 else { return nil }
         return lo...hi
     }
 }
