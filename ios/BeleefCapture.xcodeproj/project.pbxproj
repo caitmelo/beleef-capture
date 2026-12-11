@@ -46,6 +46,7 @@
 		CC0E000200000000000000B1 /* CommercialReport.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0E000200000000000000A1 /* CommercialReport.swift */; };
 		CC0E000100000000000000B1 /* Commercial.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0E000100000000000000A1 /* Commercial.swift */; };
 		CC0F0001000000000000B0D1 /* LevelSteps.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0F0001000000000000A0D1 /* LevelSteps.swift */; };
+		DEA6DC2DBA2FEE8C158F8633 /* MirrorRobes.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDA6DC2DBA2FEE8C158F8633 /* MirrorRobes.swift */; };
 		DE32E892A23CDEF75408B90B /* InspectionExtrasViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD32E892A23CDEF75408B90B /* InspectionExtrasViews.swift */; };
 		DE6F18BEBAD146D3A54BA277 /* RoomPairing.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD6F18BEBAD146D3A54BA277 /* RoomPairing.swift */; };
 		DE124BE28A50AC0E3D367740 /* TapToName.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD124BE28A50AC0E3D367740 /* TapToName.swift */; };
@@ -291,6 +292,7 @@
 		CC0E000200000000000000A1 /* CommercialReport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "CommercialReport.swift"; path = "Core/CommercialReport.swift"; sourceTree = "<group>"; };
 		CC0E000100000000000000A1 /* Commercial.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "Commercial.swift"; path = "Core/Commercial.swift"; sourceTree = "<group>"; };
 		CC0F0001000000000000A0D1 /* LevelSteps.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "LevelSteps.swift"; path = "Core/LevelSteps.swift"; sourceTree = "<group>"; };
+		DDA6DC2DBA2FEE8C158F8633 /* MirrorRobes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "MirrorRobes.swift"; path = "Core/MirrorRobes.swift"; sourceTree = "<group>"; };
 		DD32E892A23CDEF75408B90B /* InspectionExtrasViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "InspectionExtrasViews.swift"; path = "Inspections/InspectionExtrasViews.swift"; sourceTree = "<group>"; };
 		DD6F18BEBAD146D3A54BA277 /* RoomPairing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "RoomPairing.swift"; path = "Core/RoomPairing.swift"; sourceTree = "<group>"; };
 		DD124BE28A50AC0E3D367740 /* TapToName.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "TapToName.swift"; path = "Core/TapToName.swift"; sourceTree = "<group>"; };
@@ -557,6 +559,7 @@
 				CC0E000200000000000000A1 /* CommercialReport.swift */,
 				CC0E000100000000000000A1 /* Commercial.swift */,
 				CC0F0001000000000000A0D1 /* LevelSteps.swift */,
+				DDA6DC2DBA2FEE8C158F8633 /* MirrorRobes.swift */,
 				DD32E892A23CDEF75408B90B /* InspectionExtrasViews.swift */,
 				DD6F18BEBAD146D3A54BA277 /* RoomPairing.swift */,
 				DD124BE28A50AC0E3D367740 /* TapToName.swift */,
@@ -897,6 +900,7 @@
 				CC0E000200000000000000B1 /* CommercialReport.swift in Sources */,
 				CC0E000100000000000000B1 /* Commercial.swift in Sources */,
 				CC0F0001000000000000B0D1 /* LevelSteps.swift in Sources */,
+				DEA6DC2DBA2FEE8C158F8633 /* MirrorRobes.swift in Sources */,
 				DE32E892A23CDEF75408B90B /* InspectionExtrasViews.swift in Sources */,
 				DE6F18BEBAD146D3A54BA277 /* RoomPairing.swift in Sources */,
 				DE124BE28A50AC0E3D367740 /* TapToName.swift in Sources */,

@@ -85,6 +85,13 @@ house, so a walk through the yard can't scramble the plan. They are kept for the
     0.25–0.7 m step back to the kitchen wall, with a fridge, oven, cooktop, dishwasher or base cupboard against
     that wall right beside the step, goes back onto the wall's line. The cupboards are drawn as joinery.
 - `completePlan` closes the gaps the scanner left (dashed, "assumed" walls).
+- **Mirrored robe doors** (`MirrorRobes`, in `PlanPipeline.closed`, so before the anchor): a door or opening
+  1.2–3.8 m wide in an outside wall (one room beside it, no outdoor area past it; never a wet room, kitchen,
+  laundry, garage or stairs) whose far side is not outside: the LiDAR mesh saw glass 0.15–0.6 m past the wall
+  (40%+) and no floor 0.3–1.2 m past it (under 20%), or two or more of the room's items appear again past the
+  wall, mirrored across it. The door becomes sliding robe doors, a 0.6 m robe (BIR) is drawn behind them, the
+  mirrored items go, and a room the app named is a bedroom (8 Short St's Bed 2 was "Living" with a 1.8 m door to
+  nowhere). On the scan, a wide door upstairs offers "Mirrored robe doors" and "Mirror" first on the tap card.
 
 **The anchor.** The levels as built and closed (`PlanPipeline.closed`) are what every later step is
 checked against (`FaithfulAnchor`): the walls the scanner was sure of (medium/high confidence, 0.5 m or

@@ -1736,7 +1736,10 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         }
         guard let landed = hit else { return false }
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
-        var choices = TapName.choices(for: landed, room: labeller.facts, current: current)
+        // Upstairs, a wide door in an outside wall leads nowhere: most likely mirrored robe doors (MirrorRobes).
+        var upstairs = false
+        if let here = levelFloors[session.level], let lowest = levelFloors.values.min() { upstairs = here > lowest + 1.5 }
+        var choices = TapName.choices(for: landed, room: labeller.facts, current: current, noWayOut: upstairs)
         // Outside, a bare point is something in the yard: the pool, the shed, the clothesline.
         if session.outside, case .point = landed { choices = TapChoices(choices: TapName.outsideChoices, guess: nil) }
         session.tapAsk = ScanSession.TapAsk(hit: landed, menu: TapName.menu(for: landed), choices: choices)

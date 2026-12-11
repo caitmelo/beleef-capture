@@ -257,7 +257,8 @@ public enum ScanCorrections {
             return
         }
         guard !hits.isEmpty else { return }
-        if c.removes {
+        // "Mirror" on a door or glass: a mirror on a solid wall. The door goes; the wall it stood in stays.
+        if c.removes || MarkCatalog.tidy(c.label) == "mirror" {
             let gone = Set(hits)
             scan.surfaces = scan.surfaces.enumerated().filter { !gone.contains($0.offset) }.map(\.element)
             return

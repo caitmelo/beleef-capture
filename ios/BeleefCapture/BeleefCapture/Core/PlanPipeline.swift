@@ -18,7 +18,12 @@ public enum PlanPipeline {
     /// The levels as built and closed into rooms: what every later step is checked against.
     public static func closed(_ built: PlanBuilder.Result) -> [Floor] {
         var floors = built.floors
-        for i in floors.indices where !floors[i].walls.isEmpty { _ = floors[i].completePlan() }
+        for i in floors.indices where !floors[i].walls.isEmpty {
+            _ = floors[i].completePlan()
+            // Mirrored robe doors read as a door to nowhere: drawn as robe doors with the robe behind, before
+            // anything is checked against the scan (MirrorRobes).
+            _ = floors[i].mirrorRobes(flags: built.meshFlags(for: floors[i]))
+        }
         return floors
     }
 

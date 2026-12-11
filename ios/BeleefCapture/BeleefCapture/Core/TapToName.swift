@@ -40,6 +40,15 @@ public enum TapName {
 
     public static let surfaceChoices = ["Wall", "Glass wall", "Window", "Sliding door", "Swing door", "Opening", "Balustrade"]
     public static let doorChoices = ["Swing door", "Sliding door", "Double doors", "Cavity slider", "Opening", "Wardrobe doors"]
+    /// A wide door in an outside wall with no outside behind it (upstairs, nothing past it): most likely a mirror.
+    public static let mirrorChoices = ["Mirrored robe doors", "Mirror"]
+
+    /// Whether a tapped door may be a mirror: 1.2–3.8 m wide, in an outside wall with no way out past it
+    /// (`noWayOut`: upstairs with no balcony seen, or nothing scanned past it). See MirrorRobes.
+    public static func mayBeMirror(_ t: LiveThing, noWayOut: Bool) -> Bool {
+        noWayOut && (t.kind == .door || t.kind == .opening || t.kind == .window)
+            && t.width >= MirrorRobes.narrowest && t.width <= MirrorRobes.widest
+    }
     /// For a bare point: the things that decide what a room is.
     public static let pointChoices = ["Toilet", "Shower", "Bath", "Basin", "Oven", "Fridge", "Washer", "Stairs", "Shelves", "Built-in robe"]
     /// For a bare point outside: what goes on the site plan.
@@ -148,7 +157,7 @@ public enum TapName {
 
     /// The card's list for what was tapped: the current guess first (the user's or the AI's name if there is
     /// one, else the live chip's), then the likely names, and "Not there" last for an object.
-    public static func choices(for hit: TapHit, room: LiveRoomFacts?, current: String? = nil) -> TapChoices {
+    public static func choices(for hit: TapHit, room: LiveRoomFacts?, current: String? = nil, noWayOut: Bool = false) -> TapChoices {
         let m = menu(for: hit)
         var names: [String]
         var guessWord: String?
@@ -168,6 +177,11 @@ public enum TapName {
         }
         var guess = guessWord.map { choiceWord($0, menu: m) }
         if let g = guess, g.isEmpty || MarkCatalog.tidy(g) == MarkCatalog.tidy(LiveLabels.notThere) { guess = nil }
+        // A wide door in an outside wall with nothing past it: the mirror choices first.
+        if case .thing(let t) = hit, mayBeMirror(t, noWayOut: noWayOut), current == nil || current?.isEmpty == true {
+            names = mirrorChoices + names
+            guess = nil
+        }
         var seen = Set<String>()
         var out: [String] = []
         for word in (guess.map { [$0] } ?? []) + names where seen.insert(MarkCatalog.tidy(word)).inserted {
@@ -204,6 +218,8 @@ public enum TapName {
             case "swing door": return .label(glassy ? "Glass swing door" : "Door")
             case "opening": return .label("Opening")
             case "balustrade": return .label("Balustrade")
+            case "mirrored robe doors", "mirror robe doors": return .label("Mirror wardrobe")
+            case "mirror": return .label("Mirror")
             default: return .label(text)
             }
         case .door:
@@ -214,6 +230,8 @@ public enum TapName {
             case "cavity slider": return .label("Cavity slider")
             case "opening": return .label("Opening")
             case "wardrobe doors": return .label("Wardrobe doors")
+            case "mirrored robe doors", "mirror robe doors": return .label("Mirror wardrobe")
+            case "mirror": return .label("Mirror")
             default: return .label(text)
             }
         case .object, .point:
