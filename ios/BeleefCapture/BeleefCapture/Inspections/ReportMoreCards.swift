@@ -92,6 +92,10 @@ struct ReportSummaryExtras: View {
                 // Film more, or a video from the library: appended in order, read for what it adds.
                 AddVideoButton(model: model, filmMore: continueFilming)
             }
+            if !locked, !report.rooms.isEmpty {
+                // The inspector's own close-ups, sorted to their room and row.
+                AddPhotosButton(model: model)
+            }
             if let earlier = suggested, !locked {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Is this the same property as the ingoing report for \(earlier.address)?")

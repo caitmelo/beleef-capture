@@ -217,4 +217,62 @@ final class InspectionEdgeTests: XCTestCase {
         let kept = ConditionReport.merging(r, onto: typed, since: before)
         XCTAssertEqual(kept.rooms[1].items[0].start.comment, "Freshly painted.")
     }
+
+    // MARK: The inspector's own photos (item 15)
+
+    func testPhotoTimeGivesTheRoomTheVideoWasIn() {
+        let nine = Date(timeIntervalSince1970: 1_800_000_000)
+        let clips = [ReportClip(start: 0, seconds: 600, filmedAt: nine.addingTimeInterval(600), startedAt: nine)]
+        let spans = [RoomSpan(room: "Kitchen", start: 0), RoomSpan(room: "Bedroom 2", start: 200), RoomSpan(room: "Bedroom 3", start: 400)]
+        XCTAssertEqual(OwnPhotoSorter.timeRoom(takenAt: nine.addingTimeInterval(250), clips: clips, spans: spans), "Bedroom 2")
+        XCTAssertEqual(OwnPhotoSorter.timeRoom(takenAt: nine.addingTimeInterval(450), clips: clips, spans: spans), "Bedroom 3")
+        // Ten minutes after filming stopped: the last room filmed.
+        XCTAssertEqual(OwnPhotoSorter.timeRoom(takenAt: nine.addingTimeInterval(1200), clips: clips, spans: spans), "Bedroom 3")
+        // An hour later, or the day before: not taken during the inspection.
+        XCTAssertNil(OwnPhotoSorter.timeRoom(takenAt: nine.addingTimeInterval(4000), clips: clips, spans: spans))
+        XCTAssertNil(OwnPhotoSorter.timeRoom(takenAt: nine.addingTimeInterval(-86400), clips: clips, spans: spans))
+        XCTAssertTrue(OwnPhotoSorter.duringInspection(nine.addingTimeInterval(2300), clips: clips))
+        XCTAssertFalse(OwnPhotoSorter.duringInspection(nine.addingTimeInterval(2500), clips: clips))
+    }
+
+    func testOwnPhotosGoToTheRightRoomAndRow() {
+        let rows = ["walls/picture hooks", "built-in wardrobe/shelves", "floor coverings"]
+        let rooms: [(name: String, rows: [String])] = [("Kitchen", ["bench tops/tiling", "sink/taps/disposal unit"]),
+                                                      ("Bedroom 2", rows), ("Bedroom 3", rows)]
+        // The AI says "a bedroom wardrobe"; the time says which bedroom.
+        let robe = OwnPhotoGuess(room: "Bedroom 2", row: "wardrobe", sure: false)
+        let spot = OwnPhotoSorter.place(robe, timeRoom: "Bedroom 3", rooms: rooms)
+        XCTAssertEqual(spot?.room, 2)
+        XCTAssertEqual(spot?.row, 1)
+        // Sure it is the kitchen sink, though taken while the video was in a bedroom.
+        let sink = OwnPhotoGuess(room: "Kitchen", row: "sink/taps/disposal unit", sure: true)
+        XCTAssertEqual(OwnPhotoSorter.place(sink, timeRoom: "Bedroom 2", rooms: rooms)?.room, 0)
+        // Not sure: the time wins.
+        let wall = OwnPhotoGuess(room: "Kitchen", row: "walls", sure: false)
+        XCTAssertEqual(OwnPhotoSorter.place(wall, timeRoom: "Bedroom 2", rooms: rooms)?.room, 1)
+        XCTAssertEqual(OwnPhotoSorter.place(wall, timeRoom: "Bedroom 2", rooms: rooms)?.row, 0)
+        // No AI: the time alone, with the room's photos.
+        let alone = OwnPhotoSorter.place(nil, timeRoom: "Bedroom 3", rooms: rooms)
+        XCTAssertEqual(alone?.room, 2)
+        XCTAssertNil(alone?.row)
+        XCTAssertNil(OwnPhotoSorter.place(nil, timeRoom: nil, rooms: rooms))
+        let parsed = OwnPhotoSorter.parse(#"Here: {"photos": [{"n": 1, "room": "Bedroom 3", "row": "floor coverings", "sure": true}, {"n": 2, "room": "Unknown"}]}"#)
+        XCTAssertEqual(parsed[1], OwnPhotoGuess(room: "Bedroom 3", row: "floor coverings", sure: true))
+        XCTAssertEqual(parsed[2], OwnPhotoGuess(room: nil, row: nil, sure: false))
+    }
+
+    func testMoveToPutsAPhotoOnAnotherRow() {
+        var r = report()
+        let photo = ReportPhoto(fileName: "a.jpg", phase: .start, caption: "Close-up")
+        r.addOwnPhoto(photo, room: 1, row: 0)
+        XCTAssertEqual(r.rooms[1].items[0].photos.count, 1)
+        let target = r.rooms[2]
+        XCTAssertTrue(r.movePhoto(photo.id, toRoom: target.id, item: target.items[1].id))
+        XCTAssertTrue(r.rooms[1].items[0].photos.isEmpty)
+        XCTAssertEqual(r.rooms[2].items[1].photos.first?.id, photo.id)
+        XCTAssertEqual(r.rooms[2].items[1].photos.first?.labelShown, true)
+        XCTAssertTrue(r.movePhoto(photo.id, toRoom: target.id, item: nil))
+        XCTAssertEqual(r.rooms[2].loosePhotos.map(\.id), [photo.id])
+        XCTAssertFalse(r.movePhoto(UUID(), toRoom: target.id, item: nil))
+    }
 }

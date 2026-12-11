@@ -89,7 +89,7 @@
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>Beleef uses a photo you choose for the site plan.</string>
+	<string>Beleef uses photos you choose for the site plan and inspection reports, and can find the photos you took during an inspection to add them to its report.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Beleef uses the camera and LiDAR to scan each room of the home, and the camera to film inspection walk-throughs.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>

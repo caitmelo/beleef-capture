@@ -270,6 +270,8 @@ private struct ConditionReportContent: View {
     @State private var signing: SignatureSlot?
     @State private var viewing: PhotoRef?
     @State private var adding: AddTarget?
+    /// A photo being moved to another row or room.
+    @State private var moving: PhotoMove?
     @State private var renaming: UUID?
     @State private var newName = ""
     @State private var note: String?
@@ -493,6 +495,7 @@ private struct ConditionReportContent: View {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { marking = ref }
             }) { remove(ref) }
         }
+        .sheet(item: $moving) { move in MovePhotoSheet(model: model, move: move) }
         .sheet(item: $adding) { target in
             switch target.source {
             case .video:
@@ -649,7 +652,8 @@ private struct ConditionReportContent: View {
                        pair: model.report.hasComparison && value.gotWorse ? model.report.comparisonPhotos(room: room, item: value) : (nil, nil),
                        clearUncertain: { model.report.setUncertain(false, item: value.id) },
                        view: { viewing = PhotoRef(room: room.id, item: value.id, photo: $0) },
-                       add: { adding = AddTarget(room: room.id, item: value.id, source: $0) })
+                       add: { adding = AddTarget(room: room.id, item: value.id, source: $0) },
+                       move: locked ? nil : { moving = PhotoMove(room: room.id, item: value.id, photo: $0) })
                 .disabled(locked)
             ItemEdgeBar(model: model, roomID: room.id, item: value, showTenant: showTenant || tenantMode, locked: locked)
             if attentionOnly, let why = model.report.attentionReason(value) {
@@ -1083,6 +1087,9 @@ private struct ConditionReportContent: View {
                                     room.wrappedValue.loosePhotos.removeAll { $0.id == photo.id }
                                 }
                             }
+                            Button("Move to…", systemImage: "arrow.right.square") {
+                                moving = PhotoMove(room: room.wrappedValue.id, item: nil, photo: photo)
+                            }
                             Button("Remove", systemImage: "trash", role: .destructive) {
                                 let roomID = room.wrappedValue.id
                                 model.remove(UndoLabels.removed("photo")) { r in
@@ -1367,6 +1374,8 @@ private struct ItemRow: View {
     var clearUncertain: () -> Void = {}
     var view: (ReportPhoto) -> Void
     var add: (AddTarget.Source) -> Void
+    /// "Move to…" another row or room.
+    var move: ((ReportPhoto) -> Void)? = nil
 
     private var worse: Bool { compare && phase == .end && item.gotWorse }
 
@@ -1440,6 +1449,9 @@ private struct ItemRow: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(photo.labelShown ? "Photo" : "Photo, label not checked")
+                    .contextMenu {
+                        if let move { Button("Move to…", systemImage: "arrow.right.square") { move(photo) } }
+                    }
                 }
                 Menu {
                     Button("From the video", systemImage: "film") { add(.video) }
