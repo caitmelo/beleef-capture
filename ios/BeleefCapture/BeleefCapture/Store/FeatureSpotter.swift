@@ -118,7 +118,12 @@ final class FeatureSpotter {
         guard let home = store.project(id), let track = ScanInspection.walkTrack(for: home),
               let data = try? Data(contentsOf: ProjectStore.framesURL(id)),
               let sidecar = try? JSONDecoder().decode(ScanVideoRecorder.Sidecar.self, from: data) else { return true }
-        let times = FeatureSpotParser.sampleTimes(sidecar.poses, limit: 24)
+        var wanted = FeatureSpotParser.sampleTimes(sidecar.poses, limit: 24)
+        // Moments the phone was pointed up at the ceiling (a skylight), which spacing by distance can miss.
+        for up in CeilingPlacement.lookingUpTimes(track.cameras) where !wanted.contains(where: { abs($0 - up) < 0.5 }) {
+            wanted.append(up)
+        }
+        let times = wanted.sorted()
         guard !times.isEmpty else { return true }
         let url = ProjectStore.videoURL(id)
         let stills: [(time: Double, jpeg: Data)] = await Task.detached(priority: .utility) {
@@ -164,14 +169,31 @@ final class FeatureSpotter {
         }
         guard answered else { return false }
 
-        // Each one goes where its line of sight meets a wall or the floor on the plan.
+        // Each one goes where its line of sight meets a wall or the floor on the plan; a skylight (or
+        // anything else on the ceiling) where it meets the ceiling, and onto the room it is over.
+        // The camera was recorded as scanned; the plan may have been scaled since by a laser measurement.
+        let scale = home.calibrationScale > 0 ? home.calibrationScale : 1
+        let levelHeights = track.floors
         var placed: [(what: String, at: Point2)] = []
         var found: [SpottedFeature] = ProjectStore.spotted(id)
         for spot in spots {
-            guard let world = PinGeometry.place(tap: Point2(spot.x, spot.y), at: stills[spot.frame].time, in: track) else { continue }
-            let p = Point2(world.x, world.z)
+            let tap = Point2(spot.x, spot.y)
+            let time = stills[spot.frame].time
+            let overhead = CeilingPlacement.isOverhead(spot.what)
+            var seen: Vec3?
+            if overhead {
+                seen = CeilingPlacement.place(tap: tap, at: time, in: track) { q, low, high in
+                    CeilingPlacement.hasFloor(at: q * scale, from: low, to: high, floors: home.floors, heights: levelHeights)
+                }
+            }
+            if seen == nil { seen = PinGeometry.place(tap: tap, at: time, in: track) }
+            guard let world = seen else { continue }
+            let p = Point2(world.x, world.z) * scale
             if FeatureSpotParser.isRepeat(spot.what, at: p, among: placed, within: 1.5) { continue }
-            guard let hit = RoomLocator.planRoom(at: p, floors: home.floors),
+            let room = overhead
+                ? CeilingPlacement.planRoom(at: p, height: world.y, floors: home.floors, heights: levelHeights)
+                : RoomLocator.planRoom(at: p, floors: home.floors)
+            guard let hit = room,
                   let floorIndex = home.floors.firstIndex(where: { $0.id == hit.floor.id }) else { continue }
             // Already on the plan from the user's own mark, or from the scanner: leave it.
             if case .fixture(let symbol, _, _) = MarkCatalog.item(for: spot.what),
