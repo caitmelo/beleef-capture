@@ -426,9 +426,67 @@ final class ScanReads: ObservableObject {
         m.begin()
         meters[id] = m
         Task { @MainActor in
-            await ScanInspection.read(id, inspections: inspections) { value, step in m.advance(value, step: step) }
+            await self.readKeepingAwake(id, inspections: inspections, meter: m)
             self.running.remove(id)
             self.meters[id] = nil
         }
+    }
+
+    /// Reports waiting to be read, in turn, once there is a connection.
+    private(set) var queue: [UUID] = []
+    private var draining = false
+
+    /// Reads every report still waiting (filmed with no signal, or whose reading stopped), one after
+    /// another, whether or not it is open. A report open on screen reads itself and is skipped here.
+    func readWaiting(_ inspections: InspectionStore) {
+        guard Connectivity.isOnline, inspections.analysisOn else { return }
+        for r in inspections.reports where ScanReads.waits(r) && !queue.contains(r.id) && !running.contains(r.id) {
+            queue.append(r.id)
+        }
+        guard !draining else { return }
+        draining = true
+        Task { @MainActor in
+            while !self.queue.isEmpty {
+                let id = self.queue.removeFirst()
+                guard Connectivity.isOnline else {
+                    self.queue.removeAll()
+                    break
+                }
+                guard !inspections.openReports.contains(id), !self.running.contains(id),
+                      let r = inspections.report(id), ScanReads.waits(r), PendingAnalysis.load(id) != nil else { continue }
+                self.running.insert(id)
+                let m = PrepProgress()
+                m.begin()
+                self.meters[id] = m
+                await self.readKeepingAwake(id, inspections: inspections, meter: m)
+                self.running.remove(id)
+                self.meters[id] = nil
+            }
+            self.draining = false
+        }
+    }
+
+    /// A report whose video is still to be read and that nothing is reading now.
+    static func waits(_ r: ConditionReport) -> Bool {
+        guard let why = r.analysisPending, !r.isLocked else { return false }
+        return why != ScanInspection.readingReason
+    }
+
+    /// Reads with a little extra time from the system if the app is sent to the background meanwhile.
+    @MainActor
+    private func readKeepingAwake(_ id: UUID, inspections: InspectionStore, meter m: PrepProgress) async {
+        awake[id] = UIApplication.shared.beginBackgroundTask(withName: "Reading the video") { [weak self] in
+            self?.letSleep(id)
+        }
+        await ScanInspection.read(id, inspections: inspections) { value, step in m.advance(value, step: step) }
+        letSleep(id)
+    }
+
+    /// Background time asked for, by report.
+    private var awake: [UUID: UIBackgroundTaskIdentifier] = [:]
+
+    private func letSleep(_ id: UUID) {
+        guard let task = awake.removeValue(forKey: id), task != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(task)
     }
 }

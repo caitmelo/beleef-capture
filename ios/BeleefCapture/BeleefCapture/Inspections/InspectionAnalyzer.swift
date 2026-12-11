@@ -830,7 +830,12 @@ struct PendingAnalysis: Codable {
     var positionValues: [Point2] = []
     var homeID: UUID?
 
-    static let offlineReason = "Waiting for internet. The video will be read when this phone is back online."
+    static let offlineReason = "Will fill in when back online."
+    /// What reports saved before said for the same thing.
+    static let olderOfflineReason = "Waiting for internet. The video will be read when this phone is back online."
+
+    /// True when the report is only waiting for a connection.
+    static func isOffline(_ reason: String?) -> Bool { reason == offlineReason || reason == olderOfflineReason }
 
     init(frames: [KeyFrame], positions: [Int: Point2], homeID: UUID?) {
         self.frames = frames

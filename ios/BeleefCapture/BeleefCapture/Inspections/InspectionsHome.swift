@@ -56,6 +56,7 @@ struct RootTabView: View {
 
 struct InspectionsHome: View {
     @EnvironmentObject private var store: InspectionStore
+    @ObservedObject private var scanReads = ScanReads.shared
     @State private var kind: InspectionKind = .ingoing
     @State private var address = ""
     @State private var path: [UUID] = []
@@ -389,6 +390,12 @@ struct InspectionsHome: View {
                 Text(report.address.isEmpty ? "Untitled" : report.address).font(.system(size: 17, weight: .semibold)).lineLimit(1)
                 Text("\(report.kind.title) · \(report.updatedAt.formatted(date: .abbreviated, time: .omitted)) · \(report.summary)")
                     .font(.footnote).foregroundStyle(Theme.muted)
+                // A video filmed with no signal: queued, and read by itself once there is one.
+                if scanReads.isRunning(report.id) {
+                    Text("Filling in from the video…").font(.footnote.weight(.medium)).foregroundStyle(Theme.ink)
+                } else if PendingAnalysis.isOffline(report.analysisPending) {
+                    Text(PendingAnalysis.offlineReason).font(.footnote.weight(.medium)).foregroundStyle(Theme.ink)
+                }
             }
             Spacer()
             Image(systemName: "chevron.right").foregroundStyle(Theme.muted)

@@ -431,7 +431,7 @@ private struct ConditionReportContent: View {
             if model.report.edgeData.addLocation == true { PhotoLocation.shared.turnOn() }
             model.store.openReports.insert(model.id)
             // A report that was waiting for a connection reads its video as soon as there is one.
-            if net.state != .offline, model.report.analysisPending == PendingAnalysis.offlineReason { model.analyseNow() }
+            if net.state != .offline, PendingAnalysis.isOffline(model.report.analysisPending) { model.analyseNow() }
         }
         .onDisappear {
             model.saveNow()
@@ -959,12 +959,13 @@ private struct ConditionReportContent: View {
                 PrepProgressView(prep: model.meter, title: "Filling in the report from the video…")
                     .padding(.top, 6)
             } else if let waiting = r.analysisPending ?? note, !locked {
-                let offline = waiting == PendingAnalysis.offlineReason
-                Text(offline && net.state != .offline ? "The video hasn't been read yet." : waiting)
+                let offline = PendingAnalysis.isOffline(waiting)
+                Text(offline ? (net.state != .offline ? "The video hasn't been read yet." : PendingAnalysis.offlineReason) : waiting)
                     .font(.footnote.weight(.medium))
                     .foregroundStyle(offline ? Theme.ink : Color(uiColor: PlanRenderer.gapRed))
                     .fixedSize(horizontal: false, vertical: true)
-                if r.analysisPending != nil {
+                // No signal: it fills in by itself once there is one, so there is nothing to tap.
+                if r.analysisPending != nil, !(offline && net.state == .offline) {
                     Button(offline ? "Analyse now" : "Retry") { model.analyseNow() }
                         .font(.system(size: 14, weight: .semibold)).foregroundStyle(.white)
                         .padding(.horizontal, 14).frame(height: 32)

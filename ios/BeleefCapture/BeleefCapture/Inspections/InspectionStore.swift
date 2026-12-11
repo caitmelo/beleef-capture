@@ -13,25 +13,11 @@ final class InspectionStore: ObservableObject {
     @Published private(set) var reports: [ConditionReport] = []
     /// Reports open on screen right now. Their own screen reads their video, so nothing here writes under them.
     var openReports = Set<UUID>()
-    private var readingPending = false
 
-    /// Reads the video of every report still waiting, one at a time. Called when the connection comes back.
+    /// Reads the video of every report still waiting, one at a time, open or not, with the same ring
+    /// and Retry as any other reading. Called when the connection comes back and when the app opens.
     func analysePending() {
-        guard !readingPending, analysisOn, Connectivity.isOnline else { return }
-        readingPending = true
-        Task { @MainActor in
-            defer { self.readingPending = false }
-            for id in self.reports.filter({ $0.analysisPending != nil && $0.analysisPending != ScanInspection.readingReason && !$0.isLocked }).map(\.id) {
-                guard Connectivity.isOnline, !self.openReports.contains(id),
-                      let report = self.report(id), let pending = PendingAnalysis.load(id) else { continue }
-                let (filled, _) = await InspectionAnalysis.run(report: report, frames: pending.frames, server: self.analysisServer,
-                                                               positions: pending.positions, homeID: pending.homeID,
-                                                               track: Self.track(id), keepFilled: true,
-                                                               timeLimit: ScanInspection.reportTimeLimit)
-                guard !self.openReports.contains(id), let now = self.report(id) else { continue }
-                self.save(ConditionReport.merging(filled, onto: now, since: report))
-            }
-        }
+        ScanReads.shared.readWaiting(self)
     }
 
     /// Where the video is analysed. Empty means the form is filled in by hand.
