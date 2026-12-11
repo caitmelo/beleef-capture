@@ -70,13 +70,14 @@ extension Floor {
 
     /// An L-shaped open space whose kitchen (cooktop, oven, fridge) stands in one wing: the wing is divided off as
     /// the Kitchen, along the line of the wall that ends at the inside corner. The wing must hold every kitchen
-    /// fitting of the room and no dining table, sofa, TV or fireplace, and be 6 m² or more and at most 60% of the room.
+    /// fitting of the room and no dining table, sofa, TV or fireplace (the rest of the room has one), and be 6 m² or
+    /// more and at most 60% of the room.
     @discardableResult
     public mutating func splitKitchenWings(minArea: Double = 20) -> [String] {
         var made: [String] = []
         for listed in rooms {
-            guard let room = rooms.first(where: { $0.id == listed.id }), dividable(room), room.kind != .kitchen,
-                  area(of: room) >= minArea else { continue }
+            // A whole open plan already called Kitchen (for the fittings in its corner) is looked at too.
+            guard let room = rooms.first(where: { $0.id == listed.id }), dividable(room), area(of: room) >= minArea else { continue }
             let poly = polygon(of: room)
             let fittings = icons(inside: poly).filter { Floor.kitchenFittings.contains($0.symbol) }
             guard fittings.contains(where: { $0.symbol == "stove.fill" || $0.symbol == "oven.fill" }) else { continue }
@@ -110,12 +111,14 @@ extension Floor {
                     let p = trial.polygon(of: parts[j])
                     return fittings.allSatisfy { Geometry.contains(p, $0.position) }
                 }) else { continue }
-                let wing = trial.polygon(of: parts[k])
-                let living = trial.icons(inside: wing).contains { icon in
-                    guard let use = trial.openPlanUse(of: icon) else { return false }
-                    return use != .kitchen
+                // The wing has nothing of a dining or living room; the rest has.
+                func lived(_ part: Room) -> Bool {
+                    trial.icons(inside: trial.polygon(of: part)).contains { icon in
+                        guard let use = trial.openPlanUse(of: icon) else { return false }
+                        return use != .kitchen
+                    }
                 }
-                guard !living, sizes[k] >= 6, sizes[k] <= 0.6 * total, sizes[1 - k] >= 8 else { continue }
+                guard !lived(parts[k]), lived(parts[1 - k]), sizes[k] >= 6, sizes[k] <= 0.6 * total, sizes[1 - k] >= 8 else { continue }
                 if best == nil || sizes[k] < best!.size { best = (trial, parts[k].id, sizes[k]) }
             }
             guard let chosen = best else { continue }

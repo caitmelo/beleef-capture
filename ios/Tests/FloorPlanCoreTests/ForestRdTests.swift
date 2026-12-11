@@ -23,7 +23,8 @@ final class ForestRdTests: XCTestCase {
         return f
     }
 
-    static func shown(_ f: Floor) -> [Room] { f.rooms.filter { !$0.isSection && !$0.isVoid && !$0.kind.isExternal } }
+    /// The rooms drawn inside the house, the garage included.
+    static func shown(_ f: Floor) -> [Room] { f.rooms.filter { !$0.isSection && !$0.isVoid && (!$0.kind.isExternal || $0.kind == .garage) } }
 
     static func box(_ polys: [[Point2]]) -> (lo: Point2, hi: Point2)? {
         let pts = polys.flatMap { $0 }
@@ -44,7 +45,7 @@ final class ForestRdTests: XCTestCase {
         let names = rooms.map(\.name).joined(separator: ", ")
         XCTAssertEqual(b.hi.x - b.lo.x, 10.4, accuracy: 0.3, "width: \(names)")
         XCTAssertEqual(b.hi.y - b.lo.y, 20.3, accuracy: 0.3, "front to back: \(names)")
-        guard let garage = rooms.first(where: { $0.kind == .garage }), let g = f.size(of: garage) else { return XCTFail("a garage: \(names)") }
+        guard let garage = f.rooms.first(where: { $0.kind == .garage }), let g = f.size(of: garage) else { return XCTFail("a garage: \(names)") }
         XCTAssertEqual(g.length, 5.5, accuracy: 0.3)
         XCTAssertEqual(g.width, 5.5, accuracy: 0.3)
     }
