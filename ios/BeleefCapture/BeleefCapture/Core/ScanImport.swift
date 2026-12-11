@@ -1982,6 +1982,16 @@ public enum RawStretches {
         if let grid = scan.meshGrid { notes += fitToMesh(&stretches, grid: grid) }
         // Stretches scanned after the phone lost its heading go back onto what was scanned before them.
         notes += refitDrifted(&stretches)
+        // The LiDAR mesh was kept in the same turned axes, so on a level with a stretch moved back it no longer
+        // lines up with the plan: that level's mesh is left out rather than read in the wrong place.
+        if let grid = scan.meshGrid {
+            let gone = Set(stretches.filter { $0.reframed != nil }.compactMap { level($0.data, in: grid)?.floorY })
+            if !gone.isEmpty {
+                let kept = grid.levels.filter { !gone.contains($0.floorY) }
+                scan.meshGrid = kept.isEmpty ? nil : MeshGrid(cell: grid.cell, levels: kept)
+                notes.append("LiDAR mesh left out on the level of the stretches moved back: it was kept in the turned axes")
+            }
+        }
         // Then, only to refine: stretches the mesh does not place are joined on a door they share with one it does.
         var anchored = stretches
         notes += anchorOnDoors(&anchored)
