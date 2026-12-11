@@ -1876,6 +1876,9 @@ public enum RawStretches {
         public var meshFit: Double? = nil
         /// How far it was moved to join it on a door it shares with a placed stretch (`anchorOnDoors`), if it was.
         public var doorAnchor: (degrees: Double, metres: Double)? = nil
+        /// How far it was turned (degrees) and moved (metres) because it was scanned after the phone lost its heading
+        /// (`refitDrifted`). Nil when it was left as it came.
+        public var reframed: (degrees: Double, metres: Double)? = nil
 
         public init(data: ScanData, level: Int?, part: Int?, ids: Set<UUID>, wallLength: Double) {
             self.data = data
@@ -1933,6 +1936,8 @@ public enum RawStretches {
         for i in matched {
             // A stretch put back on the mesh is always used as put back.
             if let turn = stretches[i].fittedTurn { worst = max(worst, abs(turn), 5.01) }
+            // So is one moved back after the phone lost its heading.
+            if let moved = stretches[i].reframed { worst = max(worst, moved.degrees, 5.01) }
             guard let d = disagreement(target.surfaces, stretches[i].data.surfaces) else { continue }
             if d.degrees > 5 || d.metres > 0.5 { worst = max(worst, d.degrees) }
             if d.metres > 0.5 { worst = max(worst, 5.01) }
@@ -1975,17 +1980,28 @@ public enum RawStretches {
         var claimed = Set<Int>()
         var notes: [String] = []
         if let grid = scan.meshGrid { notes += fitToMesh(&stretches, grid: grid) }
+        // Stretches scanned after the phone lost its heading go back onto what was scanned before them.
+        notes += refitDrifted(&stretches)
         // Then, only to refine: stretches the mesh does not place are joined on a door they share with one it does.
         var anchored = stretches
         notes += anchorOnDoors(&anchored)
         if let note = rejoin(&scan, stretches: stretches, claimed: &claimed, name: "Main part", build: anchored) { notes.append(note) }
+        var emptied = Set<Int>()
         for k in scan.pieces.indices {
             var piece = scan.pieces[k]
+            // Apple's copy of a stretch that was moved back, and is already used, is not laid down a second time.
+            let moved = stretches.indices.filter { claimed.contains($0) && stretches[$0].reframed != nil }.map { anchored[$0] }
+            if dropMovedCopies(&piece, moved: moved) {
+                scan.pieces[k] = piece
+                if !piece.surfaces.contains(where: { $0.kind == .wall }) { emptied.insert(k) }
+                notes.append("Part \(k + 1): its copy of the stretches moved back left out")
+            }
             if let note = rejoin(&piece, stretches: stretches, claimed: &claimed, name: "Part \(k + 1)", build: anchored) {
                 scan.pieces[k] = piece
                 notes.append(note)
             }
         }
+        if !emptied.isEmpty { scan.pieces = scan.pieces.enumerated().filter { !emptied.contains($0.offset) }.map(\.element) }
         return notes
     }
 }
@@ -2293,7 +2309,7 @@ extension RawStretches {
         var notes: [String] = []
         let usable = stretches.indices.filter { !isScrap(stretches[$0]) }
         // Placed: what the mesh put or vouches for; with no mesh, the biggest stretch of each level and part.
-        var placed = Set(usable.filter { stretches[$0].fittedTurn != nil || (stretches[$0].meshFit ?? 0) >= 0.6 })
+        var placed = Set(usable.filter { stretches[$0].fittedTurn != nil || stretches[$0].reframed != nil || (stretches[$0].meshFit ?? 0) >= 0.6 })
         var groups: [String: [Int]] = [:]
         for i in usable { groups["\(stretches[i].level ?? -1)/\(stretches[i].part ?? -1)", default: []].append(i) }
         for (_, members) in groups where !members.contains(where: { placed.contains($0) }) {
