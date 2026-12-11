@@ -1,3 +1,4 @@
+import CoreText
 import UIKit
 
 /// Prints the condition report in the Schedule 2 layout: landscape A4 tables room by room,
@@ -42,6 +43,14 @@ enum ConditionReportPDF {
         "The tenant checks the report carefully, notes in the tenant columns whether they agree with each item and adds any comments, signs it, and returns one copy within 7 days of moving in. The tenant keeps the other copy.",
         "Y means yes and N means no. Clean, Undamaged and Working (and Keys, where it applies) are answered for every item; an N is printed in red. \"Refer to image\" gives the numbers of that area's photographs at the back of the report.",
         "At the end of the tenancy this report is used to compare the condition of the premises at the start and at the end. Photographs and video recordings are not a substitute for accurate written descriptions.",
+    ]
+
+    /// How to complete a commercial condition report (a lease, a lessor and a lessee; no tenancy form).
+    static let commercialInstructions = [
+        "The lessor or agent completes this report at the start of the lease and gives the lessee a copy.",
+        "The lessee checks the report, notes in the lessee columns whether they agree with each item and adds any comments, signs it and returns a copy.",
+        "Y means yes and N means no. Clean, Undamaged and Working are answered for every item; an N is printed in red. \"Refer to image\" gives the numbers of the item's photographs at the back of the report.",
+        "At the end of the lease this report is used to compare the condition of the premises at the start and at the end (make good). Photographs and video recordings are not a substitute for accurate written descriptions.",
     ]
 
     /// What the reference layout prints on every page, read once: the agency's heading, the logo,
@@ -139,7 +148,8 @@ enum ConditionReportPDF {
         /// questions, smoke alarms, furniture, signatures), one table per area, then the photographs.
         mutating func referenceOrder() {
             cover()
-            questions()
+            // The residential standards questions are not part of a commercial report.
+            if !report.isCommercial { questions() }
             checks()
             details()
             signatures()
@@ -276,7 +286,17 @@ enum ConditionReportPDF {
         let grey = UIColor(white: 0.45, alpha: 1)
         let rule = UIColor(white: 0.75, alpha: 1)
 
-        func font(_ size: CGFloat, _ weight: UIFont.Weight = .regular) -> UIFont { .systemFont(ofSize: size, weight: weight) }
+        /// The system font with a plain colon: San Francisco raises the colon between digits ("0:02",
+        /// "16:57") with a contextual alternate, which a PDF reader copies and searches as a stray ":" on a
+        /// line of its own ("video 0 02"). Turned off so times read as written.
+        func font(_ size: CGFloat, _ weight: UIFont.Weight = .regular) -> UIFont {
+            let base = UIFont.systemFont(ofSize: size, weight: weight)
+            let plain = base.fontDescriptor.addingAttributes([
+                .featureSettings: [[UIFontDescriptor.FeatureKey.type: kContextualAlternatesType,
+                                    UIFontDescriptor.FeatureKey.selector: kContextualAlternatesOffSelector]],
+            ])
+            return UIFont(descriptor: plain, size: size)
+        }
 
         @discardableResult
         func draw(_ text: String, in rect: CGRect, font: UIFont, color: UIColor? = nil, align: NSTextAlignment = .left) -> CGFloat {
@@ -408,9 +428,10 @@ enum ConditionReportPDF {
                  font: font(letter.count > 1 ? 5.5 : 6.5, .bold), color: .white, align: .center)
         }
 
-        /// The reference report's layout for a residential ingoing or outgoing: front pages first,
-        /// a Keys column, "Refer to image: 3 4" and photos numbered within each area, four a page.
-        var byArea: Bool { !report.isCommercial && report.kind != .periodic }
+        /// The reference report's layout for an ingoing or outgoing report, residential or commercial:
+        /// front pages first, a Keys column, "Refer to image: 3 4" and photos numbered through the
+        /// report, four a page, with the agency's heading and the signature footer on every page.
+        var byArea: Bool { report.kind != .periodic }
         var keysOn: Bool { byArea }
         var agentX: CGFloat { ConditionReportPDF.colAgent + (keysOn ? 20 : 0) }
         var endCommentX: CGFloat { ConditionReportPDF.colEndComment + (keysOn ? 20 : 0) }
@@ -479,11 +500,14 @@ enum ConditionReportPDF {
                 }
                 ctx.cgContext.setFillColor(UIColor(white: 0.9, alpha: 1).cgColor)
                 ctx.cgContext.fill(CGRect(x: P.colItem, y: y, width: P.colRight - P.colItem, height: 13))
+                let notFilmed = report.isNotFilmed(room)
                 let notApplicable = report.isNotApplicable(room)
-                let title = room.name.uppercased() + (notApplicable ? "   ·   N/A (NOT APPLICABLE TO THIS PROPERTY)" : report.isNotVisible(room) ? "   ·   NOT CLEARLY VISIBLE AT THIS INSPECTION" : "")
+                let title = room.name.uppercased() + (notApplicable ? "   ·   N/A (NOT APPLICABLE TO THIS PROPERTY)"
+                    : notFilmed ? "   ·   " + ConditionReport.notFilmedWords.uppercased()
+                    : report.isNotVisible(room) ? "   ·   NOT CLEARLY VISIBLE AT THIS INSPECTION" : "")
                 draw(title, in: CGRect(x: P.colItem + 3, y: y + 2, width: 600, height: 10), font: bold)
                 y += 13
-                if notApplicable {
+                if notApplicable || notFilmed {
                     y += 6
                     continue
                 }
@@ -611,8 +635,9 @@ enum ConditionReportPDF {
             let f = font(7, .semibold)
             let right = ConditionReportPDF.page.width - ConditionReportPDF.margin
             if let e = k.endTicks {
-                draw("START of tenancy", in: CGRect(x: k.ticks, y: y, width: k.agree + 30 - k.ticks, height: 9), font: font(7, .bold), align: .center)
-                draw("END of tenancy", in: CGRect(x: e, y: y, width: right - e, height: 9), font: font(7, .bold), align: .center)
+                let term = report.isCommercial ? "lease" : "tenancy"
+                draw("START of \(term)", in: CGRect(x: k.ticks, y: y, width: k.agree + 30 - k.ticks, height: 9), font: font(7, .bold), align: .center)
+                draw("END of \(term)", in: CGRect(x: e, y: y, width: right - e, height: 9), font: font(7, .bold), align: .center)
                 y += 11
             }
             for (i, t) in ["Clean", "Undamaged", "Working", "Keys"].enumerated() {
@@ -646,10 +671,14 @@ enum ConditionReportPDF {
                 }
                 fill(CGRect(x: m, y: y, width: right - m, height: 20), navy)
                 let notApplicable = report.isNotApplicable(room)
-                let title = room.name + (notApplicable ? "   ·   N/A (not applicable to this property)" : report.isNotVisible(room) ? "   ·   not clearly visible at this inspection" : "")
+                // An area the video never went into is one line, not a table of blank rows.
+                let notFilmed = report.isNotFilmed(room)
+                let title = room.name + (notApplicable ? "   ·   N/A (not applicable to this property)"
+                    : notFilmed ? "   ·   " + ConditionReport.notFilmedWords.lowercased()
+                    : report.isNotVisible(room) ? "   ·   not clearly visible at this inspection" : "")
                 draw(title, in: CGRect(x: m + 6, y: y + 5, width: right - m - 12, height: 11), font: font(9, .bold), color: .white)
                 y += 22
-                if notApplicable { continue }
+                if notApplicable || notFilmed { continue }
                 for (rowIndex, original) in room.items.enumerated() {
                     var item = original
                     let wear = report.wearNote(original)
@@ -1271,7 +1300,7 @@ enum ConditionReportPDF {
                 ry += 6
             }
             bar("HOW TO COMPLETE THIS REPORT")
-            bullets(ConditionReportPDF.instructions)
+            bullets(report.isCommercial ? ConditionReportPDF.commercialInstructions : ConditionReportPDF.instructions)
             if !report.isCommercial {
                 bar("IMPORTANT INFORMATION")
                 bullets(ConditionReportPDF.importantInformation)

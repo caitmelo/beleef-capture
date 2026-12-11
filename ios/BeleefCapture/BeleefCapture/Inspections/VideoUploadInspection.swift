@@ -119,6 +119,19 @@ enum VideoStills {
             case "general": families = ["outside", "garage"]
             default: families = [kind]
             }
+            // A commercial form's areas by kind of place: a kitchen is the Kitchenette, a bathroom Amenities,
+            // the outside External / signage (never General, a section of the form, not a place).
+            if CommercialAreas.looksCommercial(roomNames) {
+                let word: String
+                switch kind {
+                case "bath": word = "toilet"
+                case "general": word = "outside"
+                case "entrance": word = "entry"
+                default: word = kind
+                }
+                if let i = CommercialAreas.index(of: word, in: roomNames) { return roomNames[i] }
+                continue
+            }
             let matches = roomNames.filter { families.contains(RoomMatcher.family(of: $0) ?? "") }
             if matches.contains(current) { return current }
             if let first = matches.first { return first }

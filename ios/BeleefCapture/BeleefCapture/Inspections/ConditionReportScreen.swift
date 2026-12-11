@@ -614,7 +614,10 @@ private struct ConditionReportContent: View {
     @ViewBuilder
     private func roomSection(_ room: Binding<ReportRoom>) -> some View {
         let value = room.wrappedValue
-        if !filtering || (!model.report.isNotApplicable(value) && value.items.contains(where: { shows($0) })) {
+        if model.report.isNotFilmed(value) {
+            // An area of the form the video never went into: one line, added back with a tap or taken off with one.
+            if !filtering { notFilmedRow(value) }
+        } else if !filtering || (!model.report.isNotApplicable(value) && value.items.contains(where: { shows($0) })) {
             roomHeader(value)
             if model.report.isNotApplicable(value) {
                 if openRoom == value.id, !filtering {
@@ -1028,6 +1031,33 @@ private struct ConditionReportContent: View {
         let left = r.itemCount - r.checkedCount
         return left == 0 ? "Every item is filled in. Check them before you sign."
             : "\(left) of \(r.itemCount) items still to fill in. The video wasn't analysed, so nothing was filled in for you."
+    }
+
+    /// "Offices · Not in this property / not filmed — tap to add", with a bin to take it off the form.
+    private func notFilmedRow(_ room: ReportRoom) -> some View {
+        HStack(spacing: 10) {
+            Button {
+                model.change("\(room.name) added") { $0.setNotFilmed(false, room: room.id) }
+                withAnimation(.snappy(duration: 0.2)) { openRoom = room.id }
+            } label: {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(room.name).font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.ink)
+                    Text("\(ConditionReport.notFilmedWords) \u{2014} tap to add").font(.system(size: 12)).foregroundStyle(Theme.muted)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .buttonStyle(.plain)
+            Button {
+                model.remove(UndoLabels.removed(room.name)) { $0.rooms.removeAll { $0.id == room.id } }
+            } label: {
+                Image(systemName: "trash").font(.system(size: 14)).foregroundStyle(Theme.muted).frame(width: 36, height: 36)
+            }
+            .accessibilityLabel("Take \(room.name) off the report")
+        }
+        .padding(.horizontal, 16)
+        .frame(minHeight: 44)
+        .cardStyle()
+        .disabled(locked)
     }
 
     private func roomHeader(_ room: ReportRoom) -> some View {

@@ -233,12 +233,15 @@ struct ReportPeopleCard: View {
             sectionTitle("People")
             LabeledField(title: "Inspected by", text: inspectedBy, placeholder: "Name")
             LabeledField(title: "Inspected on", text: inspectedOn, placeholder: "dd/mm/yyyy")
-            if !model.report.isCommercial, model.report.kind != .periodic {
+            if model.report.kind != .periodic {
+                // Page 1 prints the lease dates for commercial premises too; a water meter only for a home.
                 LabeledField(title: "Lease start", text: leaseStart, placeholder: "dd/mm/yyyy")
-                if model.report.kind == .outgoing {
+                if model.report.kind == .outgoing || model.report.isCommercial {
                     LabeledField(title: "Lease end", text: front(.leaseEnd), placeholder: "dd/mm/yyyy")
                 }
-                LabeledField(title: "Water meter location", text: front(.waterMeterLocation), placeholder: "Front garden, left of the driveway")
+                if !model.report.isCommercial {
+                    LabeledField(title: "Water meter location", text: front(.waterMeterLocation), placeholder: "Front garden, left of the driveway")
+                }
             }
             // Page 1 of the report prints these; only what is still blank is asked for. What is typed
             // is kept on the property, so the next report at this address starts with it.

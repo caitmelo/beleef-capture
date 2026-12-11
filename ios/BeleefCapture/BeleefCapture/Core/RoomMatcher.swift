@@ -140,8 +140,14 @@ public enum RoomMatcher {
 
 extension ConditionReport {
     /// The report room for a name from the video or the analysis, matched by kind as well as name.
+    /// On a commercial form the sorter's words are matched by kind of place first: a "kitchen" is
+    /// the Kitchenette, a "male toilet" or a "shower" Amenities, an "office" Offices.
     public func matchRoom(named name: String) -> Int? {
-        RoomMatcher.index(of: name, in: rooms.map(\.name))
+        if isCommercial {
+            let found = commercialMatch(name)
+            if found.decided { return found.index }
+        }
+        return RoomMatcher.index(of: name, in: rooms.map(\.name))
     }
 
     /// The report room for a name, adding one when the report has nothing like it (a study nook, a
@@ -150,6 +156,8 @@ extension ConditionReport {
     public mutating func resolveRoom(named name: String) -> Int? {
         if RoomMatcher.isMeaningless(name) { return nil }
         if let i = matchRoom(named: name) { return i }
+        // A commercial form: the area its kind is called, with that kind's rows (the stairs, a corridor).
+        if isCommercial { return addCommercialArea(for: name) }
         let tidy = RoomMatcher.tidyName(name)
         var room: ReportRoom
         if usesLayout, !isShortPeriodic {

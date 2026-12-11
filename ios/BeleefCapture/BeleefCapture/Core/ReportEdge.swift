@@ -95,6 +95,9 @@ public struct ReportEdgeData: Codable, Equatable, Sendable {
     public var notApplicableRooms: [String]?
     /// Ids of rooms that could not be seen properly (dark, power off, locked).
     public var notVisibleRooms: [String]?
+    /// Ids of the form's areas the video never went into, marked when its stills were sorted: shown
+    /// once as "Not in this property / not filmed" and printed as one line until filled in.
+    public var notFilmedRooms: [String]?
     /// Ids of rows whose "working" could not be tested (power or water off).
     public var notTested: [String]?
     /// Ids of rows that were not inspected at all this time (locked, blocked, out of reach). Printed "NI".
@@ -243,7 +246,7 @@ extension ConditionReport {
     }
 
     /// Rooms that count towards "left to do": the ones the property has.
-    public var applicableRooms: [ReportRoom] { rooms.filter { !isNotApplicable($0) } }
+    public var applicableRooms: [ReportRoom] { rooms.filter { !isNotApplicable($0) && !isNotFilmed($0) } }
 
     // MARK: Rows
 

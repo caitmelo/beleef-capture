@@ -66,7 +66,10 @@ extension ConditionReport {
     /// kitchen again are two visits to "Kitchen", never "Kitchen 2"; but separate bedrooms and
     /// bathrooms are told apart (Bedroom, Bedroom 2; Bathroom, Ensuite or Bathroom 2), matched to the
     /// report's rooms.
-    public mutating func frameRooms(filmed: [String], chosen: [Bool], labels: [String?], things: [[String]]? = nil) -> [String] {
+    /// `byFloor`: commercial premises filmed without a plan, where the same kind of area on two floors is
+    /// two areas (a scan's stills keep the plan's rooms, which already say their floor).
+    public mutating func frameRooms(filmed: [String], chosen: [Bool], labels: [String?], things: [[String]]? = nil,
+                                    byFloor: Bool = false) -> [String] {
         guard !filmed.isEmpty, chosen.count == filmed.count, labels.count == filmed.count else { return filmed }
         let seen = things.flatMap { $0.count == filmed.count ? $0 : nil } ?? Array(repeating: [], count: filmed.count)
         let evidence: [String?] = filmed.indices.map { RoomEvidence.family(of: seen[$0], label: labels[$0]) }
@@ -76,18 +79,20 @@ extension ConditionReport {
         let byLabels = RoomSplit.overruled(picked: filmed, chosen: chosen, evidence: RoomSplit.labelFamilies(labels), run: RoomSplit.labelRun)
         let overruled = filmed.indices.map { byThings[$0] || byLabels[$0] }
         let picked = filmed.indices.map { chosen[$0] && !overruled[$0] }
+        // When stills were read (by the AI, or the phone's own guess), a still with no reading (its request
+        // failed) is unknown, filled from the stills either side, rather than left in the room the phone
+        // guessed last, which held six minutes of 164A Belmore Rd in "General".
+        let sortedByAI = labels.contains { $0 != nil }
         var raw: [String] = filmed.indices.map { i in
             if picked[i] { return filmed[i] }
-            let said = labels[i] ?? (chosen[i] ? "Unknown" : filmed[i])
+            let said = labels[i] ?? (chosen[i] || sortedByAI ? "Unknown" : filmed[i])
             // What is in the still settles the kind of room: a bath is a bathroom whatever it was called.
             if let e = evidence[i], !RoomEvidence.compatible(e, RoomMatcher.family(of: said)) { return RoomEvidence.name(of: e) }
             return said
         }
-        // Unknown readings take the room before them.
-        var last: String?
-        for i in raw.indices {
-            if RoomMatcher.isMeaningless(raw[i]) { raw[i] = last ?? filmed[i] } else { last = raw[i] }
-        }
+        // Unknown readings take the room before them; a long stretch of them is shared between the rooms
+        // either side (see `RoomGaps`).
+        raw = RoomGaps.fill(raw, fallback: filmed, sorted: sortedByAI)
         raw = raw.map { name in matchRoom(named: name).map { rooms[$0].name } ?? name }
         var smoothed = labels.contains { $0 != nil } ? RoomSegments.smooth(raw) : raw
         for i in filmed.indices where picked[i] { smoothed[i] = filmed[i] }
@@ -99,7 +104,9 @@ extension ConditionReport {
                 ensureRoom(named: name, like: name)
             }
         }
-        return resolveFrameRooms(smoothed)
+        let resolved = resolveFrameRooms(smoothed)
+        // A commercial area filmed on two floors is two areas, one a floor.
+        return isCommercial && byFloor ? splitAreasByFloor(resolved, labels: labels) : resolved
     }
 }
 
@@ -382,7 +389,7 @@ extension ConditionReport {
     // MARK: How full the report is
 
     /// Rows in rooms the property has (N/A rooms are left out of the count).
-    private var countedRooms: [ReportRoom] { rooms.filter { !isNotApplicable($0) } }
+    private var countedRooms: [ReportRoom] { rooms.filter { !isNotApplicable($0) && !isNotFilmed($0) } }
 
     /// Share of rows answered, 0 to 100, rounded down so it only says 100 when nothing is left.
     public var fillPercent: Int {

@@ -564,9 +564,10 @@ struct ClaudeAnalyzer: InspectionAnalyzer {
         }
         let counter = InspectionParallel.Counter()
         let sliceCount = slices.count
-        let results: [(Int, [K: PhotoLabel])] = await InspectionParallel.map(Array(slices.enumerated()), limit: parallelLabels) { entry in
-            let (index, slice) = entry
-            if Task.isCancelled || AnalysisDeadline.passed { return (index, [:]) }
+        let batches = slices
+        // One batch: nil when its request failed or its answer couldn't be read, so it can be asked again.
+        let ask: @Sendable (Int, [(key: K, url: URL)]) async -> [K: PhotoLabel]? = { index, slice in
+            if Task.isCancelled || AnalysisDeadline.passed { return nil }
             var parts: [ClaudeAPI.Part] = []
             var keys: [K] = []
             var out: [K: PhotoLabel] = [:]
@@ -576,21 +577,40 @@ struct ClaudeAnalyzer: InspectionAnalyzer {
                 parts.append(.text("Photo \(keys.count)"))
                 parts.append(.jpeg(jpeg))
             }
-            guard !keys.isEmpty else { return (index, out) }
+            guard !keys.isEmpty else { return out }
             parts.append(.text(roomPrompt(rooms: roomNames, count: keys.count, before: nil)))
             guard let text = try? await ClaudeAPI.send(key: key, model: ClaudeAPI.liveModel, system: nil, parts: parts,
-                                                       maxTokens: 1400, timeout: 60) else { return (index, out) }
+                                                       maxTokens: 2000, timeout: 60) else { return nil }
             let labels = FindingParser.photoLabels(from: text)
+            // An answer that names no photo at all couldn't be read: asked again, not taken as "Unknown" for all.
+            if labels.isEmpty { return nil }
             for (k, id) in keys.enumerated() {
                 // A photo the model skipped is unsure, and is left off the routine report.
                 out[id] = labels[k + 1] ?? PhotoLabel(room: "Unknown", view: nil)
             }
             let n = await counter.next()
             progress?(min(n, sliceCount), sliceCount)
-            return (index, out)
+            return out
+        }
+        var results: [(Int, [K: PhotoLabel]?)] = await InspectionParallel.map(Array(slices.enumerated()), limit: parallelLabels) { entry in
+            (entry.offset, await ask(entry.offset, entry.element))
+        }
+        // Batches that failed (the service busy, a reply cut off) are asked once more, a few at a time, so
+        // a stretch of the video is never left unsorted (164A Belmore Rd: six minutes in one area).
+        let failed = results.filter { $0.1 == nil }.map { $0.0 }
+        if !failed.isEmpty, !Task.isCancelled, !AnalysisDeadline.passed {
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            let again: [(Int, [K: PhotoLabel]?)] = await InspectionParallel.map(failed, limit: 3) { index in
+                (index, await ask(index, batches[index]))
+            }
+            for (index, got) in again {
+                if let k = results.firstIndex(where: { $0.0 == index }) { results[k] = (index, got) }
+            }
         }
         var out: [K: PhotoLabel] = [:]
-        for (_, part) in results { out.merge(part) { _, new in new } }
+        for (_, part) in results {
+            if let part = part { out.merge(part) { _, new in new } }
+        }
         return out
     }
 
@@ -613,9 +633,11 @@ struct ClaudeAnalyzer: InspectionAnalyzer {
         - "tilted": the camera is clearly tilted or sideways
         - "dark": too dark to see
 
+        Also say which floor the camera is on, "floor": "ground" or "first" (or "second"), when the property has more than one floor and the photo shows it (the stairs were just climbed, a view down over a balustrade, an upstairs window); leave "floor" out when you can't tell.
+
         Also list the things in the photo that say which room it is, from this list only: bath, shower, vanity, toilet, bed, stove, oven, cooktop, rangehood, kitchen sink, dishwasher, washing machine, laundry tub, car, garage door, sofa, television, dining table, desk. Give [] when there are none. A bath, shower or toilet means a bathroom or toilet, a bed a bedroom, a stove or oven a kitchen, whatever the room was called before.
 
-        Reply with JSON only: [{"photo": 1, "room": "...", "view": "wide", "things": ["bath", "vanity"]}]
+        Reply with JSON only: [{"photo": 1, "room": "...", "view": "wide", "floor": "ground", "things": ["bath", "vanity"]}]
         """
     }
 

@@ -242,12 +242,22 @@ enum InspectionAnalysis {
         let autoFrames = Set(given.filter { $0.chosen != true }.map(\.index))
         // Every still's reading goes in: stills on Auto are placed by it, and what a picked still shows
         // (a bath under "Lounge room") can overrule the pick when several in a row agree.
-        let labels = seen.mapValues(\.room)
-        let frames = placeInRooms(given, labels: labels, things: seen.mapValues(\.things), report: &report)
+        // On commercial premises the floor goes with the room, so an open plan office upstairs and one
+        // downstairs are two areas.
+        let commercial = report.isCommercial
+        let labels = seen.mapValues { commercial ? $0.roomWithFloor : $0.room }
+        let frames = placeInRooms(given, labels: labels, things: seen.mapValues(\.things), report: &report,
+                                  byFloor: commercial && positions.isEmpty && homeID == nil)
         if report.roomSpans == nil || !keepFilled || seen.keys.contains(where: { autoFrames.contains($0) }) {
             let fresh = ConditionReport.spans(from: frames.map { (time: $0.time, room: $0.room) })
             // Reading another clip (or what was left): the rooms known from before those stills stay.
             report.roomSpans = keepFilled ? ClipTimeline.spans(keeping: report.roomSpans, fresh: fresh) : fresh
+        }
+        // Areas of the form the video never went into are shown once ("Not in this property / not
+        // filmed") and printed as one line, not as a table of blank rows. Only once the AI has sorted
+        // most of the stills: an area is never called unfilmed because its part of the video went unread.
+        if seen.count * 2 >= given.count, onlyRooms == nil, !report.usesRoutineFormat, !report.isShortPeriodic {
+            report.markNotFilmed(filmed: Set(frames.map(\.room)))
         }
         // What of each area the stills show (ceiling, floor, walls), beside what was seen while filming.
         for f in frames {
@@ -373,6 +383,15 @@ enum InspectionAnalysis {
         // Appliances go on the register, each with a photo and a close-up of its data plate.
         if !appliances.isEmpty {
             progress?("Reading the appliance plates…")
+            // Each appliance under the area of the still it was seen in (the oven in the Kitchenette).
+            var stillAreas: [Int: String] = [:]
+            for f in frames { stillAreas[f.index] = f.room }
+            let placed = report
+            appliances = appliances.map { s in
+                var t = s
+                t.room = placed.applianceArea(s, stillAreas: stillAreas)
+                return t
+            }
             await addAppliances(appliances, to: &report, sharpness: sharp, early: plates, frameTime: frameTime, photo: photo)
         }
         // Every row of every room that was read gets an answer: what the video showed, N/A for things
@@ -513,13 +532,13 @@ enum InspectionAnalysis {
     /// Every still in a room on the report. The AI's reading of Auto stills is smoothed so a glance
     /// through a doorway doesn't start a new room; rooms the report lacks are added.
     static func placeInRooms(_ frames: [KeyFrame], labels: [Int: String], things: [Int: [String]] = [:],
-                             report: inout ConditionReport) -> [KeyFrame] {
+                             report: inout ConditionReport, byFloor: Bool = false) -> [KeyFrame] {
         guard !frames.isEmpty else { return frames }
         let sorted = frames.sorted { $0.time < $1.time }
         // Without the AI, a still on Auto takes the phone's own guess of the area.
         let names = report.frameRooms(filmed: sorted.map(\.room), chosen: sorted.map { $0.chosen == true },
                                       labels: sorted.map { labels[$0.index] ?? ($0.chosen == true ? nil : $0.guess) },
-                                      things: sorted.map { things[$0.index] ?? [] })
+                                      things: sorted.map { things[$0.index] ?? [] }, byFloor: byFloor)
         // A still keeps the room the camera stood in, and never goes to a room on another level.
         let locked = FrameRoomLock.apply(assigned: names, original: sorted.map(\.room), placed: sorted.map { $0.placed == true },
                                          levels: sorted.map(\.level))

@@ -24,7 +24,7 @@ extension ConditionReport {
 
     /// The room needs nothing more: not here, could not be seen, or every row is complete.
     public func roomIsSettled(_ room: ReportRoom) -> Bool {
-        isNotApplicable(room) || isNotVisible(room)
+        isNotApplicable(room) || isNotVisible(room) || isNotFilmed(room)
     }
 
     public func leftCount(in room: ReportRoom) -> Int {

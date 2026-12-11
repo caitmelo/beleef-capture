@@ -67,6 +67,7 @@
 		DE3D77B380267480639DCB5B /* TenantBelongings.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD3D77B380267480639DCB5B /* TenantBelongings.swift */; };
 		DEBEEE11471DE28A4D7F3157 /* KeptShapes.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDBEEE11471DE28A4D7F3157 /* KeptShapes.swift */; };
 		DEA6DC2DBA2FEE8C158F8633 /* MirrorRobes.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDA6DC2DBA2FEE8C158F8633 /* MirrorRobes.swift */; };
+		DE13235F207DB8993551F99B /* AreaSorting.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD13235F207DB8993551F99B /* AreaSorting.swift */; };
 		DE32E892A23CDEF75408B90B /* InspectionExtrasViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD32E892A23CDEF75408B90B /* InspectionExtrasViews.swift */; };
 		DE6F18BEBAD146D3A54BA277 /* RoomPairing.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD6F18BEBAD146D3A54BA277 /* RoomPairing.swift */; };
 		DE124BE28A50AC0E3D367740 /* TapToName.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD124BE28A50AC0E3D367740 /* TapToName.swift */; };
@@ -333,6 +334,7 @@
 		DD3D77B380267480639DCB5B /* TenantBelongings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "TenantBelongings.swift"; path = "Core/TenantBelongings.swift"; sourceTree = "<group>"; };
 		DDBEEE11471DE28A4D7F3157 /* KeptShapes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "KeptShapes.swift"; path = "Core/KeptShapes.swift"; sourceTree = "<group>"; };
 		DDA6DC2DBA2FEE8C158F8633 /* MirrorRobes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "MirrorRobes.swift"; path = "Core/MirrorRobes.swift"; sourceTree = "<group>"; };
+		DD13235F207DB8993551F99B /* AreaSorting.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "AreaSorting.swift"; path = "Core/AreaSorting.swift"; sourceTree = "<group>"; };
 		DD32E892A23CDEF75408B90B /* InspectionExtrasViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "InspectionExtrasViews.swift"; path = "Inspections/InspectionExtrasViews.swift"; sourceTree = "<group>"; };
 		DD6F18BEBAD146D3A54BA277 /* RoomPairing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "RoomPairing.swift"; path = "Core/RoomPairing.swift"; sourceTree = "<group>"; };
 		DD124BE28A50AC0E3D367740 /* TapToName.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "TapToName.swift"; path = "Core/TapToName.swift"; sourceTree = "<group>"; };
@@ -620,6 +622,7 @@
 				DD3D77B380267480639DCB5B /* TenantBelongings.swift */,
 				DDBEEE11471DE28A4D7F3157 /* KeptShapes.swift */,
 				DDA6DC2DBA2FEE8C158F8633 /* MirrorRobes.swift */,
+				DD13235F207DB8993551F99B /* AreaSorting.swift */,
 				DD32E892A23CDEF75408B90B /* InspectionExtrasViews.swift */,
 				DD6F18BEBAD146D3A54BA277 /* RoomPairing.swift */,
 				DD124BE28A50AC0E3D367740 /* TapToName.swift */,
@@ -981,6 +984,7 @@
 				DE3D77B380267480639DCB5B /* TenantBelongings.swift in Sources */,
 				DEBEEE11471DE28A4D7F3157 /* KeptShapes.swift in Sources */,
 				DEA6DC2DBA2FEE8C158F8633 /* MirrorRobes.swift in Sources */,
+				DE13235F207DB8993551F99B /* AreaSorting.swift in Sources */,
 				DE32E892A23CDEF75408B90B /* InspectionExtrasViews.swift in Sources */,
 				DE6F18BEBAD146D3A54BA277 /* RoomPairing.swift in Sources */,
 				DE124BE28A50AC0E3D367740 /* TapToName.swift in Sources */,

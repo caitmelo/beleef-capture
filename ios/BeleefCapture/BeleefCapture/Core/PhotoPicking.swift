@@ -169,11 +169,30 @@ public struct PhotoLabel: Equatable, Sendable {
     public var view: String?
     /// Things in the photo that say which room it is ("bath", "bed", "stove").
     public var things: [String]
+    /// The floor the camera was on, when the sorter could tell ("ground", "first"). Nil when it couldn't.
+    public var floor: String?
 
-    public init(room: String, view: String? = nil, things: [String] = []) {
+    public init(room: String, view: String? = nil, things: [String] = [], floor: String? = nil) {
         self.room = room
         self.view = view
         self.things = things
+        self.floor = floor
+    }
+
+    /// The room as the sorter named it, with its floor when it gave one ("Open plan – first floor"),
+    /// so the same kind of area on two floors of commercial premises can be told apart.
+    public var roomWithFloor: String {
+        guard let f = floor?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), !f.isEmpty,
+              CommercialAreas.floor(of: room) == nil else { return room }
+        let words: String
+        switch f {
+        case "ground", "ground floor", "0", "downstairs": words = "ground floor"
+        case "first", "first floor", "1", "upstairs", "upper": words = "first floor"
+        case "second", "second floor", "2": words = "second floor"
+        case "third", "third floor", "3": words = "third floor"
+        default: return room
+        }
+        return room + " \u{2013} " + words
     }
 }
 
@@ -446,7 +465,9 @@ extension FindingParser {
             guard let n, let room = row["room"] as? String else { continue }
             let view = (row["view"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
             let things = (row["things"] as? [Any] ?? []).compactMap { ($0 as? String)?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
-            out[n] = PhotoLabel(room: room.trimmingCharacters(in: .whitespacesAndNewlines), view: view, things: things.filter { !$0.isEmpty })
+            let floor = (row["floor"] as? String) ?? (row["floor"] as? NSNumber).map { "\($0.intValue)" }
+            out[n] = PhotoLabel(room: room.trimmingCharacters(in: .whitespacesAndNewlines), view: view, things: things.filter { !$0.isEmpty },
+                                floor: floor)
         }
         if out.isEmpty {
             for (n, room) in roomLabels(from: text) { out[n] = PhotoLabel(room: room) }
