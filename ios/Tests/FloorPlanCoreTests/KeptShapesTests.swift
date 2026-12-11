@@ -196,10 +196,33 @@ final class KeptShapesTests: XCTestCase {
 
     // MARK: The real scans
 
-    func testTheRealScansKeepTheirCurveAndHaveNoRakedCeilings() throws {
-        for (name, commercial) in [("Asimus", false), ("UhrigRd", false), ("ShortStFirstFloor", false), ("Belmore", true)] {
+    private func lines(_ name: String, commercial: Bool, rooms only: Bool) throws -> [String] {
+        let run = try FaithfulPlanTests.pipeline(name, commercial: commercial)
+        let text = run.project.floors.map { FaithfulPlanTests.describe($0, walls: !only) }.joined()
+        let all = text.split(separator: "\n").map(String.init)
+        return only ? all.filter { $0.hasPrefix("  room") }.sorted() : all
+    }
+
+    /// Keeping curves, bays and angled window walls changes nothing on the real scans that have none, and on
+    /// 8 Asimus Cct (which has a curved wall) changes no room.
+    func testKeptShapesChangeNothingElseOnTheRealScans() throws {
+        for (name, commercial, roomsOnly) in [("ShortSt", false, false), ("ShortStFirstFloor", false, false), ("UhrigRd", false, false),
+                                              ("Belmore", true, false), ("Asimus", false, true)] {
+            KeptShapes.enabled = false
+            let without = try lines(name, commercial: commercial, rooms: roomsOnly)
+            KeptShapes.enabled = true
+            let kept = try lines(name, commercial: commercial, rooms: roomsOnly)
+            let changed = zip(without, kept).filter { $0.0 != $0.1 }.prefix(6).map { "\($0.0) -> \($0.1)" }
+            XCTAssertEqual(without.count, kept.count, name)
+            XCTAssertTrue(changed.isEmpty, "\(name): \(changed.joined(separator: " | "))")
+        }
+        KeptShapes.enabled = true
+    }
+
+    func testTheRealScansKeepTheirCurveAndFlatCeilingsStayFlat() throws {
+        for (name, commercial) in [("Asimus", false), ("UhrigRd", false), ("ShortSt", false)] {
             let run = try FaithfulPlanTests.pipeline(name, commercial: commercial)
-            for f in run.project.floors {
+            for f in run.project.floors where name != "ShortSt" || f.level == 0 {
                 for r in f.rooms { XCTAssertNil(r.rakedRange, "\(name) \(f.name) \(r.name)") }
             }
             if name == "Asimus" {

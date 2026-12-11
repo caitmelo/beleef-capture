@@ -7,6 +7,8 @@ import Foundation
 // raked (sloped) ceiling: it is labelled with the lowest and highest height rather than one.
 
 public enum KeptShapes {
+    /// Off only in tests, to show what keeping these shapes changes on a real scan.
+    static var enabled = true
     /// The angle a bay's side walls make with the wall the bay stands out of (30–60°, a little slack).
     public static let bayAngles = 25.0...65.0
     /// How far a bay stands out of its wall, metres.
@@ -51,6 +53,7 @@ extension Floor {
     /// Walls no automatic squaring step turns, moves or takes away: curved walls, the angled sides of a
     /// bay, and angled walls with a window in them.
     public func keptShapeWalls() -> Set<UUID> {
+        guard KeptShapes.enabled else { return [] }
         var out = Set(walls.filter { $0.isCurved }.map(\.id))
         guard walls.count >= 3 else { return out }
         out.formUnion(bayWalls())
@@ -161,7 +164,8 @@ extension Floor {
 
     /// The lowest and highest ceiling over a room whose full-height walls differ by more than 0.4 m: a
     /// raked ceiling. Nil for a flat ceiling, a stairwell (tall walls there run up to the level above),
-    /// a void or a section. `covered` says the level above has a floor over the room: its ceiling is flat.
+    /// a void or a section. `covered` says there is a level above: under it a ceiling is flat, and a tall
+    /// room there is double height (open to that level), not raked.
     public func rakedCeiling(of room: Room, covered: Bool = false) -> ClosedRange<Double>? {
         guard !covered, !room.isSection, !room.isVoid, room.kind != .stairs else { return nil }
         let poly = polygon(of: room)
@@ -177,21 +181,16 @@ extension Floor {
 
 extension Project {
     /// Marks every room with a raked ceiling with its lowest and highest height (and clears the mark from a
-    /// room whose ceiling is flat). A room under a floor of the level above is never raked. Returns notes.
+    /// room whose ceiling is flat). Only rooms on a building's top level can be raked. Returns what it found.
     @discardableResult
     public mutating func markRakedCeilings() -> [String] {
         var notes: [String] = []
         for i in floors.indices {
             let floor = floors[i]
-            let above = floors.filter { $0.building == floor.building && $0.level == floor.level + 1 }
+            // Raked ceilings are under the roof: on the top level of a building only.
+            let covered = floors.contains { $0.building == floor.building && $0.level > floor.level }
             for r in floor.rooms.indices {
                 let room = floor.rooms[r]
-                var covered = false
-                if let inside = Floor.insidePoint(floor.polygon(of: room)) {
-                    covered = above.contains { up in
-                        up.rooms.contains { !$0.isVoid && !$0.isSection && Geometry.contains(up.polygon(of: $0), inside) }
-                    }
-                }
                 let range = floor.rakedCeiling(of: room, covered: covered)
                 floors[i].rooms[r].rakedCeiling = range.map { [$0.lowerBound, $0.upperBound] }
                 if let range = range {

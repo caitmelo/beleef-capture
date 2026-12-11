@@ -99,7 +99,7 @@ extension PlanBuilder {
         var family = [Int?](repeating: nil, count: out.count)
         for i in out.indices {
             // A piece of a curved wall keeps its own direction: the arc is never flattened.
-            if out[i].curved { continue }
+            if out[i].curved && KeptShapes.enabled { continue }
             let a = atan2(out[i].axis.y, out[i].axis.x)
             let k = ((a - dominant) / quarter).rounded()
             let diff = (a - dominant) - k * quarter
