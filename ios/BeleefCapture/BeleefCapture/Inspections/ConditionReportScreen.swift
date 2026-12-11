@@ -297,6 +297,8 @@ private struct ConditionReportContent: View {
     @State private var marking: PhotoRef?
     /// The phone has been handed to the tenant to read and sign.
     @State private var withTenant = false
+    /// "Send to tenant for comments": makes the PDF and the interactive page and opens the share sheet (TenantSend.swift).
+    @State private var sendingToTenant = false
     /// The tenant's own app: only filling in, signing and sharing.
     @AppStorage(TenantMode.key) private var tenantMode = false
     @State private var shareAfterSign = false
@@ -466,6 +468,7 @@ private struct ConditionReportContent: View {
                 if let landed { openRoom = landed }
             }
         }
+        .modifier(TenantSendFlow(start: $sendingToTenant, model: model))
         .fullScreenCover(isPresented: $withTenant) {
             TenantSignOffView(model: model) { withTenant = false }
         }
@@ -814,6 +817,10 @@ private struct ConditionReportContent: View {
                         if !tenantMode { ReportPeopleCard(model: model).disabled(locked) }
                     }
                     signatures.disabled(locked)
+                    // Sign here, send to the tenant (7 days to reply), lock as signed, addenda. Never on a periodic report.
+                    if !tenantMode, model.report.kind != .periodic, !(model.report.kind == .ingoing && model.report.startFromPDF != nil) {
+                        TenantSignOffCard(model: model, signHere: { model.saveNow(); withTenant = true }, send: { sendingToTenant = true })
+                    }
                     if !tenantMode {
                         if !locked { ReportRemindersCard(model: model) }
                         ReportFinishCard(model: model, makeCopy: makeCopy, jumpToBlank: jumpToBlank)
@@ -905,6 +912,9 @@ private struct ConditionReportContent: View {
                     }
                     if !locked, !routine {
                         Button("Hand to tenant to sign", systemImage: "signature") { model.saveNow(); withTenant = true }
+                        if SignOffRules.canSendToTenant(model.report) {
+                            Button("Send to tenant for comments", systemImage: "paperplane") { sendingToTenant = true }
+                        }
                     }
                 } label: {
                     Image(systemName: "ellipsis.circle").font(.system(size: 20)).frame(width: 40, height: 40)

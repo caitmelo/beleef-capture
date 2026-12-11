@@ -195,6 +195,11 @@ extension ConditionReport {
         r.finalHash = nil
         r.reminderOn = nil
         r.updatedAt = r.createdAt
+        // Added after locking: addenda and the kept PDF never change what was locked.
+        r.editEdge {
+            $0.addenda = nil
+            $0.lockedPDF = nil
+        }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         encoder.dateEncodingStrategy = .iso8601
@@ -210,6 +215,13 @@ extension ConditionReport {
         r.finalisedAt = nil
         r.finalHash = nil
         r.reminderOn = nil
+        // A copy to edit is a new version: not sent, not locked, no addenda of its own.
+        r.editEdge {
+            $0.lockReason = nil
+            $0.lockedPDF = nil
+            $0.addenda = nil
+            $0.tenantSend = nil
+        }
         return r
     }
 }

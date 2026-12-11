@@ -159,6 +159,14 @@ public struct ReportEdgeData: Codable, Equatable, Sendable {
     public var waterMeterLocation: String?
     /// The start of tenancy came from an ingoing report supplied as a PDF (another agency's, or a scanned paper form).
     public var startFromPDF: PDFBaselineSource?
+    /// When the report was sent to the tenant for comments and signature (SignOffRules.swift).
+    public var tenantSend: TenantSend?
+    /// Why the report was locked ("signed", "periodPassed", "finalised").
+    public var lockReason: String?
+    /// Dated notes added after locking. Not part of the locked contents or their stamp.
+    public var addenda: [ReportAddendum]?
+    /// The PDF as it was when locked, in the report's folder. Not part of the stamp.
+    public var lockedPDF: String?
     /// A photo the tenant attached to their comment on a row is kept in `tenantRowNotes`.
     /// Rows whose order was changed by hand keep that order; nothing to store.
 

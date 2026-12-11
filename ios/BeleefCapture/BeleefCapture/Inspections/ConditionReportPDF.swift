@@ -130,6 +130,7 @@ enum ConditionReportPDF {
             photos()
             pins()
             notes()
+            signOffRecord()
             referencePages()
             signatures()
         }
@@ -152,6 +153,7 @@ enum ConditionReportPDF {
             areaPhotos()
             pins()
             notes()
+            signOffRecord()
             referencePages()
         }
 
@@ -982,6 +984,30 @@ enum ConditionReportPDF {
                     measuring ? nil : InspectionStore.image(printer.report.id, p).map { printer.printable($0) }
                 }
                 y += h
+            }
+        }
+
+        /// Where the start of tenancy came from (a PDF), when the report went to the tenant and what
+        /// came back, why it was locked, and the dated addenda added after locking (SignOffRules.swift).
+        mutating func signOffRecord() {
+            var lines: [String] = []
+            if let source = report.startFromPDF {
+                lines.append("Start of tenancy: \(report.ingoingLabel). Read from \(source.fileName) (\(source.pages) page\(source.pages == 1 ? "" : "s")); the original PDF is kept with this report.")
+            }
+            if let send = report.tenantSend { lines.append(SignOffRules.sentLine(send) + ".") }
+            if let reason = report.lockReason, let when = report.finalisedAt { lines.append("\(reason.text), \(ReportSeal.dateText(when)).") }
+            lines.append(contentsOf: report.addendumLines)
+            guard !lines.isEmpty else { return }
+            let m = ConditionReportPDF.margin, w = ConditionReportPDF.page.width - 2 * m
+            newPage("Record")
+            draw("RECORD OF THIS REPORT", in: CGRect(x: m, y: y, width: w, height: 14), font: font(11, .bold))
+            y += 20
+            for text in lines {
+                let h = max(14, height(text, width: w, font: font(8.5)) + 6)
+                if y + h > bottom { newPage("Record") }
+                draw(text, in: CGRect(x: m, y: y + 2, width: w, height: h), font: font(8.5))
+                y += h
+                line(m, y, m + w, y)
             }
         }
 
