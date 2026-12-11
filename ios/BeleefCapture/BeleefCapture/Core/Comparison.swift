@@ -363,10 +363,17 @@ public enum Comparison {
         let beforeKeys = before.areaKeysByRoom, afterKeys = after.areaKeysByRoom
         let beforeRooms = before.rooms.filter { !before.isNotApplicable($0) }
         var matchedBefore = Set<UUID>()
+        // Two reports: rooms renamed since (Bed 3 is now a Study) are matched by more than their name.
+        let pairs: [UUID: UUID]? = before.id == after.id ? nil : after.roomPairs(with: before)
         for room in after.rooms where !after.isNotApplicable(room) {
             let areaKey = afterKeys[room.id] ?? ComparisonKeys.areaKey(room.name)
-            let old = beforeRooms.first { beforeKeys[$0.id] == areaKey }
-                ?? beforeRooms.first { ConditionReport.normalise($0.name) == ConditionReport.normalise(room.name) }
+            let old: ReportRoom?
+            if let pairs {
+                old = pairs[room.id].flatMap { id in beforeRooms.first { $0.id == id } }
+            } else {
+                old = beforeRooms.first { beforeKeys[$0.id] == areaKey }
+                    ?? beforeRooms.first { ConditionReport.normalise($0.name) == ConditionReport.normalise(room.name) }
+            }
             if let old { matchedBefore.insert(old.id) }
             let afterItemKeys = after.itemKeysByItem(in: room)
             let beforeItemKeys = old.map { before.itemKeysByItem(in: $0) } ?? [:]

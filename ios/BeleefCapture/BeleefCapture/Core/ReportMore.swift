@@ -40,6 +40,9 @@ extension ConditionReport {
         e.keys = old.keys
         e.landlordName = old.landlordName
         e.roomCentres = old.roomCentres
+        e.planHome = old.planHome
+        e.planRooms = old.planRooms
+        e.roomSizes = old.roomSizes
         e.occupied = old.occupied
         e.blurFaces = old.blurFaces
         e.addLocation = old.addLocation
@@ -240,32 +243,11 @@ extension ConditionReport {
 
     static func roomKey(_ s: String) -> String { s.lowercased().filter { $0.isLetter || $0.isNumber } }
 
-    /// Pairs this report's rooms with an earlier report's: by name first, then, for rooms still
-    /// unmatched on both sides, by where they sit on the plan (centres within `reach` metres, nearest
-    /// first). Returns this report's room id → the earlier report's room id.
-    public func roomPairs(with earlier: ConditionReport, reach: Double = 1.5) -> [UUID: UUID] {
-        var pairs: [UUID: UUID] = [:]
-        var taken = Set<UUID>()
-        for room in rooms {
-            if let match = earlier.rooms.first(where: { ConditionReport.roomKey($0.name) == ConditionReport.roomKey(room.name) && !taken.contains($0.id) }) {
-                pairs[room.id] = match.id
-                taken.insert(match.id)
-            }
-        }
-        var candidates: [(mine: UUID, theirs: UUID, d: Double)] = []
-        for room in rooms where pairs[room.id] == nil {
-            guard let a = roomCentre(room) else { continue }
-            for other in earlier.rooms where !taken.contains(other.id) {
-                guard let b = earlier.roomCentre(other) else { continue }
-                let d = ((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y)).squareRoot()
-                if d <= reach { candidates.append((room.id, other.id, d)) }
-            }
-        }
-        for c in candidates.sorted(by: { $0.d < $1.d }) where pairs[c.mine] == nil && !taken.contains(c.theirs) {
-            pairs[c.mine] = c.theirs
-            taken.insert(c.theirs)
-        }
-        return pairs
+    /// Pairs this report's rooms with an earlier report's (see RoomPairing.swift): the user's pick, the
+    /// same room, the same plan room, the same name, then where they sit on the plan and how alike they
+    /// are. Returns this report's room id → the earlier report's room id.
+    public func roomPairs(with earlier: ConditionReport) -> [UUID: UUID] {
+        pairing(with: earlier).pairs
     }
 
     /// Rooms new since `earlier` and rooms no longer listed, after pairing by name and then by position.

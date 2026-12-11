@@ -134,6 +134,14 @@ public struct ReportEdgeData: Codable, Equatable, Sendable {
     public var suggestedPair: UUID?
     /// Where each room sits on the plan (room id → x, y in plan metres), when the report came from a scan.
     public var roomCentres: [String: [Double]]?
+    /// The scanned plan the rooms were made from, each report room's plan room (room id → plan room id)
+    /// and its floor area in square metres: rooms renamed between inspections are still matched.
+    public var planHome: String?
+    public var planRooms: [String: String]?
+    public var roomSizes: [String: Double]?
+    /// "Compare with": the earlier report's room the user picked for a room (room id → earlier room id,
+    /// "" for a room that is new).
+    public var comparePicks: [String: String]?
     /// Why start and end are not compared, when an ingoing report made elsewhere was attached instead.
     public var comparisonOff: String?
     /// Every stretch of filming that makes up the video.

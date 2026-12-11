@@ -84,13 +84,18 @@ enum ScanInspection {
                     names[room.id] = same.name
                     claimed.insert(ConditionReport.normalise(same.name))
                     report.setRoomCentre(same.id, x: spot.x, y: spot.y)
+                    report.setPlanRoom(same.id, plan: room.id, home: project.id, size: ScanInspection.area(of: room, on: floor))
                     continue
                 }
                 report.ensureRoom(named: target.name, like: target.like)
                 let name = report.roomIndex(named: target.name).map { report.rooms[$0].name } ?? target.name
                 names[room.id] = name
                 claimed.insert(ConditionReport.normalise(name))
-                if let spot, let r = report.roomIndex(named: name) { report.setRoomCentre(report.rooms[r].id, x: spot.x, y: spot.y) }
+                if let r = report.roomIndex(named: name) {
+                    if let spot { report.setRoomCentre(report.rooms[r].id, x: spot.x, y: spot.y) }
+                    // Which plan room it is, and its size: a room renamed by the next inspection is still matched.
+                    report.setPlanRoom(report.rooms[r].id, plan: room.id, home: project.id, size: ScanInspection.area(of: room, on: floor))
+                }
             }
         }
         if report.isCommercial, ingoing == nil { report.dropUnusedCommercialSections(keeping: Set(names.values)) }
@@ -191,6 +196,18 @@ enum ScanInspection {
         guard poly.count >= 3 else { return nil }
         let sx = poly.reduce(0.0) { $0 + $1.x }, sy = poly.reduce(0.0) { $0 + $1.y }
         return Point2(sx / Double(poly.count), sy / Double(poly.count))
+    }
+
+    /// A plan room's floor area in square metres.
+    static func area(of room: Room, on floor: Floor) -> Double? {
+        let poly = floor.polygon(of: room)
+        guard poly.count >= 3 else { return nil }
+        var twice = 0.0
+        for i in poly.indices {
+            let p = poly[i], q = poly[(i + 1) % poly.count]
+            twice += p.x * q.y - q.x * p.y
+        }
+        return abs(twice) / 2
     }
 
     /// The report room recorded within 1.5 m of a spot on the plan, when its name has not been matched already.

@@ -350,6 +350,13 @@ private struct ConditionReportContent: View {
         return model.report.lastValue(for: item, in: room, from: earlier, pairs: lastPairs)
     }
 
+    /// The earlier report this one's rooms are compared with: the last visit, or the ingoing report.
+    private var comparisonPartner: ConditionReport? {
+        if let lastVisit { return lastVisit }
+        guard let id = model.report.comparedWith, id != model.id else { return nil }
+        return model.store.report(id)
+    }
+
     private func findLastVisit() {
         lastVisit = model.report.lastVisit(among: model.store.reports)
         lastPairs = lastVisit.map { model.report.roomPairs(with: $0) } ?? [:]
@@ -614,6 +621,9 @@ private struct ConditionReportContent: View {
                     .padding(.horizontal, 14)
                 }
             } else if openRoom == value.id || filtering {
+                if !filtering, let earlier = comparisonPartner {
+                    CompareWithLine(model: model, room: value, earlier: earlier, locked: locked) { findLastVisit() }
+                }
                 if !value.loosePhotos.isEmpty, !filtering { looseRow(room).disabled(locked) }
                 if !filtering { roomNotes(value) }
                 if !filtering, let said = model.report.tenantSign?.answer(for: value.name) { TenantRoomNote(answer: said) }
