@@ -100,4 +100,51 @@ final class InspectionEdgeTests: XCTestCase {
         // Bedroom 3 is not reported as missing from the outgoing report.
         XCTAssertFalse(changes.contains { $0.item == nil && $0.area == "Bedroom 3" })
     }
+
+    // MARK: Tenant belongings are not the property's condition (item 12)
+
+    func testBelongingsNeverMakeAnUndamagedOrCleanN() {
+        // Boxes and toys over a floor that is otherwise fine: Y, not N.
+        let boxes = InspectionFinding(room: "Bedroom 2", item: "floor coverings", clean: false, undamaged: false,
+                                      comment: "Carpet appears clean and in good condition. Boxes and toys are stacked along the wall.")
+        let a = TickConsistency.clutterIsNotDamage(TickConsistency.apply(boxes))
+        XCTAssertEqual(a.undamaged, true)
+        XCTAssertEqual(a.clean, true)
+        // Nothing said either way about the floor itself: left for the inspector, never N.
+        var clothes = InspectionFinding(room: "Bedroom 2", item: "floor coverings", clean: false, undamaged: false,
+                                        comment: "Dirty clothes and shoes lie across the floor.")
+        clothes.defects = ["dirt"]
+        let b = TickConsistency.clutterIsNotDamage(TickConsistency.apply(clothes))
+        XCTAssertNil(b.undamaged)
+        XCTAssertNil(b.clean)
+        XCTAssertFalse(DefectReader.defects(in: "Dirty clothes and shoes lie across the floor.").contains(.dirt))
+        // The property's own surface dirty, or damaged, stays N whatever lies about.
+        let stained = InspectionFinding(room: "Lounge", item: "floor coverings", clean: false, undamaged: true,
+                                        comment: "Large stain on the carpet beside the tenant's sofa.")
+        XCTAssertEqual(TickConsistency.clutterIsNotDamage(TickConsistency.apply(stained)).clean, false)
+        let hole = InspectionFinding(room: "Lounge", item: "walls", clean: true, undamaged: false,
+                                     comment: "Hole in the plaster behind the bookshelf.")
+        XCTAssertEqual(TickConsistency.clutterIsNotDamage(TickConsistency.apply(hole)).undamaged, false)
+        // Rubbish left behind is still a cleaning matter.
+        let rubbish = InspectionFinding(room: "Garage", item: "floor", clean: false, undamaged: true,
+                                        comment: "Boxes and rubbish left on the floor.")
+        XCTAssertEqual(TickConsistency.clutterIsNotDamage(rubbish).clean, false)
+        // "Washing machine" and "clothes line" are the property's, not belongings.
+        XCTAssertFalse(TenantBelongings.mentions("Washing machine taps and clothes line in good order."))
+    }
+
+    func testPeriodicNotesMentionClutterOnlyWhenItHidSomething() {
+        XCTAssertEqual(TenantBelongings.neutralNote("Clean and well kept. Toys and clothes on the floor."), "Clean and well kept.")
+        XCTAssertEqual(TenantBelongings.neutralNote("Walls clean, no damage seen. Wardrobe obscured by stacked boxes."),
+                       "Walls clean, no damage seen. " + TenantBelongings.obscuredNote)
+        XCTAssertEqual(TenantBelongings.neutralNote("Bench clean and undamaged, with a few dishes beside the sink."), "Bench clean and undamaged.")
+        // The note made from the rows says the same.
+        var floor = ReportItem(name: ConditionReport.periodicRow)
+        floor.start.clean = .yes
+        floor.start.undamaged = .yes
+        floor.start.comment = "Clean, no damage; boxes stacked against the far wall hid part of the carpet"
+        let note = ConditionReport.routineNote(items: [floor], phase: .start)
+        XCTAssertFalse(note.lowercased().contains("boxes"))
+        XCTAssertTrue(note.hasSuffix(TenantBelongings.obscuredNote))
+    }
 }

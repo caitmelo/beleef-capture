@@ -75,7 +75,8 @@ public enum DefectReader {
     public static func defects(in comment: String) -> Set<DefectType> {
         var out = Set<DefectType>()
         // Clauses: sentences, and the parts either side of "but" or a semicolon.
-        let clauses = comment.lowercased()
+        // "Dirty clothes on the floor": the tenant's things, not the floor.
+        let clauses = TenantBelongings.withoutDirtyThings(comment)
             // Ordinary use is not a defect: "fair wear and tear", "general wear".
             .replacingOccurrences(of: #"\b(?:fair\s+)?wear\s+and\s+tear\b"#, with: "wear", options: .regularExpression)
             .replacingOccurrences(of: #"\bbut\b|;|\.(?:\s|$)"#, with: "|", options: .regularExpression)
@@ -186,20 +187,27 @@ public enum CommentCleaner {
 /// Makes a finding's ticks agree with what it says: every defect named (in the comment or in the
 /// AI's list) puts its tick to N. A tick is never turned to Y here.
 public enum TickConsistency {
-    /// "Undamaged N" is only for damage to the item itself. When no damage is named for it (by the AI
-    /// or in the comment), the comment says the item is intact, and what it does mention is something
-    /// lying on or in front of it ("loose cables lie across the floor"), the N was for those things: Y.
+    /// The tenant's things are never the property's condition. "Undamaged N" is only for damage to the
+    /// item itself: when no damage is named for it (by the AI or in the comment) and the comment talks
+    /// about things lying on or in front of it (cables, boxes, toys, clothes, the tenant's furniture),
+    /// the N was for those things: Y where the comment says the item is intact, otherwise left blank.
+    /// "Clean N" is only for the property's own surfaces being dirty: an N explained only by clutter
+    /// (no dirt, stain, mould or marks named on the item, no rubbish left) goes the same way.
     public static func clutterIsNotDamage(_ f: InspectionFinding) -> InspectionFinding {
-        guard f.undamaged == false, let c = f.comment else { return f }
+        guard let c = f.comment, TenantBelongings.mentions(c) else { return f }
         let listed = (f.defects ?? []).compactMap { DefectType(word: $0) }
-        guard !listed.contains(where: { $0.tick == .undamaged }), !DefectReader.defects(in: c).contains(where: { $0.tick == .undamaged }),
-              DefectReader.ticks(c).undamaged == true,
-              c.lowercased().range(of: #"\b(?:loose|lying|lie|lies|left|stored|placed|sits?|sitting|across|on the floor)\b[^.]*\b"# + DefectReader.lyingAbout,
-                                   options: .regularExpression) != nil
-                || c.lowercased().range(of: #"\b"# + DefectReader.lyingAbout + #"[^.]*\b(?:lie|lies|lying|across|on the floor|left|stored|placed)\b"#,
-                                        options: .regularExpression) != nil else { return f }
+        let named = DefectReader.defects(in: c)
+        let said = DefectReader.ticks(c)
         var out = f
-        out.undamaged = true
+        if f.undamaged == false, !listed.contains(where: { $0.tick == .undamaged }), !named.contains(where: { $0.tick == .undamaged }) {
+            out.undamaged = said.undamaged == true ? true : nil
+        }
+        // "Dirt" listed by the AI for a cluttered room is the clutter; a stain, mould or marks it saw are not.
+        if f.clean == false, !named.contains(where: { $0.tick == .clean }),
+           !listed.contains(where: { $0.tick == .clean && $0 != .dirt }), !TenantBelongings.mentionsRubbish(c) {
+            out.clean = said.clean == true ? true : nil
+            if let d = out.defects { out.defects = d.filter { DefectType(word: $0) != .dirt } }
+        }
         return out
     }
 

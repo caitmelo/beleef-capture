@@ -239,7 +239,7 @@ struct ClaudeAnalyzer: InspectionAnalyzer {
         Rules:
         - Every row on the list goes in exactly one place, by the row's exact name: "f" when the item appears in at least one photo, even partly or in the background; "ns" when it is in none of these photos; "a" only when the photos show enough of the room to be sure it doesn't have the thing (no dishwasher, no bath, no pool, no blinds or curtains). No row may be left out.
         - In "f", answer "c" (clean) and "u" (undamaged) for every row. If it looks clean, "c": 1. If you can see no damage, "u": 1. Only give 0 when a photo clearly shows dirt, a stain, mould, a scuff, a crack, a chip, a hole or something broken. Shadows and reflections are not damage.
-        - The ticks are about the row's item ITSELF. Things lying on, against or in front of it (loose cables or cords across a floor, furniture, boxes, bins, personal belongings, rubbish) are not damage to it: never give "u": 0 for them, and don't call the item loose or damaged because of them.
+        - The ticks are about the row's item ITSELF, the property's own surface or fitting. The tenant's things lying on, against or in front of it (loose cables or cords, boxes, toys, clothes, shoes, bags, personal items, the tenant's furniture, bins) are not damage to it: never give "u": 0 for them, and don't call the item loose or damaged because of them. Clutter is not dirt either: give "c": 0 only when the item's own surface is dirty, stained or marked (not for untidy rooms, dirty clothes or dishes lying about). Mention belongings in "n" only when they hide the item ("Partly obscured by boxes"), never as a defect.
         - "w" (working) is only for things that work: lights, switches, fans, taps, appliances, locks, blinds, doors and windows. 1 only when a photo shows it working (a light that is on, a blind that is drawn), 0 when it is visibly broken, otherwise leave it out. Never for walls, floors, ceilings, skirting boards and other surfaces.
         - "q": 1 only when a seen item is mostly hidden or too dark or blurred to judge at all. Then leave out "c" and "u" and say why in "n".
         - "other": anything worth noting that has no row of its own; if there is nothing, answer it from the room as a whole with no "n".
@@ -640,7 +640,9 @@ struct ClaudeAnalyzer: InspectionAnalyzer {
         You are writing the condition notes of a routine (periodic) rental inspection report that goes to the landlord. \
         For each area above, write one or two short, natural sentences (at most 30 words) about its condition, from its photos and what was recorded. \
         Say first anything that needs cleaning, repair or maintenance, and never leave out a problem that was recorded. Don't repeat yourself, don't list every item, and don't mention photos, \
-        the video or AI. Describe only that area. If nothing is wrong, say so plainly, for example "Clean and well kept, with no damage seen."
+        the video or AI. Describe only that area. If nothing is wrong, say so plainly, for example "Clean and well kept, with no damage seen." \
+        The tenant's belongings (boxes, toys, clothes, their furniture, clutter) are not the property's condition: don't describe or judge them. \
+        Only where they kept part of the area from being seen, add exactly "Some areas obscured by belongings."
 
         Reply with JSON only, one entry per area id: {"\(asked[0])": "..."}
         """))

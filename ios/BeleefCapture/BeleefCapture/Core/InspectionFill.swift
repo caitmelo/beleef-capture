@@ -284,7 +284,7 @@ public enum RowAnswers {
             for f in list.flatMap({ $0.frames ?? [] }) where !frames.contains(f) { frames.append(f) }
             out.frames = frames.isEmpty ? nil : frames
             out.lowConfidence = list.allSatisfy { $0.lowConfidence == true } ? true : nil
-            out = TickConsistency.apply(out)
+            out = TickConsistency.clutterIsNotDamage(TickConsistency.apply(out))
             out.uncertain = list.allSatisfy { $0.uncertain == true } ? true : nil
             if out.clean != nil || out.undamaged != nil || out.working != nil { out.uncertain = nil }
             return out

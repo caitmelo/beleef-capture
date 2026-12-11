@@ -278,7 +278,8 @@ public enum FindingParser {
     /// What a short description says about an item: "wall surface appears intact" is undamaged,
     /// "stain near the window" is not clean. Nil where the words say nothing either way.
     public static func infer(from comment: String) -> (clean: Bool?, undamaged: Bool?, working: Bool?) {
-        var text = " " + comment.lowercased() + " "
+        // "Dirty clothes on the floor": the tenant's things, not the floor.
+        var text = " " + TenantBelongings.withoutDirtyThings(comment) + " "
         func has(_ pattern: String) -> Bool { text.range(of: pattern, options: .regularExpression) != nil }
         func strip(_ pattern: String) { text = text.replacingOccurrences(of: pattern, with: " ", options: .regularExpression) }
         var clean: Bool?, undamaged: Bool?, working: Bool?

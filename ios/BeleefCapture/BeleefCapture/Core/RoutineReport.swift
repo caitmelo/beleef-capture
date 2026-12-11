@@ -284,7 +284,14 @@ extension ConditionReport {
     /// first, otherwise what the video said, otherwise "Satisfactory" when everything was checked.
     /// Clauses that say the same thing are said once, and the things that are simply clean and
     /// undamaged are named together in one sentence.
+    /// The tenant's things are left out; where they kept something from view, one neutral line says so.
     static func routineNote(items: [ReportItem], phase: ReportPhase) -> String {
+        let base = plainRoutineNote(items: items, phase: phase)
+        guard items.contains(where: { TenantBelongings.obscures($0.state(phase).comment) }) else { return base }
+        return base.isEmpty ? TenantBelongings.obscuredNote : base + " " + TenantBelongings.obscuredNote
+    }
+
+    static func plainRoutineNote(items: [ReportItem], phase: ReportPhase) -> String {
         func clean(_ s: String) -> String {
             var t = s.trimmingCharacters(in: .whitespacesAndNewlines)
             while t.hasSuffix(".") || t.hasSuffix(";") { t.removeLast() }
@@ -297,7 +304,8 @@ extension ConditionReport {
             let s = item.state(phase)
             if s.isChecked { anyChecked = true }
             // A row's comment may hold several things joined with "; ".
-            let parts = s.comment.components(separatedBy: ";").map(clean).filter { !$0.isEmpty }
+            let parts = s.comment.components(separatedBy: ";").map(clean)
+                .map { TenantBelongings.neutralNote($0, line: false) }.map(clean).filter { !$0.isEmpty }
             if s.needsAttention {
                 if parts.isEmpty {
                     let what = item.name == periodicRow ? "" : item.title + " "
@@ -539,7 +547,8 @@ extension ConditionReport {
         guard !notes.isEmpty || !labels.isEmpty else { return }
         var data = routineData
         for a in data.areas.indices {
-            if let note = notes[data.areas[a].id] { data.areas[a].autoNote = note }
+            // The tenant's things only in a neutral line, and only where they kept something from view.
+            if let note = notes[data.areas[a].id] { data.areas[a].autoNote = TenantBelongings.neutralNote(note) }
             if var list = data.areas[a].photos {
                 for k in list.indices { label(&list[k]) }
                 data.areas[a].photos = list
