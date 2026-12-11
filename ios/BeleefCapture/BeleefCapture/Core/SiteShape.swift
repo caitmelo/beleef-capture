@@ -208,6 +208,8 @@ public enum YardWords {
         (["driveway", "drive", "carport"], .driveway, nil),
         (["path", "pathway", "footpath", "stepping stones"], .path, nil),
         (["retaining wall", "retaining"], .retainingWall, nil),
+        (["pool fence", "pool fencing"], .fence, "Pool Fence"),
+        (["pool gate"], .fence, "Pool Gate"),
         (["fence", "fencing", "gate"], .fence, nil),
         (["shed", "garden shed"], .shed, nil),
         (["cabana", "gazebo", "pool house"], .cabana, nil),

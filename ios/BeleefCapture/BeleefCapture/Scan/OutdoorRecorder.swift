@@ -162,18 +162,53 @@ final class OutdoorRecorder {
         }
     }
 
-    /// Drops a named point where the phone is.
     /// Posted on the main thread when something outside has been named, so the scan screen can say so.
+    /// `userInfo["line"]`, when there, is what to say ("Pool found").
     static let namedNote = Notification.Name("beleef.outdoor.named")
 
+    /// Drops a named point where the phone is.
     func mark(_ kind: String) {
-        NotificationCenter.default.post(name: Self.namedNote, object: nil)
-        let p = lastPosition
+        mark(kind, at: nil)
+    }
+
+    /// A named point at `at` (where the phone is when nil). `id` and `source` come from an outdoor sighting
+    /// the app saw (a mark with the same id is replaced, never doubled); `unsure` is one never confirmed,
+    /// kept for the site plan to ask about. `line` is said on the pill instead of "Named."; `quiet` says nothing.
+    func mark(_ kind: String, at: SIMD3<Float>?, id: UUID? = nil, source: String? = nil, unsure: Bool = false, line: String? = nil,
+              quiet: Bool = false) {
+        if !unsure, !quiet {
+            NotificationCenter.default.post(name: Self.namedNote, object: nil, userInfo: line.map { ["line": $0] })
+        }
+        let p = at ?? lastPosition
+        let mark = OutdoorTrack.Mark(kind: kind, x: Double(p.x), z: Double(p.z), id: id?.uuidString, source: source,
+                                     unsure: unsure ? true : nil)
         queue.async {
-            self.track.marks.append(OutdoorTrack.Mark(kind: kind, x: Double(p.x), z: Double(p.z)))
+            if let key = mark.id, let i = self.track.marks.firstIndex(where: { $0.id == key }) {
+                self.track.marks[i] = mark
+            } else {
+                self.track.marks.append(mark)
+            }
             self.write()
         }
     }
+
+    /// Takes off the mark an outdoor sighting made ("Not there" on the review, or "I'm inside").
+    func unmark(_ id: UUID) {
+        let key = id.uuidString
+        queue.async {
+            self.track.marks.removeAll { $0.id == key }
+            self.write()
+        }
+    }
+
+    /// Where the ground is outside: the height of the ground under the last still, or about 1.4 m under the phone.
+    /// A ground height from another place (a balcony upstairs, the yard below) is not used.
+    var groundY: Float {
+        if let g = lastGround, lastPosition.y - g > 0.6, lastPosition.y - g < 2.2 { return g }
+        return lastPosition.y - 1.4
+    }
+    /// Read and written on the main thread.
+    private var lastGround: Float?
 
     /// Writes the record to disk. Safe to call at any time.
     func save() {
@@ -211,6 +246,7 @@ final class OutdoorRecorder {
         do { try data.write(to: Self.pendingFolder.appendingPathComponent(name), options: .atomic) } catch { return }
         let ground = depth.map { Self.groundHeight(depth: $0, camera: camera) } ?? camera.position.y - 1.4
         track.keys.append(OutdoorTrack.Key(file: name, camera: camera, groundY: ground))
+        DispatchQueue.main.async { self.lastGround = Float(ground) }
     }
 
     /// The ground's height from the depth picture: where most of the points below the phone lie.

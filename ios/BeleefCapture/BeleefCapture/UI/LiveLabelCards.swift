@@ -156,6 +156,31 @@ struct GlassQuestionCard: View {
     }
 }
 
+/// Outside, when the app isn't sure what it sees: "Is this a pool?" with the guess first (marked), the likely
+/// others, "Something else…" to type it, and "Not there". Something placed outside the lot boundary gets
+/// "Is this a pool on this property?" instead. The scan carries on behind it.
+struct OutdoorQuestionCard: View {
+    let question: OutdoorQuestion
+    @ObservedObject var session: ScanSession
+
+    var body: some View {
+        if question.property {
+            BigChoiceCard(icon: "map", title: question.text, detail: nil, choices: question.choices, marked: nil, notSure: nil,
+                          pick: { session.answerOutdoor(question, $0) })
+        } else {
+            BigChoiceCard(icon: "leaf", title: question.text, detail: nil, choices: question.choices,
+                          marked: question.choices.first, notSure: OutdoorSpotting.notThere,
+                          somethingElse: {
+                              // Typing: the card stays up until it is answered.
+                              session.outdoorTyping = true
+                              return true
+                          },
+                          typed: { session.answerOutdoor(question, $0) },
+                          pick: { session.answerOutdoor(question, $0) })
+        }
+    }
+}
+
 /// "Tap anything to say what it is": what was tapped, the current guess first (marked), "Something else…"
 /// to type a name, and Cancel. The scan carries on behind it.
 struct TapNameCard: View {

@@ -27,13 +27,22 @@ public struct OutdoorTrack: Codable, Equatable, Sendable {
         }
     }
 
-    /// Something the user named as they passed it.
+    /// Something the user named as they passed it, or the app named by itself.
     public struct Mark: Codable, Equatable, Sendable {
         public var kind: String
         public var x: Double
         public var z: Double
+        /// The outdoor sighting it came from, so a later answer can change or remove it. Nil for a + mark.
+        public var id: String?
+        /// "ai" when the app named it by itself, "ai-asked" when the user answered the app's card; nil for +.
+        public var source: String?
+        /// Seen but never confirmed: drawn with a "?" and asked about on the site plan.
+        public var unsure: Bool?
 
-        public init(kind: String, x: Double, z: Double) { self.kind = kind; self.x = x; self.z = z }
+        public init(kind: String, x: Double, z: Double, id: String? = nil, source: String? = nil, unsure: Bool? = nil) {
+            self.kind = kind; self.x = x; self.z = z
+            self.id = id; self.source = source; self.unsure = unsure
+        }
     }
 
     /// A straight thing the laser saw nearby: an upright surface (fence, wall, shed side) or a step

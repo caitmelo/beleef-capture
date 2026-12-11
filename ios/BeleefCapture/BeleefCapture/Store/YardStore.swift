@@ -105,8 +105,12 @@ final class YardBuilder: ObservableObject {
                 let match = YardWords.match(mark.kind)
                 let kind = match?.kind ?? .other
                 let size: (Double, Double) = kind == .pool ? (6, 3) : (kind == .driveway ? (3, 6) : (2.5, 2.5))
+                // Named by the app: one never confirmed ends in "?", and one beyond the lot boundary may be next door.
+                let lot = p.site.boundary.count >= 3 ? p.site.boundary : nil
+                let said = OutdoorSpotting.siteLabel(kind: mark.kind, unsure: mark.unsure == true, auto: mark.source == OutdoorSpotting.autoSource,
+                                                     onProperty: OutdoorSpotting.onProperty(at, boundary: lot))
                 var f = SiteFeature.make(kind: kind, form: .rect, center: at, width: size.0, height: size.1,
-                                         label: match == nil ? mark.kind : match?.label)
+                                         label: said ?? (match == nil ? mark.kind : match?.label))
                 f.check = true
                 f.isManual = false
                 p.site.features.append(f)

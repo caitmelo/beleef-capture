@@ -68,6 +68,9 @@ public enum ThermalPolicy {
         /// Seconds between AI naming requests for the live labels (one small picture each, only while the
         /// phone is held still and online): while cool only. Nil is off.
         public var labelAIEvery: Double? = LiveLabelAIGate.gap
+        /// Seconds between frames sent to name what is outside (the pool, the shed), only while outside:
+        /// every 3 s while cool, every 8 s while hot, off at critical. Nil is off.
+        public var outdoorAIEvery: Double? = OutdoorAIGate.coolEvery
     }
 
     public static let lowBattery: Float = 0.20
@@ -130,11 +133,12 @@ public enum ThermalPolicy {
         case .serious:
             return Settings(videoFPS: inspection ? keyStillFPS : planStillFPS, meshEvery: hotRedraw, wireframe: true,
                             wireEvery: hotRedraw, liveChecks: false, dimScreen: true, line: nil,
-                            suggestPause: false, autoPause: false, labelEvery: hotRedraw, labelAIEvery: nil)
+                            suggestPause: false, autoPause: false, labelEvery: hotRedraw, labelAIEvery: nil,
+                            outdoorAIEvery: OutdoorAIGate.hotEvery)
         case .critical:
             return Settings(videoFPS: 0, meshEvery: nil, wireframe: false, wireEvery: hotRedraw, liveChecks: false,
                             dimScreen: true, line: criticalLine, suggestPause: false, autoPause: true, labelEvery: nil,
-                            labelAIEvery: nil)
+                            labelAIEvery: nil, outdoorAIEvery: nil)
         }
     }
 

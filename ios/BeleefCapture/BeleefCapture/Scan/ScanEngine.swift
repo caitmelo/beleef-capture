@@ -181,6 +181,25 @@ final class ScanSession: ObservableObject {
     }
     /// Questions asked while scanning and never answered: asked once more on the review.
     @Published var liveLeftovers: [LiveAsk] = []
+
+    // Outside, the app names what it sees by itself (see OutdoorSpotting); one centred card when it isn't sure.
+    @Published var outdoorQuestion: OutdoorQuestion? {
+        didSet { if outdoorQuestion?.id != oldValue?.id { outdoorTyping = false } }
+    }
+    /// "Something else…" was tapped on the outdoor card: it stays up while the name is typed.
+    @Published var outdoorTyping = false
+    /// The app can name things outside by itself now. When not (no key, offline, too hot), the coach asks for + as before.
+    @Published var outdoorAIWorking = false
+    /// Outdoor features seen and never named: one tap each on the review.
+    @Published var outdoorLeftovers: [OutdoorQuestion] = []
+    /// Outdoor kinds seen this scan ("Hot water system", "Gas meter"): an inspection on the same walk uses them.
+    @Published var outdoorSeen: Set<String> = []
+    var onOutdoorAnswer: (OutdoorQuestion, String) -> Void = { _, _ in }
+    var onOutdoorLeftover: (OutdoorQuestion, String) -> Void = { _, _ in }
+    /// An answer on the outdoor card: a name, "Not there", or (off the lot) yes or next door.
+    func answerOutdoor(_ question: OutdoorQuestion, _ answer: String) { onOutdoorAnswer(question, answer) }
+    /// An answer on the review to an outdoor feature left unnamed.
+    func answerOutdoorLeftover(_ question: OutdoorQuestion, _ answer: String) { onOutdoorLeftover(question, answer) }
     /// How a point in the scan's first axes lands on the review's plan, and which axes those are.
     var planTransform = PlanTransform()
     var mainAxes = 0
@@ -495,6 +514,11 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
 
     /// Records the yard while the phone is outside.
     private let yard = OutdoorRecorder()
+    /// Outside: names the pool, the shed and the clothesline by itself.
+    private let outdoorAI = OutdoorNamer()
+    private var lastOutdoorStep: CFTimeInterval = 0
+    /// The scan mark made for each named outdoor sighting.
+    private var sightingMarks: [UUID: UUID] = [:]
     /// The live labels over the camera, and the questions asked when the scanner can't tell.
     private let labeller = LiveLabeller()
     /// Seconds between reads of the room scanner's live result for the labels; nil is off (critical heat).
@@ -754,6 +778,13 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         session.onMarkRemove = { [weak self] id in self?.removeMark(id) }
         session.onCorrect = { [weak self] thing, label, source, beyond in self?.correct(thing, label, source: source, beyond: beyond) }
         session.onLiveQuestionGone = { [weak self] in self?.redrawLabels() }
+        session.onOutdoorAnswer = { [weak self] q, answer in self?.answerOutdoor(q, answer) }
+        session.onOutdoorLeftover = { [weak self] q, answer in self?.answerOutdoorLeftover(q, answer) }
+        outdoorAI.videoTime = { [weak self] in self?.session.video.currentTime ?? 0 }
+        outdoorAI.onSeen = { [weak self] kind in
+            guard let self, !self.session.outdoorSeen.contains(kind) else { return }
+            self.session.outdoorSeen.insert(kind)
+        }
         session.onRenameLevel = { [weak self] level, name in
             self?.tracker.customNames[level] = name
             self?.publishLevels()
@@ -1409,6 +1440,12 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         yard.blocked = true
         if session.outside { session.outside = false }
         yard.forgetOutside()
+        // Not outside after all (maybe a view through a window): what the app named on it comes off again.
+        session.outdoorQuestion = nil
+        for s in outdoorAI.forgetVisit() {
+            yard.unmark(s.id)
+            if let mark = sightingMarks.removeValue(forKey: s.id) { removeMark(mark) }
+        }
     }
 
     /// A new floor was reached with the room scanner running: the stretch is cut so each part of the
@@ -1687,7 +1724,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
 
     /// A mark at a point in the home, with its still and its pin: what holding on the camera drops, and what
     /// a tapped point becomes once named. Nil without a camera frame.
-    private func makeMark(at world: SIMD3<Float>, screen point: CGPoint?) -> UUID? {
+    private func makeMark(at world: SIMD3<Float>, screen point: CGPoint?, haptic: Bool = true) -> UUID? {
         guard let frame = arSession.currentFrame else { return nil }
         let id = UUID()
         let photo = ScanMarkFiles.save(frame.capturedImage, id: id)
@@ -1696,7 +1733,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         marks.append(mark)
         markParts[id] = part
         if let p = point { ScanMarkFiles.ripple(in: view, at: p) }
-        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        if haptic { UIImpactFeedbackGenerator(style: .medium).impactOccurred() }
         let pin = ScanMarkFiles.pin()
         view.addSubview(pin)
         markPins[id] = pin
@@ -1721,7 +1758,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
 
     /// "What's this?" for a point on the screen. False when the scan can't ask now or nothing is there.
     private func askAbout(_ point: CGPoint) -> Bool {
-        guard running, session.phase == .scanning, session.outdoorMode == nil,
+        guard running, session.phase == .scanning, session.outdoorMode == nil, session.outdoorQuestion == nil,
               session.tapAsk == nil, session.labelling == nil, session.correcting == nil, session.liveQuestion == nil,
               session.floorQuestion == nil || session.floorQuestionFolded, session.damagePrompt == nil, !session.floorDone,
               !session.trackingLost, !session.betweenFloors else { return false }
@@ -1828,6 +1865,107 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         }
     }
 
+    // MARK: Outdoor features, named by the app
+
+    /// Outside, the app names what it sees (see `OutdoorNamer` and `OutdoorSpotting`). Sure ones are named
+    /// with a pill and a soft tap; one card at a time for the rest; back inside, an open card closes unanswered.
+    private func tickOutdoorAI(_ frame: ARFrame, now: CFTimeInterval) {
+        if outdoorAI.setOutside(session.outside, openQuestion: session.outdoorQuestion?.id), session.outdoorQuestion != nil {
+            // Walked back in with the card up: it goes unanswered, and the review can ask.
+            session.outdoorQuestion = nil
+        }
+        let working = session.outside && outdoorAI.working(heat: session.heatLevel)
+        if session.outdoorAIWorking != working { session.outdoorAIWorking = working }
+        guard session.outside, session.outdoorMode == nil, !session.climbing else { return }
+        outdoorAI.tick(frame: frame, view: arView, heat: session.heatLevel, groundY: yard.groundY, now: now)
+        guard now - lastOutdoorStep >= 1 else { return }
+        lastOutdoorStep = now
+        var steps = 0
+        while steps < 4 {
+            let cardOpen = session.outdoorQuestion != nil || session.liveQuestion != nil || session.tapAsk != nil
+                || session.labelling != nil || session.correcting != nil || session.damagePrompt != nil || session.trackingLost
+                || (session.floorQuestion != nil && !session.floorQuestionFolded)
+            guard let step = outdoorAI.next(now: now, cardOpen: cardOpen) else { break }
+            steps += 1
+            switch step {
+            case .name(let s, let quiet):
+                nameOutdoor(s, as: s.kind, source: OutdoorSpotting.autoSource, quiet: quiet, found: !quiet)
+            case .ask(let q):
+                session.outdoorQuestion = q
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                // Not answered in 20 s: it goes quietly, and comes back once on the review.
+                let id = q.id
+                Task { @MainActor [weak self] in
+                    try? await Task.sleep(nanoseconds: 20_000_000_000)
+                    guard let self, self.session.outdoorQuestion?.id == id, !self.session.outdoorTyping else { return }
+                    self.session.outdoorQuestion = nil
+                }
+            }
+        }
+    }
+
+    /// An outdoor feature gets its name: the same as a + mark outside (a still, a pin, and a yard mark for the
+    /// site plan), at the place it was seen rather than where the phone is. Quiet ones (lawn, driveway,
+    /// garden bed) only get the yard mark. `found`: "Pool found" on the pill, with a soft tap.
+    private func nameOutdoor(_ s: OutdoorSighting, as name: String, source: String, quiet: Bool, found: Bool) {
+        let world = SIMD3<Float>(Float(s.x), Float(s.y), Float(s.z))
+        if !quiet, let id = makeMark(at: world, screen: nil, haptic: false), let i = marks.firstIndex(where: { $0.id == id }) {
+            marks[i].label = name
+            marks[i].outside = true
+            markPins[id]?.text = "  \(name)  "
+            markPins[id]?.sizeToFit()
+            ScanMarkFiles.count(name)
+            sightingMarks[s.id] = id
+            refreshMarkDots()
+        }
+        yard.mark(name, at: world, id: s.id, source: source, line: found ? OutdoorSpotting.foundLine(name) : nil, quiet: quiet)
+        if found { UIImpactFeedbackGenerator(style: .soft).impactOccurred() }
+        session.video.noteOutdoor(outdoorAI.sightingNotes)
+    }
+
+    /// An answer on the outdoor card.
+    private func answerOutdoor(_ q: OutdoorQuestion, _ text: String) {
+        if session.outdoorQuestion?.id == q.id { session.outdoorQuestion = nil }
+        guard let s = outdoorAI.spotter.sighting(q.id) else { return }
+        switch outdoorAI.answer(q.id, text) {
+        case .mark(let name):
+            nameOutdoor(s, as: name, source: OutdoorSpotting.askedSource, quiet: false, found: false)
+        case .notThere:
+            yard.unmark(s.id)
+        case .none:
+            break
+        }
+    }
+
+    /// The scan is ending: outdoor features never named are kept as unsure yard marks (the site plan asks
+    /// about them under More) and the review offers the first few, one tap each.
+    private func keepOutdoorLeftovers() {
+        session.outdoorQuestion = nil
+        let left = outdoorAI.spotter.leftovers
+        session.outdoorLeftovers = left.map(OutdoorSpotter.reviewQuestion)
+        for s in left {
+            yard.mark(s.kind, at: SIMD3<Float>(Float(s.x), Float(s.y), Float(s.z)), id: s.id, source: OutdoorSpotting.autoSource,
+                      unsure: true)
+        }
+        session.video.noteOutdoor(outdoorAI.sightingNotes)
+    }
+
+    /// An answer on the review to an outdoor feature left unnamed: its yard mark is confirmed, renamed or taken off.
+    private func answerOutdoorLeftover(_ q: OutdoorQuestion, _ text: String) {
+        session.outdoorLeftovers.removeAll { $0.id == q.id }
+        guard let s = outdoorAI.spotter.sighting(q.id) else { return }
+        switch outdoorAI.answer(q.id, text) {
+        case .mark(let name):
+            yard.mark(name, at: SIMD3<Float>(Float(s.x), Float(s.y), Float(s.z)), id: s.id, source: OutdoorSpotting.askedSource,
+                      quiet: true)
+        case .notThere:
+            yard.unmark(s.id)
+        case .none:
+            break
+        }
+        yard.save()
+    }
+
     // MARK: Live labels
 
     /// RoomPlan's identifiers for everything in a room, and the room's own.
@@ -1860,8 +1998,11 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         }
         labeller.show(frame: frame, in: arView, corrections: session.corrections, axes: axes,
                       asking: session.liveQuestion?.thing.id, now: now)
-        labeller.askAI(frame: frame, in: arView, heat: session.heatLevel, corrections: session.corrections, axes: axes,
-                       level: session.level, now: now)
+        // Outside, the outdoor namer has the AI: one frame every few seconds at most, never two.
+        if !session.outside {
+            labeller.askAI(frame: frame, in: arView, heat: session.heatLevel, corrections: session.corrections, axes: axes,
+                           level: session.level, now: now)
+        }
         askIfUnsure(frame, now: now)
     }
 
@@ -1869,7 +2010,8 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
     private func askIfUnsure(_ frame: ARFrame, now: CFTimeInterval) {
         guard liveEvery != nil, now - lastAskCheck >= 2 else { return }
         lastAskCheck = now
-        guard session.liveQuestion == nil, session.correcting == nil, session.labelling == nil, session.tapAsk == nil, session.floorQuestion == nil,
+        guard session.liveQuestion == nil, session.outdoorQuestion == nil, session.correcting == nil, session.labelling == nil,
+              session.tapAsk == nil, session.floorQuestion == nil,
               session.damagePrompt == nil, !session.floorDone, !session.trackingLost, session.outdoorMode == nil else { return }
         let t = frame.camera.transform
         let eye = Point2(Double(t.columns.3.x), Double(t.columns.3.z))
@@ -2091,6 +2233,8 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         if !session.corrections.isEmpty { notes["corrections"] = session.corrections.map(\.json) }
         // When the live labels were hidden and why, and each AI naming request (time, heat, latency, names used).
         for (key, value) in labeller.notes { notes[key] = value }
+        // Each outdoor AI request, and every outdoor feature seen (named, asked, or left).
+        for (key, value) in outdoorAI.notes { notes[key] = value }
         // When each thing was seen, in seconds into the scan video: { identifier: [first, last] }.
         if !seenAt.isEmpty { notes["seenAt"] = Dictionary(uniqueKeysWithValues: seenAt.map { ($0.key.uuidString, $0.value) }) }
         session.mainAxes = mainAxes
@@ -2278,6 +2422,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         session.correcting = nil
         session.liveLeftovers = liveAsks.filter { !labeller.planner.settled.contains($0.question.thing.id) }
         labeller.clearScreen()
+        keepOutdoorLeftovers()
         if roomResting {
             // The room scanner already stopped and saved its stretch when the camera lost its place.
             roomResting = false
@@ -3149,6 +3294,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         yard.blocked = saidInside || session.climbing || now - lastTrackingProblem < 8
         yard.brightness = frame.lightEstimate.map { Double($0.ambientIntensity) }
         yard.tick(frame, now: now, session: session, tracking: trackingNormal)
+        tickOutdoorAI(frame, now: now)
         // Out of the house or back in: the stretch is cut there, with no question asked, so a capture is
         // all inside or all outside. Outside captures never join the house's walls.
         if session.outside != wasOutside {

@@ -84,8 +84,11 @@ struct ScanFlowView: View {
     @State private var namedFlashUntil = Date.distantPast
     /// The outside line has been said out loud on this visit.
     @State private var outsideSpoken = false
-    static let outsideLine = "You're outside. At the pool, shed or clothesline, tap + and name it."
+    /// What the pill and the voice say outside: the app names things itself, or (no AI now) tap +.
+    private var outsideLine: String { OutdoorSpotting.coachLine(aiWorking: session.outdoorAIWorking) }
     static let namedLine = "Named. Tap + for anything else outside."
+    /// What the pill says for a few seconds after something outside is named ("Pool found" when the app named it).
+    @State private var namedText = Self.namedLine
 
     enum Step { case capture, address, site, options }
 
@@ -115,6 +118,8 @@ struct ScanFlowView: View {
                             // tapped: a card in the middle. The scan carries on behind it.
                             if let ask = session.tapAsk {
                                 TapNameCard(ask: ask, session: session)
+                            } else if let outdoor = session.outdoorQuestion {
+                                OutdoorQuestionCard(question: outdoor, session: session)
                             } else if let question = session.liveQuestion {
                                 GlassQuestionCard(question: question, session: session)
                             }
@@ -311,13 +316,15 @@ struct ScanFlowView: View {
             namedFlashUntil = .distantPast
             if out, !outsideSpoken {
                 outsideSpoken = true
-                CoachSpeaker.shared.offerSpoken(Self.outsideLine)
+                // Said once a visit: the app names things itself, or (no AI now) tap +.
+                CoachSpeaker.shared.offerSpoken(outsideLine)
             } else if !out {
                 outsideSpoken = false
             }
         }
-        .onReceive(NotificationCenter.default.publisher(for: OutdoorRecorder.namedNote)) { _ in
+        .onReceive(NotificationCenter.default.publisher(for: OutdoorRecorder.namedNote)) { note in
             guard session.outside else { return }
+            namedText = (note.userInfo?["line"] as? String) ?? Self.namedLine
             outsideNamed = true
             namedFlashUntil = Date().addingTimeInterval(4)
         }
@@ -413,10 +420,10 @@ struct ScanFlowView: View {
                 findingPlaceCard
             } else if session.outside, session.outdoorMode == nil, !outsideNamed {
                 // Outside: what needs a tap is never missable. Stays until something is named.
-                coachPill(Self.outsideLine)
+                coachPill(outsideLine)
             } else if session.outside, session.outdoorMode == nil, outsideNamed, Date() < namedFlashUntil {
                 TimelineView(.periodic(from: .now, by: 1)) { ctx in
-                    if ctx.date < namedFlashUntil { coachPill(Self.namedLine) }
+                    if ctx.date < namedFlashUntil { coachPill(namedText) }
                 }
             } else if let done = session.tapConfirm {
                 coachPill(done)
@@ -754,7 +761,9 @@ struct ScanFlowView: View {
         // An appliance seen for the first time: its plate and service tag are asked for once.
         if roomCue == nil {
             let area: String? = session.outside ? (outsideNamed ? "outside" : nil) : ApplianceCuePicker.area(for: RoomCues.kind(fromSeen: session.nearby))
-            let shown = appliancePicker.update(seen: session.nearby, area: area, time: now.timeIntervalSinceReferenceDate)
+            // Outside, what the app saw (a hot water system, an air conditioner) counts too.
+            let seen = session.outside ? session.nearby.union(OutdoorSpotting.applianceWords(Array(session.outdoorSeen))) : session.nearby
+            let shown = appliancePicker.update(seen: seen, area: area, time: now.timeIntervalSinceReferenceDate)
             if shown != applianceCue {
                 if let kind = shown {
                     CoachSpeaker.shared.offerSpoken(ApplianceCuePicker.text(kind))
@@ -1519,6 +1528,11 @@ private struct ScanReview: View {
         for ask in session.liveLeftovers.prefix(3) {
             out.append(leftoverQuestion(ask))
         }
+        // Outdoor features the app saw and never named: one tap on the guess confirms each. Any not reached
+        // here stay on the site plan marked to check (More › Questions in the editor).
+        for q in session.outdoorLeftovers.prefix(3) {
+            out.append(outdoorLeftoverQuestion(q))
+        }
         for room in approximate {
             out.append(approximateQuestion(id: room.id, floor: room.floor, name: room.name))
         }
@@ -1587,6 +1601,19 @@ private struct ScanReview: View {
         }
         // One short line and the choices: the picture shows which one.
         return CheckQuestion(id: q.id, text: q.text, detail: nil, answers: answers, spot: picture)
+    }
+
+    /// An outdoor feature the app saw and never named: the guess (one tap), two likely others, and "Not there".
+    private func outdoorLeftoverQuestion(_ q: OutdoorQuestion) -> CheckQuestion {
+        var answers = q.choices.prefix(3).enumerated().map { pair in
+            CheckAnswer(title: pair.element, primary: pair.offset == 0, action: {
+                session.answerOutdoorLeftover(q, pair.element)
+            })
+        }
+        answers.append(CheckAnswer(title: OutdoorSpotting.notThere, small: true, action: {
+            session.answerOutdoorLeftover(q, OutdoorSpotting.notThere)
+        }))
+        return CheckQuestion(id: "outdoor-\(q.id.uuidString)", text: q.text, detail: "Seen on your walk outside.", answers: answers)
     }
 
     /// A room the user named while scanning is settled: the mesh's question about it isn't asked.

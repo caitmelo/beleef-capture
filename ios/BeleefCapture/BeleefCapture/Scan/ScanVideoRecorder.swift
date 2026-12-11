@@ -21,6 +21,9 @@ final class ScanVideoRecorder {
         var intrinsics: CameraIntrinsics?
         /// Height of each level's floor in the same coordinates, filled in when the scan is saved.
         var floors: [Double]?
+        /// What the app saw outside (the pool, the hot water system, the gas meter), with when in the video:
+        /// an inspection from the same walk can use them. Optional so older tracks load.
+        var outdoorSightings: [OutdoorSightingNote]?
 
         /// The position track with the phone's height on every sample. Tracks saved before heights
         /// were recorded take them from the full camera record, when there is one.
@@ -210,6 +213,11 @@ final class ScanVideoRecorder {
             self.markItem = item
             self.markRequested = true
         }
+    }
+
+    /// Keeps what the app saw outside beside the video (replacing the last list).
+    func noteOutdoor(_ notes: [OutdoorSightingNote]) {
+        queue.async { self.sidecar.outdoorSightings = notes.isEmpty ? nil : notes }
     }
 
     /// Adds what the user typed to the damage just marked.

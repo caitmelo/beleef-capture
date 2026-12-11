@@ -500,14 +500,20 @@ struct LiveLabelRay {
     }
 
     func query(_ box: [Double]) -> ARRaycastQuery {
-        let mid = CGPoint(x: box[0] + box[2] / 2, y: box[1] + box[3] / 2).applying(toImage)
+        let r = ray(x: box[0] + box[2] / 2, y: box[1] + box[3] / 2)
+        return ARRaycastQuery(origin: r.origin, direction: r.direction, allowing: .estimatedPlane, alignment: .any)
+    }
+
+    /// The ray from the camera through a point of the screen (fractions from its top left).
+    func ray(x: Double, y: Double) -> (origin: simd_float3, direction: simd_float3) {
+        let mid = CGPoint(x: x, y: y).applying(toImage)
         let px = Float(mid.x * resolution.width), py = Float(mid.y * resolution.height)
         let fx = intrinsics[0][0], fy = intrinsics[1][1], cx = intrinsics[2][0], cy = intrinsics[2][1]
         let local = simd_float4((px - cx) / fx, -(py - cy) / fy, -1, 0)
         let world = transform * local
         let direction = simd_normalize(simd_float3(world.x, world.y, world.z))
         let origin = simd_float3(transform.columns.3.x, transform.columns.3.y, transform.columns.3.z)
-        return ARRaycastQuery(origin: origin, direction: direction, allowing: .estimatedPlane, alignment: .any)
+        return (origin, direction)
     }
 }
 
