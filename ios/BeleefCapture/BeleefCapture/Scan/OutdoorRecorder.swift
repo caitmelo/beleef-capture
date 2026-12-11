@@ -177,7 +177,9 @@ final class OutdoorRecorder {
     func mark(_ kind: String, at: SIMD3<Float>?, id: UUID? = nil, source: String? = nil, unsure: Bool = false, line: String? = nil,
               quiet: Bool = false) {
         if !unsure, !quiet {
-            NotificationCenter.default.post(name: Self.namedNote, object: nil, userInfo: line.map { ["line": $0] })
+            var info: [AnyHashable: Any]?
+            if let words = line { info = ["line": words] }
+            NotificationCenter.default.post(name: Self.namedNote, object: nil, userInfo: info)
         }
         let p = at ?? lastPosition
         let mark = OutdoorTrack.Mark(kind: kind, x: Double(p.x), z: Double(p.z), id: id?.uuidString, source: source,
