@@ -592,6 +592,11 @@ private struct EditorContent: View {
         .onAppear {
             retryYard()
             WatchTimes.shared.prepare(model.project)
+            // "Add to this scan" from the home's card: straight to the camera.
+            if AddToScanLaunch.next == model.project.id {
+                AddToScanLaunch.next = nil
+                startScan { addToScan() }
+            }
         }
         .onChange(of: shownQuestionID, initial: true) { _, id in
             if let id { autoAsked.insert(id) }
@@ -773,7 +778,7 @@ private struct EditorContent: View {
             if Device.canScan {
                 Section {
                     // A missed room is added to this plan; nothing is scanned again.
-                    Button("Scan another room", systemImage: "viewfinder") { startScan { addingRoom = true } }
+                    Button("Scan another room", systemImage: "viewfinder") { startScan { addToScan() } }
                     // A granny flat or studio scanned later: placed beside the house, with its own plan.
                     Button("Add building", systemImage: "house.lodge") { startScan { addingBuilding = true } }
                 }
@@ -791,6 +796,13 @@ private struct EditorContent: View {
                 }
             }
         }
+    }
+
+    /// Scans more of this home: the camera starts with the home's saved map of the place, so what is scanned
+    /// now finds its own place on the plan (AddToScan); if it can't, it is placed by its door.
+    private func addToScan() {
+        ScanViewController.homeMapNext = ScanViewController.homeMap(for: model.project.id)
+        addingRoom = true
     }
 
     private func startScan(_ open: () -> Void) {

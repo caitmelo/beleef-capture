@@ -134,6 +134,13 @@ struct HomeView: View {
                                         Button("Duplicate", systemImage: "plus.square.on.square") {
                                             if let copy = store.duplicate(project.id) { path.append(copy.id) }
                                         }
+                                        if store.hasScan(project.id), Device.canScan {
+                                            // Finishing another day: the camera finds its place on this scan and carries on.
+                                            Button("Add to this scan", systemImage: "plus.viewfinder") {
+                                                AddToScanLaunch.next = project.id
+                                                path.append(project.id)
+                                            }
+                                        }
                                         Button("Export files", systemImage: "square.and.arrow.up") { filesFor = project }
                                         Button("Rebuild plan", systemImage: "arrow.clockwise") {
                                             if store.hasScan(project.id) {

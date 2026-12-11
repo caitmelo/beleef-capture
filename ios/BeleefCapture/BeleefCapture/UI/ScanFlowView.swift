@@ -1208,6 +1208,8 @@ struct ScanFlowView: View {
         }
         // The scan is a home now; the safety copy is no longer needed.
         ScanViewController.markPartialUsed()
+        // The camera's map of the place stays with the home, so it can be carried on another day.
+        ScanViewController.keepHomeMap(for: project.id, transform: session.planTransform)
         ProjectStore.adoptScanVideo(for: project.id)
         // What was recorded outside becomes the yard on the site plan, in the background.
         ProjectStore.adoptOutdoor(for: project.id)

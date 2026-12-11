@@ -68,6 +68,9 @@ final class ScanSession: ObservableObject {
     @Published var heatPaused = false
     /// The camera is trying to find its place again after a pause.
     @Published var findingPlace = false
+    /// "Add to this scan": nil when not carrying on a home; false while (or after failing) looking for the
+    /// home's saved map; true once the camera found its place on it (AddToScan).
+    @Published var homeFound: Bool?
     /// It has been trying for a while: offer to carry on as a separate part.
     @Published var placeLost = false
     /// What the camera saw just before the pause, shown faintly so the user can point back at it.
@@ -659,6 +662,9 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
     private var lastMapPhoneAt: CFTimeInterval = 0
     /// Set before the scan screen opens to carry on the scan saved when the app closed.
     static var resumeSavedScanNext = false
+    /// Set before the scan screen opens to carry on a home another day: its saved map of the place.
+    static var homeMapNext: ARWorldMap?
+    private var homeMapMode = false
     private var running = false
     private var cancelled = false
     private var lastGapCheck: CFTimeInterval = 0
@@ -855,6 +861,14 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         if Self.resumeSavedScanNext {
             Self.resumeSavedScanNext = false
             restoreSavedScan()
+        }
+        // "Add to this scan": the camera starts with the home's saved map and looks for its place (20 s).
+        if let map = Self.homeMapNext {
+            Self.homeMapNext = nil
+            savedWorldMap = map
+            arWasStopped = true
+            homeMapMode = true
+            session.homeFound = false
         }
         noteHeat()
         // The heat log and the autosave run on their own clock, so they keep going whatever RoomPlan does.
@@ -3382,6 +3396,8 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
                 // Couldn't find the old place: carry on as a new part. Nothing earlier is dropped; the
                 // parts are fitted together when the plan is built.
                 logHeat(session.heatLevel.name, "couldn't find the old place in 20 s: new part")
+                // Carrying on a home: it is placed by its door instead (AddToScan.doorPlacement).
+                homeMapMode = false
                 startNewPart()
             }
         } else if session.findingPlace {
@@ -3390,6 +3406,11 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
                 session.findingPlace = false
                 session.placeLost = false
                 relocalised += 1
+                if homeMapMode {
+                    homeMapMode = false
+                    session.homeFound = true
+                    showSavedTick("Found where you scanned before")
+                }
             }
         }
     }
@@ -3703,6 +3724,36 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
             guard let data = try? NSKeyedArchiver.archivedData(withRootObject: map, requiringSecureCoding: true) else { return }
             try? data.write(to: worldMapURL, options: .atomic)
         }
+    }
+
+    // MARK: A home's map, for "Add to this scan" another day
+
+    nonisolated private static func homeMapURL(_ id: UUID, _ ext: String) -> URL {
+        let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("home-maps", isDirectory: true)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return folder.appendingPathComponent(id.uuidString + "." + ext)
+    }
+
+    /// Keeps the scan's map of the place, and the transform its plan was made with, with the home just made.
+    nonisolated static func keepHomeMap(for id: UUID, transform: PlanTransform) {
+        scanCheckpointQueue.async {
+            let fm = FileManager.default
+            guard fm.fileExists(atPath: worldMapURL.path) else { return }
+            let to = homeMapURL(id, "arexperience")
+            try? fm.removeItem(at: to)
+            try? fm.copyItem(at: worldMapURL, to: to)
+            if let data = try? JSONEncoder().encode(transform) { try? data.write(to: homeMapURL(id, "json"), options: .atomic) }
+        }
+    }
+
+    nonisolated static func homeMap(for id: UUID) -> ARWorldMap? {
+        guard let data = try? Data(contentsOf: homeMapURL(id, "arexperience")) else { return nil }
+        return try? NSKeyedUnarchiver.unarchivedObject(ofClass: ARWorldMap.self, from: data)
+    }
+
+    nonisolated static func homeTransform(for id: UUID) -> PlanTransform? {
+        guard let data = try? Data(contentsOf: homeMapURL(id, "json")) else { return nil }
+        return try? JSONDecoder().decode(PlanTransform.self, from: data)
     }
 
     nonisolated static func savedWorldMapFromDisk() -> ARWorldMap? {

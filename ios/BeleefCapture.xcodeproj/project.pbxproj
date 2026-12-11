@@ -46,6 +46,7 @@
 		CC0E000200000000000000B1 /* CommercialReport.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0E000200000000000000A1 /* CommercialReport.swift */; };
 		CC0E000100000000000000B1 /* Commercial.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0E000100000000000000A1 /* Commercial.swift */; };
 		CC0F0001000000000000B0D1 /* LevelSteps.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0F0001000000000000A0D1 /* LevelSteps.swift */; };
+		DEA54A002D33C04CC4948894 /* AddToScan.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDA54A002D33C04CC4948894 /* AddToScan.swift */; };
 		DE3CCF34D464E91533554520 /* OwnPhotosAI.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD3CCF34D464E91533554520 /* OwnPhotosAI.swift */; };
 		DE9CBC9B0D010390F0689B66 /* OwnPhotos.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD9CBC9B0D010390F0689B66 /* OwnPhotos.swift */; };
 		DE8F90E7E6C5A07EBA52A2DF /* LevelNames.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD8F90E7E6C5A07EBA52A2DF /* LevelNames.swift */; };
@@ -310,6 +311,7 @@
 		CC0E000200000000000000A1 /* CommercialReport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "CommercialReport.swift"; path = "Core/CommercialReport.swift"; sourceTree = "<group>"; };
 		CC0E000100000000000000A1 /* Commercial.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "Commercial.swift"; path = "Core/Commercial.swift"; sourceTree = "<group>"; };
 		CC0F0001000000000000A0D1 /* LevelSteps.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "LevelSteps.swift"; path = "Core/LevelSteps.swift"; sourceTree = "<group>"; };
+		DDA54A002D33C04CC4948894 /* AddToScan.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "AddToScan.swift"; path = "Core/AddToScan.swift"; sourceTree = "<group>"; };
 		DD3CCF34D464E91533554520 /* OwnPhotosAI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "OwnPhotosAI.swift"; path = "Inspections/OwnPhotosAI.swift"; sourceTree = "<group>"; };
 		DD9CBC9B0D010390F0689B66 /* OwnPhotos.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "OwnPhotos.swift"; path = "Core/OwnPhotos.swift"; sourceTree = "<group>"; };
 		DD8F90E7E6C5A07EBA52A2DF /* LevelNames.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "LevelNames.swift"; path = "Core/LevelNames.swift"; sourceTree = "<group>"; };
@@ -595,6 +597,7 @@
 				CC0E000200000000000000A1 /* CommercialReport.swift */,
 				CC0E000100000000000000A1 /* Commercial.swift */,
 				CC0F0001000000000000A0D1 /* LevelSteps.swift */,
+				DDA54A002D33C04CC4948894 /* AddToScan.swift */,
 				DD3CCF34D464E91533554520 /* OwnPhotosAI.swift */,
 				DD9CBC9B0D010390F0689B66 /* OwnPhotos.swift */,
 				DD8F90E7E6C5A07EBA52A2DF /* LevelNames.swift */,
@@ -954,6 +957,7 @@
 				CC0E000200000000000000B1 /* CommercialReport.swift in Sources */,
 				CC0E000100000000000000B1 /* Commercial.swift in Sources */,
 				CC0F0001000000000000B0D1 /* LevelSteps.swift in Sources */,
+				DEA54A002D33C04CC4948894 /* AddToScan.swift in Sources */,
 				DE3CCF34D464E91533554520 /* OwnPhotosAI.swift in Sources */,
 				DE9CBC9B0D010390F0689B66 /* OwnPhotos.swift in Sources */,
 				DE8F90E7E6C5A07EBA52A2DF /* LevelNames.swift in Sources */,

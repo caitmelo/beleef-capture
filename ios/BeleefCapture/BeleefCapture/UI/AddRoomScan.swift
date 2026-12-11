@@ -1,5 +1,10 @@
 import SwiftUI
 
+/// "Add to this scan" on a home's card: the home to open straight onto the camera.
+enum AddToScanLaunch {
+    static var next: UUID?
+}
+
 /// Scans one more room for a home that already has a plan, then lets the user line the new
 /// piece up over the plan and add it. Nothing already on the plan is changed.
 struct AddRoomScan: View {
@@ -21,6 +26,8 @@ struct AddRoomScan: View {
     @State private var dragFrom: Point2?
     @State private var turnFrom: Double?
     @State private var problem: String?
+    /// How the new part was placed by itself, if it was.
+    @State private var placedBy: String?
 
     var body: some View {
         ZStack {
@@ -115,6 +122,25 @@ struct AddRoomScan: View {
         }
         stop()
         found.repairScan()
+        // Carrying on the home another day: where the camera found its place on the first scan, it goes exactly
+        // there; otherwise by the door it shares with the plan. Either way it is checked on the line-up screen.
+        if !replacingLevel, rescanRoom == nil, asBuilding == nil {
+            if session.homeFound == true, let home = ScanViewController.homeTransform(for: model.project.id) {
+                let p = AddToScan.placement(of: found, scanned: session.planTransform, home: home)
+                angle = p.angle
+                offset = p.offset
+                placedBy = "Found its place on the first scan. Check it, then Add to plan."
+                piece = found
+                return
+            }
+            if let p = AddToScan.doorPlacement(of: found, onto: model.floor) {
+                angle = p.angle
+                offset = p.offset
+                placedBy = "Placed by the door it shares with the plan. Check it, then Add to plan."
+                piece = found
+                return
+            }
+        }
         if replacingLevel {
             // The new floor goes where the old one was, to be lined up with the levels above and below.
             offset = model.floor.middle - found.middle
@@ -144,7 +170,7 @@ struct AddRoomScan: View {
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 6) {
                 Text(lineUpTitle).font(Theme.title(24)).foregroundStyle(Theme.ink)
-                Text("Drag the dark room onto the plan where it belongs. Turn it with two fingers or the buttons. It clicks onto nearby corners.")
+                Text(placedBy ?? "Drag the dark room onto the plan where it belongs. Turn it with two fingers or the buttons. It clicks onto nearby corners.")
                     .font(.footnote).foregroundStyle(Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
