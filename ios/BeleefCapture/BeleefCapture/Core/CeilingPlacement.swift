@@ -17,7 +17,7 @@ public enum CeilingPlacement {
 
     /// True for things that hang from or sit in the ceiling.
     public static func isOverhead(_ what: String) -> Bool {
-        if case .fixture(let symbol, _, _) = MarkCatalog.item(for: what) { return BuiltInRules.overhead.contains(symbol) }
+        if case .fixture(let symbol, _, _) = MarkCatalog.item(for: what) { return ItemOverlap.overhead.contains(symbol) }
         return false
     }
 
