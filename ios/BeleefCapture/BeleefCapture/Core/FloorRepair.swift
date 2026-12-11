@@ -91,7 +91,8 @@ extension Floor {
         guard let main = PlanQuality.mainDirection(self) else { return [] }
         var ids: [UUID] = [], starts: [UUID] = [], ends: [UUID] = [], pa: [Point2] = [], pb: [Point2] = []
         var turns: [Double] = [], lens: [Double] = []
-        for w in walls where !w.isDivider {
+        let kept = keptShapeWalls()
+        for w in walls where !w.isDivider && !kept.contains(w.id) {
             guard case let (a, b)? = self.ends(of: w), let t = repairTurn(w, main: main) else { continue }
             guard abs(t) > 5, abs(t) <= FloorRepair.driftUpTo else { continue }
             ids.append(w.id); starts.append(w.start); ends.append(w.end); pa.append(a); pb.append(b)
@@ -182,7 +183,9 @@ extension Floor {
             if rx != ry { parent[rx] = ry }
         }
         var changed = 0
-        for w in walls where !w.isDivider {
+        // Curved walls, bays and angled walls with a window are left as they are.
+        let kept = keptShapeWalls()
+        for w in walls where !w.isDivider && !kept.contains(w.id) {
             guard case let (a, b)? = ends(of: w) else { continue }
             let d = b - a
             let du = abs(d.dot(u)), dv = abs(d.dot(v))
@@ -255,7 +258,8 @@ extension Floor {
             turns.append(PlanQuality.turn(PlanQuality.folded(b - a), from: main))
         }
         var drop = Set<UUID>()
-        for i in ids.indices where !divider[i] && abs(turns[i]) > FloorRepair.squareWithin {
+        let kept = keptShapeWalls()
+        for i in ids.indices where !divider[i] && !kept.contains(ids[i]) && abs(turns[i]) > FloorRepair.squareWithin {
             guard let w = wall(ids[i]) else { continue }
             let crosses = ids.indices.contains { j in
                 j != i && !divider[j] && PlanQuality.crossing(pa[i], pb[i], pa[j], pb[j], endSlack: 0.1) != nil
@@ -612,8 +616,9 @@ extension Floor {
         let real = walls.filter { !$0.isDivider }
         guard !real.isEmpty else { return s }
         if let main = PlanQuality.mainDirection(self) {
+            let kept = keptShapeWalls()
             s.angledWalls = real.filter { w in
-                guard let t = repairTurn(w, main: main), length(of: w) >= 0.5 else { return false }
+                guard !kept.contains(w.id), let t = repairTurn(w, main: main), length(of: w) >= 0.5 else { return false }
                 return abs(t) > 3 && abs(t) <= FloorRepair.driftUpTo
             }.count
         }

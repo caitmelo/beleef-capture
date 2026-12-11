@@ -474,7 +474,8 @@ extension PlanQuality {
     public static func turnedPieces(_ floor: Floor) -> [(walls: [UUID], degrees: Double, length: Double)] {
         guard let main = mainDirection(floor) else { return [] }
         var lines: [(id: UUID, start: UUID, end: UUID, a: Point2, b: Point2, turn: Double, len: Double)] = []
-        for w in floor.walls where !w.isDivider {
+        let kept = floor.keptShapeWalls()
+        for w in floor.walls where !w.isDivider && !kept.contains(w.id) {
             guard case let (a, b)? = floor.ends(of: w) else { continue }
             let len = a.distance(to: b)
             guard len >= 0.3 else { continue }

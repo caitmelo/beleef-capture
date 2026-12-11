@@ -258,7 +258,9 @@ public extension Floor {
             if rx != ry { parent[rx] = ry }
         }
         var changed = 0
-        for w in walls where !w.isDivider {
+        // Curved walls, bays and angled walls with a window stay as they are, unless one is picked by hand.
+        let kept: Set<UUID> = only == nil ? keptShapeWalls() : Set<UUID>()
+        for w in walls where !w.isDivider && !kept.contains(w.id) {
             if let only, w.id != only { continue }
             guard case let (a, b)? = ends(of: w) else { continue }
             let d = b - a

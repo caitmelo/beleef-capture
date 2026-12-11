@@ -237,6 +237,10 @@ extension PlanRenderer {
             var out: [(String, UIFont, UIColor)] = [(name, style.labelFont(nameSize),
                                                      room.isSection && !room.isHiddenOnPlan && !room.isOutdoorArea && !room.isVoid ? UIColor.white : style.label)]
             if withSize, let sizeText { out.append((sizeText, style.sizeFont(sizeSize), style.sizeText)) }
+            // A raked ceiling is given low to high, never as one height.
+            if options.showRoomSizes, let raked = room.rakedRange {
+                out.append((KeptShapes.rakedText(raked), style.sizeFont(sizeSize), style.sizeText))
+            }
             // On screen only: the exported sheet never marks a room.
             if options.markAssumed, room.isApproximate {
                 out.append(("approx.", style.sizeFont(sizeSize), PlanRenderer.gapRed))

@@ -26,6 +26,8 @@ public struct ScanSurface: Sendable {
     public var identifier: UUID? = nil
     /// What the user said it is during the scan ("Sliding door", "Window"), if they corrected it.
     public var userLabel: String? = nil
+    /// One of the short straight pieces a curved wall is drawn with: never snapped square.
+    public var curved = false
 
     public var a: Point2 { center - axis * (width / 2) }
     public var b: Point2 { center + axis * (width / 2) }
@@ -964,16 +966,20 @@ public enum PlanBuilder {
             var best: (Double, Double, Bool)?
             var bestBase: Double?
             var bestConfidence: Int?
+            var bestCurved = false
             for s in walls where abs(s.axis.cross(dir)) < 0.26 {
                 let d = Geometry.distance(from: mid, toSegment: s.a, s.b)
                 if d < 0.3, best == nil || d < best!.0 {
                     best = (d, s.height, s.glass)
                     bestBase = s.centerY - s.height / 2
                     bestConfidence = s.confidence
+                    bestCurved = s.curved
                 }
             }
             if bestConfidence == 0 { lowWalls.insert(floor.walls[i].id) }
             floor.walls[i].scanConfidence = bestConfidence
+            // A piece of a curved wall stays round: no squaring step turns it.
+            if bestCurved, a.distance(to: b) < 1.0 { floor.walls[i].curved = true }
             if let best {
                 floor.walls[i].height = best.1
                 if best.2 { floor.walls[i].isGlass = true }

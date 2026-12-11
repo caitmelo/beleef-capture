@@ -316,7 +316,16 @@ enum PlanRenderer {
             }
             // A selected wall keeps its full weight and colour, with a dashed outline round it.
             ctx.setFillColor(style.wall.cgColor)
-            for (s, e) in solid {
+            if wall.isCurved && gaps.isEmpty {
+                // A piece of a curved wall: drawn with round ends, so the pieces run together as one smooth arc.
+                ctx.saveGState()
+                ctx.setStrokeColor(style.wall.cgColor)
+                ctx.setLineWidth(CGFloat(half * 2) * vp.scale)
+                ctx.setLineCap(.round)
+                line(ctx, vp, a, b)
+                ctx.restoreGState()
+            }
+            for (s, e) in solid where !(wall.isCurved && gaps.isEmpty) {
                 // Extend by half a thickness at real corners so joints close up.
                 let s2 = s == 0 ? -half : s
                 let e2 = e == len ? len + half : e

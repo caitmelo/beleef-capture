@@ -131,5 +131,7 @@ public enum PlanPipeline {
             }
             log.append(contentsOf: back + lines)
         }
+        // A room whose walls stand at clearly different heights has a raked ceiling: labelled low to high.
+        log.append(contentsOf: project.markRakedCeilings())
     }
 }

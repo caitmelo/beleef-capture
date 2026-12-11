@@ -60,6 +60,7 @@ public enum ScanCurve {
             piece.center = (p + q) / 2
             piece.axis = (q - p).normalized
             piece.width = len
+            piece.curved = true
             out.append(piece)
         }
         return out.count >= 2 ? out : nil

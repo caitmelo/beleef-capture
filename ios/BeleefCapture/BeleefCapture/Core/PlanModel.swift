@@ -129,8 +129,11 @@ public struct Wall: Codable, Hashable, Identifiable, Sendable {
     /// wall drawn by hand or a scan made before this was kept. Walls the scanner was sure of (medium or
     /// high) are never taken away or moved by an automatic step (see FaithfulGuard).
     public var scanConfidence: Int?
+    /// One of the short walls a curved wall (RoomPlan's curved surface) is drawn with: kept round, never
+    /// squared. Nil for a straight wall. Optional so homes saved before this existed still load.
+    public var curved: Bool?
 
-    enum CodingKeys: String, CodingKey { case id, start, end, thickness, height, labelOffset, isAssumed, divider, material, baseHeight, scanThickness, scanConfidence }
+    enum CodingKeys: String, CodingKey { case id, start, end, thickness, height, labelOffset, isAssumed, divider, material, baseHeight, scanThickness, scanConfidence, curved }
 
     // Homes saved before label dragging have no labelOffset.
     public init(from decoder: Decoder) throws {
@@ -147,6 +150,7 @@ public struct Wall: Codable, Hashable, Identifiable, Sendable {
         baseHeight = try c.decodeIfPresent(Double.self, forKey: .baseHeight)
         scanThickness = try c.decodeIfPresent(Double.self, forKey: .scanThickness)
         scanConfidence = try c.decodeIfPresent(Int.self, forKey: .scanConfidence)
+        curved = try c.decodeIfPresent(Bool.self, forKey: .curved)
     }
 }
 
@@ -268,6 +272,9 @@ public struct Room: Codable, Hashable, Identifiable, Sendable {
     /// How far this room's floor sits above (+) or below (−) the level's main floor, in metres: a
     /// sunken lounge is about −0.5. Nil when it is level. Optional so older homes still load.
     public var floorOffset: Double?
+    /// A raked (sloped) ceiling's lowest and highest height in metres, set from the scan's wall heights.
+    /// Nil for a flat ceiling. Optional so older homes still load.
+    public var rakedCeiling: [Double]?
     public var isVoid: Bool { voidSpace == true || (isSection && kind == .other && name.trimmingCharacters(in: .whitespaces).lowercased() == "void") }
 
     public var isSection: Bool {

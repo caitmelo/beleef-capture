@@ -120,12 +120,17 @@ enum PlanScene {
         // middle one scanned) so their tops are even; only a balustrade keeps its own low height.
         let fullHeights = floor.walls.filter { !$0.isDivider && !$0.isLow }.map(\.height).sorted()
         let levelHeight = fullHeights.isEmpty ? 2.7 : fullHeights[fullHeights.count / 2]
+        // Walls round a room with a raked ceiling keep the height scanned, so the slope shows.
+        var rakedWalls = Set<UUID>()
+        for room in floor.rooms where room.rakedRange != nil {
+            for w in floor.walls(of: room) { rakedWalls.insert(w.id) }
+        }
         for wall in floor.walls where !wall.isDivider {
             guard case let (a, b)? = floor.ends(of: wall) else { continue }
             let len = a.distance(to: b)
             guard len > 0.02 else { continue }
             let d = (b - a) / len
-            let scanned = wall.isLow ? wall.height : levelHeight
+            let scanned = wall.isLow || rakedWalls.contains(wall.id) ? wall.height : levelHeight
             let height = options.wallHeight.map { min($0, scanned) } ?? scanned
             let yaw = -Float(atan2(d.y, d.x))
             let isDoorway = floor.openings.contains { $0.wallID == wall.id && $0.kind == .opening && $0.width >= len - 0.01 }
@@ -201,6 +206,14 @@ enum PlanScene {
             if cursor < len {
                 piece(from: cursor, to: len, bottom: 0, top: height)
                 solids.append((a + d * cursor, b))
+            }
+            // A curved wall's pieces meet at a round post, so the wall reads as one smooth arc.
+            if wall.isCurved, !wall.isGlass, openings.isEmpty {
+                let post = SCNCylinder(radius: CGFloat(drawn / 2), height: CGFloat(height))
+                post.materials = [wallMat, capMat, wallMat]
+                let node = SCNNode(geometry: post)
+                node.position = SCNVector3(Float(b.x), Float(elevation + height / 2), Float(b.y))
+                root.addChildNode(node)
             }
         }
 

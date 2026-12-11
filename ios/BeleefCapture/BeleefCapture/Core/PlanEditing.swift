@@ -366,6 +366,7 @@ extension Floor {
         second.id = UUID()
         second.divider = old.divider
         second.scanThickness = old.scanThickness
+        second.curved = old.curved
         walls[wi].end = mid.id
         walls.append(second)
         for i in openings.indices where openings[i].wallID == old.id && openings[i].offset > t {
