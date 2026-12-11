@@ -605,7 +605,10 @@ extension ConditionReport {
                 let handFilled = !placeholder && (mine.isChecked || !mine.comment.trimmingCharacters(in: .whitespaces).isEmpty)
                 let was = br?.items.first { $0.id == item.id }?.state(phase)
                 let changedByVideo = was.map { $0 != fi.state(phase) } ?? true
-                guard !handFilled, changedByVideo else { continue }
+                // A filled row the reading added a problem to (another video) takes it, unless it was
+                // changed by hand while the video was being read.
+                let added = was.map { $0 == mine && ConditionReport.addsProblem(fi.state(phase), to: $0) } ?? false
+                guard !handFilled || added, changedByVideo else { continue }
                 out.rooms[r].items[i].setState(fi.state(phase), phase)
                 for p in fi.photos where !out.rooms[r].items[i].photos.contains(where: { $0.fileName == p.fileName }) {
                     out.rooms[r].items[i].photos.append(p)

@@ -174,6 +174,8 @@ enum ScanInspection {
         let (filled, note) = await InspectionAnalysis.run(report: report, frames: pending.frames, server: inspections.analysisServer,
                                                           positions: pending.positions, homeID: pending.homeID,
                                                           track: InspectionStore.track(id), keepFilled: true,
+                                                          // Another video for the same inspection adds what it found.
+                                                          addFindings: report.clips.count > 1,
                                                           timeLimit: ScanInspection.reportTimeLimit,
                                                           progress: { message in
             guard let tell = tell else { return }

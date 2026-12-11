@@ -1,3 +1,4 @@
+import PhotosUI
 import SwiftUI
 
 // Small pieces of the report screen for the less usual inspections: a room renamed since the
@@ -60,5 +61,71 @@ struct CompareWithLine: View {
         let id = room.id
         model.report.setComparePick(id, with: nil, clear: true)
         picked()
+    }
+}
+
+// MARK: - Add another video
+
+/// "Add another video" on an inspection that has one: film more, or upload one from the library. The
+/// new video goes on after the one there, and only its stills are read: blanks fill in, problems it
+/// shows are added.
+struct AddVideoButton: View {
+    @ObservedObject var model: ReportModel
+    var filmMore: () -> Void
+    @State private var picking = false
+    @State private var item: PhotosPickerItem?
+    @State private var adding = false
+    @State private var problem: String?
+    @StateObject private var prep = PrepProgress()
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if adding {
+                PrepProgressView(prep: prep, title: "Adding the video…")
+            } else {
+                Menu {
+                    Button("Film more", systemImage: "video") { filmMore() }
+                    Button("Upload from the library", systemImage: "photo.on.rectangle") { picking = true }
+                } label: {
+                    Label("Add another video", systemImage: "video.badge.plus")
+                        .font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.ink)
+                }
+            }
+            if let problem {
+                Text(problem).font(.footnote).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .photosPicker(isPresented: $picking, selection: $item, matching: .videos, photoLibrary: .shared())
+        .onChange(of: item) { _, picked in
+            guard let picked else { return }
+            item = nil
+            upload(picked)
+        }
+    }
+
+    private func upload(_ picked: PhotosPickerItem) {
+        let id = model.id
+        let store = model.store
+        adding = true
+        problem = nil
+        prep.begin()
+        let meter = prep
+        // What is on screen is saved first: the new video is added to the report as it is now.
+        model.saveNow()
+        Task { @MainActor in
+            meter.advance(0, step: "Copying the video…")
+            let video = await VideoInspection.load(picked) { done in meter.advance(0.05 * done, step: "Copying the video…") }
+            let line = await VideoInspection.append(video, to: id, inspections: store) { value, step in
+                DispatchQueue.main.async { meter.advance(0.05 + 0.95 * value, step: step) }
+            }
+            adding = false
+            if let line {
+                problem = line
+                return
+            }
+            if let saved = store.report(id) { model.setQuietly(saved) }
+            model.show("Video added. Reading what it shows…")
+            ScanReads.shared.start(id, inspections: store)
+        }
     }
 }

@@ -1545,11 +1545,13 @@ struct InspectionRecordView: View {
                 started.recordCapture(areas: filmedAreas, picks: frames.filter { $0.chosen == true }.map { (chosen: $0.room, guess: $0.guess) })
                 started.addClip(endingAt: seconds)
                 started.videoSeconds = max(seconds, base.videoSeconds)
+                InspectionStore.recordClips(of: started)
                 var read = started
                 var note: String?
                 if adding {
                     // Rows already filled in are kept; the new footage fills in what is still blank.
                     (read, note) = await InspectionAnalysis.run(report: started, frames: waiting + frames, server: server, keepFilled: true,
+                                                                addFindings: true,
                                                                 timeLimit: ScanInspection.waitingTimeLimit, progress: progress)
                     // The new stretch's rooms as the reading sorted them, after the rooms filmed before.
                     let from = frames.map(\.time).min() ?? .infinity

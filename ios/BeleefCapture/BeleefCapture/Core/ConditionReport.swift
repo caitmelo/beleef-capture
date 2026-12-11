@@ -581,7 +581,9 @@ extension ConditionReport {
     @discardableResult
     /// With `keepFilled`, a row someone has already answered or commented on is left exactly as it is:
     /// used when the video is read later, after the agent may have started by hand.
-    public mutating func apply(_ findings: [InspectionFinding], keepFilled: Bool = false,
+    /// With `addFindings` too (another video read for the same inspection), a filled row still takes a
+    /// problem the new footage found: its tick goes to N and the comment is added, marked to check.
+    public mutating func apply(_ findings: [InspectionFinding], keepFilled: Bool = false, addFindings: Bool = false,
                                photo: (Int) -> ReportPhoto? = { _ in nil }) -> Int {
         func tri(_ b: Bool?) -> Tri? { b.map { $0 ? .yes : .no } }
         var matched = 0
@@ -590,7 +592,17 @@ extension ConditionReport {
             var s = rooms[r].items[i].state(phase)
             // "Not seen in video" from an earlier reading is a blank waiting for footage, not an answer.
             let placeholder = isNotSeenPlaceholder(rooms[r].items[i])
-            if keepFilled, !placeholder, s.isChecked || !s.comment.trimmingCharacters(in: .whitespaces).isEmpty { continue }
+            if keepFilled, !placeholder, s.isChecked || !s.comment.trimmingCharacters(in: .whitespaces).isEmpty {
+                guard addFindings, let added = ConditionReport.adding(f, to: s) else { continue }
+                rooms[r].items[i].setState(added, phase)
+                setUncertain(true, item: rooms[r].items[i].id)
+                if let index = f.frameIndex, var p = photo(index), !rooms[r].items[i].photos.contains(where: { $0.fileName == p.fileName }) {
+                    p.labelCheck = f.photoCheck
+                    rooms[r].items[i].photos.append(p)
+                }
+                matched += 1
+                continue
+            }
             if placeholder {
                 s.comment = ""
                 setNotInspected(false, item: rooms[r].items[i].id)
@@ -623,6 +635,35 @@ extension ConditionReport {
             }
         }
         return matched
+    }
+}
+
+extension ConditionReport {
+    /// A filled row with a problem from another video added: each tick the finding puts to N goes to N,
+    /// and its comment is added to the row's. Nil when the finding names no problem the row lacks.
+    public static func adding(_ f: InspectionFinding, to s: ItemState) -> ItemState? {
+        var out = s
+        if f.clean == false, s.clean != .no { out.clean = .no }
+        if f.undamaged == false, s.undamaged != .no { out.undamaged = .no }
+        if f.working == false, s.working != .no { out.working = .no }
+        guard out != s else { return nil }
+        var said = f.comment?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if said.isEmpty {
+            let kinds = (f.defects ?? []).filter { DefectType(word: $0) != nil }
+            said = kinds.isEmpty ? "Problem seen in the added video." : kinds.joined(separator: ", ").prefix(1).uppercased() + kinds.joined(separator: ", ").dropFirst() + " seen in the added video."
+        }
+        if !s.comment.contains(said) {
+            out.comment = s.comment.trimmingCharacters(in: .whitespaces).isEmpty ? said : s.comment + " " + said
+        }
+        return out
+    }
+
+    /// True when `now` is `before` with a problem added by `adding(_:to:)`: a tick turned to N and the
+    /// comment carried on.
+    public static func addsProblem(_ now: ItemState, to before: ItemState) -> Bool {
+        let turned = (now.clean == .no && before.clean != .no) || (now.undamaged == .no && before.undamaged != .no)
+            || (now.working == .no && before.working != .no)
+        return turned && now.comment.count > before.comment.count && now.comment.hasPrefix(before.comment)
     }
 }
 

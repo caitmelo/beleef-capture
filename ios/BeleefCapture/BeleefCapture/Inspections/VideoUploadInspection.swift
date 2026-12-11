@@ -61,7 +61,10 @@ enum VideoStills {
 
     /// A still every `FrameSampling.keyFrameEvery` seconds. Each still's area is left to the AI to sort
     /// (as on Auto while filming), with the phone's own guess beside it for when there is no AI.
+    /// `firstIndex` and `timeOffset`: for another video added to a report, its stills are numbered and
+    /// timed after the video already there.
     static func extract(video: URL, into reportID: UUID, roomNames: [String], fallback: String,
+                        firstIndex: Int = 0, timeOffset: Double = 0,
                         done: ((Double) -> Void)? = nil) async -> (frames: [KeyFrame], seconds: Double) {
         let asset = AVURLAsset(url: video)
         guard let duration = try? await asset.load(.duration).seconds, duration.isFinite, duration > 0 else { return ([], 0) }
@@ -90,13 +93,13 @@ enum VideoStills {
             guard let cg = try? await generator.image(at: CMTime(seconds: time, preferredTimescale: 600)).image else { continue }
             let made: Bool = autoreleasepool {
                 guard let data = UIImage(cgImage: cg).jpegData(compressionQuality: 0.8) else { return false }
-                return (try? data.write(to: InspectionStore.frameURL(reportID, frames.count), options: .atomic)) != nil
+                return (try? data.write(to: InspectionStore.frameURL(reportID, firstIndex + frames.count), options: .atomic)) != nil
             }
             guard made else { continue }
             // The phone's guess of the area every other still (every 2.5 s), as while filming on Auto.
             if n % 2 == 0 { lastGuess = guess(cg, roomNames: roomNames, current: lastRoom) }
             if let g = lastGuess { lastRoom = g }
-            frames.append(KeyFrame(index: frames.count, time: time, room: lastRoom, marked: false, chosen: false, guess: lastGuess))
+            frames.append(KeyFrame(index: firstIndex + frames.count, time: timeOffset + time, room: lastRoom, marked: false, chosen: false, guess: lastGuess))
         }
         done?(1)
         return (frames, duration)
@@ -203,7 +206,7 @@ enum VideoInspection {
         progress?(0.15, "Sorting the video into rooms…")
         report.hasVideo = true
         report.videoSeconds = extracted.seconds
-        report.addClip(endingAt: extracted.seconds, now: filmedAt)
+        report.addClip(endingAt: extracted.seconds, now: filmedAt.addingTimeInterval(extracted.seconds), startedAt: filmedAt)
         // Filmed on another day: that is the day inspected, as on the photo stamps.
         if !Calendar.current.isDate(filmedAt, inSameDayAs: Date()) {
             let f = DateFormatter()
@@ -217,5 +220,64 @@ enum VideoInspection {
         PendingAnalysis.save(PendingAnalysis(frames: extracted.frames, positions: [:], homeID: nil), for: id)
         progress?(1, "Opening the report…")
         return (report, nil)
+    }
+
+    /// "Add another video" from the library on an inspection that has one: the video goes on after the
+    /// one there (as a clip, joined into the one video the report plays), its stills are numbered and
+    /// timed after the ones there and sorted into the same rooms, and the report is read again in the
+    /// background: blanks fill in, problems found are added, nothing typed is replaced. Returns a line
+    /// saying why it couldn't be added, or nil.
+    @MainActor
+    static func append(_ picked: PickedVideo, to id: UUID, inspections: InspectionStore,
+                       progress: ((Double, String) -> Void)? = nil) async -> String? {
+        guard let source = picked.url else { return picked.problem ?? VideoUpload.unreadable }
+        guard var report = inspections.report(id), !report.isLocked else {
+            try? FileManager.default.removeItem(at: source)
+            return VideoUpload.unreadable
+        }
+        // Clips waiting from before are joined first, so this one is numbered after them.
+        if let joined = await ClipJoiner.joinClips(id), joined > report.videoSeconds + 0.5 {
+            report.addClip(endingAt: joined)
+            report.videoSeconds = joined
+        }
+        let start = ClipTimeline.offsets(videoSeconds: report.videoSeconds, stillCount: ClipJoiner.stillCount(id))
+        progress?(0.05, "Taking stills from the video…")
+        let names = report.rooms.map(\.name)
+        let fallback = report.rooms.last?.name ?? "General"
+        let tell = progress
+        let extracted = await Task.detached(priority: .userInitiated) {
+            await VideoStills.extract(video: source, into: id, roomNames: names, fallback: fallback,
+                                      firstIndex: start.index, timeOffset: start.time) { done in
+                guard let tell = tell else { return }
+                Task { @MainActor in tell(0.05 + 0.8 * done, "Taking stills from the video…") }
+            }
+        }.value
+        guard !extracted.frames.isEmpty else {
+            try? FileManager.default.removeItem(at: source)
+            return VideoUpload.noStills
+        }
+        progress?(0.9, "Adding it to the video…")
+        let clip = ClipJoiner.nextClipURL(id)
+        if (try? FileManager.default.moveItem(at: source, to: clip)) == nil {
+            try? FileManager.default.copyItem(at: source, to: clip)
+            try? FileManager.default.removeItem(at: source)
+        }
+        let joined = await ClipJoiner.joinClips(id)
+        // Read the report as it is now: something may have been typed meanwhile.
+        report = inspections.report(id) ?? report
+        let filmedAt = picked.filmedAt ?? Date()
+        let total = joined ?? (start.time + extracted.seconds)
+        report.addClip(endingAt: total, now: filmedAt.addingTimeInterval(extracted.seconds), startedAt: filmedAt)
+        report.videoSeconds = max(report.videoSeconds, total)
+        report.hasVideo = true
+        // The new stills join those still waiting to be read; stills already read are not read again.
+        let waiting = PendingAnalysis.load(id)
+        let frames = (waiting?.frames ?? []) + extracted.frames
+        PendingAnalysis.save(PendingAnalysis(frames: frames, positions: waiting?.positions ?? [:], homeID: waiting?.homeID), for: id)
+        report.analysisPending = ScanInspection.readingReason
+        inspections.save(report)
+        InspectionStore.recordClips(of: report)
+        progress?(1, "Reading the new video…")
+        return nil
     }
 }

@@ -138,6 +138,16 @@ final class InspectionStore: ObservableObject {
         return try? JSONDecoder().decode(VideoSource.self, from: data)
     }
 
+    /// Keeps each clip's clock beside the video once it has more than one, so stills are stamped with
+    /// when their own clip was filmed.
+    nonisolated static func recordClips(of report: ConditionReport) {
+        let list = report.clips
+        guard list.count > 1 else { return }
+        var source = videoSource(report.id) ?? VideoSource(uploaded: false, filmedAt: list.first.map(ClipTimeline.startDate))
+        source.clips = list
+        saveVideoSource(source, for: report.id)
+    }
+
     nonisolated static func saveVideoSource(_ source: VideoSource, for id: UUID) {
         guard let data = try? JSONEncoder().encode(source) else { return }
         try? data.write(to: videoSourceURL(id), options: .atomic)
@@ -276,7 +286,8 @@ final class InspectionStore: ObservableObject {
         // The date and time go into the file itself as well as onto the report; so does the place, when asked for.
         // A still from an uploaded video is stamped with when that moment was filmed, not when it was read.
         var now = Date()
-        if let t = time, let start = videoSource(id)?.filmedAt { now = VideoUpload.takenAt(start: start, seconds: t) }
+        // A video in more than one clip: by the clock of the clip the moment is in.
+        if let t = time, let when = videoSource(id)?.date(at: t) { now = when }
         guard let data = ReportPhotoTools.jpeg(image, taken: now, location: location) else { return nil }
         let name = "\(UUID().uuidString).jpg"
         do { try data.write(to: photoURL(id, name), options: .atomic) } catch { return nil }

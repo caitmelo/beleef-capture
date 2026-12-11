@@ -89,10 +89,8 @@ struct ReportSummaryExtras: View {
                 Text(parts).font(.footnote).foregroundStyle(Theme.muted)
             }
             if report.hasVideo, !locked {
-                Button { continueFilming() } label: {
-                    Label("Continue filming", systemImage: "video.badge.plus").font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.ink)
-                }
-                .buttonStyle(.plain)
+                // Film more, or a video from the library: appended in order, read for what it adds.
+                AddVideoButton(model: model, filmMore: continueFilming)
             }
             if let earlier = suggested, !locked {
                 VStack(alignment: .leading, spacing: 6) {

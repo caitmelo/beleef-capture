@@ -202,14 +202,14 @@ enum InspectionAnalysis {
     /// `track` is the camera's path through that scan, so bubbles on the video can be placed in the home.
     static func run(report: ConditionReport, frames given: [KeyFrame], server: String,
                     positions: [Int: Point2] = [:], homeID: UUID? = nil, track: WalkTrack? = nil,
-                    keepFilled: Bool = false, onlyRooms: [String]? = nil,
+                    keepFilled: Bool = false, addFindings: Bool = false, onlyRooms: [String]? = nil,
                     timeLimit: TimeInterval? = nil,
                     progress: ((String) -> Void)? = nil) async -> (ConditionReport, String?) {
         if let timeLimit, AnalysisDeadline.current == nil {
             // One time limit for the whole run: every AI call inside sees what is left of it.
             return await AnalysisDeadline.run(seconds: timeLimit) {
                 await run(report: report, frames: given, server: server, positions: positions, homeID: homeID, track: track,
-                          keepFilled: keepFilled, onlyRooms: onlyRooms, timeLimit: nil, progress: progress)
+                          keepFilled: keepFilled, addFindings: addFindings, onlyRooms: onlyRooms, timeLimit: nil, progress: progress)
             }
         }
         let asGiven = report
@@ -245,7 +245,9 @@ enum InspectionAnalysis {
         let labels = seen.mapValues(\.room)
         let frames = placeInRooms(given, labels: labels, things: seen.mapValues(\.things), report: &report)
         if report.roomSpans == nil || !keepFilled || seen.keys.contains(where: { autoFrames.contains($0) }) {
-            report.roomSpans = ConditionReport.spans(from: frames.map { (time: $0.time, room: $0.room) })
+            let fresh = ConditionReport.spans(from: frames.map { (time: $0.time, room: $0.room) })
+            // Reading another clip (or what was left): the rooms known from before those stills stay.
+            report.roomSpans = keepFilled ? ClipTimeline.spans(keeping: report.roomSpans, fresh: fresh) : fresh
         }
         // What of each area the stills show (ceiling, floor, walls), beside what was seen while filming.
         for f in frames {
@@ -353,7 +355,7 @@ enum InspectionAnalysis {
         if !findings.isEmpty {
             findings = choosePhotos(for: findings, report: &report, planner: &planner)
             var cache: [Int: ReportPhoto] = [:]
-            report.apply(findings, keepFilled: keepFilled) { index in
+            report.apply(findings, keepFilled: keepFilled, addFindings: addFindings) { index in
                 if let p = cache[index] { return p }
                 let p = photo(index)
                 cache[index] = p

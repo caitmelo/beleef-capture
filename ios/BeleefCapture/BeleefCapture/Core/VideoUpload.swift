@@ -10,10 +10,13 @@ public struct VideoSource: Codable, Equatable, Sendable {
     public var uploaded: Bool
     /// When the video started, from its own metadata or the file's date. Photo stamps count from here.
     public var filmedAt: Date?
+    /// Each stretch of the joined video with its own clock, when there is more than one.
+    public var clips: [ReportClip]?
 
-    public init(uploaded: Bool, filmedAt: Date?) {
+    public init(uploaded: Bool, filmedAt: Date?, clips: [ReportClip]? = nil) {
         self.uploaded = uploaded
         self.filmedAt = filmedAt
+        self.clips = clips
     }
 }
 

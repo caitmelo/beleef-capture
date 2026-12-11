@@ -396,15 +396,16 @@ extension ConditionReport {
     public var clips: [ReportClip] { edgeData.clips ?? [] }
 
     /// Adds a stretch of filming that ended at `total` seconds into the joined video.
-    public mutating func addClip(endingAt total: Double, now: Date = Date()) {
+    /// `startedAt`: when the stretch began by the clock, when known (a video from the library).
+    public mutating func addClip(endingAt total: Double, now: Date = Date(), startedAt: Date? = nil) {
         var list = clips
         // A report filmed before clips were kept has one stretch: everything up to now.
         if list.isEmpty, videoSeconds > 0, total > videoSeconds + 0.5 {
-            list.append(ReportClip(start: 0, seconds: videoSeconds, filmedAt: createdAt))
+            list.append(ReportClip(start: 0, seconds: videoSeconds, filmedAt: createdAt.addingTimeInterval(videoSeconds), startedAt: createdAt))
         }
         let start = list.last.map { $0.start + $0.seconds } ?? 0
         guard total > start + 0.5 else { return }
-        list.append(ReportClip(start: start, seconds: total - start, filmedAt: now))
+        list.append(ReportClip(start: start, seconds: total - start, filmedAt: now, startedAt: startedAt))
         editEdge { $0.clips = list }
     }
 

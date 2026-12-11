@@ -74,11 +74,15 @@ public struct ReportClip: Codable, Equatable, Identifiable, Sendable {
     public var start: Double
     public var seconds: Double
     public var filmedAt: Date
-    public init(id: UUID = UUID(), start: Double, seconds: Double, filmedAt: Date = Date()) {
+    /// When filming of this stretch began, by the clock. Nil for stretches saved before this was kept:
+    /// they ended at `filmedAt`. A video from the library starts at its own date.
+    public var startedAt: Date?
+    public init(id: UUID = UUID(), start: Double, seconds: Double, filmedAt: Date = Date(), startedAt: Date? = nil) {
         self.id = id
         self.start = start
         self.seconds = seconds
         self.filmedAt = filmedAt
+        self.startedAt = startedAt
     }
     public var label: String {
         let s = Int(seconds.rounded())

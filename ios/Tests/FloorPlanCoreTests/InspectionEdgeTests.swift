@@ -147,4 +147,74 @@ final class InspectionEdgeTests: XCTestCase {
         XCTAssertFalse(note.lowercased().contains("boxes"))
         XCTAssertTrue(note.hasSuffix(TenantBelongings.obscuredNote))
     }
+
+    // MARK: Several videos for one inspection (item 14)
+
+    func testClipTimelineOffsetsAndClocks() {
+        let nine = Date(timeIntervalSince1970: 1_800_000_000)
+        var r = report()
+        r.hasVideo = true
+        r.videoSeconds = 300
+        // A first video filmed at nine, then one from the library filmed at 9:20 for two minutes.
+        r.editEdge { $0.clips = [ReportClip(start: 0, seconds: 300, filmedAt: nine.addingTimeInterval(300), startedAt: nil)] }
+        let at = ClipTimeline.offsets(videoSeconds: r.videoSeconds, stillCount: 120)
+        XCTAssertEqual(at.time, 300, accuracy: 0.001)
+        XCTAssertEqual(at.index, 120)
+        r.addClip(endingAt: 420, now: nine.addingTimeInterval(1320), startedAt: nine.addingTimeInterval(1200))
+        let clips = r.clips
+        XCTAssertEqual(clips.count, 2)
+        XCTAssertEqual(clips[1].start, 300, accuracy: 0.001)
+        XCTAssertEqual(clips[1].seconds, 120, accuracy: 0.001)
+        // A still 30 s into the second clip was filmed at 9:20:30, not 9:05:30.
+        XCTAssertEqual(ClipTimeline.clip(at: 330, in: clips)?.index, 1)
+        XCTAssertEqual(ClipTimeline.clip(at: 330, in: clips)?.local ?? 0, 30, accuracy: 0.001)
+        XCTAssertEqual(ClipTimeline.date(at: 330, in: clips), nine.addingTimeInterval(1230))
+        XCTAssertEqual(ClipTimeline.date(at: 10, in: clips), nine.addingTimeInterval(10))
+        let source = VideoSource(uploaded: false, filmedAt: nine, clips: clips)
+        XCTAssertEqual(source.date(at: 330), nine.addingTimeInterval(1230))
+        // Clock time back to the video: inside a clip, between clips (the end of the one before), before any.
+        XCTAssertEqual(ClipTimeline.videoTime(at: nine.addingTimeInterval(60), in: clips) ?? -1, 60, accuracy: 0.001)
+        XCTAssertEqual(ClipTimeline.videoTime(at: nine.addingTimeInterval(600), in: clips) ?? -1, 300, accuracy: 0.001)
+        XCTAssertEqual(ClipTimeline.videoTime(at: nine.addingTimeInterval(1260), in: clips) ?? -1, 360, accuracy: 0.001)
+        XCTAssertNil(ClipTimeline.videoTime(at: nine.addingTimeInterval(-5), in: clips))
+        let window = ClipTimeline.window(clips)
+        XCTAssertEqual(window?.start, nine)
+        XCTAssertEqual(window?.end, nine.addingTimeInterval(1320 + 1800))
+    }
+
+    func testReadingTheNewClipKeepsTheRoomsBeforeIt() {
+        let old = [RoomSpan(room: "Kitchen", start: 0), RoomSpan(room: "Bedroom 1", start: 120)]
+        let fresh = [RoomSpan(room: "Bedroom 1", start: 300), RoomSpan(room: "Bathroom", start: 340)]
+        let spans = ClipTimeline.spans(keeping: old, fresh: fresh)
+        XCTAssertEqual(spans.map(\.room), ["Kitchen", "Bedroom 1", "Bathroom"])
+        XCTAssertEqual(spans.last?.start ?? 0, 340, accuracy: 0.001)
+        XCTAssertEqual(ClipTimeline.spans(keeping: nil, fresh: fresh), fresh)
+    }
+
+    func testANewClipFillsBlanksAndAddsProblems() {
+        var r = report()
+        let room = r.rooms[1]
+        r.rooms[1].items[0].start = ItemState(clean: .yes, undamaged: .yes, working: .unset, comment: "Walls clean and intact.")
+        let filledName = room.items[0].name, blankName = room.items[1].name
+        let findings = [
+            InspectionFinding(room: room.name, item: filledName, clean: true, undamaged: false, comment: "Hole near the light switch."),
+            InspectionFinding(room: room.name, item: blankName, clean: true, undamaged: true, comment: nil),
+        ]
+        var plain = r
+        plain.apply(findings, keepFilled: true)
+        XCTAssertEqual(plain.rooms[1].items[0].start.undamaged, .yes)
+        let before = r
+        r.apply(findings, keepFilled: true, addFindings: true)
+        XCTAssertEqual(r.rooms[1].items[0].start.undamaged, .no)
+        XCTAssertEqual(r.rooms[1].items[0].start.comment, "Walls clean and intact. Hole near the light switch.")
+        XCTAssertEqual(r.rooms[1].items[1].start.clean, .yes)
+        XCTAssertTrue(r.isUncertain(r.rooms[1].items[0]))
+        // Taken into the open report when nobody changed the row meanwhile; never over a change by hand.
+        let merged = ConditionReport.merging(r, onto: before, since: before)
+        XCTAssertEqual(merged.rooms[1].items[0].start.undamaged, .no)
+        var typed = before
+        typed.rooms[1].items[0].start.comment = "Freshly painted."
+        let kept = ConditionReport.merging(r, onto: typed, since: before)
+        XCTAssertEqual(kept.rooms[1].items[0].start.comment, "Freshly painted.")
+    }
 }
