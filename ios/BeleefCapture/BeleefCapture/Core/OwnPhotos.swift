@@ -109,31 +109,5 @@ extension ConditionReport {
             rooms[r].loosePhotos.append(photo)
         }
     }
-
-    /// "Move to…": takes a photo off wherever it is and puts it on another row, or with a room's photos
-    /// when `item` is nil. A photo moved by hand is kept under its new row's name.
-    @discardableResult
-    public mutating func movePhoto(_ id: UUID, toRoom roomID: UUID, item itemID: UUID?) -> Bool {
-        guard let to = rooms.firstIndex(where: { $0.id == roomID }) else { return false }
-        if let itemID, !rooms[to].items.contains(where: { $0.id == itemID }) { return false }
-        var found: ReportPhoto?
-        for r in rooms.indices {
-            if let k = rooms[r].loosePhotos.firstIndex(where: { $0.id == id }) {
-                found = rooms[r].loosePhotos.remove(at: k)
-            }
-            for i in rooms[r].items.indices {
-                if let k = rooms[r].items[i].photos.firstIndex(where: { $0.id == id }) {
-                    found = rooms[r].items[i].photos.remove(at: k)
-                }
-            }
-        }
-        guard var photo = found else { return false }
-        if let itemID, let i = rooms[to].items.firstIndex(where: { $0.id == itemID }) {
-            photo.labelCheck = "kept"
-            rooms[to].items[i].photos.append(photo)
-        } else {
-            rooms[to].loosePhotos.append(photo)
-        }
-        return true
-    }
+    // "Move to…" uses `movePhoto(_:toRoom:item:)` (ReportEdge.swift).
 }
