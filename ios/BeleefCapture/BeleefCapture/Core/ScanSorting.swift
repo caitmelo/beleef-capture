@@ -269,7 +269,8 @@ extension ConditionReport {
     /// gets a section of its own (the upstairs bedrooms, the laundry, the stairs, the alfresco), and
     /// bedrooms and bathrooms beyond the plan's are numbered on. Returns each still's section and
     /// whether it kept its plan room.
-    public mutating func sortScanStills(_ stills: [ScanSorting.Still]) -> (areas: [String], trusted: [Bool]) {
+    /// `apartment`: a unit's balcony is a balcony whatever floor the footage seems to be on.
+    public mutating func sortScanStills(_ stills: [ScanSorting.Still], apartment: Bool = false) -> (areas: [String], trusted: [Bool]) {
         guard !stills.isEmpty else { return ([], []) }
         let commercial = isCommercial
         // Footage that never went upstairs is all on the ground: a "balcony" in it is the alfresco.
@@ -317,7 +318,7 @@ extension ConditionReport {
                                        levels: stills.indices.map { trust[$0] ? stills[$0].level : nil })
         // Each section is named by what its footage shows, and one room filmed in two goes is one
         // section (see `nameByFootage`).
-        let locked = commercial ? held : nameByFootage(held, stills: stills, labels: labels)
+        let locked = commercial ? held : nameByFootage(held, stills: stills, labels: labels, apartment: apartment)
         // A section made for a place that the sorting then folded into its neighbours goes again.
         let used = Set(locked.map(ConditionReport.normalise))
         rooms.removeAll { room in

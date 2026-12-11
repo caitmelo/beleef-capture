@@ -98,28 +98,67 @@ final class FootageEvidenceTests: XCTestCase {
 
     // MARK: 2. One room filmed in two goes is one section
 
-    func testOneRoomFilmedInTwoGoesIsOneSection() {
+    func testOneRoomFilmedInTwoGoesIsOneSectionNumberedInOrder() {
         var r = layoutReport([.lounge: 1, .bathroom: 1, .toilet: 1, .bedroom: 3, .exterior: 1])
         r.ensureRoom(named: "Bathroom 2", like: "Bathroom")
         r.ensureRoom(named: "Toilet 2", like: "Toilet")
+        r.ensureRoom(named: "Bedroom 4", like: "Bedroom")
         // Damage marked while filming, on the copy.
         let copy = r.rooms.firstIndex { $0.name == "Bathroom 2" }!
         r.rooms[copy].items[0].photos.append(ReportPhoto(fileName: "mark.jpg", time: 20, phase: .start))
         let areas = Array(repeating: "Toilet", count: 3) + Array(repeating: "Toilet 2", count: 2)
             + Array(repeating: "Lounge Room", count: 4)
             + Array(repeating: "Bathroom", count: 3) + Array(repeating: "Bathroom 2", count: 2) + Array(repeating: "Bathroom", count: 3)
-            + Array(repeating: "Bedroom 2", count: 3) + Array(repeating: "Lounge Room", count: 2) + Array(repeating: "Bedroom 3", count: 3)
+            + Array(repeating: "Bedroom 2", count: 3) + Array(repeating: "Lounge Room", count: 4) + Array(repeating: "Bedroom 3", count: 3)
+            // The broken plan cut one bedroom in two: a glance out of the door between, the camera in the same place.
+            + Array(repeating: "Lounge Room", count: 2) + Array(repeating: "Bedroom 4", count: 3)
         var stills = walk(areas.map { S(plan: $0, label: nil) })
         stills[0].level = 1
         let out = r.nameByFootage(areas, stills: stills, labels: Array(repeating: nil, count: areas.count))
         XCTAssertEqual(Array(out[0..<5]), Array(repeating: "Toilet", count: 5), "the WC filmed in two goes is one WC")
         XCTAssertEqual(Array(out[9..<17]), Array(repeating: "Bathroom", count: 8), "the pool bathroom once")
-        XCTAssertEqual(Array(out[17..<20]), Array(repeating: "Bedroom 2", count: 3))
-        XCTAssertEqual(Array(out[22...]), Array(repeating: "Bedroom 3", count: 3), "two bedrooms with the hall between stay two")
+        XCTAssertEqual(Array(out[17..<20]), Array(repeating: "Bedroom", count: 3), "numbered from 1: the plan's empty Bedroom gives its name up")
+        XCTAssertEqual(Array(out[24..<27]) + Array(out[29...]), Array(repeating: "Bedroom 2", count: 6),
+                       "two pieces of one bedroom are one; two bedrooms with the hall between stay two")
+        XCTAssertEqual(r.rooms.map(\.name).filter { RoomMatcher.family(of: $0) == "bedroom" }, ["Bedroom", "Bedroom 2"], "no gaps in the numbers")
         XCTAssertFalse(r.rooms.contains { $0.name == "Bathroom 2" || $0.name == "Toilet 2" })
         let bathroom = r.rooms.first { $0.name == "Bathroom" }
         XCTAssertTrue(bathroom?.items.contains { $0.photos.contains { $0.fileName == "mark.jpg" } } ?? false, "every photo is kept")
         XCTAssertFalse(ScanSorting.sameRoom("Toilet", "Bathroom", areas: ["Toilet", "Lounge", "Bathroom"], times: [0, 1, 60]))
+        // Two bedrooms either side of a landing, a step apart in time, are two: the camera stood metres apart.
+        let pair = ["Bedroom 2", "Bedroom 2", "Landing", "Bedroom 3", "Bedroom 3"]
+        let times = [0.0, 1.25, 2.5, 3.75, 5.0]
+        XCTAssertFalse(ScanSorting.sameRoom("Bedroom 2", "Bedroom 3", areas: pair, times: times,
+                                            positions: [Point2(0, 0), Point2(0.5, 0), Point2(3, 0), Point2(7, 0), Point2(7.5, 0)]))
+        XCTAssertTrue(ScanSorting.sameRoom("Bedroom 2", "Bedroom 3", areas: pair, times: times,
+                                           positions: [Point2(0, 0), Point2(0.5, 0), Point2(1, 0), Point2(1, 0.5), Point2(0.5, 0.5)]))
+    }
+
+    func testTheKitchenAndTheWCGetTheirOwnFootage() {
+        var r = layoutReport([.lounge: 1, .kitchen: 1, .bathroom: 2, .toilet: 1, .exterior: 1])
+        // The plan left the kitchen in the lounge's open plan, and called the WC "Bathroom 2".
+        let stills = walk(run(4, "Lounge Room", "Lounge room") + run(5, "Lounge Room", "Kitchen", things: ["stove"])
+                          + run(3, "Lounge Room", "Lounge room") + run(4, "Bathroom", "Bathroom", things: ["shower"])
+                          + run(4, "Bathroom 2", "Bathroom 2", things: ["toilet"]))
+        let got = r.sortScanStills(stills)
+        XCTAssertEqual(Array(got.areas[4..<9]), Array(repeating: "Kitchen", count: 5), "the kitchen's footage is the kitchen's")
+        XCTAssertEqual(Array(got.areas[0..<4]), Array(repeating: "Lounge Room", count: 4))
+        XCTAssertEqual(Array(got.areas[12..<16]), Array(repeating: "Bathroom", count: 4))
+        XCTAssertEqual(Array(got.areas[16...]), Array(repeating: "Toilet", count: 4), "a room with a toilet and no basin or shower is the WC")
+    }
+
+    func testOutdoorsOnTheGroundIsTheAlfrescoEvenInATwoStoreyHouse() {
+        var r = layoutReport([.lounge: 1, .bedroom: 1, .balcony: 1, .exterior: 1])
+        var stills = walk(run(4, "Bedroom", "Bedroom", things: ["bed"]) + run(4, "Lounge Room", "Lounge room")
+                          + run(4, "Balcony", "Balcony"))
+        for i in 0..<4 { stills[i].floor = 1 }
+        for i in 4..<8 { stills[i].floor = 0 }
+        // The phone, lost, thought the alfresco was upstairs.
+        for i in 8..<12 { stills[i].level = 1 }
+        let got = r.sortScanStills(stills)
+        XCTAssertEqual(Array(got.areas[8...]), Array(repeating: ScanSorting.alfrescoName, count: 4))
+        XCTAssertFalse(got.areas.contains("Balcony"))
+        XCTAssertEqual(ScanSorting.sorterUpstairs(stills)[2], true)
     }
 
     func testFootageOnTheGroundHasNoBalcony() {
@@ -173,6 +212,7 @@ final class FootageEvidenceTests: XCTestCase {
                               comment: "Two black built-in ovens in the tall cupboard.", frameIndex: 5),
             InspectionFinding(room: "Kitchen", item: "Lights/Fixtures", clean: true, undamaged: true, working: false,
                               comment: "One downlight is faulty and does not light.", frameIndex: 6),
+            InspectionFinding(room: "Kitchen", item: "Sink/Taps", clean: true, undamaged: true, working: false, frameIndex: 7),
             // Answered with no still and no words.
             InspectionFinding(room: "Kitchen", item: "Dishwasher", clean: true, undamaged: true),
         ], photo: photo)
@@ -191,7 +231,8 @@ final class FootageEvidenceTests: XCTestCase {
         XCTAssertEqual(row("Exterior", "Gate/Fence").start.clean, .yes, "a photo backs it")
         XCTAssertFalse(row("Kitchen", "Dishwasher").start.isChecked, "no still, no words: no tick")
         // Ovens nobody turned on are not tested, not broken.
-        XCTAssertEqual(r.untestedIsNotBroken(), 1)
+        XCTAssertEqual(r.untestedIsNotBroken(), 2)
+        XCTAssertTrue(r.isNotTested(row("Kitchen", "Sink/Taps")), "taps nobody ran are NT, not N")
         XCTAssertEqual(row("Kitchen", "Oven").start.working, .unset)
         XCTAssertTrue(r.isNotTested(row("Kitchen", "Oven")))
         XCTAssertEqual(row("Kitchen", "Lights/Fixtures").start.working, .no, "a faulty light stays N")

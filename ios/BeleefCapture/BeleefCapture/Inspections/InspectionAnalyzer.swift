@@ -262,7 +262,7 @@ enum InspectionAnalysis {
         // (the phone lost its place, rooms merged, the pool not on it) the picture wins.
         let frames: [KeyFrame]
         if fromScan {
-            frames = placeScanStills(given, seen: seen, positions: positions, report: &report)
+            frames = placeScanStills(given, seen: seen, positions: positions, homeID: homeID, report: &report)
         } else {
             frames = placeInRooms(given, labels: labels, things: seen.mapValues(\.things), report: &report,
                                   byFloor: commercial && positions.isEmpty && homeID == nil)
@@ -591,7 +591,7 @@ enum InspectionAnalysis {
     /// Every still of a scan's video in an area by what it shows (see `ConditionReport.sortScanStills`):
     /// the plan room the camera stood in stands only where the picture agrees. A still the picture
     /// moved is no longer "placed", so its photo isn't tied to the plan room.
-    static func placeScanStills(_ frames: [KeyFrame], seen: [Int: PhotoLabel], positions: [Int: Point2],
+    static func placeScanStills(_ frames: [KeyFrame], seen: [Int: PhotoLabel], positions: [Int: Point2], homeID: UUID? = nil,
                                 report: inout ConditionReport) -> [KeyFrame] {
         guard !frames.isEmpty else { return frames }
         let sorted = frames.sorted { $0.time < $1.time }
@@ -603,7 +603,9 @@ enum InspectionAnalysis {
                                      level: f.level, label: label.map { commercial ? $0.roomWithFloor : $0.room },
                                      floor: floor, things: label?.things ?? [])
         }
-        let result = report.sortScanStills(stills)
+        // A unit's balcony stays a balcony; in a house, outdoors on the ground is the alfresco.
+        let apartment = homeID.flatMap { ProjectStore.load($0) }?.property == .apartment
+        let result = report.sortScanStills(stills, apartment: apartment)
         guard result.areas.count == sorted.count else { return frames }
         var byIndex: [Int: (room: String, kept: Bool)] = [:]
         for (i, f) in sorted.enumerated() { byIndex[f.index] = (result.areas[i], result.trusted[i]) }

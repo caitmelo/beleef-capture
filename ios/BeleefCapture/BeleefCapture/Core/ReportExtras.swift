@@ -691,6 +691,16 @@ extension ConditionReport {
             guard !stillThere.contains(room.id), let was = before.rooms.first(where: { $0.id == room.id }) else { return false }
             return was == room
         }
+        // A section the reading renamed (by what its footage shows, or numbered on in order) takes
+        // its new name, unless renamed by hand meanwhile.
+        for r in out.rooms.indices {
+            guard let fr = filled.rooms.first(where: { $0.id == out.rooms[r].id }),
+                  let br = before.rooms.first(where: { $0.id == fr.id }) else { continue }
+            if fr.name != br.name, out.rooms[r].name == br.name {
+                out.rooms[r].name = fr.name
+                out.rooms[r].areaKey = fr.areaKey
+            }
+        }
         // Areas the reading found were never filmed are the one "not filmed" line here too.
         for room in out.rooms where stillThere.contains(room.id) {
             let key = room.id.uuidString

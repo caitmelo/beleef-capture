@@ -35,15 +35,38 @@ extension ScanSorting {
         return placeKind(of: name) ?? RoomMatcher.family(of: name)
     }
 
+    /// For each still: the sorter put the camera upstairs there or within 8 stills of it. The phone's
+    /// own level is not used: it is what goes wrong when the phone loses its place.
+    public static func sorterUpstairs(_ stills: [Still]) -> [Bool] {
+        stills.indices.map { i in
+            let lo = max(0, i - 8), hi = min(stills.count - 1, i + 8)
+            let near = (lo...hi).filter { stills[$0].floor != nil }.min { abs($0 - i) < abs($1 - i) }
+            return near.map { (stills[$0].floor ?? 0) >= 1 } ?? false
+        }
+    }
+
+    /// The sorter's reading names the section itself ("Kitchen" in the Kitchen).
+    static func agreesExactly(section: String, label: String) -> Bool {
+        ConditionReport.normalise(section) == ConditionReport.normalise(label)
+    }
+
     /// True when the footage went upstairs: the sorter or the phone put a still on a floor above the ground.
     public static func filmedUpstairs(_ stills: [Still]) -> Bool {
         stills.contains { ($0.floor ?? 0) >= 1 || ($0.level ?? 0) >= 1 }
     }
 
+    /// Stills of other sections (a glance through a doorway, a step onto the landing) that may come
+    /// between two pieces of one room filmed in two goes.
+    public static let glanceStills = 3
+    /// Two pieces of one room: where the camera stood in each is this close (plan metres, middle to middle).
+    public static let sameRoomMetres = 3.0
+
     /// True when sections `a` and `b` of `areas` (one a still, in the order filmed) are one room:
-    /// one's footage falls between the other's first and last still, or one follows the other with
-    /// nothing else between and at most `sameRoomGap` seconds apart.
-    public static func sameRoom(_ a: String, _ b: String, areas: [String], times: [Double]) -> Bool {
+    /// one's footage falls between the other's first and last still; or one follows the other at
+    /// most `sameRoomGap` seconds later with at most `glanceStills` stills of anything else between,
+    /// and (when the phone knew where it was) the camera stood in the same place for both, within
+    /// `sameRoomMetres`. The broken plan of 1178 Forest Rd cut one bedroom into Bedroom 9, 10 and 11.
+    public static func sameRoom(_ a: String, _ b: String, areas: [String], times: [Double], positions: [Point2?]? = nil) -> Bool {
         guard areas.count == times.count else { return false }
         let ia = areas.indices.filter { areas[$0] == a }, ib = areas.indices.filter { areas[$0] == b }
         guard let a0 = ia.first, let a1 = ia.last, let b0 = ib.first, let b1 = ib.last else { return false }
@@ -51,8 +74,18 @@ extension ScanSorting {
         let firstEnd = a1 < b0 ? a1 : b1
         let secondStart = a1 < b0 ? b0 : a0
         guard firstEnd < secondStart else { return true }
-        let between = areas[(firstEnd + 1)..<secondStart]
-        return between.allSatisfy { $0 == a || $0 == b } && times[secondStart] - times[firstEnd] <= sameRoomGap
+        guard times[secondStart] - times[firstEnd] <= sameRoomGap else { return false }
+        let others = areas[(firstEnd + 1)..<secondStart].filter { $0 != a && $0 != b }.count
+        if others == 0 { return true }
+        guard others <= glanceStills else { return false }
+        guard let spots = positions, spots.count == areas.count else { return true }
+        func middle(_ list: [Int]) -> Point2? {
+            let ps = list.compactMap { spots[$0] }
+            guard !ps.isEmpty else { return nil }
+            return Point2(ps.map(\.x).reduce(0, +) / Double(ps.count), ps.map(\.y).reduce(0, +) / Double(ps.count))
+        }
+        guard let ma = middle(ia), let mb = middle(ib) else { return true }
+        return (ma - mb).length <= sameRoomMetres
     }
 
     /// Which of two sections that are one room keeps its name: the plain or lower-numbered one
@@ -81,21 +114,153 @@ extension ConditionReport {
     ///   are one section, with everything on either.
     /// `labels` are the sorter's readings as section names (nil or "Unknown" where it had none).
     /// Sections left with no footage are left for `dropEmptyCopies` and `markNotFilmed`.
-    public mutating func nameByFootage(_ areas: [String], stills: [ScanSorting.Still], labels: [String?]) -> [String] {
+    public mutating func nameByFootage(_ areas: [String], stills: [ScanSorting.Still], labels: [String?],
+                                       apartment: Bool = false) -> [String] {
         guard !isCommercial, !areas.isEmpty, areas.count == stills.count, labels.count == stills.count else { return areas }
         var out = areas
-        if !ScanSorting.filmedUpstairs(stills) {
+        if !apartment {
+            // Outdoors on the ground is the alfresco: a balcony section stands only where the sorter
+            // put the camera upstairs, at that still or close by.
+            let up = ScanSorting.sorterUpstairs(stills)
             let balconies = Set(out.filter { ScanSorting.placeKind(of: $0) == "balcony" })
-            if !balconies.isEmpty {
+            var lowered = Set<String>()
+            for b in balconies where !out.indices.contains(where: { out[$0] == b && up[$0] }) { lowered.insert(b) }
+            if !lowered.isEmpty {
                 let at = addScanArea(named: ScanSorting.alfrescoName)
                 let name = rooms[at].name
-                for b in balconies { moveSectionContent(from: b, into: name) }
-                out = out.map { balconies.contains($0) ? name : $0 }
+                for b in lowered { moveSectionContent(from: b, into: name) }
+                out = out.map { lowered.contains($0) ? name : $0 }
             }
-            rooms.removeAll { ScanSorting.placeKind(of: $0.name) == "balcony" && !ConditionReport.hasContent($0) }
+            if !ScanSorting.filmedUpstairs(stills) {
+                rooms.removeAll { ScanSorting.placeKind(of: $0.name) == "balcony" && !ConditionReport.hasContent($0) }
+            }
         }
         out = renameUnsupported(out, stills: stills, labels: labels)
-        out = mergeSameRoom(out, times: stills.map(\.time))
+        out = toiletsByWhatIsInThem(out, stills: stills)
+        out = moveStretches(out, stills: stills, labels: labels)
+        out = mergeSameRoom(out, times: stills.map(\.time), positions: stills.map(\.position))
+        out = renumberFilmed(out)
+        return out
+    }
+
+    /// Within a section, a stretch of 3 or more stills in a row (a still with no reading between
+    /// doesn't break it) that all show another kind of room goes to that room: the kitchen filmed
+    /// while the plan said "Lounge Room" (an open plan the plan didn't split) is the Kitchen, the WC
+    /// filmed inside a plan bathroom is the Toilet. Not where the stills show what the section is
+    /// (a toilet close-up in a bathroom with a shower in view), never to the hall or stairs, and a
+    /// bedroom only with a bed or robe in view.
+    mutating func moveStretches(_ areas: [String], stills: [ScanSorting.Still], labels: [String?]) -> [String] {
+        var out = areas
+        let n = out.count
+        var k = 0
+        while k < n {
+            guard let l = labels[k], ScanSorting.says(l), let kind = ScanSorting.kindKey(l), kind != ScanSorting.kindKey(out[k]),
+                  !ScanSorting.agreesExactly(section: out[k], label: l) else {
+                k += 1
+                continue
+            }
+            let area = out[k]
+            var hits = [k]
+            var j = k + 1
+            while j < n, out[j] == area {
+                if let m = labels[j], ScanSorting.says(m) {
+                    guard ScanSorting.kindKey(m) == kind else { break }
+                    hits.append(j)
+                    j += 1
+                } else if j + 1 < n, out[j + 1] == area, let m = labels[j + 1], ScanSorting.says(m), ScanSorting.kindKey(m) == kind {
+                    j += 1
+                } else {
+                    break
+                }
+            }
+            defer { k = max(j, k + 1) }
+            guard hits.count >= ScanSorting.newAreaStills, let first = hits.first, let last = hits.last else { continue }
+            let fam = RoomMatcher.family(of: l)
+            if fam == "entrance" || ScanSorting.placeKind(of: l) == "stairs" { continue }
+            if fam == "bedroom", !hits.contains(where: { ScanSorting.showsBedroom(stills[$0].things) }) { continue }
+            let own = RoomMatcher.family(of: area)
+            if own != nil, hits.contains(where: { RoomEvidence.family(of: stills[$0].things) == own }) { continue }
+            // One wet room for another (the WC inside a plan bathroom) only where the stills show it.
+            let wet: Set<String> = ["bathroom", "ensuite", "toilet", "laundry"]
+            if let o = own, let f = fam, wet.contains(o), wet.contains(f),
+               !hits.contains(where: { RoomEvidence.family(of: stills[$0].things) == f }) { continue }
+            let target = footageSection(for: l, leaving: area, areas: out, mine: Set(first...last), secondLiving: false)
+            guard ConditionReport.normalise(target) != ConditionReport.normalise(area) else { continue }
+            for i in first...last { out[i] = target }
+        }
+        return out
+    }
+
+    /// A "bathroom" whose stills show a toilet (twice or more) and never a bath, shower or vanity is
+    /// the WC: 1178 Forest Rd's WC printed blank while its footage was under "Bathroom 6".
+    mutating func toiletsByWhatIsInThem(_ areas: [String], stills: [ScanSorting.Still]) -> [String] {
+        var out = areas
+        var order: [String] = []
+        for a in areas where !order.contains(a) { order.append(a) }
+        let washing: Set<String> = ["bath", "bathtub", "shower", "vanity"]
+        for area in order where ["bathroom", "ensuite"].contains(RoomMatcher.family(of: area) ?? "") {
+            let mine = out.indices.filter { out[$0] == area }
+            guard mine.count >= ScanSorting.newAreaStills else { continue }
+            let things = mine.map { stills[$0].things.map { $0.lowercased() } }
+            guard !things.contains(where: { list in list.contains { washing.contains($0) } }),
+                  things.filter({ $0.contains("toilet") }).count >= 2 else { continue }
+            let target = footageSection(for: "Toilet", leaving: area, areas: out, mine: Set(mine), secondLiving: false)
+            guard ConditionReport.normalise(target) != ConditionReport.normalise(area) else { continue }
+            moveSectionContent(from: area, into: target)
+            for i in mine { out[i] = target }
+        }
+        return out
+    }
+
+    /// Bedrooms, bathrooms, ensuites and toilets with footage numbered 1, 2, 3 in the order of their
+    /// numbers ("Bedroom 11" beside "Bedroom 8" from a plan cut into pieces is not printed); a copy
+    /// with no footage and nothing on it in the way goes. Names that aren't a plain "Bedroom 4"
+    /// (a "Master bedroom") are left as they are.
+    mutating func renumberFilmed(_ areas: [String]) -> [String] {
+        var out = areas
+        let filmed = Set(out)
+        var renames: [String: String] = [:]
+        for type in [AreaType.bedroom, .bathroom, .ensuite, .toilet] {
+            let base = ConditionReport.normalise(type.baseName)
+            func plain(_ name: String) -> Bool {
+                let key = ConditionReport.normalise(name)
+                guard key.hasPrefix(base) else { return false }
+                let rest = key.dropFirst(base.count)
+                return rest.isEmpty || rest.allSatisfy(\.isNumber)
+            }
+            let mine = rooms.map(\.name).filter { plain($0) && AreaType.of(name: $0) == type }
+            let shot = mine.filter { filmed.contains($0) }
+            guard !shot.isEmpty else { continue }
+            let ordered = shot.sorted { (RoomMatcher.number(in: $0) ?? 1) < (RoomMatcher.number(in: $1) ?? 1) }
+            for (k, name) in ordered.enumerated() {
+                let wanted = k == 0 ? type.baseName : "\(type.baseName) \(k + 1)"
+                if wanted != name { renames[name] = wanted }
+            }
+        }
+        guard !renames.isEmpty else { return out }
+        // A copy with no footage and nothing on it gives its name up (it would go anyway); any other
+        // room keeps its name, and the room that wanted it is not renamed.
+        var settled = false
+        while !settled {
+            settled = true
+            for (old, new) in renames {
+                guard let holder = rooms.firstIndex(where: { $0.name == new }), renames[rooms[holder].name] == nil else { continue }
+                if !filmed.contains(new), !ConditionReport.hasContent(rooms[holder]) {
+                    rooms.remove(at: holder)
+                } else {
+                    renames[old] = nil
+                }
+                settled = false
+                break
+            }
+        }
+        for i in rooms.indices {
+            guard let new = renames[rooms[i].name] else { continue }
+            let old = rooms[i].name
+            if rooms[i].areaKey == nil || rooms[i].areaKey == ReportRoom.key(forName: old) { rooms[i].areaKey = ReportRoom.key(forName: new) }
+            rooms[i].name = new
+        }
+        out = out.map { renames[$0] ?? $0 }
         return out
     }
 
@@ -140,12 +305,13 @@ extension ConditionReport {
     /// The section for footage the sorter read as `label`, moved off `area`: a place of its own gets
     /// its section; a room the report has takes it (a second living area is the "Family Room" when
     /// the lounge has footage of its own); otherwise a section of that kind is added.
-    mutating func footageSection(for label: String, leaving area: String, areas: [String], mine: Set<Int>) -> String {
+    mutating func footageSection(for label: String, leaving area: String, areas: [String], mine: Set<Int>,
+                                 secondLiving: Bool = true) -> String {
         if ScanSorting.placeKind(of: label) != nil { return rooms[addScanArea(named: scanAreaName(for: label, floor: nil))].name }
         if let m = matchRoom(named: label), ConditionReport.normalise(rooms[m].name) != ConditionReport.normalise(area) {
             let name = rooms[m].name
             let theirs = areas.indices.contains { !mine.contains($0) && areas[$0] == name }
-            if RoomMatcher.family(of: label) == "lounge", theirs {
+            if secondLiving, RoomMatcher.family(of: label) == "lounge", theirs {
                 return rooms[addFootageRoom(named: ScanSorting.familyRoomName, like: .lounge)].name
             }
             return name
@@ -184,7 +350,7 @@ extension ConditionReport {
     }
 
     /// See `nameByFootage`: sections of one kind that are one room become one.
-    mutating func mergeSameRoom(_ areas: [String], times: [Double]) -> [String] {
+    mutating func mergeSameRoom(_ areas: [String], times: [Double], positions: [Point2?]? = nil) -> [String] {
         var out = areas
         var rounds = 0
         var changed = true
@@ -196,7 +362,7 @@ extension ConditionReport {
             search: for (x, a) in order.enumerated() {
                 guard let kind = ScanSorting.kindKey(a), kind != "security" else { continue }
                 for b in order.dropFirst(x + 1) where ScanSorting.kindKey(b) == kind {
-                    guard ScanSorting.sameRoom(a, b, areas: out, times: times) else { continue }
+                    guard ScanSorting.sameRoom(a, b, areas: out, times: times, positions: positions) else { continue }
                     let keep = ScanSorting.survivor(a, b, areas: out)
                     let gone = keep == a ? b : a
                     moveSectionContent(from: gone, into: keep)
