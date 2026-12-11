@@ -110,16 +110,16 @@ extension Floor {
         for k in 0..<(pts.count - 1) where pts[k].distance(to: pts[k + 1]) > KeptShapes.bayWallLength { return nil }
         // The corners in between all stand out on one side of the line, as deep as a bay.
         let depths = pts.dropFirst().dropLast().map { ($0 - a).dot(side) }
-        guard let deepest = depths.map(abs).max(), KeptShapes.bayDepth.contains(deepest) else { return nil }
+        guard let deepest = depths.map({ abs($0) }).max(), KeptShapes.bayDepth.contains(deepest) else { return nil }
         guard depths.allSatisfy({ abs($0) > 0.05 }), depths.allSatisfy({ ($0 > 0) == (depths[0] > 0) }) else { return nil }
         // The two sides at 30–60° to the line, mirroring each other.
-        let first = degreesBetween(pts[1] - a, ab)
-        let last = degreesBetween(pts[pts.count - 2] - b, a - b)
-        guard KeptShapes.bayAngles.contains(first), KeptShapes.bayAngles.contains(last),
-              abs(first - last) <= KeptShapes.bayMirror else { return nil }
+        let firstAngle = Floor.degreesBetween(pts[1] - a, ab)
+        let lastAngle = Floor.degreesBetween(pts[pts.count - 2] - b, a - b)
+        guard KeptShapes.bayAngles.contains(firstAngle), KeptShapes.bayAngles.contains(lastAngle),
+              abs(firstAngle - lastAngle) <= KeptShapes.bayMirror else { return nil }
         // A three-wall bay's front runs along the wall it stands out of.
         if chain.count == 3 {
-            let front = degreesBetween(pts[2] - pts[1], ab)
+            let front = Floor.degreesBetween(pts[2] - pts[1], ab)
             guard front <= 10 else { return nil }
         }
         // It stands out of a straight wall: a wall carries on along the line at each end.
@@ -128,7 +128,7 @@ extension Floor {
             walls.contains { w in
                 guard !inChain.contains(w.id), !w.isDivider, w.start == corner || w.end == corner,
                       let q = point(w.start == corner ? w.end : w.start) else { return false }
-                let t = degreesBetween(q - at, ab)
+                let t = Floor.degreesBetween(q - at, ab)
                 return t <= 10 || t >= 170
             }
         }
