@@ -256,13 +256,4 @@ final class KeptShapesTests: XCTestCase {
         }
     }
 
-    func testDiagShortStGroundNames() throws {
-        for enabled in [false, true, false, true, false, true] {
-            KeptShapes.enabled = enabled
-            let run = try FaithfulPlanTests.pipeline("ShortSt", commercial: false)
-            let g = run.project.floors.first { $0.level == 0 }
-            print("PLAN| DIAG kept=\(enabled) ground: \(g?.rooms.map(\.name) ?? [])")
-        }
-        KeptShapes.enabled = true
-    }
 }
