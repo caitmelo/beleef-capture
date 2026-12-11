@@ -48,7 +48,6 @@ public enum CoachVoiceLines {
         CoachCopy.tapToName: "Tap anything to say what it is",
         ScanCue.stepBack.rawValue: "Step back a little",
         ScanCue.glass.rawValue: "Glass ahead, walk along it slowly",
-        ScanCue.dark.rawValue: "Turn on the lights",
         ScanCue.bigRoom.rawValue: "Big room, walk the edges first",
         ThermalPolicy.criticalLine: "Phone is very hot, paused and saved",
         CaptureCoach.areaTip: "Move closer and hold",
@@ -64,6 +63,8 @@ public enum CoachVoiceLines {
     public static func spoken(for screen: String) -> String? {
         let text = screen.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return nil }
+        // "Turn the lights on" is said by the scan itself, once a room (DarkWatch), never each time it shows.
+        if text == ScanCue.dark.rawValue { return nil }
         if let line = table[text] { return line }
         var first = text
         if let end = text.firstIndex(where: { $0 == "." || $0 == ":" || $0 == "!" }) {

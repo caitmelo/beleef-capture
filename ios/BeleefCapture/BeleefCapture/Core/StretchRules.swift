@@ -139,7 +139,7 @@ public struct CutGate: Equatable, Sendable {
 public enum ScanCue: String, CaseIterable, Sendable {
     case stepBack = "Step back so the floor and furniture are in view"
     case glass = "Glass ahead — walk along it slowly"
-    case dark = "Too dark — turn on the lights"
+    case dark = "Turn the lights on"
     case bigRoom = "Big room — walk the edges first"
 }
 

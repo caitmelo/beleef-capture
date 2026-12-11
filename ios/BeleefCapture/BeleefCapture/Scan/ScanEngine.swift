@@ -2144,6 +2144,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         formatAsked = false
         stretchWatch.reset()
         cueBudget.newRoom()
+        darkWatch.newRoom()
         stretchVideoStart = session.video.currentTime
         doorCentres = []
         roomBox = nil
@@ -2921,6 +2922,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
     }
 
     private var darkSeen = false
+    private var darkWatch = DarkWatch()
     private var lowBatteryPaused = false
 
     /// The room cue the scan would show now, if any.
@@ -2942,7 +2944,9 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
     private func noteConditions(_ frame: ARFrame) {
         var notes: [String] = []
         // Darkness is one of the room cues (see wantedCue), not a standing warning.
-        darkSeen = (frame.lightEstimate?.ambientIntensity).map { $0 < 80 } ?? false
+        // Low light for over two seconds: "Turn the lights on" on the pill, said once a room (DarkWatch).
+        darkSeen = darkWatch.note(intensity: (frame.lightEstimate?.ambientIntensity).map { Double($0) }, now: CACurrentMediaTime())
+        if darkSeen, running, darkWatch.shouldSpeak() { CoachSpeaker.shared.offerSpoken(DarkWatch.line) }
         let battery = UIDevice.current.batteryLevel
         if battery >= 0, battery < 0.2 { notes.append(CoachCopy.battery) }
         // Under 10% and not charging: pause and save while there is power to do it properly.
