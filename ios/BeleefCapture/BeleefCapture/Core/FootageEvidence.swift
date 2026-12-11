@@ -118,10 +118,14 @@ extension ConditionReport {
                                        apartment: Bool = false) -> [String] {
         guard !isCommercial, !areas.isEmpty, areas.count == stills.count, labels.count == stills.count else { return areas }
         var out = areas
+        var labels = labels
         if !apartment {
-            // Outdoors on the ground is the alfresco: a balcony section stands only where the sorter
-            // put the camera upstairs, at that still or close by.
+            // Outdoors on the ground is the alfresco: a balcony section (or reading) stands only where
+            // the sorter put the camera upstairs, at that still or close by.
             let up = ScanSorting.sorterUpstairs(stills)
+            for i in labels.indices where !up[i] {
+                if let l = labels[i], ScanSorting.placeKind(of: l) == "balcony" { labels[i] = ScanSorting.alfrescoName }
+            }
             let balconies = Set(out.filter { ScanSorting.placeKind(of: $0) == "balcony" })
             var lowered = Set<String>()
             for b in balconies where !out.indices.contains(where: { out[$0] == b && up[$0] }) { lowered.insert(b) }
