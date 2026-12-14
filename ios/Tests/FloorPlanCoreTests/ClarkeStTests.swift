@@ -1,9 +1,18 @@
 import XCTest
 @testable import FloorPlanCore
 
-/// 93 Clarke St, Peakhurst (`ClarkeSt.json`, 14 Dec): an office on one floor with matte black walls and black
-/// joinery, glass partitions and floor-to-ceiling windows in strong sun. The fixture keeps the scan as the phone
-/// saved it, without the video, RoomPlan's per-room copies and core models.
+/// 93 Clarke St, Peakhurst (`ClarkeSt.json`, 14 Dec): an office on one floor with matte black walls, a black ceiling
+/// and black joinery, glass partitions and floor-to-ceiling windows in strong sun. The fixture keeps the scan as the
+/// phone saved it, without the video, RoomPlan's per-room copies and core models.
+///
+/// What was lost, and where. RoomPlan itself saw only 17 walls in the whole walk (the black walls and the glass gave
+/// the laser little to read). Of those the app then threw away: the far end of the office (5 walls, among them the
+/// end wall with the 4.5 m window), because from 217 s the phone took the sunny, ceiling-less view (nothing comes back
+/// off a black ceiling) for open sky and kept that stretch "outside"; and two small stretches as scraps (2 walls
+/// scanned just before the scanner lost its place at 50 s, and 1 wall the far end already has). The plan was then a
+/// 10.4 m box; the end window, left without its wall, came out as glass walls with a slanted closing wall that stood
+/// apart as a "Store" building. The diagonal across the office was a 2 m slanted piece RoomPlan read off the black
+/// kitchen joinery, run on 4 m by the last-resort gap closing to the far wall.
 final class ClarkeStTests: XCTestCase {
     func testClarkeStPipelineOutput() throws {
         let run = try FaithfulPlanTests.pipeline("ClarkeSt", commercial: true)
