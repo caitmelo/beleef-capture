@@ -8,5 +8,9 @@ final class ClarkeStTests: XCTestCase {
     func testClarkeStPipelineOutput() throws {
         let run = try FaithfulPlanTests.pipeline("ClarkeSt", commercial: true)
         RealScanHomeTests.report("93 Clarke St", run)
+        FaithfulPlanTests.emit("93 Clarke St as built:\n" + run.raw.map { FaithfulPlanTests.describe($0, walls: true) }.joined())
+        for f in run.project.floors {
+            FaithfulPlanTests.emit((f.checks ?? []).map { "  check \($0.kind): \($0.text)" }.joined(separator: "\n"))
+        }
     }
 }

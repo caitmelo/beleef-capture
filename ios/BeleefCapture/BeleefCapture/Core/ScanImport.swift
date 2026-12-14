@@ -98,6 +98,8 @@ public struct ScanData: Sendable {
     /// When each thing RoomPlan reported was first and last seen, in seconds into the scan video
     /// (`beleef.seenAt`: { identifier: [first, last] }), so a plan element can play the video at that moment.
     public var seenAt: [UUID: [Double]] = [:]
+    /// Walls (RoomPlan identifiers) kept from a small stretch of their own: drawn as scanned and asked about.
+    public var unsureWalls: Set<UUID> = []
 
     /// When the thing with this RoomPlan identifier was seen: seconds into the scan video, first and last.
     public func seen(_ id: UUID?) -> (first: Double, last: Double)? {
@@ -154,10 +156,44 @@ public enum ScanParser {
             }
             if piece.surfaces.contains(where: { $0.kind == .wall }) { scan.pieces.append(piece) }
         }
+        // A stretch the phone kept "outside" that carries on the house's own walls is part of the house (93 Clarke St).
+        var rawItems = (root["beleef"] as? [String: Any])?["rawStretches"] as? [[String: Any]]
+        var insideNotes: [String] = []
+        if let meta = root["beleef"] as? [String: Any], let yard = meta["outdoorStretches"] as? [[String: Any]], !yard.isEmpty {
+            let mine = Set(scan.surfaces.compactMap(\.identifier))
+            var house = scan.surfaces
+            var home: [String: Any] = [:]
+            for item in rawItems ?? [] {
+                guard let s = RawStretches.read([item]).first, !s.ids.isDisjoint(with: mine) else { continue }
+                house += s.data.surfaces
+                if home.isEmpty { home = ["part": item["part"] ?? 0, "level": item["level"] ?? 0] }
+            }
+            let inside = RawStretches.insideAfterAll(yard, house: house)
+            for k in inside {
+                guard let room = yard[k]["room"] as? [String: Any] else { continue }
+                var data = ScanData()
+                read(room, into: &data)
+                scan.surfaces += data.surfaces
+                scan.objects += data.objects
+                scan.sections += data.sections
+                if rawItems != nil {
+                    var item = home
+                    item["room"] = room
+                    rawItems?.append(item)
+                }
+            }
+            if !inside.isEmpty {
+                insideNotes.append(inside.count == 1
+                    ? "1 stretch the phone took for outside carries on the house's walls: kept in the plan"
+                    : "\(inside.count) stretches the phone took for outside carry on the house's walls: kept in the plan")
+            }
+        }
         // A joined structure that disagrees with the raw stretches it came from is made again from them (8 Short St).
-        if let meta = root["beleef"] as? [String: Any], let raw = meta["rawStretches"] as? [[String: Any]] {
-            let notes = RawStretches.rejoin(&scan, raw: raw)
+        if let raw = rawItems {
+            let notes = insideNotes + RawStretches.rejoin(&scan, raw: raw)
             if !notes.isEmpty { scan.capture.rejoined = notes }
+        } else if !insideNotes.isEmpty {
+            scan.capture.rejoined = insideNotes
         }
         // What the user corrected during the scan (tapped labels, answered questions): applied before anything is built.
         if let meta = root["beleef"] as? [String: Any] {
@@ -330,6 +366,8 @@ public enum PlanBuilder {
         public var floorYs: [Int: Double] = [:]
         /// Rooms the user named during the scan, on the built plan. Put back after the automatic passes.
         public var userRooms: [UserRoomName] = []
+        /// Walls kept from a small stretch of their own, on the plan: asked about once the plan is finished.
+        public var unsureWalls: [UnsureWall] = []
 
         /// Runs the inside/outside pass on a finished floor of this scan (after the plan is completed).
         /// Does nothing without a mesh grid or when the floor has had its pass.
@@ -375,6 +413,7 @@ public enum PlanBuilder {
             // Balconies and decks walked during this piece land with it.
             scan.outdoor += piece.outdoor
             scan.stairPaths += piece.stairPaths
+            scan.unsureWalls.formUnion(piece.unsureWalls)
         }
         let confirmed = scan.levelsConfirmed
         for (number, original) in pieces.enumerated() {
@@ -850,6 +889,10 @@ public enum PlanBuilder {
         result.meshGrid = scan.meshGrid
         result.floorYs = floorYs
         result.userRooms = ScanCorrections.userRooms(in: scan, transform: result.transform)
+        for s in scan.surfaces where s.kind == .wall {
+            guard let id = s.identifier, scan.unsureWalls.contains(id) else { continue }
+            result.unsureWalls.append(UnsureWall(level: s.story, a: result.transform.apply(s.a), b: result.transform.apply(s.b)))
+        }
         result.diagnostic.notes = builtInLog.isEmpty ? nil : builtInLog
         return result
     }
@@ -1964,13 +2007,24 @@ public enum RawStretches {
             objects += source[i].data.objects
             sections += source[i].data.sections
         }
+        // A scrap's walls that no kept wall covers stay where they were scanned, flagged for checking: walls the
+        // scanner saw are never silently thrown away (93 Clarke St).
+        var unsure = 0
+        for i in use where isScrap(stretches[i]) {
+            let walls = uncovered(source[i].data, kept: surfaces)
+            guard !walls.isEmpty else { continue }
+            surfaces += walls
+            target.unsureWalls.formUnion(walls.compactMap(\.identifier))
+            unsure += 1
+        }
         target.surfaces = surfaces
         target.objects = objects
         target.sections = sections
-        let dropped = use.count - kept.count
+        let dropped = use.count - kept.count - unsure
         let count = "\(kept.count) raw stretch" + (kept.count == 1 ? "" : "es")
         let scraps = dropped > 0 ? ", \(dropped) scrap stretch" + (dropped == 1 ? "" : "es") + " left out" : ""
-        return "\(name) made again from \(count) (the joined one was turned \(Int(worst.rounded()))°)" + scraps
+        let checked = unsure > 0 ? ", \(unsure) small stretch" + (unsure == 1 ? "" : "es") + " kept as scanned for checking" : ""
+        return "\(name) made again from \(count) (the joined one was turned \(Int(worst.rounded()))°)" + scraps + checked
     }
 
     /// Checks the main structure and every piece against the raw stretches. Returns a note for each one made again.

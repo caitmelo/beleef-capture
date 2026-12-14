@@ -46,6 +46,7 @@
 		CC0E000200000000000000B1 /* CommercialReport.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0E000200000000000000A1 /* CommercialReport.swift */; };
 		CC0E000100000000000000B1 /* Commercial.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0E000100000000000000A1 /* Commercial.swift */; };
 		CC0F0001000000000000B0D1 /* LevelSteps.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0F0001000000000000A0D1 /* LevelSteps.swift */; };
+		DEE8403402FA584F75815B37 /* KeptStretches.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDE8403402FA584F75815B37 /* KeptStretches.swift */; };
 		DED50F599B5E493CE96C9AF3 /* FieldFeedback.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDD50F599B5E493CE96C9AF3 /* FieldFeedback.swift */; };
 		DE9945168D3703AAE2518272 /* FootageEvidence.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD9945168D3703AAE2518272 /* FootageEvidence.swift */; };
 		DEB77D8F763D69FDF09019E7 /* OpenPlanParts.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDB77D8F763D69FDF09019E7 /* OpenPlanParts.swift */; };
@@ -319,6 +320,7 @@
 		CC0E000200000000000000A1 /* CommercialReport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "CommercialReport.swift"; path = "Core/CommercialReport.swift"; sourceTree = "<group>"; };
 		CC0E000100000000000000A1 /* Commercial.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "Commercial.swift"; path = "Core/Commercial.swift"; sourceTree = "<group>"; };
 		CC0F0001000000000000A0D1 /* LevelSteps.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "LevelSteps.swift"; path = "Core/LevelSteps.swift"; sourceTree = "<group>"; };
+		DDE8403402FA584F75815B37 /* KeptStretches.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "KeptStretches.swift"; path = "Core/KeptStretches.swift"; sourceTree = "<group>"; };
 		DDD50F599B5E493CE96C9AF3 /* FieldFeedback.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "FieldFeedback.swift"; path = "Core/FieldFeedback.swift"; sourceTree = "<group>"; };
 		DD9945168D3703AAE2518272 /* FootageEvidence.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "FootageEvidence.swift"; path = "Core/FootageEvidence.swift"; sourceTree = "<group>"; };
 		DDB77D8F763D69FDF09019E7 /* OpenPlanParts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "OpenPlanParts.swift"; path = "Core/OpenPlanParts.swift"; sourceTree = "<group>"; };
@@ -613,6 +615,7 @@
 				CC0E000200000000000000A1 /* CommercialReport.swift */,
 				CC0E000100000000000000A1 /* Commercial.swift */,
 				CC0F0001000000000000A0D1 /* LevelSteps.swift */,
+				DDE8403402FA584F75815B37 /* KeptStretches.swift */,
 				DDD50F599B5E493CE96C9AF3 /* FieldFeedback.swift */,
 				DD9945168D3703AAE2518272 /* FootageEvidence.swift */,
 				DDB77D8F763D69FDF09019E7 /* OpenPlanParts.swift */,
@@ -981,6 +984,7 @@
 				CC0E000200000000000000B1 /* CommercialReport.swift in Sources */,
 				CC0E000100000000000000B1 /* Commercial.swift in Sources */,
 				CC0F0001000000000000B0D1 /* LevelSteps.swift in Sources */,
+				DEE8403402FA584F75815B37 /* KeptStretches.swift in Sources */,
 				DED50F599B5E493CE96C9AF3 /* FieldFeedback.swift in Sources */,
 				DE9945168D3703AAE2518272 /* FootageEvidence.swift in Sources */,
 				DEB77D8F763D69FDF09019E7 /* OpenPlanParts.swift in Sources */,
