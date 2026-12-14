@@ -71,4 +71,68 @@ final class ClarkeStTests: XCTestCase {
         XCTAssertNil(f.wall(w1.id))
         XCTAssertNotNil(f.wall(w2.id))
     }
+
+    /// Walls from `points` pairs, on a new floor.
+    static func floor(_ lines: [(Point2, Point2)]) -> Floor {
+        var f = Floor(name: "Ground Floor", level: 0)
+        for (a, b) in lines {
+            let va = f.vertices.first(where: { $0.position.distance(to: a) < 1e-9 }) ?? Vertex(position: a)
+            let vb = f.vertices.first(where: { $0.position.distance(to: b) < 1e-9 }) ?? Vertex(position: b)
+            if !f.vertices.contains(where: { $0.id == va.id }) { f.vertices.append(va) }
+            if !f.vertices.contains(where: { $0.id == vb.id }) { f.vertices.append(vb) }
+            f.walls.append(Wall(start: va.id, end: vb.id))
+        }
+        return f
+    }
+
+    /// The last-resort run-on carries a square wall metres to the wall ahead, never a slanted piece.
+    func testALongRunOnNeverCarriesASlantedPiece() {
+        let box = [(Point2(0, 0), Point2(10, 0)), (Point2(0, 0), Point2(0, 6)), (Point2(0, 6), Point2(10, 6))]
+        var slanted = Self.floor(box + [(Point2(8, 3), Point2(6.2, 2.2))])
+        slanted.autoClose(maxGap: Floor.Reach.lastResort, longRuns: true)
+        // Run on, it would meet the bottom wall at (1.25, 0), 5.4 m away.
+        XCTAssertFalse(slanted.vertices.contains { $0.position.distance(to: Point2(1.25, 0)) < 0.3 }, "no diagonal across the room")
+        XCTAssertTrue(slanted.vertices.contains { $0.position.distance(to: Point2(6.2, 2.2)) < 1e-6 }, "the scanned piece is left as it is")
+        var square = Self.floor(box + [(Point2(8, 3), Point2(6, 3))])
+        square.autoClose(maxGap: Floor.Reach.lastResort, longRuns: true)
+        XCTAssertTrue(square.vertices.contains { $0.position.distance(to: Point2(0, 3)) < 0.05 }, "a square wall is still run on to the wall ahead")
+    }
+
+    // MARK: The scan
+
+    static func ground() throws -> (floor: Floor, notes: [String], floors: Int) {
+        let run = try FaithfulPlanTests.pipeline("ClarkeSt", commercial: true)
+        guard let f = run.project.floors.first(where: { $0.level == 0 }) else { throw NSError(domain: "floor", code: 1) }
+        return (f, run.notes, run.project.floors.count)
+    }
+
+    /// The far end of the office, kept "outside" by the phone, is in the plan: the office runs about 15.9 m to its
+    /// end wall, with the big window in it; nothing stands apart as a building of its own.
+    func testTheFarEndOfTheOfficeIsInThePlan() throws {
+        let g = try Self.ground()
+        XCTAssertTrue(g.notes.contains { $0.contains("took for outside") }, "\(g.notes)")
+        XCTAssertEqual(g.floors, 1, "no separate building")
+        let xs = g.floor.vertices.map(\.position.x)
+        XCTAssertGreaterThan((xs.max() ?? 0) - (xs.min() ?? 0), 15.5)
+        XCTAssertTrue(g.floor.openings.contains { $0.kind == .window && $0.width > 4 }, "the big window")
+    }
+
+    /// The small stretch scanned on its own is kept where it was scanned, and asked about.
+    func testTheSmallStretchIsKeptAndAskedAbout() throws {
+        let g = try Self.ground()
+        let asks = (g.floor.checks ?? []).filter { $0.kind == PlanCheck.unsureWall }
+        XCTAssertEqual(asks.count, 2)
+        for a in asks { XCTAssertNotNil(a.wallID.flatMap { g.floor.wall($0) }) }
+    }
+
+    /// No wall the app drew itself runs slanted across the office.
+    func testNoDiagonalIsDrawnAcrossTheOffice() throws {
+        let f = try Self.ground().floor
+        guard let main = PlanQuality.mainDirection(f) else { return XCTFail("walls") }
+        for w in f.walls where w.isAssumed && !w.isDivider {
+            guard case let (a, b)? = f.ends(of: w), a.distance(to: b) > 0.5 else { continue }
+            let t = abs(PlanQuality.turn(PlanQuality.folded(b - a), from: main))
+            XCTAssertLessThanOrEqual(t, 10, "assumed wall \(a)-\(b) turned \(t)°")
+        }
+    }
 }
