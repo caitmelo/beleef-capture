@@ -28,6 +28,8 @@ public struct ScanSurface: Sendable {
     public var userLabel: String? = nil
     /// One of the short straight pieces a curved wall is drawn with: never snapped square.
     public var curved = false
+    /// A wall from a small stretch scanned on its own: kept, never joined into the rooms, and asked about.
+    public var unsure = false
 
     public var a: Point2 { center - axis * (width / 2) }
     public var b: Point2 { center + axis * (width / 2) }
@@ -98,8 +100,9 @@ public struct ScanData: Sendable {
     /// When each thing RoomPlan reported was first and last seen, in seconds into the scan video
     /// (`beleef.seenAt`: { identifier: [first, last] }), so a plan element can play the video at that moment.
     public var seenAt: [UUID: [Double]] = [:]
-    /// Walls (RoomPlan identifiers) kept from a small stretch of their own: drawn as scanned and asked about.
-    public var unsureWalls: Set<UUID> = []
+    /// Walls kept from a small stretch of their own (taken out of `surfaces` when the plan is built): drawn where
+    /// they were scanned, on their own, and asked about.
+    public var unsureWalls: [ScanSurface] = []
 
     /// When the thing with this RoomPlan identifier was seen: seconds into the scan video, first and last.
     public func seen(_ id: UUID?) -> (first: Double, last: Double)? {
@@ -413,7 +416,6 @@ public enum PlanBuilder {
             // Balconies and decks walked during this piece land with it.
             scan.outdoor += piece.outdoor
             scan.stairPaths += piece.stairPaths
-            scan.unsureWalls.formUnion(piece.unsureWalls)
         }
         let confirmed = scan.levelsConfirmed
         for (number, original) in pieces.enumerated() {
@@ -516,6 +518,10 @@ public enum PlanBuilder {
         if squaredLevels > 0 { notes.append("\(squaredLevels) level\(squaredLevels == 1 ? "" : "s") turned square with the rest") }
         diag.piecesAligned = fitted
         diag.piecesLoose = loose.count
+
+        // Walls kept from a small stretch scanned on its own stay where they were scanned, out of the rooms.
+        scan.unsureWalls += scan.surfaces.filter(\.unsure)
+        scan.surfaces.removeAll(where: \.unsure)
 
         // The same room walked twice (out to the yard and back in, or a second pass) gives the same
         // table, door and wall twice: each is kept once. Low-confidence walls standing alone go.
@@ -889,9 +895,8 @@ public enum PlanBuilder {
         result.meshGrid = scan.meshGrid
         result.floorYs = floorYs
         result.userRooms = ScanCorrections.userRooms(in: scan, transform: result.transform)
-        for s in scan.surfaces where s.kind == .wall {
-            guard let id = s.identifier, scan.unsureWalls.contains(id) else { continue }
-            result.unsureWalls.append(UnsureWall(level: s.story, a: result.transform.apply(s.a), b: result.transform.apply(s.b)))
+        for s in scan.unsureWalls {
+            result.unsureWalls.append(UnsureWall(level: s.story, a: result.transform.apply(s.a), b: result.transform.apply(s.b), height: s.height))
         }
         result.diagnostic.notes = builtInLog.isEmpty ? nil : builtInLog
         return result
@@ -2013,8 +2018,11 @@ public enum RawStretches {
         for i in use where isScrap(stretches[i]) {
             let walls = uncovered(source[i].data, kept: surfaces)
             guard !walls.isEmpty else { continue }
-            surfaces += walls
-            target.unsureWalls.formUnion(walls.compactMap(\.identifier))
+            surfaces += walls.map { w -> ScanSurface in
+                var s = w
+                s.unsure = true
+                return s
+            }
             unsure += 1
         }
         target.surfaces = surfaces

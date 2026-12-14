@@ -56,20 +56,20 @@ final class ClarkeStTests: XCTestCase {
         XCTAssertEqual(left.first?.center.y ?? 0, -3.15, accuracy: 1e-9)
     }
 
-    /// A wall kept from a scrap is asked about on the plan: Remove takes it away.
-    func testAKeptScrapWallIsAskedAbout() {
-        var f = Floor(name: "Ground Floor", level: 0)
-        let a = Vertex(position: Point2(0, 0)), b = Vertex(position: Point2(2, 0)), c = Vertex(position: Point2(2, 3))
-        f.vertices = [a, b, c]
-        let w1 = Wall(start: a.id, end: b.id), w2 = Wall(start: b.id, end: c.id)
-        f.walls = [w1, w2]
-        XCTAssertEqual(f.flagUnsureWalls([UnsureWall(level: 0, a: Point2(0.1, 0.05), b: Point2(1.9, 0.05)),
-                                          UnsureWall(level: 1, a: Point2(2, 0), b: Point2(2, 3))]), 1)
-        guard let check = f.checks?.first else { return XCTFail("a check") }
-        XCTAssertEqual(check.wallID, w1.id)
+    /// A wall kept from a scrap is drawn where it was scanned, on its own, and asked about: the tidy leaves it,
+    /// Remove takes it away.
+    func testAKeptScrapWallIsDrawnAndAskedAbout() {
+        var f = Self.floor([(Point2(0, 0), Point2(6, 0)), (Point2(6, 0), Point2(6, 4)), (Point2(6, 4), Point2(0, 4)), (Point2(0, 4), Point2(0, 0))])
+        XCTAssertEqual(f.addUnsureWalls([UnsureWall(level: 0, a: Point2(6.2, 1), b: Point2(7.5, 1.3)),
+                                         UnsureWall(level: 1, a: Point2(2, 0), b: Point2(2, 3))]), 1)
+        guard let check = f.checks?.first, let wid = check.wallID else { return XCTFail("a check") }
+        XCTAssertEqual(check.kind, PlanCheck.unsureWall)
+        XCTAssertEqual(f.walls.count, 5)
+        _ = f.tidyScanLeftovers()
+        XCTAssertNotNil(f.wall(wid), "the tidy neither joins nor clears it")
         f.removeCheck(check.id)
-        XCTAssertNil(f.wall(w1.id))
-        XCTAssertNotNil(f.wall(w2.id))
+        XCTAssertNil(f.wall(wid))
+        XCTAssertEqual(f.walls.count, 4)
     }
 
     /// Walls from `points` pairs, on a new floor.

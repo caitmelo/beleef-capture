@@ -13,11 +13,13 @@ public struct UnsureWall: Sendable, Equatable {
     public var level: Int
     public var a: Point2
     public var b: Point2
+    public var height: Double
 
-    public init(level: Int, a: Point2, b: Point2) {
+    public init(level: Int, a: Point2, b: Point2, height: Double = 2.4) {
         self.level = level
         self.a = a
         self.b = b
+        self.height = height
     }
 }
 
@@ -86,26 +88,28 @@ extension RawStretches {
 }
 
 extension Floor {
-    /// Asks about each wall kept from a small stretch of its own: the wall on this level lying on it (within 15°
-    /// and 40 cm). Returns how many were flagged.
+    /// Draws each wall kept from a small stretch scanned on its own where it was scanned, on its own (never
+    /// joined into a room), and asks about it: "Remove" takes it away. Returns how many were drawn.
     @discardableResult
-    public mutating func flagUnsureWalls(_ unsure: [UnsureWall]) -> Int {
-        var flagged = 0
+    public mutating func addUnsureWalls(_ unsure: [UnsureWall]) -> Int {
+        var added = 0
         var list = checks ?? []
-        for u in unsure where u.level == level {
-            let dir = (u.b - u.a).normalized, mid = (u.a + u.b) / 2
-            let hit = walls.filter { !$0.isDivider }.compactMap { w -> (UUID, Double)? in
-                guard case let (a, b)? = ends(of: w), a.distance(to: b) > 0.1,
-                      RawStretches.lineTurn((b - a).normalized, dir) <= 15 else { return nil }
-                let d = Geometry.distance(from: mid, toSegment: a, b)
-                return d <= 0.4 ? (w.id, d) : nil
-            }.min { $0.1 < $1.1 }
-            guard let wid = hit?.0, !list.contains(where: { $0.wallID == wid }) else { continue }
+        for u in unsure where u.level == level && u.a.distance(to: u.b) >= 0.3 {
+            let a = Vertex(position: u.a), b = Vertex(position: u.b)
+            var w = Wall(start: a.id, end: b.id, height: u.height)
+            w.scanConfidence = 2
+            vertices += [a, b]
+            walls.append(w)
             list.append(PlanCheck(kind: PlanCheck.unsureWall,
-                                  text: "Wall from a short stretch scanned on its own: check it's really there", wallID: wid))
-            flagged += 1
+                                  text: "Wall from a short stretch scanned on its own: check it's really there", wallID: w.id))
+            added += 1
         }
-        if flagged > 0 { checks = list }
-        return flagged
+        if added > 0 { checks = list }
+        return added
+    }
+
+    /// Walls drawn from a small stretch scanned on its own and not yet checked: no tidy step joins or clears them.
+    public var unsureWallIDs: Set<UUID> {
+        Set((checks ?? []).filter { $0.kind == PlanCheck.unsureWall }.compactMap(\.wallID))
     }
 }

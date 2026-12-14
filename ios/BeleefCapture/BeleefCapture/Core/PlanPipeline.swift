@@ -47,9 +47,10 @@ public enum PlanPipeline {
             }
             finishLevel(&floors[i], anchor: anchors[floors[i].level], commercial: commercial, log: &notes,
                         openPlan: &openPlan, mesh: mesh)
-            // Walls kept from a small stretch scanned on its own are asked about, never dropped unseen.
-            let flagged = floors[i].flagUnsureWalls(built.unsureWalls)
-            if flagged > 0 { notes.append("Asked about \(flagged) wall\(flagged == 1 ? "" : "s") from a short stretch scanned on its own") }
+            // Walls kept from a small stretch scanned on its own are drawn where they were scanned and asked about,
+            // never dropped unseen.
+            let kept = floors[i].addUnsureWalls(built.unsureWalls)
+            if kept > 0 { notes.append("Drew \(kept) wall\(kept == 1 ? "" : "s") from a short stretch scanned on its own, to check") }
         }
         return Output(floors: floors, anchors: anchors, notes: notes, openPlan: openPlan)
     }

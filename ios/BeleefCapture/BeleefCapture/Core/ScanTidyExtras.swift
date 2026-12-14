@@ -227,8 +227,12 @@ extension Floor {
     @discardableResult
     public mutating func autoJoinNearEnds(joinWithin: Double = 0.4, runOn: Double = 1.2) -> Int {
         var done = 0
+        let unsure = unsureWallIDs
         for _ in 0..<16 {
-            let ends = openEnds
+            // A wall kept from a small stretch scanned on its own is left where it was scanned until it is checked.
+            let ends = unsure.isEmpty ? openEnds : openEnds.filter { e in
+                !walls.contains { unsure.contains($0.id) && ($0.start == e.vertexID || $0.end == e.vertexID) }
+            }
             guard !ends.isEmpty else { break }
             var best: (a: UUID, b: UUID, d: Double)?
             for i in ends.indices {
@@ -381,6 +385,7 @@ extension Floor {
                 if total < 4, total <= biggest * 0.25 { drop.formUnion(group.map(\.id)) }
             }
         }
+        drop.subtract(unsureWallIDs)
         if !drop.isEmpty {
             openings.removeAll { drop.contains($0.wallID) }
             walls.removeAll { drop.contains($0.id) }
