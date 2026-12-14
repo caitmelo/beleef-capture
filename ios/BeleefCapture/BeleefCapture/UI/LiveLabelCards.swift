@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// Opened by tapping a label over the camera: the likely kinds for that thing, "Not there", and
 /// "Type it…". The scan carries on behind it.
@@ -82,6 +83,7 @@ struct LiveQuestionCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
+            if let shot = session.shot(for: question) { QuestionShotView(image: shot, height: 120) }
             HStack {
                 Text(question.text).font(.headline)
                 Spacer(minLength: 0)
@@ -152,6 +154,7 @@ struct GlassQuestionCard: View {
                       choices: question.choices.filter { $0 != LiveGlass.notSure },
                       marked: question.isGlass ? nil : question.choices.first,
                       notSure: LiveGlass.notSure,
+                      shot: session.shot(for: question),
                       pick: { session.answerQuestion(question, $0) })
     }
 }
@@ -216,6 +219,8 @@ struct BigChoiceCard: View {
     /// "Something else…": returns true to type the name in the card, false when the caller handles it.
     var somethingElse: (() -> Bool)? = nil
     var typed: ((String) -> Void)? = nil
+    /// A picture of what is asked about, at the top in place of the icon (QuestionShot).
+    var shot: UIImage? = nil
     let pick: (String) -> Void
     @State private var typing = false
     @State private var text = ""
@@ -231,9 +236,13 @@ struct BigChoiceCard: View {
                 .contentShape(Rectangle())
                 .onTapGesture {}
             VStack(spacing: 12) {
-                Image(systemName: icon)
-                    .font(.system(size: 26, weight: .semibold))
-                    .foregroundStyle(Color(red: 0, green: 0.6, blue: 0.3))
+                if let shot {
+                    QuestionShotView(image: shot, height: 170)
+                } else {
+                    Image(systemName: icon)
+                        .font(.system(size: 26, weight: .semibold))
+                        .foregroundStyle(Color(red: 0, green: 0.6, blue: 0.3))
+                }
                 Text(title)
                     .font(.system(size: 22, weight: .bold))
                     .multilineTextAlignment(.center)
@@ -343,5 +352,20 @@ struct BigChoiceCard: View {
             return
         }
         typed?(words)
+    }
+}
+
+/// The picture on a question card: what the question is about, outlined, from the camera when it was asked.
+struct QuestionShotView: View {
+    let image: UIImage
+    let height: CGFloat
+
+    var body: some View {
+        Image(uiImage: image)
+            .resizable()
+            .scaledToFit()
+            .frame(maxWidth: .infinity, maxHeight: height)
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .accessibilityLabel("Picture of what is being asked about")
     }
 }

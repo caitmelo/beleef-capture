@@ -180,7 +180,20 @@ final class ScanSession: ObservableObject {
     // Live labels: what the room scanner sees, named over the camera. Tap one to correct it; when the
     // scanner can't tell, one small question at a time. No AI and no network: RoomPlan's own live result.
     @Published var correcting: LiveThing?
-    @Published var liveQuestion: LiveQuestion?
+    @Published var liveQuestion: LiveQuestion? {
+        didSet { if liveQuestion?.id != oldValue?.id { liveQuestionShot = nil } }
+    }
+    /// A small picture of what the open question is about, its outline drawn on (QuestionShot): shown at the top
+    /// of the card so the user knows which thing is meant. One at a time, dropped when the question goes.
+    struct QuestionPicture {
+        var id: String
+        var image: UIImage
+    }
+    @Published var liveQuestionShot: QuestionPicture?
+    /// The picture for this question, once it is made.
+    func shot(for question: LiveQuestion) -> UIImage? {
+        liveQuestionShot?.id == question.id ? liveQuestionShot?.image : nil
+    }
     @Published var corrections: [ScanCorrection] = []
     struct LiveAsk: Equatable {
         var question: LiveQuestion
@@ -2062,6 +2075,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         guard let question = labeller.nextQuestion(eye: eye, forward: forward, corrections: session.corrections, axes: axes, now: now) else { return }
         liveAsks.append(ScanSession.LiveAsk(question: question, axes: axes, level: session.level))
         session.liveQuestion = question
+        snapQuestion(question, frame: frame)
         redrawLabels()
         // Glass must be answered (or "Not sure"): its card stays until then.
         if question.isGlass {
@@ -2074,6 +2088,18 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
             try? await Task.sleep(nanoseconds: 20_000_000_000)
             guard let self, self.session.liveQuestion?.id == id else { return }
             self.session.skipLiveQuestion()
+        }
+    }
+
+    /// The picture for the question's card: this frame cut around the thing, its outline in green. Made off the
+    /// main thread; the whole frame with no outline when the thing can't be placed in the picture.
+    private func snapQuestion(_ question: LiveQuestion, frame: ARFrame) {
+        let size = frame.camera.imageResolution
+        let cut = QuestionShot.cut(question.thing, camera: OutdoorRecorder.camera(frame, width: size.width))
+        let id = question.id
+        shotDrawer.draw(CIImage(cvPixelBuffer: frame.capturedImage), cut: cut, full: size) { [weak self] image in
+            guard let self, let image, self.session.liveQuestion?.id == id else { return }
+            self.session.liveQuestionShot = ScanSession.QuestionPicture(id: id, image: image)
         }
     }
 
@@ -2320,6 +2346,10 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         if scanStartedAt == nil {
             scanStartedAt = Date()
             doneOutlines = []
+            // Low Power Mode slows the camera and the scanner: said once, never a stop.
+            if let tip = ScanTips.atStart(lowPowerMode: ProcessInfo.processInfo.isLowPowerModeEnabled) {
+                tips.show(tip, now: CACurrentMediaTime(), seconds: 8)
+            }
         }
         let quiet = quietRestart
         quietRestart = false
@@ -2332,6 +2362,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         stretchWatch.reset()
         cueBudget.newRoom()
         darkWatch.newRoom()
+        darkWalls.newStretch()
         stretchVideoStart = session.video.currentTime
         doorCentres = []
         roomBox = nil
@@ -3124,6 +3155,11 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
 
     private var darkSeen = false
     private var darkWatch = DarkWatch()
+    /// "Dark walls", "Lost its place", "Low Power Mode": one short tip on the coach pill for a few seconds.
+    private var darkWalls = DarkWallWatch()
+    private let shotDrawer = QuestionShotDrawer()
+    private var tips = TipTimer()
+    private var lumaAt: CFTimeInterval = 0
     private var lowBatteryPaused = false
     private var batterySaved = false
     /// When the app went to the background mid-scan (a call, another app, the screen locked).
@@ -3151,6 +3187,14 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         // Low light for over two seconds: "Turn the lights on" on the pill, said once a room (DarkWatch).
         darkSeen = darkWatch.note(intensity: (frame.lightEstimate?.ambientIntensity).map { Double($0) }, now: CACurrentMediaTime())
         if darkSeen, running, darkWatch.shouldSpeak() { CoachSpeaker.shared.offerSpoken(DarkWatch.line) }
+        // Matte black walls in a lit room: the picture's middle is dark and the scanner finds few walls (once a second).
+        let now = CACurrentMediaTime()
+        if running, now - lumaAt >= 1 {
+            lumaAt = now
+            let luma = Self.middleLuma(frame.capturedImage)
+            let ambient = (frame.lightEstimate?.ambientIntensity).map { Double($0) }
+            if darkWalls.note(luma: luma, ambient: ambient, walls: session.wallCount, now: now) { tips.show(DarkWallWatch.line, now: now) }
+        }
         let battery = UIDevice.current.batteryLevel
         if battery >= 0, battery < 0.2 { notes.append(CoachCopy.battery) }
         // Under 10% and not charging: pause and save while there is power to do it properly.
@@ -3187,6 +3231,10 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
     private func publishCoach() {
         if case .slowDown = instruction {
             session.coach = CoachCopy.slow
+            return
+        }
+        if let tip = tips.current(CACurrentMediaTime()) {
+            session.coach = tip
             return
         }
         // The four room cues: one at a time, each at most twice a room.
@@ -3231,6 +3279,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         session.video.pause()
         if verdict.carryOn, errorRestarts < 3 {
             errorRestarts += 1
+            if let tip = ScanTips.afterStop(kind: verdict.kind) { tips.show(tip, now: CACurrentMediaTime()) }
             // Said at most once a minute: a warm phone can stop the scanner several times in a row.
             let now = CACurrentMediaTime()
             if now - lastErrorTick >= 60 {
@@ -3275,6 +3324,28 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
             return ("deviceTooHot", "The phone is warm. Saved — carrying on.", true)
         }
         return ("other", "The scanner stopped. Saved — carrying on.", true)
+    }
+
+    /// Mean brightness (0–1) of the middle half of the camera picture, from a sparse grid of its luma plane.
+    nonisolated static func middleLuma(_ image: CVPixelBuffer) -> Double? {
+        guard CVPixelBufferGetPlaneCount(image) >= 1 else { return nil }
+        CVPixelBufferLockBaseAddress(image, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(image, .readOnly) }
+        guard let base = CVPixelBufferGetBaseAddressOfPlane(image, 0) else { return nil }
+        let w = CVPixelBufferGetWidthOfPlane(image, 0), h = CVPixelBufferGetHeightOfPlane(image, 0)
+        let row = CVPixelBufferGetBytesPerRowOfPlane(image, 0)
+        guard w > 8, h > 8 else { return nil }
+        let bytes = base.assumingMemoryBound(to: UInt8.self)
+        var total = 0, count = 0
+        for j in 0..<18 {
+            let y = h / 4 + j * (h / 2) / 18
+            for i in 0..<24 {
+                let x = w / 4 + i * (w / 2) / 24
+                total += Int(bytes[y * row + x])
+                count += 1
+            }
+        }
+        return count == 0 ? nil : Double(total) / Double(count) / 255
     }
 
     private static func friendly(_ error: Error) -> String {
@@ -4041,5 +4112,51 @@ enum ScreenCare {
             UIScreen.main.brightness = was
             original = nil
         }
+    }
+}
+
+/// Draws the small picture on a question card, on its own queue (see QuestionShot): the cut piece of the camera
+/// frame, at most 480 pixels across, with the thing's outline in the labels' green, turned upright for the phone.
+final class QuestionShotDrawer {
+    private let queue = DispatchQueue(label: "beleef.question-shot", qos: .userInitiated)
+    private let context = CIContext(options: [.useSoftwareRenderer: false])
+
+    func draw(_ image: CIImage, cut: QuestionShot.Cut?, full: CGSize, done: @escaping (UIImage?) -> Void) {
+        queue.async { [context] in
+            let made = Self.render(image, cut: cut, full: full, context: context)
+            DispatchQueue.main.async { done(made) }
+        }
+    }
+
+    private static func render(_ image: CIImage, cut: QuestionShot.Cut?, full: CGSize, context: CIContext) -> UIImage? {
+        let rect = cut.map { CGRect(x: $0.x, y: $0.y, width: $0.width, height: $0.height) } ?? CGRect(origin: .zero, size: full)
+        guard rect.width >= 2, rect.height >= 2 else { return nil }
+        // Core Image counts up from the bottom of the picture.
+        let below = CGRect(x: rect.minX, y: full.height - rect.maxY, width: rect.width, height: rect.height)
+        let scale = min(1, 480 / max(rect.width, rect.height))
+        let piece = image.cropped(to: below)
+            .transformed(by: CGAffineTransform(translationX: -below.minX, y: -below.minY))
+            .transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+        guard let cg = context.createCGImage(piece, from: piece.extent.integral) else { return nil }
+        let size = CGSize(width: cg.width, height: cg.height)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let drawn = UIGraphicsImageRenderer(size: size, format: format).image { ctx in
+            UIImage(cgImage: cg).draw(in: CGRect(origin: .zero, size: size))
+            guard let cut else { return }
+            let g = ctx.cgContext
+            g.setStrokeColor(LiveChipView.green.cgColor)
+            g.setLineWidth(3)
+            g.setLineCap(.round)
+            g.setLineJoin(.round)
+            for edge in cut.edges where edge.count == 2 {
+                g.move(to: CGPoint(x: edge[0].x * scale, y: edge[0].y * scale))
+                g.addLine(to: CGPoint(x: edge[1].x * scale, y: edge[1].y * scale))
+            }
+            g.strokePath()
+        }
+        // The camera's picture is sideways to a phone held upright.
+        guard let upright = drawn.cgImage else { return drawn }
+        return UIImage(cgImage: upright, scale: 1, orientation: .right)
     }
 }
