@@ -894,7 +894,7 @@ extension Floor {
             guard !ends.isEmpty else { break }
             var best: (Double, Move)?
             for (i, e) in ends.enumerated() {
-                if let hit = wallAhead(of: e.vertexID, maxGap: runOn) {
+                if let hit = wallAhead(of: e.vertexID, maxGap: runOn), hit.distance <= Reach.join || longRunFits(e, hit.distance) {
                     // Slightly preferred: a wall that simply carries on is the likeliest truth.
                     let cost = hit.distance * 0.9
                     if best == nil || cost < best!.0 { best = (cost, .extend(e.vertexID)) }
@@ -920,6 +920,29 @@ extension Floor {
         }
         adoptNewRooms()
         return closed
+    }
+
+    /// A last-resort run-on (longer than `Reach.join`) only carries a wall that runs square to the level (within 5°)
+    /// and never runs beside another wall under 60 cm away: a short slanted piece run on for metres is a diagonal
+    /// across the room, and two lines that close a strip nobody can stand in (93 Clarke St).
+    func longRunFits(_ e: LooseEnd, _ length: Double) -> Bool {
+        if let main = PlanQuality.mainDirection(self) {
+            let t = abs(PlanQuality.turn(PlanQuality.folded(e.direction), from: main))
+            if min(t, 90 - t) > 5 { return false }
+        }
+        let far = e.position + e.direction * length
+        for w in walls where !w.isDivider {
+            guard case let (a, b)? = ends(of: w), a.distance(to: b) > 0.3 else { continue }
+            let d = (b - a).normalized
+            guard abs(d.cross(e.direction)) < 0.17 else { continue }
+            let gap = abs((e.position - a).cross(d))
+            guard gap > 0.05, gap < 0.6 else { continue }
+            // How much of the run-on lies alongside it.
+            let t0 = (e.position - a).dot(d), t1 = (far - a).dot(d), span = a.distance(to: b)
+            let overlap = min(max(t0, t1), span) - max(min(t0, t1), 0)
+            if overlap > length / 2 { return false }
+        }
+        return true
     }
 
     /// For two open ends pointing the same way, runs the one that stops short straight on until it
