@@ -30,6 +30,10 @@ public struct ScanSurface: Sendable {
     public var curved = false
     /// A wall from a small stretch scanned on its own: kept, never joined into the rooms, and asked about.
     public var unsure = false
+    /// Which stretch of the walk (one room scanner capture, `beleef.rawStretches`) this wall was scanned in, found by its
+    /// RoomPlan identifier. Nil when the file keeps no raw stretches. Pieces of one wall split between two stretches are
+    /// joined back into one wall (`StretchSeams`).
+    public var stretch: Int? = nil
 
     public var a: Point2 { center - axis * (width / 2) }
     public var b: Point2 { center + axis * (width / 2) }
@@ -195,6 +199,8 @@ public enum ScanParser {
         if let raw = rawItems {
             let notes = insideNotes + RawStretches.rejoin(&scan, raw: raw)
             if !notes.isEmpty { scan.capture.rejoined = notes }
+            // Each wall knows the stretch it was scanned in, so a wall split between two stretches is joined back.
+            RawStretches.tagStretches(&scan, raw: raw)
         } else if !insideNotes.isEmpty {
             scan.capture.rejoined = insideNotes
         }
@@ -999,6 +1005,13 @@ public enum PlanBuilder {
         let scannedFaces = walls.filter { !$0.glass }.map { (a: $0.a, b: $0.b) }
         // The same stretch of wall scanned twice (a second pass, or both faces of a thin wall) is one wall.
         walls = ScanDoubles.mergeWalls(walls)
+        // One wall the room scanner saw in two stretches (the capture was saved and started again partway along it)
+        // is one wall again: never a step, a second line beside it or a new wall from the point the capture restarted.
+        let seams = StretchSeams.join(walls)
+        if seams.joined > 0 {
+            walls = seams.walls
+            log.append("Joined \(seams.joined) wall piece\(seams.joined == 1 ? "" : "s") split between stretches of the walk (\(floor.name))")
+        }
 
         // 1. Join wall ends that meet at a corner. Each corner is the average of its ends.
         var ends: [Point2] = []
@@ -2033,6 +2046,23 @@ public enum RawStretches {
         let scraps = dropped > 0 ? ", \(dropped) scrap stretch" + (dropped == 1 ? "" : "es") + " left out" : ""
         let checked = unsure > 0 ? ", \(unsure) small stretch" + (unsure == 1 ? "" : "es") + " kept as scanned for checking" : ""
         return "\(name) made again from \(count) (the joined one was turned \(Int(worst.rounded()))°)" + scraps + checked
+    }
+
+    /// Notes on each wall (main structure and pieces) which raw stretch it was scanned in, by its RoomPlan identifier.
+    /// A wall no stretch lists (glass the user marked, a wall put back under a door) keeps nil.
+    public static func tagStretches(_ scan: inout ScanData, raw: [[String: Any]]) {
+        var owner: [UUID: Int] = [:]
+        for (k, s) in read(raw).enumerated() {
+            for id in s.ids where owner[id] == nil { owner[id] = k }
+        }
+        guard !owner.isEmpty else { return }
+        func tag(_ list: inout [ScanSurface]) {
+            for i in list.indices where list[i].kind == .wall {
+                if let id = list[i].identifier, let k = owner[id] { list[i].stretch = k }
+            }
+        }
+        tag(&scan.surfaces)
+        for k in scan.pieces.indices { tag(&scan.pieces[k].surfaces) }
     }
 
     /// Checks the main structure and every piece against the raw stretches. Returns a note for each one made again.

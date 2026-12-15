@@ -66,6 +66,21 @@ public enum ScanTips {
         kind == "worldTrackingFailure" ? lostPlace : nil
     }
 
+    /// The same, knowing whether the camera still knows where it is. The room scanner can stop with a tracking
+    /// failure while the camera itself keeps its place: the next capture then carries on in the same place, and
+    /// telling the user to walk back (offices, Dec 2026: "it kept asking me to go back where I scanned") only
+    /// stops them for nothing. When the camera has really lost its place, its own card says so.
+    public static func afterStop(kind: String, tracking: Bool) -> String? {
+        tracking ? nil : afterStop(kind: kind)
+    }
+
+    /// The short line for a room scanner error it carried on after: with the camera still tracking, a tracking
+    /// failure is only a restart.
+    public static let restartedLine = "Saved — carrying on."
+    public static func stopLine(kind: String, line: String, tracking: Bool) -> String {
+        kind == "worldTrackingFailure" && tracking ? restartedLine : line
+    }
+
     /// The tip at the start of a scan, if any.
     public static func atStart(lowPowerMode: Bool) -> String? {
         lowPowerMode ? lowPower : nil

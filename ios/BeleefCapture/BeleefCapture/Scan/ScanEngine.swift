@@ -519,6 +519,15 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
     private var coverStamp: TimeInterval = 0
     private var coverTimer: Timer?
     private var coverSaid = false
+    /// Until when a cover is part of a quiet restart (a room cut, a scanner error carried on): it says nothing.
+    private var quietCoverUntil: CFTimeInterval = 0
+    /// Since when the camera has been unsure where it is, for drawing: a blip shorter than `overlayGrace` keeps what
+    /// is drawn over the camera (clearing and redrawing it on every blip made the screen flicker).
+    private var weakSince: CFTimeInterval?
+    private static let overlayGrace: CFTimeInterval = 0.6
+    /// Watches the picture closely for a few seconds after a quiet cut or restart (`watchQuietly`).
+    private var blackGuard: Timer?
+    private var blackGuardUntil: CFTimeInterval = 0
     private lazy var coverContext = CIContext()
     private var lastGoodPicture: UIImage?
     private var lastGoodAt: CFTimeInterval = 0
@@ -614,6 +623,10 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
     private var stretchBegan: CFTimeInterval = 0
     /// Room by room: each room is its own short capture on the one camera session.
     private var stretchWatch = StretchWatch()
+    /// How far the phone has turned lately, and the corners of this capture's walls: a capture that is due is cut
+    /// at a turn or a corner, never partway along a wall.
+    private var turnWatch = TurnWatch()
+    private var roomCorners: [Point2] = []
     /// The next start is a new room after an automatic cut: nothing on screen changes but a small tick.
     private var quietRestart = false
     /// Captures restarted in a row after the room scanner stopped with an error.
@@ -1190,6 +1203,29 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         coverTimer = timer
     }
 
+    /// For a few seconds after a quiet cut or restart the picture is looked at 30 times a second (the scan's own
+    /// ticks stop while the room scanner restarts): should the camera give a black frame, the last good picture covers
+    /// it at once. Nothing is covered otherwise, and nothing is said.
+    private func watchQuietly(seconds: Double) {
+        blackGuardUntil = CACurrentMediaTime() + seconds
+        guard blackGuard == nil else { return }
+        let timer = Timer(timeInterval: 1.0 / 30, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.checkQuietly() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        blackGuard = timer
+    }
+
+    private func checkQuietly() {
+        if CACurrentMediaTime() > blackGuardUntil || cancelled {
+            blackGuard?.invalidate()
+            blackGuard = nil
+            return
+        }
+        guard coveredAt == nil, lastGoodPicture != nil, let frame = arSession.currentFrame else { return }
+        if ScanVideoRecorder.isBlack(frame.capturedImage) { coverCamera() }
+    }
+
     private func smallPicture(_ buffer: CVPixelBuffer) -> UIImage? {
         let image = CIImage(cvPixelBuffer: buffer).oriented(.right)
         let scale = 480 / max(image.extent.width, 1)
@@ -1226,7 +1262,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
             // Finding its place after a resume: the live picture is better than a still one.
             if case .limited(let why) = frame.camera.trackingState, case .relocalizing = why, now - since > 1.5 { back = true }
         }
-        if !back, !coverSaid, now - since > 0.8 {
+        if !back, !coverSaid, now - since > 0.8, now >= quietCoverUntil {
             coverSaid = true
             if session.coach.isEmpty || session.coach == CoachCopy.relocalize { session.coach = Self.holdStillLine }
         }
@@ -1283,10 +1319,11 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         }
     }
 
-    /// Stops the room scanner, noting which part the stretch it hands back belongs to.
-    private func stopRoom(pauseAR: Bool) {
+    /// Stops the room scanner, noting which part the stretch it hands back belongs to. `keepDrawn`: a quiet room cut
+    /// leaves the walls drawn over the camera until the next capture draws its own, so nothing blinks.
+    private func stopRoom(pauseAR: Bool, keepDrawn: Bool = false) {
         // The room's capture ends: its walls are drawn from now on in the saved rooms' outline.
-        clearLiveWalls()
+        if !keepDrawn { clearLiveWalls() }
         endingParts.append(part)
         endingOutdoor.append(stretchOutdoor)
         roomSession.stop(pauseARSession: pauseAR)
@@ -1346,11 +1383,18 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         }
         guard let since = lostSince else { return }
         // On the stairs, just after a new floor, or relocalising: nothing more is drawn after 0.4 s, so a camera
-        // that lost its place there can't add a turned copy of the rooms (F8, C3). Elsewhere 1.5 s, as before.
-        var relocalising = false
-        if case .limited(let why) = frame.camera.trackingState, case .relocalizing = why { relocalising = true }
-        let fragile = session.climbing || now - levelChangedAt < 20 || relocalising
-        if now - since > (fragile ? 0.4 : 1.5), !roomResting, !completing {
+        // that lost its place there can't add a turned copy of the rooms (F8, C3). Moving fast or a plain wall: 2.5 s
+        // (each rest is a pause and a new piece of wall). Elsewhere 1.5 s, as before (`TrackingRest`).
+        var why = TrackingRest.Why.other
+        if case .limited(let limited) = frame.camera.trackingState {
+            switch limited {
+            case .relocalizing: why = .relocalizing
+            case .excessiveMotion, .insufficientFeatures: why = .motionOrPlainWall
+            default: break
+            }
+        }
+        let fragile = session.climbing || now - levelChangedAt < 20
+        if now - since > TrackingRest.seconds(why, fragile: fragile), !roomResting, !completing {
             restRoom()
             session.trackingLost = true
         }
@@ -1497,10 +1541,15 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
     }
 
     /// Room by room: the capture is saved and the next one starts at once, on the same camera
-    /// session and axes. Nothing changes on screen but a small "Room 4 saved".
-    private func cutForRoom(_ why: StretchWatch.Cut) {
+    /// session and axes. Nothing changes on screen but a small "Room 4 saved": the camera's picture is never
+    /// covered or held still for it (the camera itself keeps running), and nothing asks the user to hold still.
+    /// A black picture, if the camera ever gives one, is still covered with the last good one (`watchForBlack`).
+    private func cutForRoom(_ why: StretchWatch.Cut, waited: Double? = nil) {
         guard running, !roomResting, !completing, CACurrentMediaTime() - stretchBegan > 2 else { return }
-        roomCuts.append(["t": Int(scanStartedAt.map { Date().timeIntervalSince($0) } ?? 0), "why": "\(why)"])
+        var entry: [String: Any] = ["t": Int(scanStartedAt.map { Date().timeIntervalSince($0) } ?? 0), "why": "\(why)"]
+        // How long a long or big capture waited for a turn, a corner or a door before it was cut.
+        if let waited = waited { entry["waited"] = Int(waited.rounded()) }
+        roomCuts.append(entry)
         // One quiet tick per real room (walked out through a door). A capture saved because it ran long
         // or wide is the same room carrying on: nothing is shown.
         if why == .leftThroughDoor {
@@ -1511,12 +1560,13 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
             pendingTick = nil
         }
         quietRestart = true
+        quietCoverUntil = CACurrentMediaTime() + 8
+        watchQuietly(seconds: 8)
         keepSafetyCopy = true
         restartAfterEnd = true
         running = false
         stopDisplayLink()
-        coverCamera()
-        stopRoom(pauseAR: false)
+        stopRoom(pauseAR: false, keepDrawn: true)
     }
     private var roomCuts: [[String: Any]] = []
     /// Keeps automatic cuts at least a minute apart and never twice in one room.
@@ -1533,12 +1583,18 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         let c = frame.camera.transform.columns.3
         let seconds = now - stretchBegan
         let camera = Point2(Double(c.x), Double(c.z))
-        let cut = stretchWatch.check(camera: camera, doors: doorCentres, room: roomBox, seconds: seconds)
+        // The phone's heading, only while it looks roughly level (pointed at the floor or ceiling it means little).
+        let ahead = Point2(Double(-frame.camera.transform.columns.2.x), Double(-frame.camera.transform.columns.2.z))
+        let heading = ahead.length > 0.35 ? atan2(ahead.y, ahead.x) * 180 / Double.pi : nil
+        let turned = turnWatch.note(heading: heading, now: now)
+        let moment = CutMoment(turned: turned, atCorner: CutMoment.atCorner(camera, corners: roomCorners))
+        let cut = stretchWatch.check(camera: camera, doors: doorCentres, room: roomBox, seconds: seconds, moment: moment)
         guard cut != .keepGoing else { return }
         // Never within a minute of the last cut, and never twice in the same room.
         guard cutGate.allows(now: now, room: roomBox, camera: camera) else { return }
         cutGate.record(now: now, room: roomBox)
-        cutForRoom(cut)
+        let waited = (cut == .long || cut == .big) ? stretchWatch.dueSince.map { seconds - $0 } : nil
+        cutForRoom(cut, waited: waited)
     }
 
     /// "Room 4 saved", briefly.
@@ -2360,6 +2416,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         pausedAwake = false
         formatAsked = false
         stretchWatch.reset()
+        roomCorners = []
         cueBudget.newRoom()
         darkWatch.newRoom()
         darkWalls.newStretch()
@@ -2396,9 +2453,14 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         } else if ARWorldTrackingConfiguration.supportsSceneReconstruction(.mesh) {
             world.sceneReconstruction = .mesh
         }
-        // Carrying on (a new room, a resume, Keep scanning): the camera may restart, so its last picture is
-        // held over the screen until it shows a picture again. Never a black screen.
-        if stretches > 0 { coverCamera() }
+        // Carrying on (a resume, Keep scanning): the camera may restart, so its last picture is held over the screen
+        // until it shows a picture again. Never a black screen. A quiet restart (the next room, a scanner error carried
+        // on) keeps the camera running and the live picture on screen: a black frame is still covered (`watchForBlack`).
+        if stretches > 0, !quiet { coverCamera() }
+        if quiet {
+            quietCoverUntil = CACurrentMediaTime() + 8
+            watchQuietly(seconds: 4)
+        }
         // Keep the world origin when resuming, so new rooms line up with the old ones. Only when the
         // camera could not find its place does a new part start, with axes of its own.
         if breakOnNextStart {
@@ -2623,6 +2685,8 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
     struct StretchFacts {
         var doors: [Point2]
         var box: (min: Point2, max: Point2)?
+        /// Where this capture's walls meet at a corner: a capture that is due is cut there.
+        var corners: [Point2] = []
         var glassAhead: Bool
         var objects: [(at: Point2, name: String)]
     }
@@ -2641,7 +2705,9 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         }
         let doors = StretchWatch.doorways(found, windows: room.windows.map { top($0.transform) }, floor: floor)
         var box: (min: Point2, max: Point2)?
-        for w in segments(of: room.walls) {
+        let walls = segments(of: room.walls)
+        let corners = CutMoment.corners(of: walls.map { (a: Point2(Double($0.a.x), Double($0.a.y)), b: Point2(Double($0.b.x), Double($0.b.y))) })
+        for w in walls {
             for p in [w.a, w.b] {
                 let q = Point2(Double(p.x), Double(p.y))
                 if let b = box {
@@ -2662,7 +2728,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
             }
         }
         let objects = room.objects.map { (at: top($0.transform), name: name(of: $0.category)) }
-        return StretchFacts(doors: doors, box: box, glassAhead: glass, objects: objects)
+        return StretchFacts(doors: doors, box: box, corners: corners, glassAhead: glass, objects: objects)
     }
 
     /// The place word for where most open wall ends are: the room of the nearest named object.
@@ -2814,6 +2880,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
             if let stretch {
                 self.doorCentres = stretch.doors
                 self.roomBox = stretch.box
+                self.roomCorners = stretch.corners
                 self.glassAhead = stretch.glassAhead
                 self.objectSpots = self.earlierSpots + stretch.objects
                 self.session.gapPlace = Self.gapPlace(loose: self.session.map.loose, spots: self.objectSpots)
@@ -3279,12 +3346,14 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         session.video.pause()
         if verdict.carryOn, errorRestarts < 3 {
             errorRestarts += 1
-            if let tip = ScanTips.afterStop(kind: verdict.kind) { tips.show(tip, now: CACurrentMediaTime()) }
+            // The camera still knows where it is: the next capture carries on in the same place, nothing to walk back to.
+            let tracking = trackingNormal && lostSince == nil
+            if let tip = ScanTips.afterStop(kind: verdict.kind, tracking: tracking) { tips.show(tip, now: CACurrentMediaTime()) }
             // Said at most once a minute: a warm phone can stop the scanner several times in a row.
             let now = CACurrentMediaTime()
             if now - lastErrorTick >= 60 {
                 lastErrorTick = now
-                showSavedTick(verdict.line)
+                showSavedTick(ScanTips.stopLine(kind: verdict.kind, line: verdict.line, tracking: tracking))
             }
             pendingTick = nil
             quietRestart = true
@@ -3386,15 +3455,21 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
             return
         }
         guard good else {
-            // Nothing is drawn over the camera while it doesn't know where it is.
-            if !wireEntities.isEmpty || !washEntities.isEmpty { clearMesh() }
-            for e in savedEntities where e.isEnabled { e.isEnabled = false }
-            for pin in markPins.values where !pin.isHidden { pin.isHidden = true }
+            // Nothing is drawn over the camera while it doesn't know where it is. A blip (a plain wall, a quick turn)
+            // under `overlayGrace` leaves it all as it is: clearing and redrawing on every blip was the flicker.
+            let since = weakSince ?? now
+            weakSince = since
+            if now - since >= Self.overlayGrace {
+                if !wireEntities.isEmpty || !washEntities.isEmpty || !liveWallEntities.isEmpty { clearMesh() }
+                for e in savedEntities where e.isEnabled { e.isEnabled = false }
+                for pin in markPins.values where !pin.isHidden { pin.isHidden = true }
+            }
             // The chips stay put for a moment: a quick sweep or a plain wall is not worth hiding them for.
             labeller.trackingWeak(now: now)
             tickPhone(frame, now: now)
             return
         }
+        weakSince = nil
         // Only while the scan is in its own first axes: a later part has axes of its own.
         if axes == 0 {
             if let every = meshEvery {
@@ -3417,12 +3492,13 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
                 roomCuts.append(["t": Int(scanStartedAt.map { Date().timeIntervalSince($0) } ?? 0), "why": "\(StretchWatch.Cut.outdoors)"])
                 pendingTick = nil
                 quietRestart = true
+                quietCoverUntil = now + 8
+                watchQuietly(seconds: 8)
                 keepSafetyCopy = true
                 restartAfterEnd = true
                 running = false
                 stopDisplayLink()
-                coverCamera()
-                stopRoom(pauseAR: false)
+                stopRoom(pauseAR: false, keepDrawn: true)
                 return
             }
         }
@@ -3451,7 +3527,8 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
                 if !descriptors.isEmpty { present(descriptors, material: wireMaterial, into: &wireEntities) }
             }
         }
-        if now - lastWashAt > wireEvery {
+        // Never on the same frame as the wireframe: two mesh rebuilds at once were a hitch once a second.
+        if now - lastWashAt > wireEvery, lastWireAt != now {
             lastWashAt = now
             presentWash(frame)
         }

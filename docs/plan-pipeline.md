@@ -39,6 +39,11 @@ house, so a walk through the yard can't scramble the plan. They are kept for the
   (`ScanDoubles.clean`), walls within a few degrees snapped to the house's axes, stairs added from the
   walk up them, then each level drawn: walls, doors and windows on their walls, rooms from the closed
   rings named from RoomPlan's section labels, the objects inside and the room's shape.
+  - One wall seen in two stretches of the walk (a capture saved and restarted partway along it) is one wall
+    (`StretchSeams`, after `ScanDoubles.mergeWalls`): each wall knows its raw stretch by its RoomPlan identifier
+    (`RawStretches.tagStretches`), and pieces from different stretches of the same part, within 5°, 15 cm off
+    each other's line where they meet, and end to end within 30 cm or overlapping, are joined along their
+    length-weighted line. Pieces of one stretch, glass, curved and unsure walls, and low walls are never joined.
   - Walls keep RoomPlan's confidence (`Wall.scanConfidence`). Glass walls are walls: when the user said
     "Glass wall" and RoomPlan has since dropped that glass, a glass wall is drawn there, across to the walls
     either side (ScanCorrections.addGlassWall).

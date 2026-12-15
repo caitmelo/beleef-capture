@@ -3,6 +3,12 @@ import Foundation
 /// When one room's short capture ends and the next begins. A whole home is scanned as a string of
 /// short room captures on one camera session, joined at the end, so no single capture grows big
 /// enough for the room scanner to give up or drift.
+///
+/// A capture that runs long or grows big is not cut at once (office scans, Dec 2026: a long open office was cut every
+/// 8 m, partway along its walls; each cut held the picture still, said "Hold still" and drew the wall again from that
+/// point as a new piece, sometimes turned). Once it is due it is cut at the next good moment: the phone turning, at a
+/// corner of the walls found so far, or by a doorway. Only past the hard limits (`hardSeconds`, `hardSpan`,
+/// `hardRoomSide`) is it cut wherever the phone is.
 public struct StretchWatch: Equatable, Sendable {
     public enum Cut: Equatable, Sendable {
         case keepGoing
@@ -16,21 +22,36 @@ public struct StretchWatch: Equatable, Sendable {
         case outdoors
     }
 
-    /// The longest one capture runs before it is saved and the next starts.
+    /// One capture is due to be saved after this long, at the next good moment.
     public static let maxSeconds: Double = 180
-    /// The widest one capture's walk may spread, in metres, before it is cut. The room scanner
-    /// stops itself on spaces much over about 9 m across.
+    /// The widest one capture's walk may spread, in metres, before it is due to be cut. The room scanner
+    /// is made for spaces up to about 9 m across.
     public static let maxSpan: Double = 8
-    /// The widest the walls of one capture may spread before it is cut: Apple documents one room scan for
+    /// The widest the walls of one capture may spread before it is due to be cut: Apple documents one room scan for
     /// spaces up to about 30 × 30 ft (9 m).
     public static let maxRoomSide: Double = 9
+    /// Past these a capture is cut wherever the phone is. Apple asks for no single scan over five minutes (WWDC22). The
+    /// room scanner's own stop (`exceedSceneSizeLimit`) comes from its memory, not a set size; when it does stop, what it
+    /// had is saved and the next capture starts, just as at a cut. 20 m lets the phone walk the whole of a long office
+    /// wall (18.5 m) to its corner in one capture.
+    public static let hardSeconds: Double = 300
+    public static let hardSpan: Double = 20
+    public static let hardRoomSide: Double = 20
     /// A capture this young is never cut: the first seconds only find the room.
     public static let minSeconds: Double = 20
+    /// A good moment to cut a capture that is due: the phone has turned this far (net, degrees) in the last few seconds...
+    public static let turnDegrees: Double = 75
+    /// ...or stands this close to a corner of the walls found so far...
+    public static let cornerReach: Double = 1.8
+    /// ...or to a doorway.
+    public static let doorReach: Double = 1.2
 
     private var minX = Double.infinity, maxX = -Double.infinity
     private var minY = Double.infinity, maxY = -Double.infinity
     /// The door the phone last went through the middle of, and whether it has since moved away from it.
     private var doorway: Point2?
+    /// When (capture seconds) this capture first became due to be cut for running long or growing big.
+    public private(set) var dueSince: Double?
 
     public init() {}
 
@@ -43,17 +64,31 @@ public struct StretchWatch: Equatable, Sendable {
     }
 
     /// `camera` is the phone seen from above; `doors` the middles of the doors and openings the
-    /// room scanner has found in this capture; `room` the box around this capture's walls.
-    public mutating func check(camera: Point2, doors: [Point2], room: (min: Point2, max: Point2)?, seconds: Double) -> Cut {
+    /// room scanner has found in this capture; `room` the box around this capture's walls; `moment` what the phone is
+    /// doing now (turning, at a corner). With no `moment` a capture that is due is cut at once.
+    public mutating func check(camera: Point2, doors: [Point2], room: (min: Point2, max: Point2)?, seconds: Double,
+                               moment: CutMoment? = nil) -> Cut {
         minX = min(minX, camera.x); maxX = max(maxX, camera.x)
         minY = min(minY, camera.y); maxY = max(maxY, camera.y)
         if let near = doors.min(by: { $0.distance(to: camera) < $1.distance(to: camera) }), near.distance(to: camera) < 0.6 {
             doorway = near
         }
         guard seconds >= Self.minSeconds else { return .keepGoing }
-        if seconds >= Self.maxSeconds { return .long }
-        if span >= Self.maxSpan { return .big }
-        if let room, max(room.max.x - room.min.x, room.max.y - room.min.y) >= Self.maxRoomSide { return .big }
+        let side = room.map { max($0.max.x - $0.min.x, $0.max.y - $0.min.y) } ?? 0
+        if seconds >= Self.hardSeconds { return .long }
+        if span >= Self.hardSpan || side >= Self.hardRoomSide { return .big }
+        var due: Cut?
+        if seconds >= Self.maxSeconds {
+            due = .long
+        } else if span >= Self.maxSpan || side >= Self.maxRoomSide {
+            due = .big
+        }
+        if let due = due {
+            if dueSince == nil { dueSince = seconds }
+            guard let moment = moment else { return due }
+            let byDoor = doors.contains { $0.distance(to: camera) <= Self.doorReach }
+            if moment.turned >= Self.turnDegrees || moment.atCorner || byDoor { return due }
+        }
         // Through the door and clear of the room: past the door by a metre, and outside the room's walls.
         // A room is only left once enough of it is known: a box under 1.5 m a side is a scrap of wall.
         if let door = doorway, door.distance(to: camera) > 1.2, let room,
@@ -63,6 +98,104 @@ public struct StretchWatch: Equatable, Sendable {
             if !inside { return .leftThroughDoor }
         }
         return .keepGoing
+    }
+}
+
+/// What the phone is doing at a moment, for when a capture that is due may be cut (`StretchWatch`).
+public struct CutMoment: Equatable, Sendable {
+    /// Degrees the phone has turned, net, over the last few seconds (`TurnWatch`).
+    public var turned: Double
+    /// The phone is at a corner of the walls found so far (`CutMoment.corners`).
+    public var atCorner: Bool
+
+    public init(turned: Double, atCorner: Bool) {
+        self.turned = turned
+        self.atCorner = atCorner
+    }
+
+    /// Where two walls of the capture meet at a corner (ends within 50 cm, turned 45° or more from each other).
+    /// Two pieces carrying one wall on are not a corner.
+    public static func corners(of walls: [(a: Point2, b: Point2)]) -> [Point2] {
+        var out: [Point2] = []
+        for i in walls.indices {
+            let u = walls[i].b - walls[i].a
+            guard u.length > 0.3 else { continue }
+            for j in walls.indices where j > i {
+                let v = walls[j].b - walls[j].a
+                guard v.length > 0.3, abs(u.normalized.cross(v.normalized)) >= sin(Double.pi / 4) else { continue }
+                for p in [walls[i].a, walls[i].b] {
+                    for q in [walls[j].a, walls[j].b] where p.distance(to: q) <= 0.5 {
+                        out.append((p + q) / 2)
+                    }
+                }
+            }
+        }
+        return out
+    }
+
+    /// Whether `camera` stands at one of `corners`.
+    public static func atCorner(_ camera: Point2, corners: [Point2]) -> Bool {
+        corners.contains { $0.distance(to: camera) <= StretchWatch.cornerReach }
+    }
+}
+
+/// How far the phone has turned over the last few seconds, from its heading (degrees, seen from above). A heading is
+/// only given while the phone looks roughly level: pointed at the floor or the ceiling its heading means little.
+public struct TurnWatch: Equatable, Sendable {
+    /// The turn is measured from the heading this long ago.
+    public static let window: Double = 3
+
+    private var samples: [(t: Double, deg: Double)] = []
+    private var last: Double?
+    private var unwrapped = 0.0
+
+    public init() {}
+
+    public static func == (l: TurnWatch, r: TurnWatch) -> Bool {
+        l.last == r.last && l.unwrapped == r.unwrapped && l.samples.count == r.samples.count
+            && zip(l.samples, r.samples).allSatisfy { $0.t == $1.t && $0.deg == $1.deg }
+    }
+
+    /// A new reading (`heading` nil when the phone is pointed at the floor or ceiling). Returns how far, net, the phone
+    /// has turned since the oldest reading within the window.
+    public mutating func note(heading: Double?, now: Double) -> Double {
+        if let h = heading {
+            if let l = last {
+                var d = (h - l).truncatingRemainder(dividingBy: 360)
+                if d > 180 { d -= 360 }
+                if d < -180 { d += 360 }
+                unwrapped += d
+            } else {
+                unwrapped = h
+            }
+            last = h
+            samples.append((now, unwrapped))
+        }
+        samples.removeAll { now - $0.t > Self.window }
+        guard let first = samples.first, let latest = samples.last else { return 0 }
+        return abs(latest.deg - first.deg)
+    }
+
+    public mutating func reset() { self = TurnWatch() }
+}
+
+/// How long the camera may be unsure where it is before the room scanner is rested (its capture saved, "Hold still"
+/// shown, and a new capture started once it is sure again). Each rest is a cut of its own, so a blip must not be one.
+public enum TrackingRest {
+    public enum Why: Equatable, Sendable {
+        /// Looking for its place again: nothing it adds can be trusted.
+        case relocalizing
+        /// Moving too fast, or a plain wall with little to see: the camera is still tracking, less surely.
+        case motionOrPlainWall
+        case other
+    }
+
+    /// Seconds before resting. On the stairs, just after a new floor or while relocalising: 0.4 s, so a camera that
+    /// lost its place there can't add a turned copy of the rooms (F8, C3). Moving fast or a plain wall: 2.5 s (plain
+    /// office walls gave many short blips, each a pause and a new piece of wall). Anything else: 1.5 s, as before.
+    public static func seconds(_ why: Why, fragile: Bool) -> Double {
+        if fragile || why == .relocalizing { return 0.4 }
+        return why == .motionOrPlainWall ? 2.5 : 1.5
     }
 }
 

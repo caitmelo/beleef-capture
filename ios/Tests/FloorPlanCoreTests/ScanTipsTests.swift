@@ -54,6 +54,12 @@ final class ScanTipsTests: XCTestCase {
     func testLostPlaceAndLowPowerLines() {
         XCTAssertEqual(ScanTips.afterStop(kind: "worldTrackingFailure"), "Lost its place — walk back to where walls are green")
         XCTAssertNil(ScanTips.afterStop(kind: "deviceTooHot"))
+        // The camera still knows where it is: no walking back, and the restart is only "saved, carrying on".
+        XCTAssertNil(ScanTips.afterStop(kind: "worldTrackingFailure", tracking: true))
+        XCTAssertEqual(ScanTips.afterStop(kind: "worldTrackingFailure", tracking: false), ScanTips.lostPlace)
+        XCTAssertEqual(ScanTips.stopLine(kind: "worldTrackingFailure", line: "x", tracking: true), ScanTips.restartedLine)
+        XCTAssertEqual(ScanTips.stopLine(kind: "worldTrackingFailure", line: "x", tracking: false), "x")
+        XCTAssertEqual(ScanTips.stopLine(kind: "deviceTooHot", line: "x", tracking: true), "x")
         XCTAssertEqual(ScanTips.atStart(lowPowerMode: true), "Low Power Mode slows scanning — turn it off")
         XCTAssertNil(ScanTips.atStart(lowPowerMode: false))
         XCTAssertEqual(DarkWallWatch.line, "Dark walls: go slower and stay 1–2 m away")
