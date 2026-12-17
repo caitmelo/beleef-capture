@@ -16,6 +16,11 @@ extension PlanIssue.Fix {
         case .setNorth: return "Set north"
         }
     }
+
+    /// The words on the button for this kind of issue: a tangled room is untangled from its walls, not lined up.
+    func title(for kind: PlanIssue.Kind) -> String {
+        kind == .badRoomShape && self == .lineUp ? "Untangle it" : title
+    }
 }
 
 /// The things to fix, blockers first, each with its one-tap fixes. Sits in the stack under the
@@ -51,7 +56,7 @@ struct PlanFixList: View {
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: 8) {
                                 ForEach(Array(fixes.enumerated()), id: \.offset) { pair in
-                                    Button(pair.element.title) { apply(issue, pair.element) }
+                                    Button(pair.element.title(for: issue.kind)) { apply(issue, pair.element) }
                                         .font(.footnote.weight(.semibold))
                                         .foregroundStyle(pair.offset == 0 ? Color.white : Theme.ink)
                                         .padding(.horizontal, 12).frame(height: 32)
@@ -604,7 +609,7 @@ extension CheckQuestion {
         let fixes = Array(issue.fixes.filter { offered.contains($0) }.prefix(3))
         var answers: [CheckAnswer] = []
         for (i, fix) in fixes.enumerated() {
-            answers.append(CheckAnswer(title: fix.title, primary: i == 0, action: { apply(issue, fix) }))
+            answers.append(CheckAnswer(title: fix.title(for: issue.kind), primary: i == 0, action: { apply(issue, fix) }))
         }
         let text = issue.text + (level.map { " · \($0)" } ?? "")
         return CheckQuestion(id: "issue-" + issue.id, text: text, answers: answers)

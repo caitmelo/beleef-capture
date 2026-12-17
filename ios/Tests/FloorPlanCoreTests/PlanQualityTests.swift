@@ -152,6 +152,39 @@ final class PlanQualityTests: XCTestCase {
         XCTAssertFalse(kinds(PlanQuality.check(f)).contains(.badRoomShape))
     }
 
+    /// 164A Belmore Rd (15 Dec): "Remove this" on "Kitchen has a tangled outline" took the whole kitchen away. The
+    /// card's main action untangles the room from its walls; no card offers to remove the room.
+    func testATangledRoomIsUntangledNeverRemoved() {
+        var f = Floor(name: "Ground Floor")
+        box(&f, x: 0, y: 0, w: 4, h: 4)
+        let ids = f.vertices.map(\.id)
+        let kitchen = Room(name: "Kitchen", kind: .kitchen, vertexIDs: [ids[0], ids[2], ids[1], ids[3]])
+        f.rooms.append(kitchen)
+        guard let issue = PlanQuality.check(f).first(where: { $0.kind == .badRoomShape }) else { return XCTFail("tangled") }
+        XCTAssertEqual(issue.fixes.first, .lineUp)
+        XCTAssertFalse(issue.fixes.contains(.remove))
+        let walls = f.walls
+        XCTAssertTrue(f.lineUpForIssue(issue))
+        XCTAssertEqual(f.rooms.count, 1)
+        XCTAssertEqual(f.rooms.first?.id, kitchen.id)
+        XCTAssertEqual(f.rooms.first?.name, "Kitchen")
+        XCTAssertEqual(f.walls, walls, "only the room is redrawn")
+        XCTAssertGreaterThan(Geometry.area(f.polygon(of: f.rooms[0])), 15.9)
+        XCTAssertFalse(kinds(PlanQuality.check(f)).contains(.badRoomShape))
+
+        // No walls round it: the outline is split where it meets a corner twice, and the biggest clean loop kept.
+        var g = Floor(name: "Ground Floor")
+        let pts = [Point2(0, 0), Point2(4, 0), Point2(4, 4), Point2(0, 4), Point2(5, 2), Point2(2, 5)].map { Vertex(position: $0) }
+        g.vertices = pts
+        let v = pts.map(\.id)
+        g.rooms = [Room(name: "Living", kind: .living, vertexIDs: [v[0], v[1], v[2], v[3], v[0], v[4], v[5]])]
+        XCTAssertTrue(PlanQuality.check(g).contains { $0.kind == .badRoomShape })
+        XCTAssertTrue(g.untangleRoom(g.rooms[0].id))
+        XCTAssertEqual(g.rooms.count, 1)
+        XCTAssertEqual(Set(g.rooms[0].vertexIDs), Set(v.prefix(4)))
+        XCTAssertFalse(kinds(PlanQuality.check(g)).contains(.badRoomShape))
+    }
+
     func testOverlappingRoomsAreABlocker() {
         var f = Floor(name: "Ground Floor")
         box(&f, x: 0, y: 0, w: 6, h: 4)
@@ -160,6 +193,8 @@ final class PlanQualityTests: XCTestCase {
         f.vertices += extra
         f.rooms.append(Room(name: "Dining", kind: .dining, vertexIDs: extra.map(\.id)))
         XCTAssertTrue(PlanQuality.check(f).contains { $0.kind == .overlappingRooms && $0.isBlocker })
+        // No plain "Remove this" on the card: it took a whole room away.
+        XCTAssertFalse(PlanQuality.check(f).contains { $0.kind == .overlappingRooms && $0.fixes.contains(.remove) })
     }
 
     func testBigRoomClosedByAGuessIsANoteNotABlockerAndIsLeftOpen() {

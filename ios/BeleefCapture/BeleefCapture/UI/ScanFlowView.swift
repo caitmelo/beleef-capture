@@ -1722,8 +1722,9 @@ private struct ScanReview: View {
             return [CheckAnswer(title: "Redraw them", primary: true, action: { settle(issue, lineUp) }),
                     CheckAnswer(title: "Remove smaller", action: { settle(issue, remove) })]
         case .badRoomShape:
+            // Never "Remove it": that took the whole room away. Redrawn from its walls, or left to fix by hand.
             return [CheckAnswer(title: "Redraw it", primary: true, action: { settle(issue, lineUp) }),
-                    CheckAnswer(title: "Remove it", action: { settle(issue, remove) })]
+                    CheckAnswer(title: "Leave it", action: { settle(issue, leave) })]
         case .oversizedRoom:
             return [CheckAnswer(title: "Leave it open", primary: true, action: { settle(issue, remove) }),
                     CheckAnswer(title: "Keep it", action: { settle(issue) { f in f.confirmWalls(issue.wallIDs) } })]

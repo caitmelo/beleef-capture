@@ -292,9 +292,10 @@ public enum PlanQuality {
             let poly = polys[r.id] ?? []
             let centre = poly.isEmpty ? Point2.zero : poly.reduce(Point2.zero, +) / Double(poly.count)
             if poly.count < 3 || selfIntersects(poly) {
+                // Untangled, never removed: "Remove this" here took the whole room away (164A Belmore Rd, 15 Dec).
                 issues.append(PlanIssue(kind: .badRoomShape, severity: .blocker, floorID: fid, location: centre,
                                         roomIDs: [r.id], text: "\(r.name.isEmpty ? "A room" : r.name) has a tangled outline",
-                                        fixes: [.remove, .showMe]))
+                                        fixes: [.lineUp, .showMe]))
                 continue
             }
             let area = Geometry.area(poly)
@@ -319,10 +320,11 @@ public enum PlanQuality {
                 let shared = overlapArea(small, big)
                 guard shared > 0.5, shared > Geometry.area(small) * 0.1 else { continue }
                 let centre = small.reduce(Point2.zero, +) / Double(small.count)
+                // No plain "Remove this": it took a whole room away for an overlap (the review asks "Remove smaller").
                 issues.append(PlanIssue(kind: .overlappingRooms, severity: .blocker, floorID: fid, location: centre,
                                         roomIDs: [solidRooms[i].id, solidRooms[j].id],
                                         text: "\(solidRooms[i].name) and \(solidRooms[j].name) overlap",
-                                        fixes: [.lineUp, .remove, .showMe]))
+                                        fixes: [.lineUp, .showMe]))
             }
         }
 
@@ -587,6 +589,56 @@ extension Floor {
         for i in icons.indices where ids.contains(icons[i].id) { icons[i].pinned = true }
     }
 
+    /// Redraws a room whose outline crosses itself, keeping the room (its name, kind and size setting):
+    /// - the enclosed area of the walls that shares most of its corners (three or more) and is no other room; else
+    /// - its outline split where it passes through the same corner twice, keeping the biggest loop that doesn't cross itself.
+    /// Returns true when the room's outline no longer crosses itself; false (nothing changed) when it can't be done.
+    @discardableResult
+    public mutating func untangleRoom(_ id: UUID) -> Bool {
+        guard let i = rooms.firstIndex(where: { $0.id == id }) else { return false }
+        let ring = rooms[i].vertexIDs
+        let poly = polygon(of: rooms[i])
+        guard poly.count >= 4, PlanQuality.selfIntersects(poly) else { return poly.count >= 3 }
+        let mine = Set(ring)
+        let taken = rooms.filter { $0.id != id }.map { Set($0.vertexIDs) }
+        var best: (ring: [UUID], shared: Int, area: Double)?
+        for face in PlanTopology.faces(vertices: vertices, walls: walls) {
+            let key = Set(face)
+            if taken.contains(key) { continue }
+            let shared = key.intersection(mine).count
+            guard shared >= 3 else { continue }
+            let pts = face.compactMap { point($0) }
+            guard pts.count >= 3, !PlanQuality.selfIntersects(pts) else { continue }
+            let area = Geometry.area(pts)
+            if let b = best, (b.shared, b.area) >= (shared, area) { continue }
+            best = (face, shared, area)
+        }
+        if let b = best {
+            rooms[i].vertexIDs = b.ring
+            return true
+        }
+        // Loops through a corner met twice.
+        var loops: [[UUID]] = []
+        var stack: [UUID] = []
+        for v in ring + [ring[0]] {
+            if let at = stack.firstIndex(of: v) {
+                loops.append(Array(stack[at...]))
+                stack.removeSubrange((at + 1)...)
+            } else {
+                stack.append(v)
+            }
+        }
+        let simple = loops.filter { loop in
+            let pts = loop.compactMap { point($0) }
+            return pts.count >= 3 && !PlanQuality.selfIntersects(pts) && Geometry.area(pts) >= 0.6
+        }
+        guard let keep = simple.max(by: { Geometry.area($0.compactMap { point($0) }) < Geometry.area($1.compactMap { point($0) }) }) else {
+            return false
+        }
+        rooms[i].vertexIDs = keep
+        return true
+    }
+
     /// "Keep it" for a room closed by a guessed wall: the guessed walls count as real.
     public mutating func confirmWalls(_ ids: [UUID]) {
         for i in walls.indices where ids.contains(walls[i].id) { walls[i].isAssumed = false }
@@ -597,6 +649,12 @@ extension Floor {
     @discardableResult
     public mutating func lineUpForIssue(_ issue: PlanIssue) -> Bool {
         let before = self
+        if issue.kind == .badRoomShape {
+            // Only the tangled room is redrawn, from its walls; the level's tidy only when that can't be done.
+            var all = true
+            for id in issue.roomIDs where !untangleRoom(id) { all = false }
+            if all, self != before { return true }
+        }
         tidyForQuality(atBuild: false)
         if issue.kind == .turnedPart {
             // Asked for by hand: the piece is squared even when the careful tidy held back.
