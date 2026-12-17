@@ -99,7 +99,19 @@ final class Belmore164ATests: XCTestCase {
         let f = try Self.ground()
         XCTAssertFalse(PlanQuality.check(f).contains { $0.kind == .badRoomShape })
         XCTAssertTrue(f.rooms.contains { $0.kind == .kitchen })
-        XCTAssertLessThanOrEqual(f.walls.filter(\.isGlass).count, 1, "only the glass by the stairs")
+        // The mesh's glass beside the living room's sliding door (reflections) is not drawn as walls in the room.
+        guard let living = f.rooms.first(where: { $0.kind == .living }) else { return XCTFail("a living room") }
+        let poly = f.polygon(of: living)
+        for w in f.walls where w.isGlass {
+            guard case let (a, b)? = f.ends(of: w) else { continue }
+            let mid = (a + b) / 2
+            XCTAssertFalse(Geometry.contains(poly, mid) && Geometry.distance(from: mid, toPolygon: poly) > 0.3,
+                           "glass standing in the living room: \(a)-\(b)")
+        }
+        // The kitchen takes in the strip that was left outside it, and is no longer an estimate.
+        guard let kitchen = f.rooms.first(where: { $0.kind == .kitchen }) else { return XCTFail("a kitchen") }
+        XCTAssertGreaterThan(f.area(of: kitchen), 16)
+        XCTAssertFalse(kitchen.isApproximate)
     }
 }
 
