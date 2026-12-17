@@ -44,4 +44,4 @@ jobs:
         working-directory: ios
         run: |
           set -o pipefail
-          swift test 2>&1 | tee test.log | grep -E "error:|failed|Executed|passed after|^PLAN\|" | tail -800
+          swift test 2>&1 | tee test.log | grep -E "error:|failed|Executed|passed after|^PLAN\|" | tail -2000
