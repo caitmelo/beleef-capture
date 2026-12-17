@@ -20,6 +20,8 @@ public enum PlanPipeline {
     public static func closed(_ built: PlanBuilder.Result, apartment: Bool = false) -> [Floor] {
         var floors = built.floors
         for i in floors.indices where !floors[i].walls.isEmpty {
+            // The face of something standing in a corner, read as a wall, is not closed into a second wall (CornerFaces).
+            floors[i].dropCornerFaces()
             _ = floors[i].completePlan()
             // Mirrored robe doors read as a door to nowhere: drawn as robe doors with the robe behind, before
             // anything is checked against the scan (MirrorRobes).

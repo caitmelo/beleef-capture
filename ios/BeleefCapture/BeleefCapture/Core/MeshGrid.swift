@@ -511,7 +511,11 @@ public enum MeshGridPass {
                             || Geometry.distance(from: q, toSegment: a, b) < 0.25
                     }
                     for (_, i) in run { used.insert(i) }
-                    guard !taken, let id = floor.addWall(from: p, to: q, snap: 0.3),
+                    // Glass standing loose in the middle of a room, near no wall at either end, is the room seen in a
+                    // glass door or window, not a wall (164A Belmore Rd: three "glass walls" across the living room
+                    // beside its sliding door, one later run on into the kitchen and tangling it).
+                    guard !taken, !looseInRoom(p, q, floor) else { continue }
+                    guard let id = floor.addWall(from: p, to: q, snap: 0.3),
                           let wi = floor.walls.firstIndex(where: { $0.id == id }) else { continue }
                     floor.walls[wi].isGlass = true
                     floor.adoptNewRooms()
@@ -521,6 +525,25 @@ public enum MeshGridPass {
             }
         }
         return added
+    }
+
+    /// A band of glass from `p` to `q` whose middle is inside a room (over 30 cm from its outline) and whose ends are
+    /// both over 30 cm from every wall (dividers aside): it stands loose, so it is a reflection, not a wall.
+    static func looseInRoom(_ p: Point2, _ q: Point2, _ floor: Floor) -> Bool {
+        let mid = (p + q) / 2
+        let inRoom = floor.rooms.contains { r in
+            guard !r.isSection else { return false }
+            let poly = floor.polygon(of: r)
+            return poly.count >= 3 && Geometry.contains(poly, mid) && Geometry.distance(from: mid, toPolygon: poly) > 0.3
+        }
+        guard inRoom else { return false }
+        func nearWall(_ x: Point2) -> Bool {
+            floor.walls.contains { w in
+                guard !w.isDivider, case let (a, b)? = floor.ends(of: w) else { return false }
+                return Geometry.distance(from: x, toSegment: a, b) <= 0.3
+            }
+        }
+        return !nearWall(p) && !nearWall(q)
     }
 
     // MARK: Balconies
