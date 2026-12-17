@@ -38,9 +38,18 @@ public enum TapName {
     /// The most names on an object's card (apart from "Not there").
     public static let mostNames = 8
 
-    public static let surfaceChoices = ["Wall", "Glass wall", "Window", "Sliding door", "Swing door", "Opening", "Balustrade"]
-    public static let doorChoices = ["Swing door", "Sliding door", "Double doors", "Cavity slider", "Opening", "Wardrobe doors",
-                                     NotAccessed.doorChoice]
+    /// A folding door (164A Belmore Rd, 15 Dec: "a folding door isn't there").
+    public static let biFold = "Bi-fold door"
+    /// The words for a folding door, as `MarkCatalog.tidy` gives them.
+    public static let foldingWords: Set<String> = ["bi fold door", "bi fold doors", "bifold door", "bifold doors", "bi fold",
+                                                   "bifold", "folding door", "folding doors", "concertina door", "concertina doors"]
+    /// True when a label names a folding door.
+    public static func isFolding(_ label: String) -> Bool { foldingWords.contains(MarkCatalog.tidy(label)) }
+
+    public static let surfaceChoices = ["Wall", "Glass wall", "Window", "Sliding door", "Swing door", biFold, "Opening", "Balustrade"]
+    /// A door's list has "Window" too: RoomPlan sometimes takes a window with a blind down for a door (164A Belmore Rd).
+    public static let doorChoices = ["Swing door", "Sliding door", "Double doors", biFold, "Cavity slider", "Window", "Opening",
+                                     "Wardrobe doors", NotAccessed.doorChoice]
     /// A wide door in an outside wall with no outside behind it (upstairs, nothing past it): most likely a mirror.
     public static let mirrorChoices = ["Mirrored robe doors", "Mirror"]
 
@@ -111,6 +120,7 @@ public enum TapName {
         let t = MarkCatalog.tidy(text)
         switch menu {
         case .surface:
+            if isFolding(text) { return biFold }
             switch t {
             case "sliding glass door", "glass door", "sliding door": return "Sliding door"
             case "glass swing door", "door", "swing door": return "Swing door"
@@ -118,6 +128,7 @@ public enum TapName {
             default: break
             }
         case .door:
+            if isFolding(text) { return biFold }
             switch t {
             case "door", "glass door", "glass swing door", "swing door": return "Swing door"
             case "double door", "double doors": return "Double doors"
@@ -209,6 +220,8 @@ public enum TapName {
         guard !t.isEmpty, t != MarkCatalog.tidy(notSure) else { return .keep }
         guard case .thing(let thing) = hit else { return .mark(text) }
         if t == MarkCatalog.tidy(LiveLabels.notThere) || t == "remove" { return .label(LiveLabels.notThere) }
+        // A folding door, chosen or typed ("Folding door"): the plan's one word for it.
+        if isFolding(text), menu(for: hit) != .object { return .label(biFold) }
         switch menu(for: hit) {
         case .surface:
             let glassy = isGlassy(thing)
@@ -232,6 +245,7 @@ public enum TapName {
             case "cavity slider": return .label("Cavity slider")
             case "opening": return .label("Opening")
             case "wardrobe doors": return .label("Wardrobe doors")
+            case "window": return .label("Window")
             case MarkCatalog.tidy(NotAccessed.doorChoice): return .label(NotAccessed.label)
             case "mirrored robe doors", "mirror robe doors": return .label("Mirror wardrobe")
             case "mirror": return .label("Mirror")

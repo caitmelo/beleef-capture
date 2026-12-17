@@ -1130,6 +1130,7 @@ public enum PlanBuilder {
             }
             var glass = false
             var pocket = false
+            var bifold = false
             if let said = s.userLabel {
                 switch MarkCatalog.tidy(said) {
                 case "cavity slider", "pocket door":
@@ -1147,6 +1148,9 @@ public enum PlanBuilder {
                 case "glass swing door":
                     kind = .door
                     glass = true
+                case _ where TapName.isFolding(said):
+                    kind = .door
+                    bifold = true
                 default: break
                 }
             }
@@ -1168,6 +1172,7 @@ public enum PlanBuilder {
             var opening = Opening(wallID: w.id, kind: kind, offset: t, width: width, height: s.height, sill: sill)
             if glass { opening.isGlassDoor = true }
             if pocket, kind == .door { opening.leaf = "pocket" }
+            if bifold, kind == .door { opening.leaf = "bifold" }
             if kind == .window, s.height >= 1.8, (s.centerY - s.height / 2) - (w.baseHeight ?? 0) <= 0.3 { floorToCeiling.insert(opening.id) }
             if let c = s.confidence { openingConfidence[opening.id] = c }
             if s.userLabel != nil { userOpenings.insert(opening.id) }

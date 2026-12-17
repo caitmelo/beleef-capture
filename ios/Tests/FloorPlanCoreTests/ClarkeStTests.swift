@@ -81,6 +81,39 @@ final class ClarkeStTests: XCTestCase {
         XCTAssertEqual(f.walls.count, 4)
     }
 
+    /// 164A Belmore Rd (15 Dec): the kitchen's top wall was drawn twice, solid and again 0.4 m inside it. A scrap's
+    /// wall beside a wall the plan has (under 0.8 m, alongside it), or reaching inside a room, is not drawn; one
+    /// that adds a wall nothing covers, outside the rooms, still is.
+    func testAScrapWallBesideAWallOrInsideARoomIsNotDrawn() {
+        var f = Self.floor([(Point2(0, 0), Point2(6, 0)), (Point2(6, 0), Point2(6, 4)), (Point2(6, 4), Point2(0, 4)), (Point2(0, 4), Point2(0, 0))])
+        let corners = [Point2(0, 0), Point2(6, 0), Point2(6, 4), Point2(0, 4)].compactMap { p in
+            f.vertices.first { $0.position.distance(to: p) < 1e-9 }?.id
+        }
+        f.rooms = [Room(name: "Kitchen", kind: .kitchen, vertexIDs: corners)]
+        let before = f.walls.count
+        let unsure = [
+            // The top wall seen again 0.4 m inside the kitchen, and 0.45 m outside it.
+            UnsureWall(level: 0, a: Point2(0.2, 3.6), b: Point2(5.8, 3.6)),
+            UnsureWall(level: 0, a: Point2(-0.3, 4.45), b: Point2(5.5, 4.45)),
+            // Across the middle of the kitchen.
+            UnsureWall(level: 0, a: Point2(3, 0.5), b: Point2(3, 3.5)),
+            // Outside the house, 1.5 m off its side: a wall nothing covers.
+            UnsureWall(level: 0, a: Point2(7.5, 0.5), b: Point2(7.5, 3)),
+            // The same outside wall twice: drawn once.
+            UnsureWall(level: 0, a: Point2(7.8, 0.6), b: Point2(7.8, 2.8)),
+        ]
+        XCTAssertEqual(f.addUnsureWalls(unsure), 1)
+        XCTAssertEqual(f.walls.count, before + 1)
+        XCTAssertEqual(f.unsureWallIDs.count, 1)
+        guard let id = f.unsureWallIDs.first, let w = f.wall(id), case let (a, b)? = f.ends(of: w) else { return XCTFail("one kept") }
+        XCTAssertEqual(a.x, 7.5, accuracy: 1e-9)
+        XCTAssertEqual(b.x, 7.5, accuracy: 1e-9)
+        // A wall at an angle to the house, near it but not alongside it, still adds something.
+        XCTAssertFalse(f.unsureWallAddsNothing(Point2(6.2, 1), Point2(7.5, 1.3)))
+        // Beside a wall but only touching its end (under half alongside): something new.
+        XCTAssertFalse(f.unsureWallAddsNothing(Point2(5.5, -0.5), Point2(9, -0.5)))
+    }
+
     /// Walls from `points` pairs, on a new floor.
     static func floor(_ lines: [(Point2, Point2)]) -> Floor {
         var f = Floor(name: "Ground Floor", level: 0)

@@ -49,8 +49,14 @@ public enum PlanPipeline {
                         openPlan: &openPlan, mesh: mesh)
             // Walls kept from a small stretch scanned on its own are drawn where they were scanned and asked about,
             // never dropped unseen.
+            let level = floors[i].level
+            let offered = built.unsureWalls.filter { $0.level == level && $0.a.distance(to: $0.b) >= 0.3 }.count
             let kept = floors[i].addUnsureWalls(built.unsureWalls)
             if kept > 0 { notes.append("Drew \(kept) wall\(kept == 1 ? "" : "s") from a short stretch scanned on its own, to check") }
+            let same = offered - kept
+            if same > 0 {
+                notes.append("Left out \(same) wall\(same == 1 ? "" : "s") from a short stretch scanned on its own: the same wall seen twice, or inside a room")
+            }
         }
         return Output(floors: floors, anchors: anchors, notes: notes, openPlan: openPlan)
     }

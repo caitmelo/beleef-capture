@@ -181,8 +181,15 @@ final class ScanSession: ObservableObject {
     // scanner can't tell, one small question at a time. No AI and no network: RoomPlan's own live result.
     @Published var correcting: LiveThing?
     @Published var liveQuestion: LiveQuestion? {
-        didSet { if liveQuestion?.id != oldValue?.id { liveQuestionShot = nil } }
+        didSet {
+            if liveQuestion?.id != oldValue?.id {
+                liveQuestionShot = nil
+                liveQuestionTyping = false
+            }
+        }
     }
+    /// "Something else…" was tapped on the question card and a name is being typed: it is not taken away.
+    @Published var liveQuestionTyping = false
     /// A small picture of what the open question is about, its outline drawn on (QuestionShot): shown at the top
     /// of the card so the user knows which thing is meant. One at a time, dropped when the question goes.
     struct QuestionPicture {
@@ -248,6 +255,20 @@ final class ScanSession: ObservableObject {
         }
         if liveQuestion?.id == question.id { liveQuestion = nil }
         if MarkCatalog.tidy(answer) != MarkCatalog.tidy(TapName.notSure) { confirm(answer) }
+    }
+
+    /// A name typed after "Something else…" on a question card ("Folding door"): the thing gets that name, the
+    /// same as tapping it and typing the name.
+    func answerQuestionTyped(_ question: LiveQuestion, _ words: String) {
+        let text = words.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        if let label = question.typedLabel(text) {
+            correct(question.thing, as: label, source: question.isGlass ? "glass" : "question", beyond: question.beyond)
+        } else {
+            correct(question.thing, as: "", source: "question")
+        }
+        if liveQuestion?.id == question.id { liveQuestion = nil }
+        confirm(text)
     }
 
     // "Tap anything to say what it is": the card for what was tapped, and a short "Marked as …" after.
@@ -2142,20 +2163,35 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         let id = question.id
         Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: 20_000_000_000)
-            guard let self, self.session.liveQuestion?.id == id else { return }
+            // Never taken away while a name is being typed on it.
+            guard let self, self.session.liveQuestion?.id == id, !self.session.liveQuestionTyping else { return }
             self.session.skipLiveQuestion()
         }
     }
 
     /// The picture for the question's card: this frame cut around the thing, its outline in green. Made off the
-    /// main thread; the whole frame with no outline when the thing can't be placed in the picture.
-    private func snapQuestion(_ question: LiveQuestion, frame: ARFrame) {
+    /// main thread; the whole frame with no outline when the thing can't be placed in the picture, or the cut
+    /// piece can't be made. Every question card has a picture (164A Belmore Rd, 15 Dec: "What is this glass?"
+    /// came up with none): when no picture could be made from this frame, the camera's next frames are tried,
+    /// whole, a few times over.
+    private func snapQuestion(_ question: LiveQuestion, frame: ARFrame, attempt: Int = 0) {
         let size = frame.camera.imageResolution
-        let cut = QuestionShot.cut(question.thing, camera: OutdoorRecorder.camera(frame, width: size.width))
+        // The thing's box is placed in the picture only on the first try, from the frame it was asked on.
+        let cut = attempt == 0 ? QuestionShot.cut(question.thing, camera: OutdoorRecorder.camera(frame, width: size.width)) : nil
         let id = question.id
         shotDrawer.draw(CIImage(cvPixelBuffer: frame.capturedImage), cut: cut, full: size) { [weak self] image in
-            guard let self, let image, self.session.liveQuestion?.id == id else { return }
-            self.session.liveQuestionShot = ScanSession.QuestionPicture(id: id, image: image)
+            guard let self, self.session.liveQuestion?.id == id else { return }
+            if let image {
+                self.session.liveQuestionShot = ScanSession.QuestionPicture(id: id, image: image)
+                return
+            }
+            guard attempt < 3 else { return }
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: 400_000_000)
+                guard let self, self.session.liveQuestion?.id == id, self.session.liveQuestionShot?.id != id,
+                      let later = self.arSession.currentFrame else { return }
+                self.snapQuestion(question, frame: later, attempt: attempt + 1)
+            }
         }
     }
 
@@ -4198,9 +4234,16 @@ final class QuestionShotDrawer {
     private let queue = DispatchQueue(label: "beleef.question-shot", qos: .userInitiated)
     private let context = CIContext(options: [.useSoftwareRenderer: false])
 
+    /// Made on the processor when the graphics chip can't (busy or short of memory while scanning).
+    private lazy var spare = CIContext(options: [.useSoftwareRenderer: true])
+
     func draw(_ image: CIImage, cut: QuestionShot.Cut?, full: CGSize, done: @escaping (UIImage?) -> Void) {
-        queue.async { [context] in
-            let made = Self.render(image, cut: cut, full: full, context: context)
+        queue.async { [weak self] in
+            guard let self else { return }
+            // The cut piece with its outline; else the whole frame; else the whole frame made on the processor.
+            let made = Self.render(image, cut: cut, full: full, context: self.context)
+                ?? (cut == nil ? nil : Self.render(image, cut: nil, full: full, context: self.context))
+                ?? Self.render(image, cut: nil, full: full, context: self.spare)
             DispatchQueue.main.async { done(made) }
         }
     }

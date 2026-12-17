@@ -119,6 +119,7 @@ public enum MarkCatalog {
         "window", "windows", "glass", "glazing", "glass wall", "glass walls", "glass partition", "partition", "glass panel",
         "glass window", "window wall", "wall", "walls", "door", "doors", "glass door", "glass doors", "sliding door",
         "sliding glass door", "sliding doors", "doorway", "opening", "blind", "blinds", "curtain", "curtains",
+        "bi fold door", "bi fold doors", "bifold door", "bifold doors", "folding door", "folding doors",
     ]
 
     /// True when a label names a window, door, wall or glass rather than a thing.

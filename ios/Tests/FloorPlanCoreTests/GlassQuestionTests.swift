@@ -20,7 +20,7 @@ final class GlassQuestionTests: XCTestCase {
 
         let q = LiveGlass.question(for: thing(.window, width: 1.2, height: 2.3, sill: 0.05), eye: Point2(0, 0))
         XCTAssertEqual(q?.isGlass, true)
-        XCTAssertEqual(q?.choices, ["Glass wall", "Sliding door", "Swing door", "Window", "Balustrade"])
+        XCTAssertEqual(q?.choices, ["Glass wall", "Sliding door", "Swing door", "Bi-fold door", "Window", "Balustrade"])
         XCTAssertNotNil(q?.beyond, "the spot past the glass, for a balcony or the room beyond")
         XCTAssertNil(LiveGlass.question(for: thing(.window, width: 1.2, height: 1.2, sill: 0.9), eye: nil))
     }

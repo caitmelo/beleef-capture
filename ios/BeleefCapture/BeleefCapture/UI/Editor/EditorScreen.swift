@@ -235,14 +235,17 @@ private struct EditorContent: View {
         }
     }
 
-    /// The "+" floats just above the talk bar, bottom right, while nothing is selected.
+    /// The "+" floats just above the stack under the plan, bottom right, while nothing is selected: never over
+    /// it, so a question card's Skip, the area line and the talk bar are never covered (164A Belmore Rd, 15 Dec:
+    /// the old alignment guide was not honoured by the menu, so the + sat on the card's Skip). A fixed lift
+    /// of its own height and a gap does not depend on the card's layout.
     @ViewBuilder private var addButton: some View {
         if idle && !model.lassoing && model.area == nil {
             AddMenuButton(model: model) {
                 commandFocused = false
                 sheet = .icons
             }
-            .alignmentGuide(.top) { d in d[.bottom] + 10 }
+            .offset(y: -(AddMenuButton.size + 10))
             .padding(.trailing, 16)
         }
     }

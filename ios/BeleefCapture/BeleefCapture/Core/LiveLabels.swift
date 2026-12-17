@@ -411,6 +411,13 @@ public struct LiveQuestion: Equatable, Sendable, Identifiable {
     public var isGlass: Bool { id.hasPrefix(LiveGlass.idPrefix) }
     /// A question about joinery (a cupboard, robe, pantry or shelves).
     public var isJoinery: Bool { !isGlass && thing.kind == .object && thing.category == "storage" }
+
+    /// "Something else…" on the card, with a name typed ("Folding door"): the label it gives the thing, the same
+    /// as tapping the thing and typing that name. Nil when it changes nothing (empty, "Not sure", or "Wall" on a wall).
+    public func typedLabel(_ words: String) -> String? {
+        guard case .label(let label) = TapName.stored(words, for: .thing(thing)) else { return nil }
+        return label
+    }
 }
 
 /// Glass the scanner sees (a window that reaches the floor, a very wide window, a very wide door) can
@@ -421,7 +428,7 @@ public enum LiveGlass {
     public static let idPrefix = "glass-"
     public static let notSure = "Not sure"
     /// The choices on the card, in order. "Not sure" is shown apart.
-    public static let choices = ["Glass wall", "Sliding door", "Swing door", "Window", "Balustrade"]
+    public static let choices = ["Glass wall", "Sliding door", "Swing door", TapName.biFold, "Window", "Balustrade"]
     /// A window at least this wide is asked about even when it doesn't reach the floor.
     public static let wideWindow = 2.0
     /// A door at least this wide is asked about (a sliding glass door, or glass beside a door).
@@ -452,7 +459,7 @@ public enum LiveGlass {
         case "swing door": return "Glass swing door"
         case "window": return "Window"
         case "balustrade": return "Balustrade"
-        default: return nil
+        default: return TapName.isFolding(answer) ? TapName.biFold : nil
         }
     }
 }

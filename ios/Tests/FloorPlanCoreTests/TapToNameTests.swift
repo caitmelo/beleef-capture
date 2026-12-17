@@ -18,7 +18,7 @@ final class TapToNameTests: XCTestCase {
         let list = TapName.choices(for: .thing(wall), room: nil)
         XCTAssertEqual(TapName.menu(for: .thing(wall)), .surface)
         XCTAssertEqual(list.guess, "Wall")
-        XCTAssertEqual(list.choices, ["Wall", "Glass wall", "Window", "Sliding door", "Swing door", "Opening", "Balustrade"])
+        XCTAssertEqual(list.choices, ["Wall", "Glass wall", "Window", "Sliding door", "Swing door", "Bi-fold door", "Opening", "Balustrade"])
 
         let glass = thing(.window, "window", w: 2.4, h: 2.2, d: 0.05, sill: 0.02)
         let g = TapName.choices(for: .thing(glass), room: nil)
@@ -36,8 +36,8 @@ final class TapToNameTests: XCTestCase {
         let door = thing(.door, "door", w: 0.82, h: 2.04, d: 0.05, sill: 0)
         let list = TapName.choices(for: .thing(door), room: nil)
         XCTAssertEqual(TapName.menu(for: .thing(door)), .door)
-        XCTAssertEqual(list.choices, ["Swing door", "Sliding door", "Double doors", "Cavity slider", "Opening", "Wardrobe doors",
-                                      "Room behind here not accessed"])
+        XCTAssertEqual(list.choices, ["Swing door", "Sliding door", "Double doors", "Bi-fold door", "Cavity slider", "Window", "Opening",
+                                      "Wardrobe doors", "Room behind here not accessed"])
         XCTAssertEqual(list.guess, "Swing door")
         XCTAssertEqual(TapName.choices(for: .thing(thing(.door, "door", w: 1.5, h: 2.04, d: 0.05, sill: 0)), room: nil).guess, "Double doors")
         XCTAssertEqual(TapName.choices(for: .thing(thing(.opening, "opening", w: 0.9, h: 2.1, d: 0.05, sill: 0)), room: nil).guess, "Opening")
@@ -98,6 +98,51 @@ final class TapToNameTests: XCTestCase {
         for answer in LiveGlass.choices {
             XCTAssertEqual(TapName.stored(answer, for: .thing(glass)), .label(LiveGlass.label(forAnswer: answer)!), answer)
         }
+    }
+
+    /// 164A Belmore Rd (15 Dec): a window with its blind down was asked about as a door, with only door choices,
+    /// and a folding door was on no list. A door's list has "Window" (the plan then draws a window) and every
+    /// door and glass list has "Bi-fold door"; a name typed after "Something else…" labels the thing as a tap does.
+    func testWindowAndBiFoldOnTheDoorAndGlassLists() {
+        let door = thing(.door, "door", w: 1.1, h: 2.0, d: 0.05, sill: 0)
+        XCTAssertTrue(TapName.doorChoices.contains("Window"))
+        XCTAssertTrue(TapName.doorChoices.contains(TapName.biFold))
+        XCTAssertTrue(TapName.surfaceChoices.contains(TapName.biFold))
+        XCTAssertTrue(LiveGlass.choices.contains(TapName.biFold))
+        XCTAssertEqual(TapName.stored("Window", for: .thing(door)), .label("Window"))
+        XCTAssertEqual(TapName.stored("Bi-fold door", for: .thing(door)), .label("Bi-fold door"))
+        XCTAssertEqual(TapName.stored("Folding door", for: .thing(door)), .label("Bi-fold door"), "typed: the plan's one word")
+        XCTAssertEqual(LiveGlass.label(forAnswer: "Bi-fold door"), "Bi-fold door")
+        XCTAssertEqual(TapName.choiceWord("Bi-fold door", menu: .door), "Bi-fold door")
+
+        // The auto-asked "What's this?" about a door has the window choice.
+        let unsure = thing(.door, "door", w: 1.1, h: 2.0, d: 0.05, confidence: 0, sill: 0)
+        let q = LiveAutoAsk.question(for: unsure, room: nil, eye: Point2(0, 0))
+        XCTAssertEqual(q?.text, TapName.title)
+        XCTAssertTrue(q?.choices.contains("Window") ?? false)
+        XCTAssertTrue(q?.choices.contains(TapName.biFold) ?? false)
+        // "Something else…" typed: labelled as a tap on it would be.
+        XCTAssertEqual(q?.typedLabel("Folding door"), "Bi-fold door")
+        XCTAssertEqual(q?.typedLabel("Barn door"), "Barn door")
+        XCTAssertNil(q?.typedLabel("  "))
+        XCTAssertNil(q?.typedLabel(TapName.notSure))
+        let glass = LiveGlass.question(for: thing(.window, "window", w: 2.4, h: 2.2, d: 0.05, sill: 0.02), eye: Point2(0, 0))
+        XCTAssertEqual(glass?.typedLabel("Folding door"), "Bi-fold door")
+        XCTAssertEqual(glass?.typedLabel("Louvres"), "Louvres")
+
+        // On the scan: "Window" on a door makes it a window; a bi-fold is a door named so.
+        var scan = ScanData()
+        var s = ScanSurface(kind: .door, center: Point2(0, -2), axis: Point2(1, 0), width: 1.1, height: 2.0, centerY: 1.0, story: 0)
+        s.identifier = door.id
+        scan.surfaces = [s]
+        var asWindow = scan
+        ScanCorrections.apply([TapName.correction("Window", for: door, axes: 0, level: 0)!], to: &asWindow, axes: 0)
+        XCTAssertEqual(asWindow.surfaces.first?.kind, .window)
+        var asFold = scan
+        ScanCorrections.apply([TapName.correction("Folding door", for: door, axes: 0, level: 0)!], to: &asFold, axes: 0)
+        XCTAssertEqual(asFold.surfaces.first?.kind, .door)
+        XCTAssertEqual(asFold.surfaces.first?.userLabel, "Bi-fold door")
+        XCTAssertTrue(MarkCatalog.namesBuildingShell("Bi-fold door"), "never drawn as a box")
     }
 
     func testDoorObjectAndPointAnswers() {

@@ -271,6 +271,9 @@ public enum ScanCorrections {
             switch t {
             case "door", "sliding door", "glass door", "double door", "glass swing door", "cavity slider":
                 s.kind = .door
+            case _ where TapName.isFolding(t):
+                // A folding door: a door, named as the user said.
+                s.kind = .door
             case "sliding glass door":
                 // Drawn as a sliding glass door: the plan builder knows it by that name.
                 s.kind = .door
@@ -348,6 +351,9 @@ public enum ScanCorrections {
         case "door", "glass swing door", "cavity slider", "glass door":
             kind = .door
         case "double door":
+            kind = .door
+            width = 1.64
+        case _ where TapName.isFolding(t):
             kind = .door
             width = 1.64
         case "sliding door", "sliding glass door":
@@ -599,6 +605,10 @@ extension Floor {
                 openings[i].kind = openings[i].width > 1.2 ? .slidingDoor : .door
                 openings[i].isGlassDoor = true
             case "window", "just a window": openings[i].kind = .window
+            case _ where TapName.isFolding(t):
+                openings[i].kind = .door
+                openings[i].leaf = "bifold"
+                openings[i].sill = 0
             case "opening": openings[i].kind = .opening
             case "glass wall":
                 let wall = openings[i].wallID

@@ -95,6 +95,8 @@ extension Floor {
         var added = 0
         var list = checks ?? []
         for u in unsure where u.level == level && u.a.distance(to: u.b) >= 0.3 {
+            // The same wall seen twice, or noise inside a room, is never drawn (164A Belmore Rd, 15 Dec).
+            guard !unsureWallAddsNothing(u.a, u.b) else { continue }
             let a = Vertex(position: u.a), b = Vertex(position: u.b)
             var w = Wall(start: a.id, end: b.id, height: u.height)
             w.scanConfidence = 2
@@ -106,6 +108,45 @@ extension Floor {
         }
         if added > 0 { checks = list }
         return added
+    }
+
+    /// How close (metres) a scrap wall may run beside a wall the plan already has and still be that same wall.
+    public static let unsureSameWall = 0.8
+    /// How far (metres) inside a room's outline a scrap wall must reach to be inside the room.
+    public static let unsureInsideRoom = 0.3
+
+    /// 164A Belmore Rd (15 Dec): the kitchen's top wall was drawn twice, a solid wall and a second one 0.4 m inside
+    /// it, from a short stretch scanned on its own. A scrap's wall adds nothing, and is not drawn, when it
+    /// - runs beside a wall the plan already has (within 10°, its middle under 0.8 m from that wall's line, and
+    ///   alongside it for half or more of the shorter of the two): the same wall seen twice; or
+    /// - reaches inside a room (a point a quarter, half or three quarters along it is inside a room's outline and more
+    ///   than 30 cm from it): rooms are closed already, so a wall across one is noise.
+    /// Only a wall no kept wall covers, outside the rooms, is drawn for checking (93 Clarke St's office end).
+    public func unsureWallAddsNothing(_ a: Point2, _ b: Point2) -> Bool {
+        let len = a.distance(to: b)
+        guard len > 1e-6 else { return true }
+        let axis = (b - a) / len
+        let mid = (a + b) / 2
+        for w in walls where !w.isDivider {
+            guard case let (p, q)? = ends(of: w) else { continue }
+            let wl = p.distance(to: q)
+            guard wl > 1e-6 else { continue }
+            let wAxis = (q - p) / wl
+            guard RawStretches.lineTurn(axis, wAxis) <= 10 else { continue }
+            guard abs((mid - p).dot(wAxis.perpendicular)) < Self.unsureSameWall else { continue }
+            let ta = (a - p).dot(wAxis), tb = (b - p).dot(wAxis)
+            let overlap = min(max(ta, tb), wl) - max(min(ta, tb), 0)
+            if overlap >= 0.5 * min(len, wl) { return true }
+        }
+        for r in rooms where !r.isSection && !r.isVoid {
+            let poly = polygon(of: r)
+            guard poly.count >= 3 else { continue }
+            for f in [0.25, 0.5, 0.75] {
+                let pt = a + (b - a) * f
+                if Geometry.contains(poly, pt), Geometry.distance(from: pt, toPolygon: poly) > Self.unsureInsideRoom { return true }
+            }
+        }
+        return false
     }
 
     /// Walls drawn from a small stretch scanned on its own and not yet checked: no tidy step joins or clears them.

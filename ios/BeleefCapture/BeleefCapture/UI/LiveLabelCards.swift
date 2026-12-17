@@ -140,21 +140,31 @@ struct LiveChoiceButton: View {
 }
 
 /// A question the app asks by itself (glass, joinery, anything RoomPlan is not sure of): a card in the middle
-/// of the screen with big choices, the scanner's guess first (marked). It must be answered or "Not sure"
+/// of the screen with big choices, the scanner's guess first, "Something else…" to type a name the list hasn't
+/// got ("Folding door"), and "Not sure". Nothing is marked: it is asked because the scanner isn't sure (164A
+/// Belmore Rd: a window with its blind down came up as "Swing door", marked). It must be answered or "Not sure"
 /// (tapping beside it does nothing); the scan carries on behind it. "Not sure" leaves the plan as the scanner had it.
 struct GlassQuestionCard: View {
     let question: LiveQuestion
     @ObservedObject var session: ScanSession
 
     var body: some View {
+        let choices = question.choices.filter { $0 != LiveGlass.notSure }
         BigChoiceCard(icon: question.isGlass ? "square.split.2x1" : (question.isJoinery ? "cabinet" : "questionmark.circle"),
                       // One short line and big choices: the outlined thing on the camera shows which one.
                       title: question.text,
                       detail: nil,
-                      choices: question.choices.filter { $0 != LiveGlass.notSure },
-                      marked: question.isGlass ? nil : question.choices.first,
+                      choices: choices,
+                      marked: nil,
                       notSure: LiveGlass.notSure,
+                      somethingElse: {
+                          // Typing: the card stays up until it is answered.
+                          session.liveQuestionTyping = true
+                          return true
+                      },
+                      typed: { session.answerQuestionTyped(question, $0) },
                       shot: session.shot(for: question),
+                      shotHeight: choices.count > 6 ? 130 : 170,
                       pick: { session.answerQuestion(question, $0) })
     }
 }
@@ -221,6 +231,8 @@ struct BigChoiceCard: View {
     var typed: ((String) -> Void)? = nil
     /// A picture of what is asked about, at the top in place of the icon (QuestionShot).
     var shot: UIImage? = nil
+    /// The picture's height: lower when there are many choices, so the card fits a small phone.
+    var shotHeight: CGFloat = 170
     let pick: (String) -> Void
     @State private var typing = false
     @State private var text = ""
@@ -237,7 +249,7 @@ struct BigChoiceCard: View {
                 .onTapGesture {}
             VStack(spacing: 12) {
                 if let shot {
-                    QuestionShotView(image: shot, height: 170)
+                    QuestionShotView(image: shot, height: shotHeight)
                 } else {
                     Image(systemName: icon)
                         .font(.system(size: 26, weight: .semibold))

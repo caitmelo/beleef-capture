@@ -6,6 +6,8 @@ struct AddMenuButton: View {
     @ObservedObject var model: EditorModel
     /// Opens the fixtures and furniture library.
     var openLibrary: () -> Void
+    /// The button's width and height.
+    static let size: CGFloat = 56
 
     var body: some View {
         Menu {
@@ -15,7 +17,7 @@ struct AddMenuButton: View {
             Image(systemName: "plus")
                 .font(.system(size: 22, weight: .semibold))
                 .foregroundStyle(.white)
-                .frame(width: 56, height: 56)
+                .frame(width: Self.size, height: Self.size)
                 .background(Theme.ink, in: Circle())
                 .shadow(color: .black.opacity(0.22), radius: 10, y: 4)
         }
