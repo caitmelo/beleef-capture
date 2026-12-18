@@ -149,7 +149,7 @@ struct FloorBannerTag: View {
         .padding(.leading, 14)
         .padding(.trailing, banner.from == nil ? 14 : 6)
         .frame(minHeight: 40)
-        .background(Color(red: 0.12, green: 0.45, blue: 0.25).opacity(0.92), in: Capsule())
+        .background(.black.opacity(0.7), in: Capsule())
     }
 }
 

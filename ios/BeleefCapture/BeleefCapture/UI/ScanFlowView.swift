@@ -222,19 +222,19 @@ struct ScanFlowView: View {
             if case .scanning = session.phase {
                 Group {
                     if session.roomDone {
-                        // The walls just closed round the user (they turn solid green over the camera): said once a room.
+                        // The walls just closed round the user (their lines turn bright white over the camera): said once a room.
                         Label("Room done", systemImage: "checkmark.circle.fill")
-                            .font(.system(size: 15, weight: .bold))
+                            .font(.system(size: 15, weight: .semibold))
                             .foregroundStyle(.black)
                             .padding(.horizontal, 16)
                             .frame(minHeight: 36)
-                            .background(Color(red: 0, green: 0.902, blue: 0.463), in: Capsule())
+                            .background(.white.opacity(0.92), in: Capsule())
                             .accessibilityLabel("Room done")
                     } else {
                         HStack(spacing: 2) {
                             Text("Walk every room")
                                 .font(.system(size: 14, weight: .semibold))
-                            HelpDot(text: "Walk every room on every floor. Walls turn solid green when a room is done. Step onto balconies and into the yard as you go.", onDark: true)
+                            HelpDot(text: "Walk every room on every floor. Wall lines turn bright white when a room is done. Step onto balconies and into the yard as you go.", onDark: true)
                         }
                         .foregroundStyle(.white)
                         .padding(.leading, 14).padding(.trailing, 4)
@@ -382,7 +382,7 @@ struct ScanFlowView: View {
                         RoomSavedTick(text: tick)
                     } else if session.savedRooms > 0 {
                         // Always there: walking outside and back in never looks like the rooms were lost.
-                        RoomSavedTick(text: "Saved ✓ \(session.savedRooms) room\(session.savedRooms == 1 ? "" : "s")", green: true)
+                        RoomSavedTick(text: "Saved ✓ \(session.savedRooms) room\(session.savedRooms == 1 ? "" : "s")")
                     }
                     ScanMiniMap(map: session.map)
                 }
@@ -2128,13 +2128,10 @@ struct FloorPreview: View {
 /// A small "Room 4 saved" over the map, for a moment after each room's capture is saved.
 struct RoomSavedTick: View {
     var text: String
-    /// In the scan's green, the colour of the outline drawn over rooms already saved.
-    var green = false
-
     var body: some View {
         Label(text, systemImage: "checkmark.circle.fill")
             .font(.caption.weight(.semibold))
-            .foregroundStyle(green ? Color(red: 0, green: 0.902, blue: 0.463) : .white)
+            .foregroundStyle(.white)
             .padding(.horizontal, 10)
             .padding(.vertical, 5)
             .background(.black.opacity(0.6), in: Capsule())
