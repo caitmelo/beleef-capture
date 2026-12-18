@@ -14,15 +14,16 @@ Every caller goes through `ScanPlan` (parse, build, finish), so the review, a ne
 photo and yard placement all use the same mode. A home remembers the mode it was built with
 (`ScanDiagnostic.planMode`, `Floor.appleWalls`).
 
-**Apple walls** (the default) draws Apple's walls, doors, windows and openings exactly as RoomPlan returned
-them:
+**Apple walls** (the default) draws Apple's walls, doors, windows and openings exactly as Apple returned them:
 
 - Everything scanned in one camera session (one set of axes) shares one world. Per level, Apple's joined
-  structure is used when it agrees with the room captures (`beleef.rawStretches`, every wall within 10 cm);
-  where it doesn't (166 Belmore Rd, 18 Dec: the join turned a capture about 75°), the captures are drawn exactly
-  as RoomPlan returned them, in their shared coordinates, with no turning or fitting. A part scanned after the
-  camera lost its place (axes of its own) on a level that already has walls is never stitched on: the part with
-  the most wall is drawn and each other is listed on the level as "couldn't be joined — rescan it".
+  structure is drawn as StructureBuilder returned it (as Beleef Floorplans does; the join may move walls), unless
+  it is clearly broken: a room capture came out turned more than 8°, or moved more than 1 m, against another in the join (166 Belmore Rd, 18 Dec: about
+  75°), a capture was dropped from it, it kept under half the captured wall, or none was saved. Only then are the
+  room captures (`beleef.rawStretches`) drawn exactly as RoomPlan returned them, in their shared coordinates, with
+  no turning or fitting. A part scanned after the camera lost its place (axes of its own) on a level that already
+  has walls is never stitched on: the part with the most wall is drawn and each other is listed on the level as
+  "couldn't be joined — rescan it".
 - Wall ends that already meet within 10 cm are one corner; an end within 10 cm of another wall's side meets it
   there; two walls that cross are split where they cross. Lines within 5 cm end to end (one wall seen in two captures) are one wall; walls side by
   side further apart are both kept and asked about. A door or opening with no wall under it is drawn as itself.

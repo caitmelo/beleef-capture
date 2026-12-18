@@ -67,7 +67,7 @@ final class AppleWallsTests: XCTestCase {
     }
 
     func testEveryFixtureIsDrawnFromApplesOwnWalls() throws {
-        var table = ["fixture | full: levels walls rooms m² | apple: levels walls rooms m² open-levels not-joined"]
+        var table = ["fixture | full: levels walls rooms m² | apple: levels walls rooms m² open-levels not-joined | drawn from"]
         for name in Self.fixtures {
             let data = try FaithfulPlanTests.fixture(name)
             let commercial = Self.offices.contains(name)
@@ -76,8 +76,10 @@ final class AppleWallsTests: XCTestCase {
                   let scan = ScanPlan.parse(data, mode: .appleWalls) else { XCTFail("\(name): no plan"); continue }
             let a = Self.summary(apple.project.floors), b = Self.summary(full.project.floors)
             let notJoined = apple.project.floors.reduce(0) { $0 + ($1.checks ?? []).filter { $0.kind == PlanCheck.notJoined }.count }
-            table.append(String(format: "%@ | %d %d %d %.1f | %d %d %d %.1f %d %d", name, b.levels, b.walls, b.rooms, b.area,
-                                a.levels, a.walls, a.rooms, a.area, a.openLevels, notJoined))
+            let from = (apple.built.diagnostic.notes ?? []).filter { $0.contains("Apple's joined structure") || $0.contains("room capture") }
+                .map { $0.contains("room capture") ? $0.components(separatedBy: ":").first! + " captures" : $0.components(separatedBy: ":").first! + " joined" }
+            table.append(String(format: "%@ | %d %d %d %.1f | %d %d %d %.1f %d %d | %@", name, b.levels, b.walls, b.rooms, b.area,
+                                a.levels, a.walls, a.rooms, a.area, a.openLevels, notJoined, from.joined(separator: ", ")))
             XCTAssertEqual(apple.project.builtWith, .appleWalls, name)
             XCTAssertFalse(apple.project.floors.isEmpty, "\(name): at least one level")
 
@@ -350,11 +352,38 @@ final class AppleWallsTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(f.icons.count + f.labels.count, items.count - 2)
     }
 
-    func testAJoinThatAgreesWithTheCapturesIsUsedAndOneThatDoesNotIsNot() {
-        let a = box(0, 0, 4, 3)
-        XCTAssertTrue(AppleWalls.agrees(built: a, raw: a))
-        var turned = a
-        turned[1] = wall(Point2(4, 0), Point2(5, 3))
-        XCTAssertFalse(AppleWalls.agrees(built: turned, raw: a))
+    func testApplesJoinIsUsedUnlessItIsClearlyBroken() {
+        var capture = ScanData()
+        capture.surfaces = box(0, 0, 4, 3)
+        for i in capture.surfaces.indices { capture.surfaces[i].identifier = UUID() }
+        // Moved 20 cm by the join: still Apple's join.
+        var moved = capture.surfaces
+        for i in moved.indices { moved[i].center = moved[i].center + Point2(0.2, 0.1) }
+        XCTAssertNil(AppleWalls.broken(built: moved, captures: [capture]))
+        // The whole join turned 30°: still Apple's join. One capture turned 30° against another: broken.
+        var turned = capture.surfaces
+        let c = cos(Double.pi / 6), s = sin(Double.pi / 6)
+        for i in turned.indices {
+            let a = turned[i].axis, p = turned[i].center
+            turned[i].axis = Point2(a.x * c - a.y * s, a.x * s + a.y * c)
+            turned[i].center = Point2(p.x * c - p.y * s, p.x * s + p.y * c)
+        }
+        XCTAssertNil(AppleWalls.broken(built: turned, captures: [capture]))
+        var second = ScanData()
+        second.surfaces = box(5, 0, 3, 3)
+        for i in second.surfaces.indices { second.surfaces[i].identifier = UUID() }
+        XCTAssertNil(AppleWalls.broken(built: capture.surfaces + second.surfaces, captures: [capture, second]))
+        XCTAssertNotNil(AppleWalls.broken(built: turned + second.surfaces, captures: [capture, second]))
+        // One capture slid 3 m against the other in the join: broken. Both slid together: fine.
+        let slid = second.surfaces.map { w -> ScanSurface in var m = w; m.center = m.center + Point2(3, 0); return m }
+        XCTAssertNotNil(AppleWalls.broken(built: capture.surfaces + slid, captures: [capture, second]))
+        XCTAssertNil(AppleWalls.broken(built: moved + second.surfaces.map { w -> ScanSurface in var m = w; m.center = m.center + Point2(0.2, 0.1); return m },
+                                       captures: [capture, second]))
+        // A capture missing from the join, or nothing saved: broken.
+        var other = ScanData()
+        other.surfaces = box(10, 0, 3, 3)
+        for i in other.surfaces.indices { other.surfaces[i].identifier = UUID() }
+        XCTAssertNotNil(AppleWalls.broken(built: capture.surfaces, captures: [capture, other]))
+        XCTAssertNotNil(AppleWalls.broken(built: [], captures: [capture]))
     }
 }

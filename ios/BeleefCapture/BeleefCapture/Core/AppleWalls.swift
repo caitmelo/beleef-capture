@@ -79,12 +79,18 @@ public enum AppleWalls {
     /// The parts of a scan, each on the level it was scanned on, in the coordinates it was scanned in.
     ///
     /// Everything scanned in one camera session (one set of axes, no lost place between) shares one world: each room
-    /// capture (stretch) is already where it belongs. Apple's joined structure for those captures is used when it
-    /// agrees with them (every wall within 10 cm); where it doesn't (the join turned a capture, 166 Belmore Rd), the
-    /// captures are drawn as RoomPlan returned them, with no turning or fitting. A part scanned after the camera lost
+    /// capture (stretch) is already where it belongs. Apple's joined structure for those captures is used, as Beleef
+    /// Floorplans does (StructureBuilder may move walls when it joins), unless it is clearly broken (`broken`: a capture
+    /// turned in the join, most of the walls dropped); then the captures are drawn as RoomPlan returned them, in their
+    /// shared coordinates, with no turning or fitting. A part scanned after the camera lost
     /// its place has axes of its own: it is never stitched on. A structure whose walls stand at two clearly different
     /// floor heights (a scan made before floors were tracked) gives one part per floor; nothing is moved.
     static func parts(of input: ScanData, sources: inout [Source]) -> [Part] {
+        var reasons: [String] = []
+        return parts(of: input, sources: &sources, reasons: &reasons)
+    }
+
+    static func parts(of input: ScanData, sources: inout [Source], reasons: inout [String]) -> [Part] {
         // Apple's joined structures: the main one, then the pieces, each with its axes (frame) and floor.
         var main = input
         main.pieces = []
@@ -130,7 +136,9 @@ public enum AppleWalls {
             if !captures.isEmpty {
                 var raw = ScanData()
                 for k in captures { merge(input.rawStretches[k].data, into: &raw) }
-                if !agrees(built: built.surfaces, raw: raw.surfaces) {
+                let captureData = captures.map { input.rawStretches[$0].data }
+                if let why = broken(built: built.surfaces, captures: captureData) {
+                    reasons.append("\(Floor.defaultName(level: key.level)): \(why)")
                     // The user's answers, in these axes, on the captures; balconies and stair walks stay as marked.
                     ScanCorrections.apply(input.corrections, to: &raw, axes: key.frame)
                     raw.outdoor = built.outdoor
@@ -179,6 +187,92 @@ public enum AppleWalls {
         }
     }
 
+    /// Why Apple's joined structure can't be used for these captures, or nil when it can. Broken means: a capture's
+    /// walls came out turned more than 8° against another capture's in the join (166 Belmore Rd, 18 Dec: about 75°),
+    /// or moved more than a metre against it; a capture with walls has none of them in the join; or the join kept
+    /// under half of the captured wall length.
+    static func broken(built: [ScanSurface], captures: [ScanData]) -> String? {
+        let joined = built.filter { $0.kind == .wall }
+        guard !joined.isEmpty else { return "no joined structure was saved" }
+        var byID: [UUID: ScanSurface] = [:]
+        for w in joined { if let id = w.identifier { byID[id] = w } }
+        var capturedLength = 0.0
+        // How far each capture was turned in the join (signed, folded to ±90°). The join may turn the whole drawing;
+        // only captures turned against each other are broken.
+        var turnOf: [(capture: Int, degrees: Double)] = []
+        for (n, capture) in captures.enumerated() {
+            let walls = capture.surfaces.filter { $0.kind == .wall && !$0.curved }
+            capturedLength += walls.reduce(0) { $0 + $1.width }
+            var turns: [Double] = []
+            for w in walls where w.width >= 0.5 {
+                guard let id = w.identifier, let j = byID[id], !j.curved else { continue }
+                var d = atan2(w.axis.cross(j.axis), w.axis.dot(j.axis)) * 180 / .pi
+                while d > 90 { d -= 180 }
+                while d <= -90 { d += 180 }
+                turns.append(d)
+            }
+            if !turns.isEmpty {
+                let sorted = turns.sorted()
+                turnOf.append((n, sorted[sorted.count / 2]))
+            }
+            let capturedWalls = walls.filter { $0.width >= 0.5 }
+            if capturedWalls.count >= 2, !capturedWalls.contains(where: { $0.identifier.map { byID[$0] != nil } == true }) {
+                return "room capture \(n + 1) was dropped from Apple's join"
+            }
+        }
+        // Where each capture landed in the join, once the join's own turn is taken out: captures the join slid apart
+        // by more than a metre (a room put beside a room it overlaps in the walk, 120 Uhrig Rd) are broken too. The
+        // turn is the one of the capture with the most walls in the join.
+        var counts: [Int: Int] = [:]
+        for (n, capture) in captures.enumerated() {
+            counts[n] = capture.surfaces.filter { $0.kind == .wall && $0.identifier.map { byID[$0] != nil } == true }.count
+        }
+        if let reference = turnOf.max(by: { (counts[$0.capture] ?? 0) < (counts[$1.capture] ?? 0) }) {
+            let a = reference.degrees * .pi / 180, cs = cos(a), sn = sin(a)
+            var shifts: [(capture: Int, by: Point2)] = []
+            for t in turnOf {
+                var d = abs(t.degrees - reference.degrees)
+                if d > 90 { d = 180 - d }
+                guard d <= 8 else { continue }
+                var xs: [Double] = [], ys: [Double] = []
+                for w in captures[t.capture].surfaces where w.kind == .wall && w.width >= 0.5 {
+                    guard let id = w.identifier, let j = byID[id] else { continue }
+                    let turned = Point2(w.center.x * cs - w.center.y * sn, w.center.x * sn + w.center.y * cs)
+                    xs.append(j.center.x - turned.x)
+                    ys.append(j.center.y - turned.y)
+                }
+                guard !xs.isEmpty else { continue }
+                xs.sort()
+                ys.sort()
+                shifts.append((t.capture, Point2(xs[xs.count / 2], ys[ys.count / 2])))
+            }
+            for i in shifts.indices {
+                for k in shifts.indices where k > i {
+                    let gap = shifts[i].by.distance(to: shifts[k].by)
+                    if gap > 1.0 {
+                        return String(format: "room capture %d was moved %.1f m against room capture %d in Apple's join",
+                                      shifts[k].capture + 1, gap, shifts[i].capture + 1)
+                    }
+                }
+            }
+        }
+        for i in turnOf.indices {
+            for k in turnOf.indices where k > i {
+                var d = abs(turnOf[i].degrees - turnOf[k].degrees)
+                if d > 90 { d = 180 - d }
+                if d > 8 {
+                    return String(format: "room capture %d came out turned %.0f° against room capture %d in Apple's join",
+                                  turnOf[k].capture + 1, d, turnOf[i].capture + 1)
+                }
+            }
+        }
+        let joinedLength = joined.reduce(0) { $0 + $1.width }
+        if capturedLength > 2, joinedLength < capturedLength * 0.5 {
+            return String(format: "Apple's join kept %.0f m of %.0f m of wall", joinedLength, capturedLength)
+        }
+        return nil
+    }
+
     /// Whether Apple's joined walls are where the room captures put them: every captured wall lies along a joined
     /// wall, and every joined wall's ends lie on captured walls, within 10 cm.
     static func agrees(built: [ScanSurface], raw: [ScanSurface]) -> Bool {
@@ -212,10 +306,16 @@ public enum AppleWalls {
         var notes: [String] = ["Plan: Apple walls (the walls, doors and windows exactly as scanned)"]
 
         var sources: [Source] = []
-        let all = parts(of: input, sources: &sources).filter { $0.wallCount > 0 }
-        for src in sources where src.fromCaptures {
-            notes.append("\(Floor.defaultName(level: src.level)): drawn from the \(src.captures) room capture\(src.captures == 1 ? "" : "s") as RoomPlan returned them, in the walk's own coordinates (Apple's join didn't match them)")
+        var reasons: [String] = []
+        let all = parts(of: input, sources: &sources, reasons: &reasons).filter { $0.wallCount > 0 }
+        for src in sources {
+            if src.fromCaptures {
+                notes.append("\(Floor.defaultName(level: src.level)): drawn from the \(src.captures) room capture\(src.captures == 1 ? "" : "s") as RoomPlan returned them, in the walk's own coordinates (Apple's join was broken)")
+            } else {
+                notes.append("\(Floor.defaultName(level: src.level)): Apple's joined structure")
+            }
         }
+        notes += reasons
         let levels = Array(Set(all.map(\.level))).sorted()
         var chosen: [Part] = []
         var leftOff: [Int: [Part]] = [:]
