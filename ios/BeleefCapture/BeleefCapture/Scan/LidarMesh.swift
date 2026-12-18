@@ -3,9 +3,10 @@ import RealityKit
 import UIKit
 import simd
 
-/// Geometry for what is drawn over the camera: thin white lines along the walls, doors, windows and object
-/// boxes RoomPlan reports (Apple's room-scanner look), and the LiDAR mesh read into triangles for the scan file.
-/// The older green wireframe, tint and wall panels are still here but no longer drawn.
+/// Turns the LiDAR mesh into a persistent wireframe in a bright scan green that reads on white walls
+/// and dark floors alike, with a light green tint on the scanned surfaces. It is drawn piece by piece, one
+/// ARMeshAnchor at a time (ScanViewController.drawMesh), so it grows smoothly instead of jumping. Rooms already saved keep a green
+/// outline of their walls. RoomPlan's boxes are never drawn.
 enum LidarMesh {
     struct Triangle {
         var a: SIMD3<Float>
@@ -16,6 +17,8 @@ enum LidarMesh {
 
     /// The tint on what has been scanned: strongest in the middle of the view.
     static let washOpacities: [Float] = [0.14, 0.10, 0.06, 0.03]
+    /// The light green over scanned surfaces.
+    static let fillOpacity: Float = 0.12
     /// The scan's colour: vivid green (#00E676), seen on white walls and on dark floors.
     static let scanColour = UIColor(red: 0, green: 0.902, blue: 0.463, alpha: 1)
 
@@ -24,7 +27,8 @@ enum LidarMesh {
     private static let washLift: Float = 0.003
     private static let vertexBudget = 45_000
 
-    static func triangles(from anchors: [ARMeshAnchor], limit: Int = 22_000) -> [Triangle] {
+    /// `inWorld` false: in the anchor's own coordinates, for a piece drawn on an entity that follows its anchor.
+    static func triangles(from anchors: [ARMeshAnchor], limit: Int = 22_000, inWorld: Bool = true) -> [Triangle] {
         let total = anchors.reduce(0) { $0 + $1.geometry.faces.count }
         guard total > 0 else { return [] }
         let step = max(1, total / max(limit, 1))
@@ -33,7 +37,7 @@ enum LidarMesh {
         for anchor in anchors {
             let faces = anchor.geometry.faces
             guard faces.indexCountPerPrimitive == 3, faces.bytesPerIndex == 2 || faces.bytesPerIndex == 4 else { continue }
-            let transform = anchor.transform
+            let transform = inWorld ? anchor.transform : matrix_identity_float4x4
             var face = 0
             while face < faces.count {
                 let base = face * 3
@@ -75,6 +79,18 @@ enum LidarMesh {
             guard length > 0.0001 else { continue }
             normal /= length
             appendWire(a: edge.a + normal * wireLift, b: edge.b + normal * wireLift, to: &builder)
+        }
+        builder.flush()
+        return builder.descriptors
+    }
+
+    /// A light green fill over every scanned surface, lifted just off it: the tint on one piece of the mesh.
+    /// Fixed to the surfaces (not to the view), so it never jumps as the phone turns.
+    static func fillDescriptors(triangles: [Triangle]) -> [MeshDescriptor] {
+        var builder = ChunkBuilder()
+        for t in triangles {
+            let lift = t.normal * washLift
+            appendWash(a: t.a + lift, b: t.b + lift, c: t.c + lift, to: &builder)
         }
         builder.flush()
         return builder.descriptors
@@ -253,47 +269,6 @@ enum LidarMesh {
         }
         builder.flush()
         return builder.descriptors
-    }
-
-    /// Lines over the camera in the style of Apple's room scanner: each segment as two crossed ribbons
-    /// `halfWidth` either side, so it reads from any angle and never sinks into the wall it lies on.
-    static func lineDescriptors(_ segments: [(SIMD3<Float>, SIMD3<Float>)], halfWidth: Float) -> [MeshDescriptor] {
-        var builder = ChunkBuilder()
-        for (a, b) in segments {
-            let delta = b - a
-            let length = simd_length(delta)
-            guard length > 0.01 else { continue }
-            let direction = delta / length
-            let helper: SIMD3<Float> = abs(direction.y) > 0.92 ? SIMD3(1, 0, 0) : SIMD3(0, 1, 0)
-            let side = simd_normalize(simd_cross(direction, helper))
-            let other = simd_normalize(simd_cross(direction, side))
-            for s in [side * halfWidth, other * halfWidth] {
-                builder.add(positions: [a - s, a + s, b + s, b - s],
-                            indices: [0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2])
-            }
-        }
-        builder.flush()
-        return builder.descriptors
-    }
-
-    /// The twelve edges of an object's box, `pad` metres out from it so the lines sit just off its surfaces.
-    static func boxEdges(transform t: simd_float4x4, size: SIMD3<Float>, pad: Float) -> [(SIMD3<Float>, SIMD3<Float>)] {
-        let c = SIMD3<Float>(t.columns.3.x, t.columns.3.y, t.columns.3.z)
-        let x = simd_normalize(SIMD3<Float>(t.columns.0.x, t.columns.0.y, t.columns.0.z)) * (size.x / 2 + pad)
-        let y = simd_normalize(SIMD3<Float>(t.columns.1.x, t.columns.1.y, t.columns.1.z)) * (size.y / 2 + pad)
-        let z = simd_normalize(SIMD3<Float>(t.columns.2.x, t.columns.2.y, t.columns.2.z)) * (size.z / 2 + pad)
-        var corners: [SIMD3<Float>] = []
-        for i in 0..<8 {
-            let sx: Float = (i & 1) == 0 ? -1 : 1
-            let sy: Float = (i & 2) == 0 ? -1 : 1
-            let sz: Float = (i & 4) == 0 ? -1 : 1
-            corners.append(c + x * sx + y * sy + z * sz)
-        }
-        var edges: [(SIMD3<Float>, SIMD3<Float>)] = []
-        for i in 0..<8 {
-            for bit in [1, 2, 4] where (i & bit) == 0 { edges.append((corners[i], corners[i | bit])) }
-        }
-        return edges
     }
 
     /// Each wall as a solid panel, seen from both sides: the walls of a room that is done.

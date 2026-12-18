@@ -257,7 +257,7 @@ final class LiveLabeller {
             let centre = SIMD3<Float>(Float(thing.x), Float(thing.y) + lift, Float(thing.z))
             guard let pin = view.project(centre), bounds.insetBy(dx: -10, dy: -10).contains(pin) else { continue }
             let box = thing.kind == .room ? nil : Self.screenBox(thing, in: view)
-            // White only for the user's own answer; an AI name looks like any other chip.
+            // Green only for the user's own answer; an AI name looks like any other chip.
             chips.append(LiveLabelOverlay.Chip(id: thing.id, text: words, pin: pin, box: box,
                                                asking: thing.id == asking, corrected: named.map { !$0.isAI } ?? false))
             if thing.kind != .room, let item = Self.aiItem(thing, words: words, pin: pin, box: box, in: bounds) { seen.append(item) }
@@ -517,9 +517,7 @@ struct LiveLabelRay {
     }
 }
 
-/// The chips over the camera: a small dark label with white words for each thing (white with black words once
-/// the user has named it). Things' boxes are drawn as white lines in 3D by the scan view, so the flat outline
-/// here shows only round the thing a question is about.
+/// The chips over the camera: a small rounded label for each thing, with a thin green outline round it.
 /// Only the chips take touches; everything else falls through to the camera view (hold to label).
 final class LiveLabelOverlay: UIView {
     struct Chip {
@@ -529,7 +527,7 @@ final class LiveLabelOverlay: UIView {
         var box: CGRect?
         /// The thing a question is about: its outline pulses.
         var asking: Bool
-        /// Set by the user: shown white.
+        /// Set by the user: shown green.
         var corrected: Bool
     }
 
@@ -612,14 +610,16 @@ final class LiveChipView: UIView {
         super.init(frame: frame)
         backgroundColor = .clear
         outline.backgroundColor = .clear
-        outline.layer.borderColor = UIColor.white.cgColor
+        outline.layer.borderColor = Self.green.cgColor
         outline.layer.borderWidth = 1.5
         outline.layer.cornerRadius = 6
         addSubview(outline)
-        chipLabel.font = .systemFont(ofSize: 12, weight: .medium)
+        chipLabel.font = .systemFont(ofSize: 13, weight: .semibold)
         chipLabel.textAlignment = .center
-        chipLabel.layer.cornerRadius = 11
+        chipLabel.layer.cornerRadius = 12
         chipLabel.layer.masksToBounds = true
+        chipLabel.layer.borderWidth = 1
+        chipLabel.layer.borderColor = Self.green.cgColor
         addSubview(chipLabel)
     }
 
@@ -627,16 +627,16 @@ final class LiveChipView: UIView {
 
     func set(_ chip: LiveLabelOverlay.Chip) {
         if chipLabel.text != chip.text { chipLabel.text = chip.text }
-        chipLabel.backgroundColor = chip.corrected ? UIColor.white.withAlphaComponent(0.92) : UIColor.black.withAlphaComponent(0.55)
-        chipLabel.textColor = chip.corrected ? .black : .white
+        chipLabel.backgroundColor = chip.corrected ? Self.green : .white
+        chipLabel.textColor = .black
         pulse(chip.asking)
     }
 
     func place(_ chip: LiveLabelOverlay.Chip, in bounds: CGRect) {
         let size = chipLabel.sizeThatFits(CGSize(width: 200, height: 24))
-        let w = min(200, size.width + 18), h: CGFloat = 22
+        let w = min(200, size.width + 20), h: CGFloat = 24
         if let box = chip.box {
-            outline.isHidden = !chip.asking
+            outline.isHidden = false
             outline.frame = box
             // The chip sits on the box's top edge, kept on screen.
             let x = min(max(box.midX - w / 2, 4), bounds.width - w - 4)

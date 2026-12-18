@@ -55,7 +55,7 @@ public struct DarkWallWatch: Equatable, Sendable {
 
 public enum ScanTips {
     /// After the room scanner stopped because the camera lost its place, and started again.
-    public static let lostPlace = "Lost its place — walk back to a room already outlined"
+    public static let lostPlace = "Lost its place — walk back to where walls are green"
     /// At the start of a scan when iOS Low Power Mode is on.
     public static let lowPower = "Low Power Mode slows scanning — turn it off"
     /// How long a tip stays on the pill.

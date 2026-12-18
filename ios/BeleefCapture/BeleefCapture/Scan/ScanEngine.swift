@@ -523,11 +523,8 @@ private let scanCheckpointQueue = DispatchQueue(label: "scan.checkpoint", qos: .
 
 /// One continuous RoomPlan capture for the whole home, stairs and upper levels included.
 ///
-/// A single ARSession is shared by RoomPlan and an ARView that draws, over the camera, thin white glowing
-/// lines along the walls, doors, windows and object boxes RoomPlan reports: the look of Apple's own
-/// RoomCaptureView. RoomCaptureView itself is not used: the scan restarts RoomPlan for every room and floor,
-/// which would replay its coaching and wipe its outlines each time, and the labels, marks and recorder need
-/// this ARView and the session's delegate.
+/// A single ARSession is shared by RoomPlan and an ARView that draws the LiDAR mesh as a fine
+/// white wireframe. RoomCaptureView is not used, so there are no object boxes or wall outlines.
 /// Adapted from the earlier CaptureViewController.
 final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, ARSessionDelegate {
     let session: ScanSession
@@ -535,6 +532,19 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
     private lazy var roomSession = RoomCaptureSession(arSession: arSession)
     private var arView: ARView!
     private let meshRoot = AnchorEntity(world: matrix_identity_float4x4)
+    /// The green LiDAR mesh, one piece per ARMeshAnchor: its wireframe and its light fill, on entities that
+    /// follow the anchor. Pieces are kept and updated one or two at a time, never all torn down and redrawn
+    /// together: redrawing the whole mesh once a second made the camera look like a video buffering
+    /// (Caitlin, 18 Dec 2026).
+    private final class MeshPiece {
+        let wire = ModelEntity()
+        let fill = ModelEntity()
+        var builtAt: CFTimeInterval = 0
+        var faces = -1
+    }
+    private var meshPieces: [UUID: MeshPiece] = [:]
+    /// Whether the mesh is hidden for a moment (the camera lost its place briefly): hidden, not cleared.
+    private var meshHidden = false
     private var displayLink: CADisplayLink?
     /// The last good picture, held over the camera while it restarts (a new room or floor, a resume), so
     /// the screen never goes black. Taken off as soon as the camera shows a picture again.
@@ -756,32 +766,39 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
-    /// The rooms already saved: a faint white outline of their walls, drawn until the end of the scan, so
+    private lazy var wireMaterial = UnlitMaterial(color: LidarMesh.scanColour)
+    /// The rooms already saved: a green outline of their walls, drawn until the end of the scan, so
     /// walking out and back in never looks like anything was lost.
-    private lazy var savedMaterial = Self.whiteMaterial(0.35)
+    private lazy var savedMaterial = UnlitMaterial(color: LidarMesh.scanColour)
     private var savedEntities: [ModelEntity] = []
-    /// The room being scanned: its walls as faint thin white lines while they are still being worked out, and
-    /// bright white glowing lines once the scanner is sure of them or they close round the user ("Room done",
-    /// once a room). Doors, windows and object boxes are bright white lines too.
+    /// The walls of the room being scanned: a thin white outline while it is still open, solid green walls
+    /// and a green floor once they close round the user ("Room done", once a room).
     private var liveWallEntities: [ModelEntity] = []
     private var lastLiveWallsAt: CFTimeInterval = 0
     private var roomDoneWatch = RoomDoneWatch()
     /// Rooms that have closed around the user this stretch (outlines on the floor, in metres). A wall on one
-    /// of them stays bright after the user walks on, so a wall already captured never looks undone again.
+    /// of them stays green after the user walks on, so a wall already captured never looks undone again.
     private var doneOutlines: [[Point2]] = []
-    /// A line's bright core, the two soft layers of glow round it, and the faint line of a wall not yet sure.
-    private lazy var lineCoreMaterial = UnlitMaterial(color: .white)
-    private lazy var glowInnerMaterial = Self.whiteMaterial(0.22)
-    private lazy var glowOuterMaterial = Self.whiteMaterial(0.08)
-    private lazy var faintLineMaterial = Self.whiteMaterial(0.5)
+    private lazy var liveOpenMaterial = UnlitMaterial(color: .white)
+    private lazy var liveEdgeMaterial = UnlitMaterial(color: LidarMesh.scanColour)
+    private lazy var liveWallMaterial: UnlitMaterial = {
+        var m = UnlitMaterial(color: LidarMesh.scanColour)
+        m.blending = .transparent(opacity: .init(scale: 0.42))
+        return m
+    }()
+    private lazy var liveFloorMaterial: UnlitMaterial = {
+        var m = UnlitMaterial(color: LidarMesh.scanColour)
+        m.blending = .transparent(opacity: .init(scale: 0.22))
+        return m
+    }()
     /// What the saved outline was drawn from (rooms, axes), so it is redrawn only when that changes.
     private var savedDrawn: (rooms: Int, axes: Int) = (-1, -1)
-
-    private static func whiteMaterial(_ opacity: Float) -> UnlitMaterial {
-        var m = UnlitMaterial(color: .white)
-        m.blending = .transparent(opacity: .init(scale: opacity))
+    /// The light green over scanned surfaces (it used to follow the view and was redrawn every second).
+    private lazy var fillMaterial: UnlitMaterial = {
+        var m = UnlitMaterial(color: LidarMesh.scanColour)
+        m.blending = .transparent(opacity: .init(scale: LidarMesh.fillOpacity))
         return m
-    }
+    }()
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -2870,7 +2887,6 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         var stretch: StretchFacts?
         var seenIDs: [UUID]?
         var liveWalls: [(transform: simd_float4x4, size: SIMD3<Float>, sure: Bool)]?
-        var liveExtras: LiveExtras?
         let eye = frame.map { Point2(Double($0.camera.transform.columns.3.x), Double($0.camera.transform.columns.3.z)) }
         let now = CACurrentMediaTime()
         if now - lastGapCheck >= 1 {
@@ -2888,9 +2904,6 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
             }
             stretch = Self.stretchFacts(room, frame: frame)
             liveWalls = room.walls.map { (transform: $0.transform, size: $0.dimensions, sure: $0.confidence == .high) }
-            let gaps = room.doors + room.windows + room.openings
-            liveExtras = LiveExtras(openings: gaps.map { (transform: $0.transform, size: $0.dimensions) },
-                                    objects: room.objects.map { (transform: $0.transform, size: $0.dimensions) })
         }
         // The live labels read RoomPlan's result twice a second at most (every 3 s when hot, never at critical).
         var snapshot: LiveSnapshot?
@@ -2921,7 +2934,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
                 self.objectSpots = self.earlierSpots + stretch.objects
                 self.session.gapPlace = Self.gapPlace(loose: self.session.map.loose, spots: self.objectSpots)
             }
-            if let liveWalls { self.showLiveWalls(liveWalls, extras: liveExtras, eye: eye, now: now) }
+            if let liveWalls { self.showLiveWalls(liveWalls, eye: eye, now: now) }
             if let live {
                 let all = self.earlierSegments + live
                 self.session.map.walls = all
@@ -3496,7 +3509,8 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
             let since = weakSince ?? now
             weakSince = since
             if now - since >= Self.overlayGrace {
-                if !liveWallEntities.isEmpty { clearMesh() }
+                // Hidden, not cleared: it shows again as it was the moment the camera finds its place.
+                hideMesh(true)
                 for e in savedEntities where e.isEnabled { e.isEnabled = false }
                 for pin in markPins.values where !pin.isHidden { pin.isHidden = true }
             }
@@ -3506,6 +3520,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
             return
         }
         weakSince = nil
+        if meshHidden { hideMesh(false) }
         // Only while the scan is in its own first axes: a later part has axes of its own.
         if axes == 0 {
             if let every = meshEvery {
@@ -3548,9 +3563,9 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         }
         enableMeshIfNeeded()
         tickPhone(frame, now: now)
-        // The LiDAR mesh is no longer drawn (only RoomPlan's lines are). It is still read now and then, near the
-        // phone, as the fallback mesh for the scan file if the session has no frame to read it from at the end.
-        if now - lastWireAt > max(wireEvery, Self.meshKeepEvery) {
+        drawMesh(frame, now: now)
+        // The triangles near the phone, kept now and then as the scan file's fallback mesh (nothing drawn from them).
+        if now - lastWireAt > Self.meshKeepEvery {
             lastWireAt = now
             let anchors = frame.anchors.compactMap { $0 as? ARMeshAnchor }
             if !anchors.isEmpty {
@@ -3564,8 +3579,87 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         }
     }
 
-    /// Seconds between reads of the LiDAR mesh kept as the scan file's fallback.
+    /// Seconds between reads of the mesh kept as the scan file's fallback.
     private static let meshKeepEvery: Double = 4
+    /// How far from the phone the green mesh is shown (pieces further away are hidden, not dropped).
+    private static let meshReach: Float = 6
+    /// Pieces rebuilt on one tick (10 a second): the work is spread out so no single frame is heavy.
+    private static let piecesPerTick = 2
+    /// Triangles read from one piece at most.
+    private static let pieceTriangles = 4_000
+
+    /// The green mesh, kept up to date a piece (one ARMeshAnchor) at a time: new pieces first, then the ones
+    /// that changed longest ago, two a tick at most, each no more often than `wireEvery` (every 3 s when hot).
+    /// Each piece follows its anchor every tick, so it never swims, and nothing is ever cleared and redrawn
+    /// all at once: the mesh grows smoothly over a continuous camera picture.
+    private func drawMesh(_ frame: ARFrame, now: CFTimeInterval) {
+        let anchors = frame.anchors.compactMap { $0 as? ARMeshAnchor }
+        let eye4 = frame.camera.transform.columns.3
+        let eye = SIMD3<Float>(eye4.x, eye4.y, eye4.z)
+        var present = Set<UUID>()
+        var due: [(anchor: ARMeshAnchor, order: Double)] = []
+        for anchor in anchors {
+            present.insert(anchor.identifier)
+            let c = anchor.transform.columns.3
+            let distance = simd_distance(SIMD3<Float>(c.x, c.y, c.z), eye)
+            let near = distance < Self.meshReach
+            if let piece = meshPieces[anchor.identifier] {
+                let place = Transform(matrix: anchor.transform)
+                piece.wire.transform = place
+                piece.fill.transform = place
+                if piece.wire.isEnabled != near { piece.wire.isEnabled = near; piece.fill.isEnabled = near }
+                guard near, anchor.geometry.faces.count != piece.faces, now - piece.builtAt >= wireEvery else { continue }
+                due.append((anchor, piece.builtAt + Double(distance)))
+            } else if near {
+                due.append((anchor, -1_000 + Double(distance)))
+            }
+        }
+        for (id, piece) in meshPieces where !present.contains(id) {
+            piece.wire.removeFromParent()
+            piece.fill.removeFromParent()
+            meshPieces[id] = nil
+        }
+        due.sort { $0.order < $1.order }
+        for item in due.prefix(Self.piecesPerTick) { buildPiece(item.anchor, now: now) }
+    }
+
+    private func buildPiece(_ anchor: ARMeshAnchor, now: CFTimeInterval) {
+        let piece: MeshPiece
+        if let existing = meshPieces[anchor.identifier] {
+            piece = existing
+        } else {
+            piece = MeshPiece()
+            piece.wire.transform = Transform(matrix: anchor.transform)
+            piece.fill.transform = Transform(matrix: anchor.transform)
+            meshRoot.addChild(piece.fill)
+            meshRoot.addChild(piece.wire)
+            meshPieces[anchor.identifier] = piece
+        }
+        piece.builtAt = now
+        piece.faces = anchor.geometry.faces.count
+        let triangles = LidarMesh.triangles(from: [anchor], limit: Self.pieceTriangles, inWorld: false)
+        guard !triangles.isEmpty else { return }
+        // The new shape replaces the old on the same entity, so there is never a frame without it.
+        if let mesh = try? MeshResource.generate(from: LidarMesh.wireDescriptors(triangles: triangles)) {
+            piece.wire.model = ModelComponent(mesh: mesh, materials: [wireMaterial])
+        }
+        if let mesh = try? MeshResource.generate(from: LidarMesh.fillDescriptors(triangles: triangles)) {
+            piece.fill.model = ModelComponent(mesh: mesh, materials: [fillMaterial])
+        }
+        piece.wire.isEnabled = !meshHidden
+        piece.fill.isEnabled = !meshHidden
+    }
+
+    /// Hides or shows everything drawn over the camera for the room, as it is, without redrawing it.
+    private func hideMesh(_ hidden: Bool) {
+        guard hidden != meshHidden else { return }
+        meshHidden = hidden
+        for piece in meshPieces.values {
+            piece.wire.isEnabled = !hidden
+            piece.fill.isEnabled = !hidden
+        }
+        for e in liveWallEntities { e.isEnabled = !hidden }
+    }
 
     /// Whether the camera knows where it is. After a pause it has to recognise somewhere already scanned.
     private func notePlace(_ frame: ARFrame, now: CFTimeInterval) {
@@ -3715,7 +3809,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         arSession.run(config, options: [])
     }
 
-    /// The walls of every room saved so far in the camera's present axes, as a faint white outline on top
+    /// The walls of every room saved so far in the camera's present axes, as a green outline on top
     /// of the camera (rooms saved in other axes stay on the small map). Redrawn only when a room is
     /// saved or the axes change; shown again as soon as the camera knows where it is.
     private func showSavedRooms() {
@@ -3734,7 +3828,7 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         for e in savedEntities { e.removeFromParent() }
         savedEntities.removeAll()
         guard !segments.isEmpty else { return }
-        for d in LidarMesh.lineDescriptors(segments, halfWidth: 0.004) {
+        for d in LidarMesh.ribbonDescriptors(segments, halfWidth: 0.009) {
             guard let mesh = try? MeshResource.generate(from: [d]) else { continue }
             let entity = ModelEntity(mesh: mesh, materials: [savedMaterial])
             meshRoot.addChild(entity)
@@ -3745,6 +3839,12 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
 
     private func clearMesh() {
         cachedTriangles = []
+        for piece in meshPieces.values {
+            piece.wire.removeFromParent()
+            piece.fill.removeFromParent()
+        }
+        meshPieces.removeAll()
+        meshHidden = false
         clearLiveWalls()
     }
 
@@ -3753,20 +3853,11 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         liveWallEntities.removeAll()
     }
 
-    /// Doors, windows and openings (outlined like walls) and objects (as boxes) of the room being scanned.
-    struct LiveExtras {
-        var openings: [(transform: simd_float4x4, size: SIMD3<Float>)]
-        var objects: [(transform: simd_float4x4, size: SIMD3<Float>)]
-    }
-
-    /// The room being scanned, over the camera, in the look of Apple's room scanner: thin white lines along the
-    /// top, foot and ends of each wall, round each door and window, and round each object's box. A wall still being
-    /// worked out is a faint thin line; one the scanner is sure of, or on a room that has closed round the user, is a
-    /// bright line with a soft glow (and stays so when the user walks on). The first time a room closes: "Room done"
-    /// on the pill at the top and a soft tap. Redrawn no more often than once a second (every 3 s when the phone is
-    /// hot), never while paused for heat.
-    private func showLiveWalls(_ walls: [(transform: simd_float4x4, size: SIMD3<Float>, sure: Bool)], extras: LiveExtras?,
-                               eye: Point2?, now: CFTimeInterval) {
+    /// The room being scanned, over the camera: its walls as a thin white outline while there are gaps, and
+    /// solid green walls with a green floor once they close round the user. The first time a room closes:
+    /// "Room done" on the pill at the top and a soft tap. Redrawn no more often than the wireframe (every 3 s
+    /// when the phone is hot), never while paused for heat.
+    private func showLiveWalls(_ walls: [(transform: simd_float4x4, size: SIMD3<Float>, sure: Bool)], eye: Point2?, now: CFTimeInterval) {
         guard running, !lowPower, now - lastLiveWallsAt >= wireEvery else { return }
         lastLiveWallsAt = now
         let live = walls.map { (transform: $0.transform, size: $0.size) }
@@ -3800,8 +3891,8 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
         }
         clearLiveWalls()
         guard !live.isEmpty else { return }
-        // A wall is done (bright) when the scanner is sure of it or it is a side of a room that has closed;
-        // it stays bright when the user walks on. Only walls still being worked out are faint lines.
+        // A wall is done (green) when the scanner is sure of it or it is a side of a room that has closed;
+        // it stays green when the user walks on. Only walls still being worked out are thin outlines.
         var done: [(transform: simd_float4x4, size: SIMD3<Float>)] = []
         var open: [(transform: simd_float4x4, size: SIMD3<Float>)] = []
         for (k, i) in kept.enumerated() {
@@ -3809,22 +3900,23 @@ final class ScanViewController: UIViewController, RoomCaptureSessionDelegate, AR
             let onRoom = doneOutlines.contains { RoomClosure.lies(seg, on: $0, within: 0.35) }
             if walls[i].sure || onRoom { done.append(live[i]) } else { open.append(live[i]) }
         }
-        var bright: [(SIMD3<Float>, SIMD3<Float>)] = []
-        for w in done { bright += LidarMesh.wallOutline(transform: w.transform, width: w.size.x, height: w.size.y) }
-        if let extras = extras {
-            for o in extras.openings { bright += LidarMesh.wallOutline(transform: o.transform, width: o.size.x, height: o.size.y) }
-            for o in extras.objects { bright += LidarMesh.boxEdges(transform: o.transform, size: o.size, pad: 0.02) }
-        }
-        var faint: [(SIMD3<Float>, SIMD3<Float>)] = []
-        for w in open { faint += LidarMesh.wallOutline(transform: w.transform, width: w.size.x, height: w.size.y) }
         var drawn: [(MeshDescriptor, UnlitMaterial)] = []
-        for d in LidarMesh.lineDescriptors(bright, halfWidth: 0.024) { drawn.append((d, glowOuterMaterial)) }
-        for d in LidarMesh.lineDescriptors(bright, halfWidth: 0.011) { drawn.append((d, glowInnerMaterial)) }
-        for d in LidarMesh.lineDescriptors(bright, halfWidth: 0.004) { drawn.append((d, lineCoreMaterial)) }
-        for d in LidarMesh.lineDescriptors(faint, halfWidth: 0.003) { drawn.append((d, faintLineMaterial)) }
+        for d in LidarMesh.wallPanels(done) { drawn.append((d, liveWallMaterial)) }
+        var doneEdges: [(SIMD3<Float>, SIMD3<Float>)] = []
+        for w in done { doneEdges += LidarMesh.wallOutline(transform: w.transform, width: w.size.x, height: w.size.y) }
+        for d in LidarMesh.ribbonDescriptors(doneEdges, halfWidth: 0.01) { drawn.append((d, liveEdgeMaterial)) }
+        var openEdges: [(SIMD3<Float>, SIMD3<Float>)] = []
+        for w in open { openEdges += LidarMesh.wallOutline(transform: w.transform, width: w.size.x, height: w.size.y) }
+        for d in LidarMesh.ribbonDescriptors(openEdges, halfWidth: 0.006) { drawn.append((d, liveOpenMaterial)) }
+        let floorY = live.map { $0.transform.columns.3.y - $0.size.y / 2 }.min() ?? 0
+        for outline in doneOutlines {
+            let points = outline.map { SIMD2<Float>(Float($0.x), Float($0.y)) }
+            for d in LidarMesh.floorFill(points, triangles: RoomClosure.triangles(outline), y: floorY) { drawn.append((d, liveFloorMaterial)) }
+        }
         for (d, material) in drawn {
             guard let mesh = try? MeshResource.generate(from: [d]) else { continue }
             let entity = ModelEntity(mesh: mesh, materials: [material])
+            entity.isEnabled = !meshHidden
             meshRoot.addChild(entity)
             liveWallEntities.append(entity)
         }
