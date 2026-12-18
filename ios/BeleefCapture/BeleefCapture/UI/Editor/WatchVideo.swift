@@ -39,8 +39,8 @@ final class WatchTimes: ObservableObject {
         if let data = try? Data(contentsOf: ProjectStore.scanURL(id)) {
             seen = ElementWatch.seenAt(scanFile: data)
             // Placing RoomPlan's items is only worth it when the notes say when they were seen.
-            if !seen.isEmpty, let scan = ScanParser.parse(data) {
-                items = ElementWatch.items(in: scan, transform: PlanBuilder.build(scan).transform, levels: levels)
+            if !seen.isEmpty, let made = ProjectStore.builtScan(id) {
+                items = ElementWatch.items(in: made.scan, transform: made.built.transform, levels: levels)
             }
         }
         var poses: [RoomLocator.Pose] = []

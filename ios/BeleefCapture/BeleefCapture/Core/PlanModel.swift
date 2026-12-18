@@ -429,6 +429,10 @@ public struct Floor: Codable, Hashable, Identifiable, Sendable {
     public var sheetOffset: Point2? = nil
     /// "Use it anyway": the user chose this level although it did not scan well. Optional so older homes still load.
     public var scanAccepted: Bool? = nil
+    /// True when the level was drawn in the "Apple walls" mode (`PlanMode.appleWalls`): Apple's walls, doors and
+    /// windows exactly as the scanner returned them, rooms only where real walls close. Nil for every other plan.
+    /// Optional so older homes still load.
+    public var appleWalls: Bool? = nil
 
     public init(id: UUID = UUID(), name: String, level: Int = 0, vertices: [Vertex] = [], walls: [Wall] = [],
                 openings: [Opening] = [], rooms: [Room] = [], icons: [PlacedIcon] = [],

@@ -1220,8 +1220,11 @@ struct ScanFlowView: View {
         let asMade = made
         ScanMarkImporter.apply(scanJSON: json, to: &made)
         var kept: [String] = []
-        _ = made.faithfulStep("the stairs from the video", anchors: ProjectStore.faithfulAnchors(made.id), log: &kept) {
-            (p: inout Project) -> Int in ProjectStore.applyVideoStairs(&p).count
+        // Apple walls draws the stairs RoomPlan saw, and only those.
+        if made.builtWith != .appleWalls {
+            _ = made.faithfulStep("the stairs from the video", anchors: ProjectStore.faithfulAnchors(made.id), log: &kept) {
+                (p: inout Project) -> Int in ProjectStore.applyVideoStairs(&p).count
+            }
         }
         session.reviewNotes += kept
         if !session.reviewNotes.isEmpty {

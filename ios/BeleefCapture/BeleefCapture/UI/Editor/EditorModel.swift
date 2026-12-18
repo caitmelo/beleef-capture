@@ -261,6 +261,8 @@ final class EditorModel: ObservableObject {
     /// Fixes whatever can safely be fixed. One undo step; says how many things were done.
     @discardableResult
     func tidyForQuality(atBuild: Bool) -> Int {
+        // An Apple-walls plan is the scanner's own lines: nothing is tidied, squared or joined by itself.
+        guard project.builtWith != .appleWalls else { return 0 }
         var tidiedProject = project
         // Checked against the scan: a tidy may square walls and set items flush, never undo what the scanner saw.
         var kept: [String] = []

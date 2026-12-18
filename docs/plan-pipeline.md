@@ -7,6 +7,37 @@ StructureBuilder, which joins the room captures) is the truth. The app may tidy 
 rewrite it. Code: `Core/PlanPipeline.swift` (the steps, in order) and `Core/FaithfulGuard.swift`
 (the check run on every step).
 
+## 0. Two ways to build: Apple walls (default) and Full cleanup
+
+Settings → Plan cleanup picks how new scans and Rebuild make the plan (`PlanMode`, `Core/AppleWalls.swift`).
+Every caller goes through `ScanPlan` (parse, build, finish), so the review, a new home, Rebuild and the video,
+photo and yard placement all use the same mode. A home remembers the mode it was built with
+(`ScanDiagnostic.planMode`, `Floor.appleWalls`).
+
+**Apple walls** (the default) draws Apple's walls, doors, windows and openings exactly as RoomPlan returned
+them:
+
+- Everything scanned in one camera session (one set of axes) shares one world. Per level, Apple's joined
+  structure is used when it agrees with the room captures (`beleef.rawStretches`, every wall within 10 cm);
+  where it doesn't (166 Belmore Rd, 18 Dec: the join turned a capture about 75°), the captures are drawn exactly
+  as RoomPlan returned them, in their shared coordinates, with no turning or fitting. A part scanned after the
+  camera lost its place (axes of its own) on a level that already has walls is never stitched on: the part with
+  the most wall is drawn and each other is listed on the level as "couldn't be joined — rescan it".
+- Wall ends that already meet within 10 cm are one corner; an end within 10 cm of another wall's side meets it
+  there; two walls that cross are split where they cross. Lines within 5 cm end to end (one wall seen in two captures) are one wall; walls side by
+  side further apart are both kept and asked about. A door or opening with no wall under it is drawn as itself.
+- No gap closing, mesh glass, run-ons, kept scraps, corner-face drops, outdoor-stretch re-adds, squaring,
+  stair guesses from the video, tidy or gate passes. Each level is only turned as a whole so its main walls run
+  square to the page. The AI check may rename rooms; it changes nothing drawn.
+- Every wall that bounds no closed room has its length on the plan (a measurement line, as scanned); closed
+  rooms show their size and area. Nothing the scanner saw (furniture, fittings) is taken away.
+- A room is made only where the walls (and Apple's doors and openings) close; it is named by the same rules
+  (what the user said, RoomPlan's word, what stands in it). Space the walls don't close gets no room and no
+  area, and one note: "Open area — walls not closed". The total counts closed rooms only and says so.
+- "This floor did not scan well" asks for a rescan when no room closed at all, or when much of the level is open.
+
+**Full cleanup** is everything below, unchanged.
+
 ## 1. Capture (Scan/ScanEngine.swift, Core/StretchRules.swift)
 
 One ARSession for the whole walk. RoomPlan runs in short *stretches* on it; each stretch is ended with

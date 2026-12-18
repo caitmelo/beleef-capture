@@ -107,7 +107,8 @@ extension Project {
     public var areaNotes: [String] {
         if let fixed = sheetAreaNotes { return fixed }
         guard !isCommercial else { return [] }
-        return areaBreakdown.notes(units: planUnits)
+        // An Apple-walls plan counts closed rooms only: space its walls don't close is said, never guessed.
+        return areaBreakdown.notes(units: planUnits) + (hasOpenAreas ? [AppleWalls.openAreaNote] : [])
     }
 
     /// The other areas after the headline figure on the scan's check screen, for levels not yet saved:

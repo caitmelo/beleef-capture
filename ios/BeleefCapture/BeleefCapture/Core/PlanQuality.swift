@@ -394,6 +394,12 @@ public enum PlanQuality {
                                         fixes: [.remove]))
             }
         }
+        // An Apple-walls level is Apple's own lines as scanned (PlanMode.appleWalls): what looks odd about them is
+        // listed with its fixes, never a reason to stop the review or the export.
+        if floor.isAppleWalls {
+            let lines: Set<PlanIssue.Kind> = [.turnedPart, .isolatedPiece, .crossingWalls]
+            for i in issues.indices where lines.contains(issues[i].kind) { issues[i].severity = .warning }
+        }
         return issues
     }
 

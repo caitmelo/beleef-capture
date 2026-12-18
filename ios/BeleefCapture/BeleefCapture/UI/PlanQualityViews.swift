@@ -618,6 +618,11 @@ extension CheckQuestion {
     /// Something the mesh showed that the app wants a yes or no on.
     static func meshRow(_ row: PlanChecksBox.Row, keep: @escaping (PlanChecksBox.Row) -> Void,
                         remove: @escaping (PlanChecksBox.Row) -> Void) -> CheckQuestion {
+        if row.isNote {
+            return CheckQuestion(id: "mesh-\(row.id)", text: row.text, answers: [
+                CheckAnswer(title: row.keepTitle, primary: true, action: { keep(row) }),
+            ])
+        }
         let removeTitle = row.target != nil ? "Combine" : (row.asksToAdd ? "Nothing there" : "Remove")
         return CheckQuestion(id: "mesh-\(row.id)", text: row.text, answers: [
             CheckAnswer(title: removeTitle, action: { remove(row) }),
@@ -637,6 +642,7 @@ extension PlanChecksBox.Row {
     var keepTitle: String {
         if target != nil { return "Keep separate" }
         if asksToAdd { return "Add by hand" }
+        if isNote { return "OK" }
         return typesSize ? "Type size" : "Keep"
     }
 }

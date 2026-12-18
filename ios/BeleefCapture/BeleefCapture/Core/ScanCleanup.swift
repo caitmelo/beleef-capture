@@ -64,6 +64,9 @@ public struct ScanDiagnostic: Codable, Hashable, Sendable {
     public var openEnds: Int?
     public var outdoorAreas: Int?
     public var notes: [String]?
+    /// How the plan was built from the scan: `PlanMode.rawValue` ("apple" or "full"). Nil for homes made before
+    /// there was a choice (those were all built with the full clean-up).
+    public var planMode: String?
 
     public init() {}
 

@@ -13,6 +13,8 @@ struct PlanChecksBox: View {
         var target: UUID? = nil
         /// "Balcony couldn't be measured": the answer is Type size (opens the room) or Remove.
         var typesSize = false
+        /// A plain note (an open area on an Apple-walls plan, a part the scanner couldn't join): only "OK".
+        var isNote = false
     }
 
     var rows: [Row]
@@ -29,7 +31,8 @@ struct PlanChecksBox: View {
                 if check.kind == "unscanned", !seen.insert(check.text).inserted { continue }
                 let level = floors.count > 1 ? " · \(floor.name)" : ""
                 out.append(Row(id: check.id, floor: i, text: check.text + level, asksToAdd: check.kind == "unscanned" || check.kind == PlanCheck.ensuite,
-                               target: check.kind == "level" ? check.roomID : nil, typesSize: check.kind == PlanCheck.outdoorSize))
+                               target: check.kind == "level" ? check.roomID : nil, typesSize: check.kind == PlanCheck.outdoorSize,
+                               isNote: check.kind == PlanCheck.openArea || check.kind == PlanCheck.notJoined))
             }
         }
         return out
@@ -44,10 +47,12 @@ struct PlanChecksBox: View {
                     Text(row.text).font(.footnote).foregroundStyle(Theme.ink)
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
-                    Button(row.target != nil ? "Combine" : (row.asksToAdd ? "Nothing there" : "Remove")) { remove(row) }
-                        .font(.footnote.weight(.semibold)).foregroundStyle(Theme.muted)
-                        .padding(.horizontal, 10).frame(height: 32)
-                        .background(Theme.paper, in: Capsule())
+                    if !row.isNote {
+                        Button(row.target != nil ? "Combine" : (row.asksToAdd ? "Nothing there" : "Remove")) { remove(row) }
+                            .font(.footnote.weight(.semibold)).foregroundStyle(Theme.muted)
+                            .padding(.horizontal, 10).frame(height: 32)
+                            .background(Theme.paper, in: Capsule())
+                    }
                     Button(row.keepTitle) { keep(row) }
                         .font(.footnote.weight(.semibold)).foregroundStyle(Color.white)
                         .padding(.horizontal, 12).frame(height: 32)

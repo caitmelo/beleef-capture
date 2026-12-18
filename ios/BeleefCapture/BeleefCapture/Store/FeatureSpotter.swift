@@ -48,15 +48,17 @@ enum ScanMarkImporter {
         let marks = ScanMark.list(fromScanJSON: scanJSON)
         let root = (try? JSONSerialization.jsonObject(with: scanJSON)) as? [String: Any]
         let typedNames = ((root?["beleef"] as? [String: Any])?["levelNames"] as? [[String: Any]]) ?? []
-        guard !marks.isEmpty || !typedNames.isEmpty, let scan = ScanParser.parse(scanJSON) else { return 0 }
-        let built = PlanBuilder.build(scan)
+        let mode = project.builtWith
+        guard !marks.isEmpty || !typedNames.isEmpty, let scan = ScanPlan.parse(scanJSON, mode: mode) else { return 0 }
+        let built = ScanPlan.build(scan, mode: mode)
         var added = 0
         for mark in marks where !mark.label.isEmpty && mark.outside != true {
             let level = MarkCatalog.level(forHeight: mark.y, floorYs: built.floorYs, fallback: mark.level)
             let index = project.floors.firstIndex { $0.level == level && $0.building == nil }
                 ?? project.floors.firstIndex { $0.level == level } ?? 0
             guard project.floors.indices.contains(index) else { continue }
-            guard project.floors[index].addMark(label: mark.label, at: built.transform.apply(Point2(mark.x, mark.z))) != nil else { continue }
+            let transform = ScanPlan.transform(built, level: project.floors[index].level)
+            guard project.floors[index].addMark(label: mark.label, at: transform.apply(Point2(mark.x, mark.z))) != nil else { continue }
             added += 1
         }
         for item in typedNames {

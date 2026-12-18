@@ -66,8 +66,8 @@ final class YardBuilder: ObservableObject {
 
     private func work(_ id: UUID, store: ProjectStore, reread: Bool) async {
         guard let track = ProjectStore.outdoorTrack(id), !track.isEmpty,
-              let scanData = try? Data(contentsOf: ProjectStore.scanURL(id)), let scan = ScanParser.parse(scanData) else { return }
-        let transform = PlanBuilder.build(scan).transform
+              let made = ProjectStore.builtScan(id) else { return }
+        let transform = made.built.transform
         // 1. The overhead picture.
         var grid: MosaicGrid?
         if let p = store.project(id), p.site.walkImage != nil, let s = p.site.walkScale, let o = p.site.walkOrigin,

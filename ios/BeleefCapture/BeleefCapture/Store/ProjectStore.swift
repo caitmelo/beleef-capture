@@ -326,8 +326,16 @@ final class ProjectStore: ObservableObject {
 
     /// What the saved scan of a home gave on each level, for the faithful-to-scan guard. Empty without a scan.
     nonisolated static func faithfulAnchors(_ id: UUID) -> [Int: FaithfulAnchor] {
-        guard let data = try? Data(contentsOf: scanURL(id)), let scan = ScanParser.parse(data) else { return [:] }
-        return PlanPipeline.anchors(PlanBuilder.build(scan))
+        guard let made = builtScan(id) else { return [:] }
+        return ScanPlan.anchors(made.built, mode: made.mode)
+    }
+
+    /// The home's saved scan, built the way its plan was built (Apple walls or the full clean-up), so a point in the
+    /// scan (the camera, a mark, the yard) lands where the plan has it. Nil without a scan file.
+    nonisolated static func builtScan(_ id: UUID) -> (scan: ScanData, built: PlanBuilder.Result, mode: PlanMode)? {
+        let mode = load(id)?.builtWith ?? PlanMode.current
+        guard let data = try? Data(contentsOf: scanURL(id)), let scan = ScanPlan.parse(data, mode: mode) else { return nil }
+        return (scan, ScanPlan.build(scan, mode: mode), mode)
     }
     nonisolated static func modelURL(_ id: UUID) -> URL { folder(id).appendingPathComponent("model.usdz") }
     nonisolated static func meshURL(_ id: UUID) -> URL { folder(id).appendingPathComponent("mesh.bin") }
@@ -502,8 +510,9 @@ final class ProjectStore: ObservableObject {
         do { try fm.moveItem(at: video, to: videoURL(id)) } catch { return }
         var sidecar = (try? Data(contentsOf: side)).flatMap { try? JSONDecoder().decode(ScanVideoRecorder.Sidecar.self, from: $0) }
             ?? ScanVideoRecorder.Sidecar()
-        if let data = try? Data(contentsOf: scanURL(id)), let scan = ScanParser.parse(data) {
-            let transform = PlanBuilder.build(scan).transform
+        if let made = builtScan(id) {
+            let scan = made.scan
+            let transform = made.built.transform
             sidecar.poses = sidecar.poses.map { pose in
                 let p = transform.apply(pose.point)
                 return RoomLocator.Pose(time: pose.time, x: p.x, y: p.y, heading: pose.heading + transform.angle, height: pose.height)
@@ -542,12 +551,23 @@ final class ProjectStore: ObservableObject {
 
     func createProject(scanJSON: Data, usdz: Data?, mesh: Data? = nil, floors: [Floor]? = nil,
                        addressLine1: String, addressLine2: String, consent: FilmingConsent? = nil) -> Project? {
-        guard let scan = ScanParser.parse(scanJSON) else { return nil }
-        var built = PlanBuilder.build(scan)
-        // What the app closed by itself, for the scan's record.
+        // Apple walls or the full clean-up (Settings → Plan cleanup). Levels from the scan review keep the mode they
+        // were made in.
+        let mode: PlanMode
+        if let floors, !floors.isEmpty {
+            mode = floors.contains(where: \.isAppleWalls) ? .appleWalls : .fullCleanup
+        } else {
+            mode = PlanMode.current
+        }
+        let apple = mode == .appleWalls
+        guard let scan = ScanPlan.parse(scanJSON, mode: mode) else { return nil }
+        var built = ScanPlan.build(scan, mode: mode)
+        // What the app closed by itself, for the scan's record (nothing with Apple walls).
         var closures: [Double] = []
-        var probe = built.floors
-        for i in probe.indices { probe[i].completePlan(log: &closures) }
+        if !apple {
+            var probe = built.floors
+            for i in probe.indices { probe[i].completePlan(log: &closures) }
+        }
         let commercial = PropertyType.remembered == .commercial
         // Every automatic step is checked against what the scan gave (FaithfulGuard): the review's floors
         // already went through the same steps, so they are taken as they are.
@@ -555,10 +575,10 @@ final class ProjectStore: ObservableObject {
         var openPlan: [String] = []
         let anchors: [Int: FaithfulAnchor]
         if let floors, !floors.isEmpty {
+            anchors = ScanPlan.anchors(built, mode: mode)
             built.floors = floors
-            anchors = PlanPipeline.anchors(PlanBuilder.build(scan))
         } else {
-            let out = PlanPipeline.finish(built, commercial: commercial)
+            let out = ScanPlan.finish(built, mode: mode, commercial: commercial)
             built.floors = out.floors
             anchors = out.anchors
             faithfulNotes = out.notes
@@ -595,15 +615,17 @@ final class ProjectStore: ObservableObject {
         // Offices, shops and warehouses: office room names, office furniture and the lettable-area wording.
         if commercial { project.setProperty(.commercial) }
         // Voids, room rules, separate buildings, office names and leftovers: each checked against the scan.
-        PlanPipeline.finishProject(&project, anchors: anchors, log: &faithfulNotes)
-        for i in project.floors.indices {
+        // With Apple walls only the steps that name things or ask a question run.
+        ScanPlan.finishProject(&project, anchors: anchors, mode: mode, log: &faithfulNotes)
+        for i in project.floors.indices where !apple {
             // A locked or dark room behind an open wall end: asked once, added by hand in one tap.
             // With an AI key the AI looks at each open end first and asks only about what it can't settle.
             if !InspectionAI.hasKey { project.floors[i].flagUnscannedSpaces() }
         }
         project.addScanNotes(faithfulNotes)
         // The quality gate: any level the automatic steps made worse goes back, then a gentler pass is tried.
-        project.enforceGate(against: checkpoint)
+        // Apple walls has no automatic steps to put back.
+        if !apple { project.enforceGate(against: checkpoint) }
         // Rooms the user named while scanning keep that name, whatever the automatic steps thought.
         for i in project.floors.indices { built.applyUserRooms(to: &project.floors[i]) }
         // One Bed 1 for the whole home, a sound model, and the units used last time.
@@ -645,17 +667,22 @@ final class ProjectStore: ObservableObject {
     /// With `apply` false the rebuilt plan is only returned: nothing is saved and nothing is replaced.
     func rebuildFromScan(_ id: UUID, apply: Bool = true) -> Project? {
         lastRebuildRefusal = nil
+        // Rebuild uses the mode chosen in Settings → Plan cleanup (Apple walls unless changed).
+        let mode = PlanMode.current
+        let apple = mode == .appleWalls
         guard var project = project(id),
               let data = try? Data(contentsOf: Self.scanURL(id)),
-              let scan = ScanParser.parse(data) else { return nil }
+              let scan = ScanPlan.parse(data, mode: mode) else { return nil }
         let original = project
-        let built = PlanBuilder.build(scan)
+        let built = ScanPlan.build(scan, mode: mode)
         guard !built.floors.isEmpty else { return nil }
         var closures: [Double] = []
-        var probe = built.floors
-        for i in probe.indices where !probe[i].walls.isEmpty { probe[i].completePlan(log: &closures) }
+        if !apple {
+            var probe = built.floors
+            for i in probe.indices where !probe[i].walls.isEmpty { probe[i].completePlan(log: &closures) }
+        }
         // Rebuild runs the same guarded steps as a new scan: nothing may undo what the scanner saw.
-        let out = PlanPipeline.finish(built, commercial: project.isCommercial)
+        let out = ScanPlan.finish(built, mode: mode, commercial: project.isCommercial)
         project.floors = out.floors
         let anchors = out.anchors
         var faithfulNotes = out.notes
@@ -674,30 +701,40 @@ final class ProjectStore: ObservableObject {
         // The same finishing steps as a new scan: voids, separate buildings, office naming,
         // rooms nothing leads into offered as keep or remove, a sound model and one run of room numbers.
         // Stairs go where the video shows the camera climbing; a flight it never climbed is taken away.
-        _ = project.faithfulStep("the stairs from the video", anchors: anchors, log: &faithfulNotes) { (p: inout Project) -> Int in
-            Self.applyVideoStairs(&p).count
+        // Apple walls draws the stairs RoomPlan saw, and only those.
+        if !apple {
+            _ = project.faithfulStep("the stairs from the video", anchors: anchors, log: &faithfulNotes) { (p: inout Project) -> Int in
+                Self.applyVideoStairs(&p).count
+            }
         }
         project.aiCheck = .pending
-        PlanPipeline.finishProject(&project, anchors: anchors, log: &faithfulNotes)
-        for i in project.floors.indices {
+        ScanPlan.finishProject(&project, anchors: anchors, mode: mode, log: &faithfulNotes)
+        for i in project.floors.indices where !apple {
             // A locked or dark room behind an open wall end: asked once, added by hand in one tap.
             // With an AI key the AI looks at each open end first and asks only about what it can't settle.
             if !InspectionAI.hasKey { project.floors[i].flagUnscannedSpaces() }
         }
         project.addScanNotes(faithfulNotes)
-        project.enforceGate(against: checkpoint)
+        if !apple { project.enforceGate(against: checkpoint) }
         // Rooms the user named while scanning keep that name through every rebuild.
         for i in project.floors.indices { built.applyUserRooms(to: &project.floors[i]) }
         project.repairIntegrity()
         project.renumberRoomsAcrossLevels()
         guard apply else { return project }
         // The plan must also hold up against the raw scan: every level there, a believable amount of wall and rooms.
-        if let why = PlanGate.scanFailures(project.floors, scan: scan).first {
+        // Apple walls draws what the scanner returned, so it is only refused when nothing at all was drawn.
+        if apple, project.floors.allSatisfy({ $0.walls.isEmpty }) {
+            lastRebuildRefusal = "The rebuild drew no walls from the scan, so your plan was not changed."
+            return nil
+        }
+        if !apple, let why = PlanGate.scanFailures(project.floors, scan: scan).first {
             lastRebuildRefusal = "The rebuild didn't pass the quality check (\(why)), so your plan was not changed."
             return nil
         }
-        // A rebuild is never allowed to leave the plan emptier than the one it replaces.
-        if let why = project.emptierReason(than: original) {
+        // A rebuild is never allowed to leave the plan emptier than the one it replaces. Switching to Apple walls is
+        // meant to leave out what the clean-up guessed, so that change of mode is let through.
+        let switching = apple && original.builtWith != .appleWalls
+        if !switching, let why = project.emptierReason(than: original) {
             lastRebuildRefusal = why
             return nil
         }
@@ -731,7 +768,8 @@ final class ProjectStore: ObservableObject {
                                        consent: original.filmingConsent) else { return nil }
         ScanPackage.copyExtras(from: Self.folder(id), to: Self.folder(copy.id))
         copy.site = original.site
-        if let scan = ScanParser.parse(data) {
+        let apple = copy.builtWith == .appleWalls
+        if !apple, let scan = ScanParser.parse(data) {
             var notes: [String] = []
             _ = copy.faithfulStep("the stairs from the video", anchors: PlanPipeline.anchors(PlanBuilder.build(scan)), log: &notes) {
                 (p: inout Project) -> Int in Self.applyVideoStairs(&p).count
@@ -741,12 +779,12 @@ final class ProjectStore: ObservableObject {
         // The original's balconies and decks, where the rebuilt copy has nothing for them.
         Self.keepOutdoorAreas(&copy, from: original)
         // A rebuilt copy is never emptier than the original without saying so: it isn't made at all.
-        if let why = copy.emptierReason(than: original) {
+        if !(apple && original.builtWith != .appleWalls), let why = copy.emptierReason(than: original) {
             delete(copy.id)
             lastRebuildRefusal = why
             return nil
         }
-        if let scan = ScanParser.parse(data), let why = PlanGate.scanFailures(copy.floors, scan: scan).first {
+        if !apple, let scan = ScanParser.parse(data), let why = PlanGate.scanFailures(copy.floors, scan: scan).first {
             delete(copy.id)
             lastRebuildRefusal = "The rebuilt copy didn't pass the quality check (\(why)), so it wasn't made. Your original is untouched."
             return nil

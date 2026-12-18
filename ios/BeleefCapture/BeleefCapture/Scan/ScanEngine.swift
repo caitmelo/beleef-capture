@@ -412,7 +412,9 @@ final class ScanSession: ObservableObject {
         self.usdz = usdz
         // On disk straight away, so nothing is lost if the app closes before the home is saved.
         ScanViewController.savePending(json: json, usdz: usdz)
-        let built = ScanParser.parse(json).map { PlanBuilder.build($0) }
+        // Apple walls (the walls, doors and windows exactly as scanned) unless Settings → Plan cleanup says otherwise.
+        let mode = PlanMode.current
+        let built = ScanPlan.build(json, mode: mode)
         planTransform = built?.transform ?? PlanTransform()
         // The app finishes the plan itself, so every room has a size before anyone leaves the house. Every
         // automatic step is checked against what the scanner saw (FaithfulGuard); a step that would undo it
@@ -420,7 +422,7 @@ final class ScanSession: ObservableObject {
         let commercial = PropertyType.remembered == .commercial
         // An apartment: the building's corridor outside the front door is not part of the unit.
         let apartment = PropertyType.remembered == .apartment
-        let out = built.map { PlanPipeline.finish($0, commercial: commercial, apartment: apartment) }
+        let out = built.map { ScanPlan.finish($0, mode: mode, commercial: commercial, apartment: apartment) }
         var floors = out?.floors ?? []
         pipelineNotes = out?.notes ?? []
         for i in floors.indices {

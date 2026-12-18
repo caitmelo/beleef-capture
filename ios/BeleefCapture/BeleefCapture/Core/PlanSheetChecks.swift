@@ -47,7 +47,10 @@ extension PlanQuality {
             // A level with nothing to show.
             let shown = floor.rooms.filter { !$0.isHiddenOnPlan && !$0.isVoid }
             if shown.isEmpty {
-                issues.append(PlanIssue(kind: .emptyLevel, severity: .blocker, floorID: floor.id, location: .zero,
+                // An Apple-walls level with walls whose walls close no room is drawn as scanned (it says so on the
+                // plan): a note, not a stop, once the user chose to use it anyway.
+                let asScanned = floor.isAppleWalls && !floor.walls.isEmpty && floor.scanAccepted == true
+                issues.append(PlanIssue(kind: .emptyLevel, severity: asScanned ? .warning : .blocker, floorID: floor.id, location: .zero,
                                         text: "\(floor.name.isEmpty ? Floor.defaultName(level: floor.level) : floor.name) has no rooms",
                                         fixes: [.keepScanning, .remove], forSheet: true))
             }

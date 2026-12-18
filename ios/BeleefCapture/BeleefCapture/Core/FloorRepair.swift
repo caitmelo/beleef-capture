@@ -646,13 +646,25 @@ extension Floor {
         let biggestGuess = guessed.map { area(of: $0) }.max() ?? 0
         s.openEnds = openEnds.count
         var why: [String] = []
-        if s.crossingWalls > 0 { why.append("walls cross each other") }
-        if s.fakeRooms > 0 { why.append("a room is made of crossed walls") }
-        if s.angledWalls >= 2 { why.append("walls are at odd angles") }
-        if s.looseStairs > 0 { why.append("the stairs aren't joined to the plan") }
-        if s.guessedShare >= 0.25 || biggestGuess > 20 { why.append("too much of it is guessed") }
-        if s.openEnds >= 4 || (counted.isEmpty && drawnWallLength >= 8) { why.append("parts of it are missing") }
-        s.reasons = why
+        if isAppleWalls {
+            // Apple's own lines, nothing guessed (PlanMode.appleWalls): open space and walls at an angle are how the
+            // scanner returned them. It asks for a rescan when no room closed at all, or when much of it is open.
+            if counted.isEmpty && drawnWallLength >= 8 {
+                why.append("no room is closed by the scanned walls")
+            } else if s.openEnds >= 8 {
+                why.append("parts of it are missing")
+            }
+            if s.fakeRooms > 0 { why.append("a room is made of crossed walls") }
+            s.reasons = why
+        } else {
+            if s.crossingWalls > 0 { why.append("walls cross each other") }
+            if s.fakeRooms > 0 { why.append("a room is made of crossed walls") }
+            if s.angledWalls >= 2 { why.append("walls are at odd angles") }
+            if s.looseStairs > 0 { why.append("the stairs aren't joined to the plan") }
+            if s.guessedShare >= 0.25 || biggestGuess > 20 { why.append("too much of it is guessed") }
+            if s.openEnds >= 4 || (counted.isEmpty && drawnWallLength >= 8) { why.append("parts of it are missing") }
+            s.reasons = why
+        }
         var points = 100.0
         points -= Double(min(s.angledWalls, 4)) * 8
         points -= Double(min(s.crossingWalls, 3)) * 12

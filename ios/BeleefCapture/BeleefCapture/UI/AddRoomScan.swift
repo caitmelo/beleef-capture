@@ -121,7 +121,8 @@ struct AddRoomScan: View {
             return
         }
         stop()
-        found.repairScan()
+        // Apple walls: the room's walls as scanned, never squared or repaired.
+        if !found.isAppleWalls { found.repairScan() }
         // Carrying on the home another day: where the camera found its place on the first scan, it goes exactly
         // there; otherwise by the door it shares with the plan. Either way it is checked on the line-up screen.
         if !replacingLevel, rescanRoom == nil, asBuilding == nil {

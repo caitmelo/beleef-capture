@@ -523,7 +523,12 @@ extension Project {
     @discardableResult
     public mutating func applyAIFixes(_ fixes: [AIFix]) -> [String] {
         let original = floors
-        var done = applyAIFixesUnguarded(fixes)
+        // An Apple-walls plan (PlanMode.appleWalls) takes only the AI's room names: nothing drawn is changed.
+        let usable = floors.contains(where: \.isAppleWalls) ? fixes.filter { fix in
+            if case .rename = fix { return true }
+            return false
+        } : fixes
+        var done = applyAIFixesUnguarded(usable)
         // Never empty a level: any level the fixes would have emptied is put back exactly as it was.
         var kept = false
         for i in floors.indices where original.indices.contains(i)

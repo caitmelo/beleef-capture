@@ -107,6 +107,10 @@ public struct ScanData: Sendable {
     /// Walls kept from a small stretch of their own (taken out of `surfaces` when the plan is built): drawn where
     /// they were scanned, on their own, and asked about.
     public var unsureWalls: [ScanSurface] = []
+    /// Apple walls only (`ScanParser.parse(_:appleOnly:)`): each room capture (stretch) exactly as RoomPlan returned
+    /// it, in the walk's own world coordinates, and the user's corrections to apply to them.
+    public var rawStretches: [ScanRawStretch] = []
+    public var corrections: [ScanCorrection] = []
 
     /// When the thing with this RoomPlan identifier was seen: seconds into the scan video, first and last.
     public func seen(_ id: UUID?) -> (first: Double, last: Double)? {
@@ -117,9 +121,20 @@ public struct ScanData: Sendable {
     public var stories: [Int] { Array(Set(surfaces.filter { $0.kind == .wall }.map(\.story))).sorted() }
 }
 
+/// One room capture of the walk as RoomPlan returned it (`beleef.rawStretches`): the part of the walk it was in (a
+/// new part starts when the camera lost its place) and the floor it was scanned on.
+public struct ScanRawStretch: Sendable {
+    public var part: Int
+    public var level: Int
+    public var data: ScanData
+}
+
 public enum ScanParser {
     /// Accepts either a bare CapturedStructure / CapturedRoom, or `{"structure": …, "beleef": …}`.
-    public static func parse(_ data: Data) -> ScanData? {
+    /// `appleOnly`: the structures exactly as Apple's StructureBuilder joined them on the phone (the "Apple walls"
+    /// plan, `PlanMode.appleWalls`): no stretch is rebuilt from the raw room captures, no stretch the phone kept as
+    /// outside is added back, and the AI's answers never add a wall, door or window (the user's answers still apply).
+    public static func parse(_ data: Data, appleOnly: Bool = false) -> ScanData? {
         guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
         let body = (root["structure"] as? [String: Any]) ?? root
         var scan = ScanData()
@@ -166,7 +181,7 @@ public enum ScanParser {
         // A stretch the phone kept "outside" that carries on the house's own walls is part of the house (93 Clarke St).
         var rawItems = (root["beleef"] as? [String: Any])?["rawStretches"] as? [[String: Any]]
         var insideNotes: [String] = []
-        if let meta = root["beleef"] as? [String: Any], let yard = meta["outdoorStretches"] as? [[String: Any]], !yard.isEmpty {
+        if !appleOnly, let meta = root["beleef"] as? [String: Any], let yard = meta["outdoorStretches"] as? [[String: Any]], !yard.isEmpty {
             let mine = Set(scan.surfaces.compactMap(\.identifier))
             var house = scan.surfaces
             var home: [String: Any] = [:]
@@ -196,7 +211,17 @@ public enum ScanParser {
             }
         }
         // A joined structure that disagrees with the raw stretches it came from is made again from them (8 Short St).
-        if let raw = rawItems {
+        if appleOnly {
+            // Apple's joined structures as they are, and each room capture as RoomPlan returned it (AppleWalls uses the
+            // captures, in their shared world coordinates, where Apple's join disagrees with them).
+            for item in rawItems ?? [] {
+                guard let room = item["room"] as? [String: Any] else { continue }
+                var data = ScanData()
+                read(room, into: &data)
+                scan.rawStretches.append(ScanRawStretch(part: (item["part"] as? NSNumber)?.intValue ?? 0,
+                                                        level: (item["level"] as? NSNumber)?.intValue ?? 0, data: data))
+            }
+        } else if let raw = rawItems {
             let notes = insideNotes + RawStretches.rejoin(&scan, raw: raw)
             if !notes.isEmpty { scan.capture.rejoined = notes }
             // Each wall knows the stretch it was scanned in, so a wall split between two stretches is joined back.
@@ -206,7 +231,10 @@ public enum ScanParser {
         }
         // What the user corrected during the scan (tapped labels, answered questions): applied before anything is built.
         if let meta = root["beleef"] as? [String: Any] {
-            ScanCorrections.applyAll(ScanCorrections.list(fromNotes: meta), to: &scan)
+            var list = ScanCorrections.list(fromNotes: meta)
+            if appleOnly { list.removeAll { $0.isAI && $0.target == .surface } }
+            ScanCorrections.applyAll(list, to: &scan)
+            if appleOnly { scan.corrections = list }
         }
         return scan.surfaces.contains(where: { $0.kind == .wall }) ? scan : nil
     }
@@ -377,6 +405,9 @@ public enum PlanBuilder {
         public var userRooms: [UserRoomName] = []
         /// Walls kept from a small stretch of their own, on the plan: asked about once the plan is finished.
         public var unsureWalls: [UnsureWall] = []
+        /// Apple walls only (`AppleWalls`): how a point in the scan's coordinates lands on each level, by level number,
+        /// for a level drawn from a part of the scan in axes of its own. Levels not listed use `transform`.
+        public var levelTransforms: [Int: PlanTransform] = [:]
 
         /// Runs the inside/outside pass on a finished floor of this scan (after the plan is completed).
         /// Does nothing without a mesh grid or when the floor has had its pass.
