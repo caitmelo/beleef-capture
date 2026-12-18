@@ -552,7 +552,7 @@ struct TemplateMatchScreen: View {
             Toggle("Internal size", isOn: Binding(get: { template.showInternalSize ?? true }, set: { template.showInternalSize = $0 }))
                 .tint(Theme.ink)
             VStack(alignment: .leading, spacing: 4) {
-                Text("Disclaimer").font(.system(size: 12)).foregroundStyle(Theme.muted)
+                Text("Disclaimer").font(.system(.caption)).foregroundStyle(Theme.muted)
                 TextField("Leave blank to keep the brand's disclaimer", text: Binding(get: { template.disclaimer ?? "" }, set: { text in
                     template.disclaimer = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : text
                 }), axis: .vertical)
@@ -569,7 +569,7 @@ struct TemplateMatchScreen: View {
 
     private func card<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(title).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.muted).textCase(.uppercase)
+            Text(title).font(.system(.footnote, weight: .semibold)).foregroundStyle(Theme.muted).textCase(.uppercase)
             content()
         }
         .padding(14)

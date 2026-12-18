@@ -12,12 +12,12 @@ struct ReportChecksCard: View {
         VStack(alignment: .leading, spacing: 12) {
             Button { withAnimation(.snappy(duration: 0.2)) { open.toggle() } } label: {
                 HStack {
-                    Text("Checks").font(.system(size: 17, weight: .semibold))
+                    Text("Checks").font(.system(.body, weight: .semibold))
                     Spacer()
                     Text(missing.isEmpty ? "Done" : "\(missing.count) to do")
-                        .font(.system(size: 13, weight: .medium))
+                        .font(.system(.footnote, weight: .medium))
                         .foregroundStyle(missing.isEmpty ? Theme.muted : Color.red)
-                    Image(systemName: open ? "chevron.up" : "chevron.down").font(.system(size: 13, weight: .semibold))
+                    Image(systemName: open ? "chevron.up" : "chevron.down").font(.system(.footnote, weight: .semibold))
                 }
                 .foregroundStyle(Theme.ink)
                 .contentShape(Rectangle())
@@ -40,24 +40,24 @@ struct ReportChecksCard: View {
     private var alarms: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("Smoke alarms").font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.ink)
+                Text("Smoke alarms").font(.system(.subheadline, weight: .semibold)).foregroundStyle(Theme.ink)
                 Spacer()
                 Toggle("Not applicable", isOn: $model.report.checkList.alarmsNotApplicable)
-                    .font(.system(size: 13)).tint(Theme.ink).fixedSize()
+                    .font(.system(.footnote)).tint(Theme.ink).fixedSize()
             }
             if !model.report.checkList.alarmsNotApplicable {
                 ForEach($model.report.checkList.alarms) { $alarm in
                     VStack(alignment: .leading, spacing: 6) {
                         HStack(spacing: 8) {
                             TextField("Where (e.g. hallway)", text: $alarm.location)
-                                .font(.system(size: 14))
+                                .font(.system(.subheadline))
                                 .padding(.horizontal, 10).frame(height: 34)
                                 .background(Theme.paper, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
                             Button {
                                 let id = alarm.id
                                 model.report.checkList.alarms.removeAll { $0.id == id }
                             } label: {
-                                Image(systemName: "trash").font(.system(size: 13)).foregroundStyle(Theme.ink).frame(width: 34, height: 34)
+                                Image(systemName: "trash").font(.system(.footnote)).foregroundStyle(Theme.ink).frame(width: 34, height: 34)
                             }
                             .accessibilityLabel("Remove this alarm")
                             CheckPhotoButton(reportID: model.id, fileName: $alarm.photo, prefix: "smoke alarm",
@@ -70,7 +70,7 @@ struct ReportChecksCard: View {
                         }
                         if let file = alarm.photo { AlarmStill(reportID: model.id, fileName: file) }
                         TextField("Date tested, dd/mm/yyyy", text: $alarm.tested)
-                            .font(.system(size: 14))
+                            .font(.system(.subheadline))
                             .padding(.horizontal, 10).frame(height: 34)
                             .background(Theme.paper, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
                     }
@@ -78,7 +78,7 @@ struct ReportChecksCard: View {
                 Button {
                     model.report.checkList.alarms.append(SmokeAlarmCheck())
                 } label: {
-                    Label("Add another alarm", systemImage: "plus").font(.system(size: 14, weight: .medium)).foregroundStyle(Theme.ink)
+                    Label("Add another alarm", systemImage: "plus").font(.system(.subheadline, weight: .medium)).foregroundStyle(Theme.ink)
                 }
             }
         }
@@ -87,15 +87,15 @@ struct ReportChecksCard: View {
     private func meter(_ title: String, reading: Binding<String>, check: Binding<MeterCheck>, unit: String) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text(title).font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.ink)
+                Text(title).font(.system(.subheadline, weight: .semibold)).foregroundStyle(Theme.ink)
                 Spacer()
                 Toggle("Not applicable", isOn: check.notApplicable)
-                    .font(.system(size: 13)).tint(Theme.ink).fixedSize()
+                    .font(.system(.footnote)).tint(Theme.ink).fixedSize()
             }
             if !check.wrappedValue.notApplicable {
                 HStack(spacing: 8) {
                     TextField("Reading, \(unit)", text: reading)
-                        .font(.system(size: 14))
+                        .font(.system(.subheadline))
                         .keyboardType(.numbersAndPunctuation)
                         .padding(.horizontal, 10).frame(height: 34)
                         .background(Theme.paper, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
@@ -139,7 +139,7 @@ private struct CheckPhotoButton: View {
                 Image(uiImage: image).resizable().scaledToFill().frame(width: 34, height: 34)
                     .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             } else {
-                Image(systemName: "camera").font(.system(size: 15)).foregroundStyle(Theme.ink).frame(width: 34, height: 34)
+                Image(systemName: "camera").font(.system(.subheadline)).foregroundStyle(Theme.ink).frame(width: 34, height: 34)
                     .background(Theme.paper, in: Circle())
             }
         }
@@ -187,7 +187,7 @@ struct LabelCheckSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("The AI wasn't sure these photos show what the row names. Until you keep one, it is sent without the name.")
-                        .font(.system(size: 14)).foregroundStyle(Theme.muted)
+                        .font(.system(.subheadline)).foregroundStyle(Theme.muted)
                         .fixedSize(horizontal: false, vertical: true)
                     ForEach(model.report.labelsToCheck, id: \.photo.id) { entry in
                         LabelCheckRow(reportID: model.id, entry: entry,
@@ -218,13 +218,13 @@ private struct LabelCheckRow: View {
         HStack(spacing: 10) {
             thumbnail
             VStack(alignment: .leading, spacing: 6) {
-                Text("\(entry.room) · \(entry.item)").font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.ink)
+                Text("\(entry.room) · \(entry.item)").font(.system(.subheadline, weight: .semibold)).foregroundStyle(Theme.ink)
                     .lineLimit(2)
                 HStack(spacing: 8) {
                     Button("Keep", action: keep).buttonStyle(.borderedProminent).tint(Theme.ink)
                     Button("Remove", role: .destructive, action: remove).buttonStyle(.bordered)
                 }
-                .font(.system(size: 14, weight: .semibold))
+                .font(.system(.subheadline, weight: .semibold))
             }
             Spacer(minLength: 0)
         }
@@ -254,7 +254,7 @@ private struct AlarmStill: View {
             HStack(spacing: 8) {
                 Image(uiImage: image).resizable().scaledToFill().frame(width: 64, height: 64)
                     .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                Text("Found in the video").font(.system(size: 12)).foregroundStyle(Theme.muted)
+                Text("Found in the video").font(.system(.caption)).foregroundStyle(Theme.muted)
             }
         }
     }

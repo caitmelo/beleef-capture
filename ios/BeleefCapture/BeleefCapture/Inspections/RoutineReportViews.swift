@@ -32,7 +32,7 @@ struct RoutineReportForm: View {
             }
             if !locked {
                 Button { newArea = ""; naming = true } label: {
-                    Label("Add an area", systemImage: "plus").font(.system(size: 15, weight: .semibold))
+                    Label("Add an area", systemImage: "plus").font(.system(.subheadline, weight: .semibold))
                         .frame(maxWidth: .infinity, minHeight: 46)
                 }
                 .cardStyle()
@@ -79,7 +79,7 @@ private struct YesNoPicker: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.system(size: 11, weight: .medium)).foregroundStyle(Theme.muted)
+            Text(title).font(.system(.caption, weight: .medium)).foregroundStyle(Theme.muted)
                 .lineLimit(2).minimumScaleFactor(0.8).frame(minHeight: 26, alignment: .bottomLeading)
             HStack(spacing: 4) {
                 choice("Yes", .yes)
@@ -93,7 +93,7 @@ private struct YesNoPicker: View {
         let on = value == t
         let colour: Color = t == .yes ? .red : Theme.ink
         return Button { pick(t) } label: {
-            Text(label).font(.system(size: 12, weight: .semibold))
+            Text(label).font(.system(.caption, weight: .semibold))
                 .foregroundStyle(on ? Color.white : Theme.muted)
                 .frame(maxWidth: .infinity, minHeight: 30)
                 .background(on ? colour : Theme.paper, in: Capsule())
@@ -146,14 +146,14 @@ private struct RoutineAreaCard: View {
     private var header: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(area.name).font(.system(size: 16, weight: .semibold))
+                Text(area.name).font(.system(.callout, weight: .semibold))
                 if !area.rooms.isEmpty {
                     Text(area.rooms.joined(separator: ", ")).font(.caption).foregroundStyle(Theme.muted).lineLimit(2)
                 }
             }
             Spacer()
             Button(area.notApplicable ? "Has this" : "N/A") { edit { $0.notApplicable = !area.notApplicable } }
-                .font(.system(size: 13, weight: .semibold))
+                .font(.system(.footnote, weight: .semibold))
                 .padding(.horizontal, 10).frame(height: 28)
                 .background(area.notApplicable ? Theme.ink : Theme.paper, in: Capsule())
                 .foregroundStyle(area.notApplicable ? Color.white : Theme.ink)
@@ -167,14 +167,14 @@ private struct RoutineAreaCard: View {
                     Button("Remove area", systemImage: "trash", role: .destructive) { remove() }
                 }
             } label: {
-                Image(systemName: "ellipsis").font(.system(size: 15, weight: .semibold)).frame(width: 32, height: 28)
+                Image(systemName: "ellipsis").font(.system(.subheadline, weight: .semibold)).frame(width: 32, height: 28)
             }
         }
     }
 
     private var noteField: some View {
         TextField("Condition notes, one or two sentences", text: Binding(get: { area.note }, set: { text in edit { $0.note = text } }), axis: .vertical)
-            .font(.system(size: 15))
+            .font(.system(.subheadline))
             .lineLimit(2...6)
             .padding(.horizontal, 10)
             .padding(.vertical, 9)
@@ -201,7 +201,7 @@ private struct RoutinePhotoStrip: View {
                 thumb(photo)
             }
             Button(action: addPhoto) {
-                Image(systemName: "camera").font(.system(size: 15)).frame(width: 64, height: 48)
+                Image(systemName: "camera").font(.system(.subheadline)).frame(width: 64, height: 48)
                     .background(Theme.paper, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             }
             .buttonStyle(.plain)
@@ -213,7 +213,7 @@ private struct RoutinePhotoStrip: View {
         PhotoThumb(reportID: model.id, photo: photo)
             .overlay(alignment: .topTrailing) {
                 if photo.id == coverID {
-                    Image(systemName: "star.fill").font(.system(size: 10)).foregroundStyle(.white)
+                    Image(systemName: "star.fill").font(.system(.caption)).foregroundStyle(.white)
                         .padding(3).background(Theme.ink, in: Circle()).padding(2)
                 }
             }
@@ -297,7 +297,7 @@ private struct KnownField: View {
             LabeledField(title: title, text: $text, placeholder: placeholder, plain: true)
             if text.trimmingCharacters(in: .whitespaces).isEmpty {
                 Button("Not known") { text = ConditionReport.notKnown }
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.system(.caption, weight: .semibold))
                     .padding(.horizontal, 10).frame(height: 38)
                     .background(Theme.paper, in: Capsule())
                     .buttonStyle(.plain)
@@ -343,7 +343,7 @@ private struct RoutineCoverCard: View {
             Image(uiImage: image).resizable().scaledToFill().frame(width: 84, height: 84)
                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         } else {
-            Image(systemName: "house").font(.system(size: 26)).foregroundStyle(Theme.muted)
+            Image(systemName: "house").font(.system(.title)).foregroundStyle(Theme.muted)
                 .frame(width: 84, height: 84)
                 .background(Theme.paper, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
@@ -352,12 +352,12 @@ private struct RoutineCoverCard: View {
     private var buttons: some View {
         HStack(spacing: 8) {
             Button(cover == nil ? "Take a front photo" : "Retake") { taking = true }
-                .font(.system(size: 13, weight: .semibold))
+                .font(.system(.footnote, weight: .semibold))
                 .padding(.horizontal, 12).frame(height: 32)
                 .background(Theme.ink, in: Capsule()).foregroundStyle(.white)
                 .buttonStyle(.plain)
             PhotosPicker(selection: $picked, matching: .images) {
-                Text("Choose a photo").font(.system(size: 13, weight: .semibold))
+                Text("Choose a photo").font(.system(.footnote, weight: .semibold))
                     .padding(.horizontal, 12).frame(height: 32)
                     .background(Theme.paper, in: Capsule())
             }
@@ -393,7 +393,7 @@ private struct RoutineRecommendationsCard: View {
             sectionTitle("Recommendations").padding(.top, 10)
             VStack(alignment: .leading, spacing: 8) {
                 TextField("Recommendations", text: text, axis: .vertical)
-                    .font(.system(size: 15))
+                    .font(.system(.subheadline))
                     .lineLimit(3...12)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 9)
@@ -404,7 +404,7 @@ private struct RoutineRecommendationsCard: View {
                         data.recommendations = nil
                         model.report.routine = data
                     }
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.system(.footnote, weight: .semibold))
                 }
             }
             .padding(14)
@@ -437,7 +437,7 @@ private struct RoutineSignCard: View {
                         Image(uiImage: image).resizable().scaledToFit().frame(height: 54)
                         Text(model.report.startAgent.date).font(.caption).foregroundStyle(Theme.muted)
                     } else {
-                        Text("Tap to sign").font(.system(size: 15, weight: .medium)).foregroundStyle(Theme.muted)
+                        Text("Tap to sign").font(.system(.subheadline, weight: .medium)).foregroundStyle(Theme.muted)
                     }
                 }
                 .frame(maxWidth: .infinity, minHeight: 76)
@@ -583,7 +583,7 @@ struct ReportPreviewSheet: View {
                 withPage = on
                 if on { makePage() }
             }))
-            .font(.system(size: 14, weight: .medium)).tint(Theme.ink)
+            .font(.system(.subheadline, weight: .medium)).tint(Theme.ink)
             if makingPage {
                 HStack(spacing: 6) {
                     ProgressView()
@@ -607,7 +607,7 @@ struct ReportPreviewSheet: View {
                 Image(systemName: "envelope").foregroundStyle(Theme.muted)
                 TextField("Landlord's email", text: email)
                     .keyboardType(.emailAddress).textInputAutocapitalization(.never).autocorrectionDisabled()
-                    .font(.system(size: 15))
+                    .font(.system(.subheadline))
             }
             .padding(.horizontal, 12).frame(height: 42)
             .background(Theme.paper, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
@@ -641,7 +641,7 @@ struct ReportPreviewSheet: View {
             ForEach(ReportDocument.allCases) { d in
                 let on = (current.document ?? .full) == d
                 Button { pick(d) } label: {
-                    Text(d.label).font(.system(size: 13, weight: .semibold)).multilineTextAlignment(.center)
+                    Text(d.label).font(.system(.footnote, weight: .semibold)).multilineTextAlignment(.center)
                         .lineLimit(2).minimumScaleFactor(0.8)
                         .foregroundStyle(on ? Color.white : Theme.ink)
                         .frame(maxWidth: .infinity, minHeight: 40)
@@ -655,7 +655,7 @@ struct ReportPreviewSheet: View {
     private var videoToggle: some View {
         VStack(alignment: .leading, spacing: 4) {
             Toggle("Send the walkthrough video too", isOn: Binding(get: { withVideo }, set: { on in setVideo(on) }))
-                .font(.system(size: 14, weight: .medium)).tint(Theme.ink)
+                .font(.system(.subheadline, weight: .medium)).tint(Theme.ink)
             if makingVideo {
                 HStack(spacing: 6) {
                     ProgressView()

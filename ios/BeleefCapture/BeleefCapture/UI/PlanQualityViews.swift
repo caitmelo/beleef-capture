@@ -192,7 +192,7 @@ struct AICheckRow: View {
                         Image(systemName: icon).foregroundStyle(Theme.muted)
                         Text(title).font(.footnote.weight(.semibold)).foregroundStyle(Theme.ink)
                             .fixedSize(horizontal: false, vertical: true)
-                        if hasDetail { Image(systemName: open ? "chevron.up" : "chevron.down").font(.caption2.weight(.semibold)).foregroundStyle(Theme.muted) }
+                        if hasDetail { Image(systemName: open ? "chevron.up" : "chevron.down").font(.caption.weight(.semibold)).foregroundStyle(Theme.muted) }
                     }
                 }
                 .buttonStyle(.plain)
@@ -453,7 +453,7 @@ struct BigChoice: View {
     var body: some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: 16, weight: .semibold))
+                .font(.system(.callout, weight: .semibold))
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
                 .foregroundStyle(primary ? Color.white : Theme.ink)
@@ -501,7 +501,7 @@ struct CheckCard: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline, spacing: 2) {
                 Text(question.text)
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(.system(.subheadline, weight: .semibold))
                     .foregroundStyle(Theme.ink)
                     .lineLimit(3)
                     .fixedSize(horizontal: false, vertical: true)
@@ -550,7 +550,7 @@ struct CheckCard: View {
             if let spot = question.spot { PlanSpotPicture(spot: spot) }
             HStack(alignment: .firstTextBaseline, spacing: 2) {
                 Text(question.text)
-                    .font(.system(size: 17, weight: .semibold))
+                    .font(.system(.body, weight: .semibold))
                     .foregroundStyle(Theme.ink)
                     .fixedSize(horizontal: false, vertical: true)
                 if let detail = question.detail { HelpDot(text: detail) }

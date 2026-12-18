@@ -164,7 +164,7 @@ private struct WebMakingBanner: View {
     var body: some View {
         HStack(spacing: 10) {
             ProgressView().tint(.white)
-            Text("Making the interactive page…").font(.system(size: 15, weight: .medium)).foregroundStyle(.white)
+            Text("Making the interactive page…").font(.system(.subheadline, weight: .medium)).foregroundStyle(.white)
         }
         .padding(.horizontal, 18).frame(height: 48)
         .background(Theme.ink, in: Capsule())

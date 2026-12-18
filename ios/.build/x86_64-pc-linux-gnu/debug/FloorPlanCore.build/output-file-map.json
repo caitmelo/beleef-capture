@@ -1,0 +1,803 @@
+{
+  "": {
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/master.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/AIPlanFix.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/AIPlanFix.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/AIPlanFix.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/AIPlanFix~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/AIPlanFix.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/AddToScan.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/AddToScan.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/AddToScan.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/AddToScan~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/AddToScan.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/ApartmentRules.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ApartmentRules.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ApartmentRules.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ApartmentRules~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ApartmentRules.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/AppleWalls.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/AppleWalls.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/AppleWalls.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/AppleWalls~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/AppleWalls.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/Appliances.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/Appliances.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/Appliances.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/Appliances~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/Appliances.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/AreaBreakdown.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/AreaBreakdown.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/AreaBreakdown.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/AreaBreakdown~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/AreaBreakdown.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/AreaSorting.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/AreaSorting.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/AreaSorting.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/AreaSorting~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/AreaSorting.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/BackupRules.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/BackupRules.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/BackupRules.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/BackupRules~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/BackupRules.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/BenchmarkRules.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/BenchmarkRules.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/BenchmarkRules.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/BenchmarkRules~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/BenchmarkRules.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/BrandTemplate.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/BrandTemplate.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/BrandTemplate.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/BrandTemplate~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/BrandTemplate.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/Brands.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/Brands.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/Brands.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/Brands~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/Brands.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/BuildingTotals.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/BuildingTotals.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/BuildingTotals.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/BuildingTotals~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/BuildingTotals.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/BuiltInRules.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/BuiltInRules.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/BuiltInRules.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/BuiltInRules~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/BuiltInRules.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/CaptureGuard.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/CaptureGuard.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/CaptureGuard.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/CaptureGuard~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/CaptureGuard.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/CaptureGuidance.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/CaptureGuidance.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/CaptureGuidance.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/CaptureGuidance~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/CaptureGuidance.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/CeilingPlacement.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/CeilingPlacement.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/CeilingPlacement.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/CeilingPlacement~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/CeilingPlacement.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/ClipTimeline.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ClipTimeline.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ClipTimeline.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ClipTimeline~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ClipTimeline.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/CoachVoice.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/CoachVoice.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/CoachVoice.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/CoachVoice~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/CoachVoice.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/CommandParser.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/CommandParser.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/CommandParser.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/CommandParser~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/CommandParser.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/CommentStyle.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/CommentStyle.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/CommentStyle.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/CommentStyle~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/CommentStyle.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/Commercial.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/Commercial.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/Commercial.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/Commercial~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/Commercial.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/CommercialReport.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/CommercialReport.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/CommercialReport.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/CommercialReport~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/CommercialReport.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/Comparison.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/Comparison.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/Comparison.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/Comparison~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/Comparison.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/ComparisonKeys.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ComparisonKeys.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ComparisonKeys.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ComparisonKeys~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ComparisonKeys.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/ConditionReport.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ConditionReport.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ConditionReport.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ConditionReport~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ConditionReport.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/CornerFaces.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/CornerFaces.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/CornerFaces.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/CornerFaces~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/CornerFaces.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/DarkWatch.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/DarkWatch.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/DarkWatch.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/DarkWatch~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/DarkWatch.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/Dividers.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/Dividers.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/Dividers.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/Dividers~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/Dividers.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/DoorSwings.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/DoorSwings.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/DoorSwings.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/DoorSwings~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/DoorSwings.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/DriftedStretches.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/DriftedStretches.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/DriftedStretches.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/DriftedStretches~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/DriftedStretches.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/ElementWatch.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ElementWatch.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ElementWatch.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ElementWatch~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ElementWatch.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/FaithfulGuard.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/FaithfulGuard.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/FaithfulGuard.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/FaithfulGuard~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/FaithfulGuard.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/FastRead.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/FastRead.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/FastRead.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/FastRead~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/FastRead.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/FieldFeedback.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/FieldFeedback.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/FieldFeedback.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/FieldFeedback~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/FieldFeedback.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/FindingParser.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/FindingParser.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/FindingParser.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/FindingParser~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/FindingParser.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/FloorRepair.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/FloorRepair.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/FloorRepair.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/FloorRepair~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/FloorRepair.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/FloorTracker.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/FloorTracker.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/FloorTracker.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/FloorTracker~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/FloorTracker.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/FootageEvidence.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/FootageEvidence.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/FootageEvidence.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/FootageEvidence~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/FootageEvidence.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/FrontDetails.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/FrontDetails.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/FrontDetails.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/FrontDetails~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/FrontDetails.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/GarageCars.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/GarageCars.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/GarageCars.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/GarageCars~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/GarageCars.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/Geometry.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/Geometry.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/Geometry.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/Geometry~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/Geometry.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/GroundProjection.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/GroundProjection.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/GroundProjection.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/GroundProjection~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/GroundProjection.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/HomeRooms.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/HomeRooms.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/HomeRooms.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/HomeRooms~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/HomeRooms.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/IngoingFromPDF.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/IngoingFromPDF.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/IngoingFromPDF.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/IngoingFromPDF~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/IngoingFromPDF.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/InsideFace.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/InsideFace.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/InsideFace.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/InsideFace~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/InsideFace.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/InspectionAuto.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/InspectionAuto.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/InspectionAuto.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/InspectionAuto~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/InspectionAuto.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/InspectionExport.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/InspectionExport.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/InspectionExport.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/InspectionExport~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/InspectionExport.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/InspectionFill.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/InspectionFill.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/InspectionFill.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/InspectionFill~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/InspectionFill.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/InspectionLayout.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/InspectionLayout.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/InspectionLayout.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/InspectionLayout~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/InspectionLayout.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/InspectionVerify.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/InspectionVerify.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/InspectionVerify.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/InspectionVerify~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/InspectionVerify.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/ItemCloseUps.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ItemCloseUps.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ItemCloseUps.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ItemCloseUps~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ItemCloseUps.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/ItemPhotos.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ItemPhotos.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ItemPhotos.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ItemPhotos~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ItemPhotos.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/KeptShapes.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/KeptShapes.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/KeptShapes.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/KeptShapes~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/KeptShapes.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/KeptStretches.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/KeptStretches.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/KeptStretches.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/KeptStretches~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/KeptStretches.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/LabelTurn.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/LabelTurn.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/LabelTurn.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/LabelTurn~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/LabelTurn.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/LevelArrange.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/LevelArrange.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/LevelArrange.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/LevelArrange~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/LevelArrange.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/LevelHeights.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/LevelHeights.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/LevelHeights.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/LevelHeights~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/LevelHeights.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/LevelNames.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/LevelNames.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/LevelNames.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/LevelNames~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/LevelNames.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/LevelSeparation.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/LevelSeparation.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/LevelSeparation.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/LevelSeparation~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/LevelSeparation.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/LevelSteps.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/LevelSteps.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/LevelSteps.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/LevelSteps~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/LevelSteps.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/LiveLabelAI.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/LiveLabelAI.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/LiveLabelAI.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/LiveLabelAI~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/LiveLabelAI.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/LiveLabels.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/LiveLabels.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/LiveLabels.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/LiveLabels~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/LiveLabels.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/LotGeometry.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/LotGeometry.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/LotGeometry.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/LotGeometry~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/LotGeometry.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/MeshGrid.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/MeshGrid.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/MeshGrid.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/MeshGrid~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/MeshGrid.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/MirrorRobes.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/MirrorRobes.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/MirrorRobes.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/MirrorRobes~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/MirrorRobes.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/NotAccessed.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/NotAccessed.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/NotAccessed.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/NotAccessed~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/NotAccessed.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/OpenPlanParts.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/OpenPlanParts.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/OpenPlanParts.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/OpenPlanParts~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/OpenPlanParts.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/OutdoorKeep.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/OutdoorKeep.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/OutdoorKeep.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/OutdoorKeep~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/OutdoorKeep.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/OutdoorSpotting.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/OutdoorSpotting.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/OutdoorSpotting.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/OutdoorSpotting~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/OutdoorSpotting.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/OwnPhotos.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/OwnPhotos.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/OwnPhotos.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/OwnPhotos~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/OwnPhotos.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/PhotoPicking.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/PhotoPicking.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/PhotoPicking.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/PhotoPicking~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/PhotoPicking.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/PinGeometry.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/PinGeometry.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/PinGeometry.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/PinGeometry~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/PinGeometry.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/PlanEditing.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/PlanEditing.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/PlanEditing.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/PlanEditing~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/PlanEditing.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/PlanGate.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/PlanGate.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/PlanGate.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/PlanGate~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/PlanGate.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/PlanIntegrity.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/PlanIntegrity.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/PlanIntegrity.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/PlanIntegrity~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/PlanIntegrity.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/PlanMerge.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/PlanMerge.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/PlanMerge.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/PlanMerge~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/PlanMerge.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/PlanModel.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/PlanModel.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/PlanModel.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/PlanModel~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/PlanModel.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/PlanPipeline.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/PlanPipeline.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/PlanPipeline.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/PlanPipeline~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/PlanPipeline.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/PlanQuality.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/PlanQuality.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/PlanQuality.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/PlanQuality~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/PlanQuality.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/PlanSheetChecks.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/PlanSheetChecks.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/PlanSheetChecks.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/PlanSheetChecks~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/PlanSheetChecks.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/PlanTidy.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/PlanTidy.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/PlanTidy.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/PlanTidy~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/PlanTidy.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/PlanTopology.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/PlanTopology.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/PlanTopology.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/PlanTopology~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/PlanTopology.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/Practice.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/Practice.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/Practice.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/Practice~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/Practice.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/PropertyRecord.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/PropertyRecord.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/PropertyRecord.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/PropertyRecord~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/PropertyRecord.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/QuestionShot.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/QuestionShot.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/QuestionShot.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/QuestionShot~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/QuestionShot.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/QuickStart.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/QuickStart.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/QuickStart.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/QuickStart~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/QuickStart.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/ReferenceExamples.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ReferenceExamples.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ReferenceExamples.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ReferenceExamples~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ReferenceExamples.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/ReferenceLayout.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ReferenceLayout.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ReferenceLayout.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ReferenceLayout~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ReferenceLayout.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/ReportChecks.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ReportChecks.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ReportChecks.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ReportChecks~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ReportChecks.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/ReportCompleteness.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ReportCompleteness.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ReportCompleteness.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ReportCompleteness~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ReportCompleteness.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/ReportEdge.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ReportEdge.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ReportEdge.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ReportEdge~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ReportEdge.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/ReportExtras.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ReportExtras.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ReportExtras.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ReportExtras~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ReportExtras.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/ReportMore.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ReportMore.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ReportMore.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ReportMore~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ReportMore.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/ReportPins.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ReportPins.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ReportPins.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ReportPins~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ReportPins.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/ReportWebPage.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ReportWebPage.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ReportWebPage.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ReportWebPage~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ReportWebPage.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/RoomAbbreviations.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/RoomAbbreviations.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/RoomAbbreviations.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/RoomAbbreviations~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/RoomAbbreviations.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/RoomClosure.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/RoomClosure.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/RoomClosure.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/RoomClosure~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/RoomClosure.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/RoomMatcher.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/RoomMatcher.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/RoomMatcher.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/RoomMatcher~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/RoomMatcher.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/RoomPairing.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/RoomPairing.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/RoomPairing.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/RoomPairing~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/RoomPairing.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/RoutineReport.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/RoutineReport.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/RoutineReport.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/RoutineReport~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/RoutineReport.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/SampleHome.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/SampleHome.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/SampleHome.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/SampleHome~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/SampleHome.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/ScanAutoRules.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ScanAutoRules.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ScanAutoRules.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ScanAutoRules~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ScanAutoRules.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/ScanBudget.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ScanBudget.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ScanBudget.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ScanBudget~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ScanBudget.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/ScanCleanup.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ScanCleanup.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ScanCleanup.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ScanCleanup~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ScanCleanup.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/ScanCorrections.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ScanCorrections.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ScanCorrections.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ScanCorrections~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ScanCorrections.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/ScanDoubles.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ScanDoubles.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ScanDoubles.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ScanDoubles~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ScanDoubles.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/ScanEdgeCases.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ScanEdgeCases.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ScanEdgeCases.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ScanEdgeCases~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ScanEdgeCases.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/ScanImport.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ScanImport.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ScanImport.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ScanImport~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ScanImport.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/ScanMarks.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ScanMarks.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ScanMarks.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ScanMarks~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ScanMarks.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/ScanRoomReading.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ScanRoomReading.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ScanRoomReading.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ScanRoomReading~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ScanRoomReading.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/ScanShapes.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ScanShapes.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ScanShapes.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ScanShapes~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ScanShapes.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/ScanSorting.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ScanSorting.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ScanSorting.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ScanSorting~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ScanSorting.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/ScanTidyExtras.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ScanTidyExtras.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ScanTidyExtras.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ScanTidyExtras~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ScanTidyExtras.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/ScanTips.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ScanTips.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ScanTips.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ScanTips~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ScanTips.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/ShapeRecognizer.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ShapeRecognizer.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ShapeRecognizer.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ShapeRecognizer~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ShapeRecognizer.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/SheetColumns.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/SheetColumns.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/SheetColumns.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/SheetColumns~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/SheetColumns.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/SignOffRules.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/SignOffRules.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/SignOffRules.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/SignOffRules~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/SignOffRules.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/SiteGeometry.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/SiteGeometry.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/SiteGeometry.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/SiteGeometry~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/SiteGeometry.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/SiteShape.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/SiteShape.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/SiteShape.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/SiteShape~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/SiteShape.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/StillRooms.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/StillRooms.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/StillRooms.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/StillRooms~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/StillRooms.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/StretchRules.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/StretchRules.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/StretchRules.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/StretchRules~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/StretchRules.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/StretchSeams.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/StretchSeams.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/StretchSeams.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/StretchSeams~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/StretchSeams.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/TapToName.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/TapToName.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/TapToName.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/TapToName~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/TapToName.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/TenantBelongings.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/TenantBelongings.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/TenantBelongings.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/TenantBelongings~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/TenantBelongings.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/ThermalPolicy.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ThermalPolicy.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ThermalPolicy.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ThermalPolicy~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ThermalPolicy.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/ThinLevels.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ThinLevels.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ThinLevels.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ThinLevels~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/ThinLevels.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/UndoOffer.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/UndoOffer.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/UndoOffer.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/UndoOffer~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/UndoOffer.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/UnscannedRooms.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/UnscannedRooms.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/UnscannedRooms.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/UnscannedRooms~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/UnscannedRooms.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/VideoAware.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/VideoAware.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/VideoAware.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/VideoAware~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/VideoAware.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/VideoUpload.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/VideoUpload.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/VideoUpload.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/VideoUpload~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/VideoUpload.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/WallMoves.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/WallMoves.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/WallMoves.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/WallMoves~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/WallMoves.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/WallTypes.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/WallTypes.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/WallTypes.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/WallTypes~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/WallTypes.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/BeleefCapture/BeleefCapture/Core/YardParser.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/YardParser.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/YardParser.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/YardParser~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCore.build/YardParser.swiftdeps"
+  }
+}

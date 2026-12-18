@@ -95,7 +95,7 @@ struct AddRoomScan: View {
 
     private func pill(_ text: String) -> some View {
         Text(text)
-            .font(.system(size: 16, weight: .semibold))
+            .font(.system(.callout, weight: .semibold))
             .foregroundStyle(.white)
             .multilineTextAlignment(.center)
             .padding(.horizontal, 18)
@@ -266,7 +266,7 @@ struct AddRoomScan: View {
                 }
                 .buttonStyle(PrimaryButton())
                 Button("Cancel") { close() }
-                    .font(.system(size: 16, weight: .medium)).foregroundStyle(Theme.ink)
+                    .font(.system(.callout, weight: .medium)).foregroundStyle(Theme.ink)
                     .frame(maxWidth: .infinity, minHeight: 40)
             }
             .padding(20)

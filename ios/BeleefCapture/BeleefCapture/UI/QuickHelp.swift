@@ -11,7 +11,7 @@ struct HelpDot: View {
     var body: some View {
         Button { open = true } label: {
             Image(systemName: "questionmark.circle")
-                .font(.system(size: 17, weight: .semibold))
+                .font(.system(.body, weight: .semibold))
                 .foregroundStyle(onDark ? Color.white : Theme.muted)
                 .frame(width: 32, height: 32)
                 .contentShape(Rectangle())
@@ -21,7 +21,7 @@ struct HelpDot: View {
         .accessibilityHint(text)
         .popover(isPresented: $open) {
             Text(text)
-                .font(.system(size: 15))
+                .font(.system(.subheadline))
                 .foregroundStyle(Theme.ink)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(idealWidth: 280, maxWidth: 320, alignment: .leading)
@@ -39,11 +39,11 @@ struct UndoToastBar: View {
     var body: some View {
         HStack(spacing: 14) {
             Text(label)
-                .font(.system(size: 15, weight: .medium))
+                .font(.system(.subheadline, weight: .medium))
                 .lineLimit(1)
             Spacer(minLength: 8)
             Button("Undo", action: undo)
-                .font(.system(size: 15, weight: .bold))
+                .font(.system(.subheadline, weight: .bold))
                 .buttonStyle(.plain)
         }
         .foregroundStyle(.white)

@@ -76,9 +76,9 @@ struct CallAgentCard: View {
             } label: {
                 HStack(spacing: 10) {
                     Image(systemName: "video")
-                    Text("Call agent").font(.system(size: 17, weight: .semibold))
+                    Text("Call agent").font(.system(.body, weight: .semibold))
                     Spacer()
-                    Image(systemName: open ? "chevron.up" : "chevron.down").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.muted)
+                    Image(systemName: open ? "chevron.up" : "chevron.down").font(.system(.footnote, weight: .semibold)).foregroundStyle(Theme.muted)
                 }
                 .foregroundStyle(Theme.ink)
                 .frame(minHeight: 44)
@@ -88,7 +88,7 @@ struct CallAgentCard: View {
 
             if open {
                 Text("Film the home while your agent watches live.")
-                    .font(.system(size: 14)).foregroundStyle(Theme.muted)
+                    .font(.system(.subheadline)).foregroundStyle(Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)
                 Button { numberFocused = false; pickContact = true } label: {
                     optionRow("person.crop.circle", "Choose from contacts")
@@ -107,7 +107,7 @@ struct CallAgentCard: View {
                             .keyboardType(.phonePad)
                             .textContentType(.telephoneNumber)
                             .focused($numberFocused)
-                            .font(.system(size: 17))
+                            .font(.system(.body))
                             .padding(.horizontal, 12)
                             .frame(minHeight: 44)
                             .background(Color.white, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -116,7 +116,7 @@ struct CallAgentCard: View {
                             numberFocused = false
                             onCall(CallTarget(name: "", number: CallAgent.tidy(number)))
                         }
-                        .font(.system(size: 16, weight: .semibold))
+                        .font(.system(.callout, weight: .semibold))
                         .foregroundStyle(Color.white)
                         .padding(.horizontal, 18)
                         .frame(minHeight: 44)
@@ -127,7 +127,7 @@ struct CallAgentCard: View {
                 }
                 if CallAgent.isDemo {
                     Text("Demo: the call isn't sent to anyone yet.")
-                        .font(.system(size: 12)).foregroundStyle(Theme.muted)
+                        .font(.system(.caption)).foregroundStyle(Theme.muted)
                 }
             }
         }
@@ -151,9 +151,9 @@ struct CallAgentCard: View {
     private func optionRow(_ icon: String, _ title: String) -> some View {
         HStack(spacing: 12) {
             Image(systemName: icon).frame(width: 24)
-            Text(title).font(.system(size: 16, weight: .medium))
+            Text(title).font(.system(.callout, weight: .medium))
             Spacer()
-            Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.muted)
+            Image(systemName: "chevron.right").font(.system(.footnote, weight: .semibold)).foregroundStyle(Theme.muted)
         }
         .foregroundStyle(Theme.ink)
         .padding(.horizontal, 12)
@@ -293,7 +293,7 @@ struct CallAgentScreen: View {
             Color.black.ignoresSafeArea()
             if camera.denied {
                 Text("Allow the camera in Settings to film for your agent.")
-                    .font(.system(size: 16))
+                    .font(.system(.callout))
                     .foregroundStyle(Color.white)
                     .multilineTextAlignment(.center)
                     .padding(40)
@@ -302,11 +302,11 @@ struct CallAgentScreen: View {
             }
             VStack(spacing: 10) {
                 VStack(spacing: 4) {
-                    Text(target.title).font(.system(size: 20, weight: .semibold)).lineLimit(1)
+                    Text(target.title).font(.system(.title3, weight: .semibold)).lineLimit(1)
                     if !target.name.isEmpty {
-                        Text(target.number).font(.system(size: 13)).opacity(0.8).lineLimit(1)
+                        Text(target.number).font(.system(.footnote)).opacity(0.8).lineLimit(1)
                     }
-                    Text(status).font(.system(size: 15, weight: .medium)).monospacedDigit()
+                    Text(status).font(.system(.subheadline, weight: .medium)).monospacedDigit()
                 }
                 .foregroundStyle(Color.white)
                 .padding(.horizontal, 18)
@@ -316,7 +316,7 @@ struct CallAgentScreen: View {
 
                 if CallAgent.isDemo {
                     Text("Demo – the agent can't see this yet")
-                        .font(.system(size: 12, weight: .semibold))
+                        .font(.system(.caption, weight: .semibold))
                         .foregroundStyle(Color.black)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 6)
@@ -325,7 +325,7 @@ struct CallAgentScreen: View {
                 Spacer()
                 if connected {
                     Text(cues[cueIndex % cues.count])
-                        .font(.system(size: 15, weight: .medium))
+                        .font(.system(.subheadline, weight: .medium))
                         .foregroundStyle(Color.white)
                         .padding(.horizontal, 16)
                         .padding(.vertical, 10)
@@ -335,7 +335,7 @@ struct CallAgentScreen: View {
                     finish()
                 } label: {
                     Text("End call")
-                        .font(.system(size: 17, weight: .semibold))
+                        .font(.system(.body, weight: .semibold))
                         .foregroundStyle(Color.black)
                         .frame(maxWidth: .infinity, minHeight: 54)
                         .background(Color.white, in: Capsule())

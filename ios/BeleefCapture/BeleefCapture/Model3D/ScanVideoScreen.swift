@@ -46,7 +46,7 @@ struct ScanVideoScreen: View {
                         .aspectRatio(walk.aspect, contentMode: .fit)
                         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                     if !walk.playing {
-                        Image(systemName: "play.fill").font(.system(size: 22, weight: .semibold)).foregroundStyle(.white)
+                        Image(systemName: "play.fill").font(.system(.title2, weight: .semibold)).foregroundStyle(.white)
                             .frame(width: 56, height: 56).background(.black.opacity(0.5), in: Circle())
                     }
                 }
@@ -74,7 +74,7 @@ struct ScanVideoScreen: View {
             HStack {
                 Text(roomName.map { "In: \($0)" } ?? (poses.isEmpty ? "This scan has no position track"
                      : (onOtherLevel ? "This part of the video is on \(project.floors[cameraLevel ?? 0].name)" : "Between rooms")))
-                    .font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.ink)
+                    .font(.system(.subheadline, weight: .semibold)).foregroundStyle(Theme.ink)
                 Spacer()
             }
 

@@ -283,7 +283,7 @@ struct IngoingPDFSheet: View {
             HStack {
                 Text("Ingoing report from a PDF").font(Theme.title(22)).foregroundStyle(Theme.ink)
                 Spacer()
-                Button(running ? "Stop" : "Cancel") { stop() }.font(.system(size: 15, weight: .medium)).foregroundStyle(Theme.ink)
+                Button(running ? "Stop" : "Cancel") { stop() }.font(.system(.subheadline, weight: .medium)).foregroundStyle(Theme.ink)
             }
             if running {
                 VStack(spacing: 14) {
@@ -292,7 +292,7 @@ struct IngoingPDFSheet: View {
                         Circle().trim(from: 0, to: CGFloat(min(max(fraction, 0), 1)))
                             .stroke(Theme.ink, style: StrokeStyle(lineWidth: 5, lineCap: .round))
                             .rotationEffect(.degrees(-90))
-                        Text("\(Int((fraction * 100).rounded()))%").font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.ink)
+                        Text("\(Int((fraction * 100).rounded()))%").font(.system(.body, weight: .semibold)).foregroundStyle(Theme.ink)
                     }
                     .frame(width: 92, height: 92)
                     .animation(.easeInOut(duration: 0.2), value: fraction)
@@ -306,7 +306,7 @@ struct IngoingPDFSheet: View {
                 Text("For an outgoing inspection when the ingoing was done by someone else. The PDF's rooms, ticks, comments and photos become this property's ingoing report, marked \u{201C}from PDF\u{201D}, and the outgoing is compared with it. The original PDF is kept.")
                     .font(.footnote).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
                 TextField("Address of the property", text: $typed)
-                    .font(.system(size: 15))
+                    .font(.system(.subheadline))
                     .padding(.horizontal, 12).frame(height: 44)
                     .background(Color.white, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Theme.line))

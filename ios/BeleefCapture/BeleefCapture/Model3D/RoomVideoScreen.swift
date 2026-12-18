@@ -31,7 +31,7 @@ struct RoomVideoScreen: View {
             VStack(spacing: 14) {
                 HStack {
                     Button { dismiss() } label: {
-                        Label("Back to plan", systemImage: "chevron.left").font(.system(size: 15, weight: .semibold))
+                        Label("Back to plan", systemImage: "chevron.left").font(.system(.subheadline, weight: .semibold))
                             .foregroundStyle(.white).padding(.horizontal, 14).frame(height: 38)
                             .background(.white.opacity(0.16), in: Capsule())
                     }
@@ -71,7 +71,7 @@ struct RoomVideoScreen: View {
                         .aspectRatio(walk.aspect, contentMode: .fit)
                         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                     if !walk.playing {
-                        Image(systemName: "play.fill").font(.system(size: 26, weight: .semibold)).foregroundStyle(.white)
+                        Image(systemName: "play.fill").font(.system(.title, weight: .semibold)).foregroundStyle(.white)
                             .frame(width: 64, height: 64).background(.black.opacity(0.5), in: Circle())
                     }
                 }
@@ -91,7 +91,7 @@ struct RoomVideoScreen: View {
     }
 
     private func note(_ text: String) -> some View {
-        Text(text).font(.system(size: 16, weight: .medium)).foregroundStyle(.white.opacity(0.8))
+        Text(text).font(.system(.callout, weight: .medium)).foregroundStyle(.white.opacity(0.8))
             .multilineTextAlignment(.center)
             .frame(maxWidth: .infinity, minHeight: 220)
             .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
@@ -163,7 +163,7 @@ struct RoomVideoScreen: View {
 private struct RoomVideoButton: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 15, weight: .semibold))
+            .font(.system(.subheadline, weight: .semibold))
             .foregroundStyle(.white)
             .frame(maxWidth: .infinity, minHeight: 48)
             .background(.white.opacity(configuration.isPressed ? 0.28 : 0.16), in: Capsule())

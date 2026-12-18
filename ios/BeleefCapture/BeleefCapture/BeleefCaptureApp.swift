@@ -16,6 +16,8 @@ struct BeleefCaptureApp: App {
                 .environmentObject(store)
                 .environmentObject(Connectivity.shared)
                 .tint(Theme.ink)
+                // Text follows the iPhone's text-size setting, up to a size the cards and buttons still fit.
+                .dynamicTypeSize(...DynamicTypeSize.xxLarge)
                 // The app is drawn light. Without this, the phone's dark mode turns the text white on the light pages.
                 .preferredColorScheme(.light)
                 // Scans whose video couldn't be looked through for built-in features (no connection) are tried again.

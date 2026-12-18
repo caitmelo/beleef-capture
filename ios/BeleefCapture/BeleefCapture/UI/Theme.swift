@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 enum Theme {
     static let paper = Color(red: 0.965, green: 0.957, blue: 0.941)
@@ -9,7 +10,19 @@ enum Theme {
     /// The app is monochrome. Colour only appears on the plans themselves.
     static let accent = ink
 
-    static func title(_ size: CGFloat = 28) -> Font { .system(size: size, weight: .semibold, design: .default) }
+    /// Screen titles (26–34 pt at the standard text size). They grow and shrink with the iPhone's text-size
+    /// setting like every other piece of text.
+    static func title(_ size: CGFloat = 28) -> Font {
+        Font(UIFontMetrics(forTextStyle: .largeTitle).scaledFont(for: .systemFont(ofSize: size, weight: .semibold)))
+    }
+
+    // Text sizes: the app uses Apple's own text styles only, so every screen has the same few sizes and
+    // they follow Settings › Display & Brightness › Text Size (capped at the root, BeleefCaptureApp):
+    //   .caption 12 (the smallest, for stamps and small print) · .footnote 13 (hints, notes under a row)
+    //   .subheadline 15 (rows, chips, list text) · .callout 16 · .body 17 (buttons, main text)
+    //   .title3 20 · .title2 22 (card headings) · Theme.title (screen titles).
+    // No hand-set sizes under 30 pt and nothing under caption size (11 pt is too small to read on site);
+    // TypeScaleTests keeps it that way. Plan drawings and PDFs keep their own fixed sizes.
 }
 
 struct PrimaryButton: ButtonStyle {
@@ -17,7 +30,7 @@ struct PrimaryButton: ButtonStyle {
     var height: CGFloat = 54
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 17, weight: .semibold))
+            .font(.system(.body, weight: .semibold))
             .foregroundStyle(.white)
             .lineLimit(1)
             .minimumScaleFactor(0.75)
@@ -32,7 +45,7 @@ struct SecondaryButton: ButtonStyle {
     var height: CGFloat = 54
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 17, weight: .semibold))
+            .font(.system(.body, weight: .semibold))
             .foregroundStyle(Theme.ink)
             .lineLimit(1)
             .minimumScaleFactor(0.75)
@@ -51,7 +64,7 @@ struct FloatingIconButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: system)
-                .font(.system(size: 17, weight: .semibold))
+                .font(.system(.body, weight: .semibold))
                 .foregroundStyle(.white)
                 .frame(width: 44, height: 44)
                 .background(.black.opacity(0.55), in: Circle())

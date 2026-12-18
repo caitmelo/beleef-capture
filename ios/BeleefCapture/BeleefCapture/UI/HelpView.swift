@@ -27,7 +27,7 @@ struct ScanGuideCards: View {
             ForEach(cards) { card in
                 HStack(alignment: .top, spacing: 14) {
                     Image(systemName: card.symbol)
-                        .font(.system(size: 22, weight: .medium))
+                        .font(.system(.title2, weight: .medium))
                         .frame(width: 40, height: 40)
                         .background(Theme.paper, in: Circle())
                     VStack(alignment: .leading, spacing: 4) {
@@ -93,10 +93,10 @@ struct BeforeFilmingSheet: View {
                         Button { ticked.toggle() } label: {
                             HStack(alignment: .top, spacing: 12) {
                                 Image(systemName: ticked ? "checkmark.square.fill" : "square")
-                                    .font(.system(size: 24))
+                                    .font(.system(.title))
                                     .foregroundStyle(Theme.ink)
                                 Text("I have permission to film inside this property")
-                                    .font(.system(size: 17, weight: .semibold))
+                                    .font(.system(.body, weight: .semibold))
                                     .foregroundStyle(Theme.ink)
                                     .multilineTextAlignment(.leading)
                                     .fixedSize(horizontal: false, vertical: true)
@@ -114,7 +114,7 @@ struct BeforeFilmingSheet: View {
                             // Asked now, so nothing interrupts between the scan and the finished plan.
                             VStack(alignment: .leading, spacing: 10) {
                                 Text("Also make an inspection report from this scan")
-                                    .font(.system(size: 16, weight: .semibold)).foregroundStyle(Theme.ink)
+                                    .font(.system(.callout, weight: .semibold)).foregroundStyle(Theme.ink)
                                     .fixedSize(horizontal: false, vertical: true)
                                 Picker("Inspection report", selection: inspectionKind) {
                                     Text("None").tag("")
@@ -198,9 +198,9 @@ struct AccuracyTag: View {
         VStack(alignment: .leading, spacing: 6) {
             Button { explained.toggle() } label: {
                 HStack(spacing: 6) {
-                    Image(systemName: symbol).font(.system(size: 12, weight: .semibold))
+                    Image(systemName: symbol).font(.system(.caption, weight: .semibold))
                     Text(accuracy.title).font(.footnote.weight(.semibold))
-                    Image(systemName: "info.circle").font(.system(size: 12))
+                    Image(systemName: "info.circle").font(.system(.caption))
                 }
                 .foregroundStyle(Theme.ink)
                 .padding(.horizontal, 12)
@@ -240,7 +240,7 @@ struct HelpScreen: View {
         Question(id: 2, ask: "How do I fix a room's size?",
                  answer: "Tap the room's name in the red box, then choose Scan this room to scan only that room, or type its width and depth. On the plan you can also tap any wall and type its length."),
         Question(id: 3, ask: "How do I share a plan?",
-                 answer: "Tap Done under the plan, then Share. The PDF, the plan pictures and the inspection report go together. Layout and other formats are in More › Plan pack settings."),
+                 answer: "Tap Done under the plan, then Share. The PDF, the plan pictures and the inspection report go together. Layout and other formats are in Edit › Plan pack settings."),
     ]
 
     var body: some View {

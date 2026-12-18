@@ -1,31 +1,20 @@
 import SwiftUI
 
-/// The black "+" floating over the bottom right of the plan: everything that can be added.
-/// The same things stay under More › Advanced editing.
-struct AddMenuButton: View {
+/// Everything that can be added to the plan, listed at the top of the editor's one Edit menu
+/// (EditorScreen.editMenu). It used to be a separate floating "+" beside a separate "More" menu; Caitlin,
+/// 18 Dec: two menus was too complicated, so it is one menu now, with nothing taken away.
+struct AddMenuItems: View {
     @ObservedObject var model: EditorModel
     /// Opens the fixtures and furniture library.
     var openLibrary: () -> Void
-    /// The button's width and height.
-    static let size: CGFloat = 56
 
     var body: some View {
-        Menu {
-            drawItems
-            placeItems
-        } label: {
-            Image(systemName: "plus")
-                .font(.system(size: 22, weight: .semibold))
-                .foregroundStyle(.white)
-                .frame(width: Self.size, height: Self.size)
-                .background(Theme.ink, in: Circle())
-                .shadow(color: .black.opacity(0.22), radius: 10, y: 4)
-        }
-        .accessibilityLabel("Add to the plan")
+        drawItems
+        placeItems
     }
 
     @ViewBuilder private var drawItems: some View {
-        Section {
+        Group {
             Button("Room", systemImage: "rectangle.dashed") {
                 model.sectionName = "Room"
                 start(.section)
@@ -38,7 +27,7 @@ struct AddMenuButton: View {
     }
 
     @ViewBuilder private var placeItems: some View {
-        Section {
+        Group {
             Menu {
                 Button("Robe") { place("robe.builtin") }
                 Button("Pantry") { place("pantry.builtin") }

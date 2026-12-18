@@ -1324,7 +1324,7 @@ final class EditorModel: ObservableObject {
         }
         guard let added = made else {
             undoDiscard()
-            show("There's no free stretch of wall for it. Add it from the + menu and drag it into place.")
+            show("There's no free stretch of wall for it. Add it from the Edit menu and drag it into place.")
             return
         }
         selection = .icon(added)

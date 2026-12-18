@@ -132,11 +132,11 @@ struct FloorBannerTag: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Image(systemName: "stairs").font(.system(size: 13, weight: .semibold))
-            Text(banner.text).font(.system(size: 14, weight: .semibold))
+            Image(systemName: "stairs").font(.system(.footnote, weight: .semibold))
+            Text(banner.text).font(.system(.subheadline, weight: .semibold))
             if banner.from != nil {
                 Button("Undo", action: undo)
-                    .font(.system(size: 14, weight: .bold))
+                    .font(.system(.subheadline, weight: .bold))
                     .foregroundStyle(.black)
                     .padding(.horizontal, 12)
                     .frame(height: 30)

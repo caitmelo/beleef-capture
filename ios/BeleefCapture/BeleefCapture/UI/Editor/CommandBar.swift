@@ -46,7 +46,7 @@ struct CommandBar: View {
     private var field: some View {
         VStack(alignment: .leading, spacing: 1) {
             TextField(prompt, text: $text)
-                .font(.system(size: 15))
+                .font(.system(.subheadline))
                 .foregroundStyle(Theme.ink)
                 .focused(focused)
                 .submitLabel(.send)
@@ -56,7 +56,7 @@ struct CommandBar: View {
                 .accessibilityLabel("Type or talk about an issue with the plan")
             if isEmpty && model.area == nil && !speech.listening {
                 Text(Self.examples)
-                    .font(.system(size: 12))
+                    .font(.system(.caption))
                     .foregroundStyle(Theme.muted)
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
@@ -72,7 +72,7 @@ struct CommandBar: View {
             speech.toggle()
         } label: {
             Image(systemName: speech.listening ? "mic.fill" : "mic")
-                .font(.system(size: 16, weight: .semibold))
+                .font(.system(.callout, weight: .semibold))
                 .foregroundStyle(speech.listening ? Color.white : Theme.ink)
                 .frame(width: 40, height: 40)
                 .background(speech.listening ? Color.red : Color(white: 0.93), in: Circle())
@@ -83,7 +83,7 @@ struct CommandBar: View {
     private var sendButton: some View {
         Button(action: run) {
             Image(systemName: "arrow.up")
-                .font(.system(size: 15, weight: .bold))
+                .font(.system(.subheadline, weight: .bold))
                 .foregroundStyle(.white)
                 .frame(width: 40, height: 40)
                 .background(isEmpty ? Color(white: 0.74) : Theme.ink, in: Circle())
@@ -111,12 +111,12 @@ struct HelpCard: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .top, spacing: 8) {
                 Text(help.text)
-                    .font(.system(size: 14))
+                    .font(.system(.subheadline))
                     .foregroundStyle(Theme.ink)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Button { model.help = nil } label: {
                     Image(systemName: "xmark")
-                        .font(.system(size: 10, weight: .bold))
+                        .font(.system(.caption, weight: .bold))
                         .foregroundStyle(Theme.ink)
                         .frame(width: 24, height: 24)
                         .background(Color(white: 0.93), in: Circle())
@@ -127,7 +127,7 @@ struct HelpCard: View {
                 ForEach(help.options) { option in
                     Button { model.run(option.command) } label: {
                         Text(option.label)
-                            .font(.system(size: 13))
+                            .font(.system(.footnote))
                             .foregroundStyle(Theme.ink)
                             .lineLimit(1)
                             .padding(.horizontal, 11)
@@ -157,7 +157,7 @@ struct SuggestionChips: View {
             ForEach(CommandParser.suggestions, id: \.self) { suggestion in
                 Button { text = suggestion } label: {
                     Text(suggestion)
-                        .font(.system(size: 13))
+                        .font(.system(.footnote))
                         .foregroundStyle(Theme.ink)
                         .lineLimit(1)
                         .padding(.horizontal, 11)

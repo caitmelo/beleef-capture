@@ -225,28 +225,12 @@ private struct EditorContent: View {
         .padding(.bottom, 8)
         .padding(.top, 8)
         .frame(maxWidth: .infinity)
-        .overlay(alignment: .topTrailing) { addButton }
         .background {
             if idle {
                 Theme.paper
                     .overlay(alignment: .top) { Rectangle().fill(Theme.line).frame(height: 1) }
                     .ignoresSafeArea(edges: .bottom)
             }
-        }
-    }
-
-    /// The "+" floats just above the stack under the plan, bottom right, while nothing is selected: never over
-    /// it, so a question card's Skip, the area line and the talk bar are never covered (164A Belmore Rd, 15 Dec:
-    /// the old alignment guide was not honoured by the menu, so the + sat on the card's Skip). A fixed lift
-    /// of its own height and a gap does not depend on the card's layout.
-    @ViewBuilder private var addButton: some View {
-        if idle && !model.lassoing && model.area == nil {
-            AddMenuButton(model: model) {
-                commandFocused = false
-                sheet = .icons
-            }
-            .offset(y: -(AddMenuButton.size + 10))
-            .padding(.trailing, 16)
         }
     }
 
@@ -295,12 +279,12 @@ private struct EditorContent: View {
             } label: {
                 HStack(spacing: 4) {
                     Text(model.project.internalSizeText)
-                        .font(.system(size: 13, weight: .semibold).monospacedDigit())
+                        .font(.system(.footnote, weight: .semibold).monospacedDigit())
                         .foregroundStyle(Theme.ink)
                         .lineLimit(1)
                     if rows.count >= 2 {
                         Image(systemName: areasOpen ? "chevron.up" : "chevron.down")
-                            .font(.system(size: 10, weight: .semibold))
+                            .font(.system(.caption, weight: .semibold))
                             .foregroundStyle(Theme.muted)
                     }
                 }
@@ -315,12 +299,12 @@ private struct EditorContent: View {
                         Spacer(minLength: 8)
                         Text(PlanNumbers.area(row.area, units: units))
                     }
-                    .font(.system(size: 12, weight: row.isTotal ? .semibold : .regular).monospacedDigit())
+                    .font(.system(.caption, weight: row.isTotal ? .semibold : .regular).monospacedDigit())
                     .foregroundStyle(Theme.ink)
                     .frame(maxWidth: 240)
                 }
                 ForEach(notes, id: \.self) { note in
-                    Text(note).font(.system(size: 11).italic()).foregroundStyle(Theme.muted)
+                    Text(note).font(.system(.caption).italic()).foregroundStyle(Theme.muted)
                 }
             }
         }
@@ -328,15 +312,15 @@ private struct EditorContent: View {
         .padding(.leading, 6)
     }
 
-    /// Canva-like: the few things most plans need, then Done. Everything else is in More.
+    /// Canva-like: the few things most plans need, then Done. Everything else is in the one Edit menu.
     private var editorToolbar: some View {
         HStack(spacing: 0) {
             toolbarButton("Rotate", icon: "rotate.right") { rotatePage() }
             toolbarButton("Rename room", icon: "character.cursor.ibeam") { renameRoom() }
-            moreMenu
+            editMenu
                 .frame(maxWidth: .infinity)
             Button { finishPlan() } label: {
-                Text("Done").font(.system(size: 16, weight: .semibold))
+                Text("Done").font(.system(.callout, weight: .semibold))
                     .foregroundStyle(.white)
                     .padding(.horizontal, 22).frame(height: 40)
                     .background(Theme.ink, in: Capsule())
@@ -351,8 +335,8 @@ private struct EditorContent: View {
     private func toolbarButton(_ title: String, icon: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             VStack(spacing: 3) {
-                Image(systemName: icon).font(.system(size: 18, weight: .medium))
-                Text(title).font(.system(size: 11, weight: .medium)).lineLimit(1).minimumScaleFactor(0.8)
+                Image(systemName: icon).font(.system(.title3, weight: .medium))
+                Text(title).font(.system(.caption, weight: .medium)).lineLimit(1).minimumScaleFactor(0.8)
             }
             .frame(maxWidth: .infinity, minHeight: 44)
             .contentShape(Rectangle())
@@ -385,14 +369,14 @@ private struct EditorContent: View {
     private var levelNameBar: some View {
         HStack(spacing: 8) {
             TextField("Level name", text: $floorName)
-                .font(.system(size: 16, weight: .semibold))
+                .font(.system(.callout, weight: .semibold))
                 .submitLabel(.done)
                 .onSubmit { saveLevelName() }
                 .padding(.horizontal, 12).frame(height: 44)
                 .background(Color.white, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Theme.line))
-            Button("Save") { saveLevelName() }.font(.system(size: 15, weight: .semibold))
-            Button("Cancel") { renamingFloor = false }.font(.system(size: 15)).foregroundStyle(Theme.muted)
+            Button("Save") { saveLevelName() }.font(.system(.subheadline, weight: .semibold))
+            Button("Cancel") { renamingFloor = false }.font(.system(.subheadline)).foregroundStyle(Theme.muted)
         }
         .padding(12)
         .background(Color.white, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
@@ -415,7 +399,7 @@ private struct EditorContent: View {
     /// "Bed 1 is only an estimate": rescan it, or use it as it is. Asked under the plan on Done.
     private var approxBar: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(approxTitle).font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.ink)
+            Text(approxTitle).font(.system(.subheadline, weight: .semibold)).foregroundStyle(Theme.ink)
             VStack(spacing: 8) {
                 approxButtons
             }
@@ -686,7 +670,7 @@ private struct EditorContent: View {
             }
             .buttonStyle(PrimaryButton())
             Button("Cancel") { askApprox = false }
-                .font(.system(size: 15)).foregroundStyle(Theme.muted)
+                .font(.system(.subheadline)).foregroundStyle(Theme.muted)
         }
     }
 
@@ -699,12 +683,12 @@ private struct EditorContent: View {
     private var topBar: some View {
         HStack(spacing: 4) {
             Button { model.saveNow(); dismiss() } label: {
-                Image(systemName: "chevron.left").font(.system(size: 17, weight: .semibold)).frame(width: 40, height: 40)
+                Image(systemName: "chevron.left").font(.system(.body, weight: .semibold)).frame(width: 40, height: 40)
             }
             .accessibilityLabel("Back")
 
             VStack(alignment: .leading, spacing: 1) {
-                Text(model.project.title).font(.system(size: 16, weight: .semibold)).lineLimit(1)
+                Text(model.project.title).font(.system(.callout, weight: .semibold)).lineLimit(1)
                 Text(model.floor.name).font(.footnote).foregroundStyle(Theme.muted).lineLimit(1)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -722,9 +706,18 @@ private struct EditorContent: View {
         .tint(Theme.ink)
     }
 
-    /// Everything that isn't the next step, in three groups, one tap away.
-    private var moreMenu: some View {
+    /// The one menu for editing: what can be added to the plan first, then the plan itself (fit, questions,
+    /// plan pack, levels, advanced editing, files). It replaces the floating "+" and the "More" menu,
+    /// with every item kept.
+    private var editMenu: some View {
         Menu {
+            Section("Add to the plan") {
+                AddMenuItems(model: model) {
+                    commandFocused = false
+                    sheet = .icons
+                }
+            }
+            Section("The plan") {
             if model.store.hasScan(model.project.id) {
                 Button("Rebuild plan", systemImage: "arrow.clockwise") { askRebuild() }
             }
@@ -740,15 +733,16 @@ private struct EditorContent: View {
             floorsMenu
             advancedMenu
             filesMenu
+            }
         } label: {
             VStack(spacing: 3) {
-                Image(systemName: "ellipsis.circle").font(.system(size: 18, weight: .medium))
-                Text("More").font(.system(size: 11, weight: .medium))
+                Image(systemName: "plus.circle").font(.system(.title3, weight: .medium))
+                Text("Edit").font(.system(.caption, weight: .medium))
             }
             .frame(maxWidth: .infinity, minHeight: 44)
             .contentShape(Rectangle())
         }
-        .accessibilityLabel("More")
+        .accessibilityLabel("Edit: add to the plan, and everything else")
     }
 
     private var floorsMenu: some View {

@@ -83,16 +83,16 @@ struct ReportFinishCard: View {
             sectionTitle("Next inspection").padding(.top, 10)
             VStack(alignment: .leading, spacing: 10) {
                 if let when = model.report.reminderOn {
-                    Text("Reminder set for \(Self.day.string(from: when))").font(.system(size: 15, weight: .medium))
+                    Text("Reminder set for \(Self.day.string(from: when))").font(.system(.subheadline, weight: .medium))
                     Button("Remove reminder") {
                         InspectionReminder.cancel(model.id)
                         model.report.reminderOn = nil
                     }
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(.system(.subheadline, weight: .semibold))
                     .foregroundStyle(Theme.ink)
                 } else {
                     DatePicker("Date", selection: $date, in: Date()..., displayedComponents: .date)
-                        .font(.system(size: 15))
+                        .font(.system(.subheadline))
                     Button("Remind me about the next inspection") { remind() }
                         .buttonStyle(SecondaryButton())
                     if refused {
@@ -107,7 +107,7 @@ struct ReportFinishCard: View {
             sectionTitle("Finalise").padding(.top, 10)
             VStack(alignment: .leading, spacing: 10) {
                 if let stamp = ReportSeal.stamp(model.report) {
-                    Text(stamp).font(.system(size: 13)).foregroundStyle(Theme.ink)
+                    Text(stamp).font(.system(.footnote)).foregroundStyle(Theme.ink)
                         .fixedSize(horizontal: false, vertical: true)
                         .textSelection(.enabled)
                     Text(ReportSeal.stillMatches(model.report)
@@ -116,7 +116,8 @@ struct ReportFinishCard: View {
                         .font(.caption).foregroundStyle(Theme.muted)
                     Button("Make a copy to edit") { makeCopy() }.buttonStyle(SecondaryButton())
                 } else {
-                    HelpDot(text: "Finalising stamps the report with the date and time and locks it. You can still make a copy to edit.")
+                    Text("Finalising stamps the report with the date and time and locks it. You can still make a copy to edit.")
+                        .font(.footnote).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
                     let missing = model.report.missingChecks
                     if !missing.isEmpty {
                         Text("Fill in the Checks card at the top first: \(missing.joined(separator: ", ")). Each can be marked Not applicable.")
@@ -145,7 +146,8 @@ struct ReportFinishCard: View {
                             .font(.footnote.weight(.medium)).foregroundStyle(Theme.ink).fixedSize(horizontal: false, vertical: true)
                     } else if left > 0 {
                         // No blanks on a finalised report. Any answer will do, including N/A or Not inspected.
-                        HelpDot(text: "Every row needs an answer before the report is finalised. N/A, Not inspected and Not tested all count.")
+                        Text("Every row needs an answer before the report is finalised. N/A, Not inspected and Not tested all count.")
+                        .font(.footnote).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
                         Button("\(left) left · show me") { jumpToBlank() }.buttonStyle(SecondaryButton())
                     } else {
                         Button("Finalise report") { confirming = true }.buttonStyle(SecondaryButton())

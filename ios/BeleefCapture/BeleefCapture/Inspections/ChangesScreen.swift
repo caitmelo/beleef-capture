@@ -138,17 +138,17 @@ private struct ChangesTopBar: View {
     var body: some View {
         HStack(spacing: 6) {
             Button(action: back) {
-                Image(systemName: "chevron.left").font(.system(size: 17, weight: .semibold)).frame(width: 40, height: 40)
+                Image(systemName: "chevron.left").font(.system(.body, weight: .semibold)).frame(width: 40, height: 40)
             }
             .accessibilityLabel("Back")
             VStack(alignment: .leading, spacing: 0) {
-                Text("Changes since ingoing").font(.system(size: 16, weight: .semibold))
+                Text("Changes since ingoing").font(.system(.callout, weight: .semibold))
                 Text(address).font(.footnote).foregroundStyle(Theme.muted).lineLimit(1)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if canShare {
                 Button(action: share) {
-                    Text("Share").font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
+                    Text("Share").font(.system(.subheadline, weight: .semibold)).foregroundStyle(.white)
                         .padding(.horizontal, 14).frame(height: 34).background(Theme.ink, in: Capsule())
                 }
             }
@@ -171,8 +171,8 @@ struct InspectionStrip: View {
                 ForEach(Array(points.enumerated()), id: \.offset) { n, p in
                     if n > 0 { Image(systemName: "arrow.right").font(.caption).foregroundStyle(Theme.muted) }
                     VStack(spacing: 1) {
-                        Text(p.label).font(.system(size: 13, weight: .semibold))
-                        Text(Comparison.dateText(p.date)).font(.system(size: 11)).foregroundStyle(Theme.muted)
+                        Text(p.label).font(.system(.footnote, weight: .semibold))
+                        Text(Comparison.dateText(p.date)).font(.system(.caption)).foregroundStyle(Theme.muted)
                     }
                     .padding(.horizontal, 10).padding(.vertical, 5)
                     .background(Color.white, in: Capsule())
@@ -192,7 +192,7 @@ struct ChangeCard: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline) {
                 Text(change.item.map { $0.prefix(1).uppercased() + $0.dropFirst() } ?? "Whole area")
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(.system(.callout, weight: .semibold))
                 Spacer()
                 KindBadge(change: change)
             }
@@ -219,7 +219,7 @@ private struct KindBadge: View {
     var body: some View {
         let dark = change.kind.isDamage
         Text(change.summary)
-            .font(.system(size: 12, weight: .semibold))
+            .font(.system(.caption, weight: .semibold))
             .lineLimit(2)
             .padding(.horizontal, 9).padding(.vertical, 3)
             .foregroundStyle(dark ? Color.white : Theme.ink)
@@ -236,16 +236,16 @@ struct ChangeSideView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
-            Text(title).font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.muted)
+            Text(title).font(.system(.caption, weight: .semibold)).foregroundStyle(Theme.muted)
             Text(side.map { $0.text.isEmpty ? "Nothing written" : $0.text } ?? "Nothing recorded")
-                .font(.system(size: 14)).fixedSize(horizontal: false, vertical: true)
+                .font(.system(.subheadline)).fixedSize(horizontal: false, vertical: true)
             if let side {
                 ForEach(side.photos.prefix(2)) { p in
                     ChangePhotoThumb(reportID: side.point.reportID, photo: p)
                         .onTapGesture { zoom = ZoomPhoto(reportID: side.point.reportID, photo: p, caption: caption(side, p)) }
                 }
                 if side.roomPhotos, !side.photos.isEmpty {
-                    Text("Photo of the room").font(.system(size: 11)).foregroundStyle(Theme.muted)
+                    Text("Photo of the room").font(.system(.caption)).foregroundStyle(Theme.muted)
                 }
             }
         }

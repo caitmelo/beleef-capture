@@ -55,7 +55,7 @@ struct LiveFixCard: View {
                 .frame(height: 40)
                 .background(Color(white: 0.95), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             Button("Done", action: save)
-                .font(.system(size: 15, weight: .semibold))
+                .font(.system(.subheadline, weight: .semibold))
                 .foregroundStyle(.white)
                 .padding(.horizontal, 14)
                 .frame(height: 40)
@@ -91,7 +91,7 @@ struct LiveQuestionCard: View {
                     session.skipLiveQuestion()
                 } label: {
                     Image(systemName: "xmark")
-                        .font(.system(size: 13, weight: .bold))
+                        .font(.system(.footnote, weight: .bold))
                         .foregroundStyle(Color(white: 0.4))
                         .frame(width: 30, height: 30)
                 }
@@ -126,7 +126,7 @@ struct LiveChoiceButton: View {
     var body: some View {
         Button(action: action) {
             Text(word)
-                .font(.system(size: 13, weight: .semibold))
+                .font(.system(.footnote, weight: .semibold))
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
                 .foregroundStyle(quiet ? Color(white: 0.35) : Color.black)
@@ -252,15 +252,15 @@ struct BigChoiceCard: View {
                     QuestionShotView(image: shot, height: shotHeight)
                 } else {
                     Image(systemName: icon)
-                        .font(.system(size: 26, weight: .semibold))
+                        .font(.system(.title, weight: .semibold))
                         .foregroundStyle(Color(red: 0, green: 0.6, blue: 0.3))
                 }
                 Text(title)
-                    .font(.system(size: 22, weight: .bold))
+                    .font(.system(.title2, weight: .bold))
                     .multilineTextAlignment(.center)
                 if let words = detail {
                     Text(words)
-                        .font(.system(size: 14))
+                        .font(.system(.subheadline))
                         .foregroundStyle(Color(white: 0.35))
                         .multilineTextAlignment(.center)
                 }
@@ -303,10 +303,10 @@ struct BigChoiceCard: View {
         let isRemove = word == LiveLabels.notThere
         return Button { pick(word) } label: {
             HStack(spacing: 6) {
-                if isGuess { Image(systemName: "checkmark").font(.system(size: 14, weight: .bold)) }
+                if isGuess { Image(systemName: "checkmark").font(.system(.subheadline, weight: .bold)) }
                 Text(word).lineLimit(1).minimumScaleFactor(0.75)
             }
-            .font(.system(size: 17, weight: .semibold))
+            .font(.system(.body, weight: .semibold))
             .foregroundStyle(isGuess ? Color.black : (isRemove ? Color(white: 0.3) : Color.white))
             .frame(maxWidth: .infinity, minHeight: height)
             .background(isGuess ? Self.green : (isRemove ? Color.white : Color.black),
@@ -321,7 +321,7 @@ struct BigChoiceCard: View {
     private func quietButton(_ word: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(word)
-                .font(.system(size: 16, weight: .medium))
+                .font(.system(.callout, weight: .medium))
                 .foregroundStyle(Color(white: 0.3))
                 .frame(maxWidth: .infinity, minHeight: 44)
                 .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Color.black.opacity(0.2)))
@@ -346,7 +346,7 @@ struct BigChoiceCard: View {
                 }
                 Button(action: save) {
                     Text("Done")
-                        .font(.system(size: 17, weight: .semibold))
+                        .font(.system(.body, weight: .semibold))
                         .foregroundStyle(.white)
                         .frame(maxWidth: .infinity, minHeight: 44)
                         .background(Color.black, in: RoundedRectangle(cornerRadius: 14, style: .continuous))

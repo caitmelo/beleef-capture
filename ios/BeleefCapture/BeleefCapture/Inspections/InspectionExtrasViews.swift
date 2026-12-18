@@ -34,8 +34,8 @@ struct CompareWithLine: View {
                     if pick.picked { Button("Let the app choose") { clear() } }
                 } label: {
                     HStack(spacing: 3) {
-                        Text(current ?? "New room").font(.system(size: 13, weight: .semibold))
-                        Image(systemName: "chevron.down").font(.system(size: 10, weight: .bold))
+                        Text(current ?? "New room").font(.system(.footnote, weight: .semibold))
+                        Image(systemName: "chevron.down").font(.system(.caption, weight: .bold))
                     }
                     .foregroundStyle(Theme.ink)
                     .padding(.horizontal, 10).frame(height: 28)
@@ -88,7 +88,7 @@ struct AddVideoButton: View {
                     Button("Upload from the library", systemImage: "photo.on.rectangle") { picking = true }
                 } label: {
                     Label("Add another video", systemImage: "video.badge.plus")
-                        .font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.ink)
+                        .font(.system(.subheadline, weight: .semibold)).foregroundStyle(Theme.ink)
                 }
             }
             if let problem {

@@ -63,7 +63,7 @@ private struct PracticeStart: View {
             HStack {
                 Spacer()
                 Button("Not now", action: close)
-                    .font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.muted)
+                    .font(.system(.subheadline, weight: .semibold)).foregroundStyle(Theme.muted)
             }
             Text(PracticeRun.title).font(Theme.title(30)).foregroundStyle(Theme.ink)
             VStack(alignment: .leading, spacing: 14) {
@@ -71,7 +71,7 @@ private struct PracticeStart: View {
                     stepRow(pair.offset + 1, pair.element.title(canScan: canScan))
                 }
             }
-            Text("Nothing is saved or sent.").font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.ink)
+            Text("Nothing is saved or sent.").font(.system(.subheadline, weight: .semibold)).foregroundStyle(Theme.ink)
             Spacer()
             Button("Start", action: begin).buttonStyle(PrimaryButton())
         }
@@ -81,9 +81,9 @@ private struct PracticeStart: View {
 
     private func stepRow(_ n: Int, _ title: String) -> some View {
         HStack(spacing: 14) {
-            Text("\(n)").font(.system(size: 15, weight: .bold)).foregroundStyle(.white)
+            Text("\(n)").font(.system(.subheadline, weight: .bold)).foregroundStyle(.white)
                 .frame(width: 30, height: 30).background(Theme.ink, in: Circle())
-            Text(title).font(.system(size: 18, weight: .semibold)).foregroundStyle(Theme.ink)
+            Text(title).font(.system(.title3, weight: .semibold)).foregroundStyle(Theme.ink)
         }
     }
 }
@@ -127,7 +127,7 @@ private struct PracticeFilming: View {
             .padding(.top, 8)
             Spacer()
             Text(line(seconds))
-                .font(.system(size: 16, weight: .semibold)).foregroundStyle(.white)
+                .font(.system(.callout, weight: .semibold)).foregroundStyle(.white)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 18).padding(.vertical, 12)
                 .background(Color.black.opacity(0.6), in: Capsule())
@@ -151,7 +151,7 @@ private struct PracticeReady: View {
             HStack {
                 Text("Ready").font(Theme.title(30)).foregroundStyle(Theme.ink)
                 Spacer()
-                Text("Practice").font(.system(size: 13, weight: .bold)).foregroundStyle(.white)
+                Text("Practice").font(.system(.footnote, weight: .bold)).foregroundStyle(.white)
                     .padding(.horizontal, 10).padding(.vertical, 5)
                     .background(Theme.ink, in: Capsule())
             }
@@ -163,7 +163,7 @@ private struct PracticeReady: View {
             Spacer()
             Button("Send", action: send).buttonStyle(PrimaryButton())
             Button("Stop practice", action: close)
-                .font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.muted)
+                .font(.system(.subheadline, weight: .semibold)).foregroundStyle(Theme.muted)
                 .frame(maxWidth: .infinity)
         }
         .padding(24)
@@ -188,7 +188,7 @@ private struct PracticeSent: View {
             Spacer()
             Image(systemName: "checkmark.circle.fill").font(.system(size: 64)).foregroundStyle(Theme.ink)
             Text(PracticeRun.sentLine)
-                .font(.system(size: 18, weight: .semibold)).foregroundStyle(Theme.ink)
+                .font(.system(.title3, weight: .semibold)).foregroundStyle(Theme.ink)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer()

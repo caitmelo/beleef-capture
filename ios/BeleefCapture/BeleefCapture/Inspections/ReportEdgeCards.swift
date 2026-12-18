@@ -5,7 +5,7 @@ import UIKit
 // who was there, what was handed over, and the small controls under each row.
 
 private func smallChip(_ title: String, on: Bool) -> some View {
-    Text(title).font(.system(size: 12, weight: .semibold))
+    Text(title).font(.system(.caption, weight: .semibold))
         .lineLimit(1)
         .fixedSize()
         .foregroundStyle(on ? Color.white : Theme.ink)
@@ -15,7 +15,7 @@ private func smallChip(_ title: String, on: Bool) -> some View {
 
 private func edgeField(_ placeholder: String, text: Binding<String>) -> some View {
     TextField(placeholder, text: text, axis: .vertical)
-        .font(.system(size: 13))
+        .font(.system(.footnote))
         .lineLimit(1...3)
         .padding(.horizontal, 10).padding(.vertical, 8)
         .background(Theme.paper, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
@@ -74,7 +74,7 @@ struct ItemEdgeBar: View {
                 FlowLayout(spacing: 6) {
                     if fromVideo {
                         HStack(spacing: 6) {
-                            Text("AI").font(.system(size: 10, weight: .bold)).foregroundStyle(.white)
+                            Text("AI").font(.system(.caption, weight: .bold)).foregroundStyle(.white)
                                 .padding(.horizontal, 6).frame(height: 18).background(Theme.muted, in: Capsule())
                             Text("Filled in from the video").font(.caption).foregroundStyle(Theme.muted)
                                 .lineLimit(1).fixedSize()
@@ -132,7 +132,7 @@ struct ItemEdgeBar: View {
                                 }
                         } else {
                             Button { takingTenantPhoto = true } label: {
-                                Image(systemName: "camera").font(.system(size: 14)).foregroundStyle(Theme.ink).frame(width: 34, height: 34)
+                                Image(systemName: "camera").font(.system(.subheadline)).foregroundStyle(Theme.ink).frame(width: 34, height: 34)
                                     .background(Theme.paper, in: Circle())
                             }
                             .buttonStyle(.plain)
@@ -191,10 +191,10 @@ struct ReportRemindersCard: View {
         let lines = model.report.finaliseReminders + pairingLines
         if !lines.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
-                Text("Before you finalise").font(.system(size: 15, weight: .semibold))
+                Text("Before you finalise").font(.system(.subheadline, weight: .semibold))
                 ForEach(lines, id: \.self) { line in
                     HStack(alignment: .top, spacing: 8) {
-                        Image(systemName: "exclamationmark.circle").font(.system(size: 13)).foregroundStyle(Theme.muted)
+                        Image(systemName: "exclamationmark.circle").font(.system(.footnote)).foregroundStyle(Theme.muted)
                         Text(line).font(.footnote).foregroundStyle(Theme.ink).fixedSize(horizontal: false, vertical: true)
                     }
                 }
@@ -259,7 +259,7 @@ struct ReportPeopleCard: View {
                 model.report.setTenants(model.report.tenants + [TenantParty()])
             } label: {
                 Label(model.report.tenants.isEmpty ? "Add a \(party.lowercased())" : "Add another \(party.lowercased())", systemImage: "plus")
-                    .font(.system(size: 14, weight: .medium)).foregroundStyle(Theme.ink)
+                    .font(.system(.subheadline, weight: .medium)).foregroundStyle(Theme.ink)
             }
 
             LabeledField(title: "\(owner)'s name (if signing)", text: landlordName, placeholder: "Name")
@@ -271,7 +271,7 @@ struct ReportPeopleCard: View {
             if model.report.kind == .ingoing, !model.report.isCommercial {
                 VStack(alignment: .leading, spacing: 4) {
                     if let due = ConditionReport.returnBy(given: model.report.tenantReceivedCopyOn) {
-                        Text("Tenant's copy is due back by \(due)").font(.system(size: 14, weight: .semibold))
+                        Text("Tenant's copy is due back by \(due)").font(.system(.subheadline, weight: .semibold))
                         Text("Counted as 7 days from the date the tenant received the report (\(model.report.tenantReceivedCopyOn)). The form counts from the day the tenant takes possession, so check that date.")
                             .font(.caption).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
                     }
@@ -355,7 +355,7 @@ struct ReportPeopleCard: View {
                 Image(uiImage: image).resizable().scaledToFit().frame(height: 48)
                 Text("\(title) · \(signature?.date ?? "")").font(.caption).foregroundStyle(Theme.muted)
             } else {
-                Text("Tap to sign: \(title.lowercased())").font(.system(size: 14, weight: .medium)).foregroundStyle(Theme.muted)
+                Text("Tap to sign: \(title.lowercased())").font(.system(.subheadline, weight: .medium)).foregroundStyle(Theme.muted)
             }
         }
         .frame(maxWidth: .infinity, minHeight: 70)
@@ -367,9 +367,9 @@ struct ReportPeopleCard: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 TextField("\(party)'s name", text: Binding(get: { tenant.name }, set: { name in update(tenant) { $0.name = name } }))
-                    .font(.system(size: 15, weight: .medium))
+                    .font(.system(.subheadline, weight: .medium))
                 Button { model.report.setTenants(model.report.tenants.filter { $0.id != tenant.id }) } label: {
-                    Image(systemName: "xmark").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.muted).frame(width: 30, height: 30)
+                    Image(systemName: "xmark").font(.system(.caption, weight: .semibold)).foregroundStyle(Theme.muted).frame(width: 30, height: 30)
                 }
                 .accessibilityLabel("Remove \(party.lowercased())")
             }
@@ -425,11 +425,11 @@ struct ReportPropertyCard: View {
             ForEach(edge.keys ?? []) { key in
                 HStack(spacing: 8) {
                     TextField("Front door key", text: Binding(get: { key.kind }, set: { v in editKey(key) { $0.kind = v } }))
-                        .font(.system(size: 14))
+                        .font(.system(.subheadline))
                     Stepper("\(key.count)", value: Binding(get: { key.count }, set: { v in editKey(key) { $0.count = max(0, v) } }), in: 0...50)
-                        .font(.system(size: 14, weight: .semibold)).fixedSize()
+                        .font(.system(.subheadline, weight: .semibold)).fixedSize()
                     Button { model.report.editEdge { $0.keys = ($0.keys ?? []).filter { $0.id != key.id } } } label: {
-                        Image(systemName: "xmark").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.muted).frame(width: 30, height: 30)
+                        Image(systemName: "xmark").font(.system(.caption, weight: .semibold)).foregroundStyle(Theme.muted).frame(width: 30, height: 30)
                     }
                     .accessibilityLabel("Remove")
                 }
@@ -454,11 +454,11 @@ struct ReportPropertyCard: View {
                 VStack(spacing: 6) {
                     HStack(spacing: 8) {
                         TextField("Item", text: Binding(get: { thing.name }, set: { v in editThing(thing) { $0.name = v } }))
-                            .font(.system(size: 14, weight: .medium))
+                            .font(.system(.subheadline, weight: .medium))
                         Stepper("\(thing.count)", value: Binding(get: { thing.count }, set: { v in editThing(thing) { $0.count = max(0, v) } }), in: 0...200)
-                            .font(.system(size: 14, weight: .semibold)).fixedSize()
+                            .font(.system(.subheadline, weight: .semibold)).fixedSize()
                         Button { model.report.editEdge { $0.inventory = ($0.inventory ?? []).filter { $0.id != thing.id } } } label: {
-                            Image(systemName: "xmark").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.muted).frame(width: 30, height: 30)
+                            Image(systemName: "xmark").font(.system(.caption, weight: .semibold)).foregroundStyle(Theme.muted).frame(width: 30, height: 30)
                         }
                         .accessibilityLabel("Remove")
                     }
@@ -469,7 +469,7 @@ struct ReportPropertyCard: View {
                 .background(Color.white, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
             Button { model.report.editEdge { $0.inventory = ($0.inventory ?? []) + [InventoryItem()] } } label: {
-                Label("Add an item", systemImage: "plus").font(.system(size: 14, weight: .medium)).foregroundStyle(Theme.ink)
+                Label("Add an item", systemImage: "plus").font(.system(.subheadline, weight: .medium)).foregroundStyle(Theme.ink)
             }
 
             sectionTitle("Also note")
@@ -490,7 +490,7 @@ struct ReportPropertyCard: View {
             sectionTitle("Meters that could not be reached")
             ForEach(ConditionReport.meterNames, id: \.self) { meter in
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(meter.prefix(1).uppercased() + meter.dropFirst() + " meter").font(.system(size: 14, weight: .medium))
+                    Text(meter.prefix(1).uppercased() + meter.dropFirst() + " meter").font(.system(.subheadline, weight: .medium))
                     MeterAccessRow(model: model, meter: meter)
                 }
                 .padding(12)
@@ -500,7 +500,7 @@ struct ReportPropertyCard: View {
 
             Toggle(isOn: addLocation) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Add location to photos").font(.system(size: 15))
+                    Text("Add location to photos").font(.system(.subheadline))
                     Text("Photos you take from now on carry where they were taken, in the caption and in the file. Stills from the video do not.")
                         .font(.caption).foregroundStyle(Theme.muted)
                 }
@@ -511,7 +511,7 @@ struct ReportPropertyCard: View {
 
             Toggle(isOn: Binding(get: { edge.blurFaces ?? false }, set: { on in model.report.editEdge { $0.blurFaces = on ? true : nil } })) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Blur faces in report photos").font(.system(size: 15))
+                    Text("Blur faces in report photos").font(.system(.subheadline))
                     Text("For a home that is lived in. Faces are blurred in the PDF; your own photos are not changed.")
                         .font(.caption).foregroundStyle(Theme.muted)
                 }

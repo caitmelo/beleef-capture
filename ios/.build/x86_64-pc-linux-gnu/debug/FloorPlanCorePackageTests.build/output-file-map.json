@@ -1,0 +1,11 @@
+{
+  "": {
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCorePackageTests.build/master.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCorePackageTests.derived/runner.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCorePackageTests.build/runner.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCorePackageTests.build/runner.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCorePackageTests.build/runner~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCorePackageTests.build/runner.swiftdeps"
+  }
+}

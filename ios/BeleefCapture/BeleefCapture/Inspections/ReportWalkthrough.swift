@@ -171,7 +171,7 @@ struct ReportWalkthrough: View {
                 }
             } else {
                 VStack(spacing: 8) {
-                    Text("No video with this report").font(.system(size: 17, weight: .semibold))
+                    Text("No video with this report").font(.system(.body, weight: .semibold))
                     Text("Record the inspection as a video, or make the report from a scan, to walk through it here.")
                         .font(.footnote).foregroundStyle(Theme.muted).multilineTextAlignment(.center)
                 }
@@ -234,7 +234,7 @@ struct ReportWalkthrough: View {
         .frame(height: height)
         .overlay(alignment: .topLeading) {
             Text([currentRoom, WalkPlayer.clock(walk.time)].compactMap { $0 }.joined(separator: " · "))
-                .font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
+                .font(.system(.caption, weight: .semibold)).foregroundStyle(.white)
                 .padding(.horizontal, 10).frame(height: 26)
                 .background(.black.opacity(0.55), in: Capsule())
                 .padding(10)
@@ -300,7 +300,7 @@ struct ReportWalkthrough: View {
                 .overlay(Rectangle().stroke(Color.red, lineWidth: chosen ? 3 : 2))
                 .overlay(alignment: .topLeading) {
                     Text(area.label.isEmpty ? "Noted" : area.label)
-                        .font(.system(size: 11, weight: .semibold)).foregroundStyle(.white).lineLimit(1)
+                        .font(.system(.caption, weight: .semibold)).foregroundStyle(.white).lineLimit(1)
                         .padding(.horizontal, 6).frame(height: 20).background(Color.red)
                 }
                 .contentShape(Rectangle())
@@ -314,7 +314,7 @@ struct ReportWalkthrough: View {
     private var controls: some View {
         HStack(spacing: 10) {
             Button { walk.toggle() } label: {
-                Image(systemName: walk.playing ? "pause.fill" : "play.fill").font(.system(size: 16, weight: .semibold))
+                Image(systemName: walk.playing ? "pause.fill" : "play.fill").font(.system(.callout, weight: .semibold))
                     .foregroundStyle(.white).frame(width: 40, height: 40).background(Theme.ink, in: Circle())
             }
             .accessibilityLabel(walk.playing ? "Pause" : "Play")
@@ -323,7 +323,7 @@ struct ReportWalkthrough: View {
             Text(WalkPlayer.clock(walk.duration)).font(.footnote).monospacedDigit().foregroundStyle(Theme.muted)
             if !locked {
                 Button { toggleBoxing() } label: {
-                    Image(systemName: "rectangle.dashed").font(.system(size: 16, weight: .semibold))
+                    Image(systemName: "rectangle.dashed").font(.system(.callout, weight: .semibold))
                         .foregroundStyle(boxing ? Color.white : Theme.ink)
                         .frame(width: 40, height: 40)
                         .background(boxing ? Color.red : Color.white, in: Circle())
@@ -340,7 +340,7 @@ struct ReportWalkthrough: View {
             if !locked, let current = currentRoom {
                 // Rename the room playing now; or hold any room's tab.
                 Button { startRename(current) } label: {
-                    Label("Rename", systemImage: "pencil").font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                    Label("Rename", systemImage: "pencil").font(.system(.caption, weight: .semibold)).lineLimit(1)
                         .foregroundStyle(Theme.ink)
                         .padding(.horizontal, 11).frame(height: 30)
                         .background(Theme.paper, in: Capsule())
@@ -356,7 +356,7 @@ struct ReportWalkthrough: View {
                     asking = nil
                     if let t = model.report.firstTime(in: name) { walk.seek(t) }
                 } label: {
-                    Text(name).font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                    Text(name).font(.system(.caption, weight: .semibold)).lineLimit(1)
                         .foregroundStyle(on ? Color.white : Theme.ink)
                         .padding(.horizontal, 11).frame(height: 30)
                         .background(on ? Theme.ink : Color.white, in: Capsule())
@@ -408,8 +408,8 @@ struct ReportWalkthrough: View {
                             Button(room.name) { self.asking?.room = room.name }
                         }
                     }
-                    .font(.system(size: 13, weight: .semibold))
-                    Button("Cancel") { self.asking = nil }.font(.system(size: 14, weight: .semibold)).foregroundStyle(Color(red: 0.70, green: 0.15, blue: 0.12))
+                    .font(.system(.footnote, weight: .semibold))
+                    Button("Cancel") { self.asking = nil }.font(.system(.subheadline, weight: .semibold)).foregroundStyle(Color(red: 0.70, green: 0.15, blue: 0.12))
                 }
                 itemChips(room: asking.room) { item in
                     let pin = model.report.addPin(room: asking.room, itemKey: item.id.uuidString, time: asking.time,
@@ -451,7 +451,7 @@ struct ReportWalkthrough: View {
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
                             Circle().fill(s.needsAttention ? Color(red: 0.70, green: 0.15, blue: 0.12) : Theme.muted).frame(width: 7, height: 7)
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(note.item.title).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.ink)
+                                Text(note.item.title).font(.system(.footnote, weight: .semibold)).foregroundStyle(Theme.ink)
                                 if !s.comment.isEmpty {
                                     Text(s.comment).font(.caption).foregroundStyle(Theme.muted).lineLimit(2)
                                         .multilineTextAlignment(.leading)
@@ -481,14 +481,14 @@ struct ReportWalkthrough: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline) {
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("Area note").font(.system(size: 15, weight: .semibold))
+                    Text("Area note").font(.system(.subheadline, weight: .semibold))
                     Text("\(area.room) · \(area.timeLabel)").font(.caption).foregroundStyle(Theme.muted)
                 }
                 Spacer()
-                Button("Done") { selectedArea = nil }.font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.ink)
+                Button("Done") { selectedArea = nil }.font(.system(.subheadline, weight: .semibold)).foregroundStyle(Theme.ink)
             }
             TextField("Damaged", text: areaLabel(area.id))
-                .font(.system(size: 14))
+                .font(.system(.subheadline))
                 .padding(.horizontal, 10).padding(.vertical, 9)
                 .background(Theme.paper, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
             HStack(spacing: 8) {
@@ -497,7 +497,7 @@ struct ReportWalkthrough: View {
                         Button(room.name) { updateArea(area.id) { $0.room = room.name } }
                     }
                 } label: {
-                    Text("Room: \(area.room)").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.ink)
+                    Text("Room: \(area.room)").font(.system(.footnote, weight: .semibold)).foregroundStyle(Theme.ink)
                         .padding(.horizontal, 12).frame(height: 32)
                         .background(Color.white, in: Capsule())
                         .overlay(Capsule().stroke(Color(white: 0.87)))
@@ -535,11 +535,11 @@ struct ReportWalkthrough: View {
         return VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline) {
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(item?.title ?? "Marked moment").font(.system(size: 15, weight: .semibold))
+                    Text(item?.title ?? "Marked moment").font(.system(.subheadline, weight: .semibold))
                     Text("\(pin.room) · \(pin.timeLabel)").font(.caption).foregroundStyle(Theme.muted)
                 }
                 Spacer()
-                Button("Done") { selected = nil }.font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.ink)
+                Button("Done") { selected = nil }.font(.system(.subheadline, weight: .semibold)).foregroundStyle(Theme.ink)
             }
             if item != nil {
                 HStack(spacing: 6) {
@@ -682,7 +682,7 @@ struct PinBubble: View {
         let fill: Color = red ? Color(red: 0.70, green: 0.15, blue: 0.12) : (chosen ? Theme.ink : Color.white)
         let text: Color = red || chosen ? .white : Theme.ink
         return VStack(spacing: 0) {
-            Text(label).font(.system(size: 11, weight: .semibold)).lineLimit(1).foregroundStyle(text)
+            Text(label).font(.system(.caption, weight: .semibold)).lineLimit(1).foregroundStyle(text)
                 .padding(.horizontal, 10).frame(height: 26)
                 .background(fill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Color.white, lineWidth: chosen ? 2 : 0))

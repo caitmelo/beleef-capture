@@ -128,7 +128,7 @@ private struct ConnectionTag: ViewModifier {
                     Image(systemName: net.state == .offline ? "wifi.slash" : "wifi.exclamationmark")
                     Text(net.state == .offline ? "Offline. Your work is saved on this phone." : "Weak connection")
                 }
-                .font(.system(size: 12, weight: .semibold))
+                .font(.system(.caption, weight: .semibold))
                 .foregroundStyle(.white)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 5)
@@ -167,8 +167,8 @@ struct SavedTick: View {
     var body: some View {
         HStack(spacing: 4) {
             if savedAt != nil {
-                Image(systemName: "checkmark.circle.fill").font(.system(size: 12))
-                if showText { Text("Saved on this phone").font(.system(size: 11, weight: .medium)).transition(.opacity) }
+                Image(systemName: "checkmark.circle.fill").font(.system(.caption))
+                if showText { Text("Saved on this phone").font(.system(.caption, weight: .medium)).transition(.opacity) }
             }
         }
         .foregroundStyle(Theme.muted)

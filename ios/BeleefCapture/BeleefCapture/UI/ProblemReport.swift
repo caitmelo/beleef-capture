@@ -47,7 +47,7 @@ struct ProblemReportSheet: View {
                     }
 
                     Text(ProblemReport.summary(project, note: note))
-                        .font(.system(size: 12, design: .monospaced))
+                        .font(.system(.caption, design: .monospaced))
                         .foregroundStyle(Theme.muted)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }

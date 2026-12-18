@@ -11,7 +11,7 @@ struct PropertyTypeRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Property type")
-                .font(.system(size: 16, weight: .semibold)).foregroundStyle(Theme.ink)
+                .font(.system(.callout, weight: .semibold)).foregroundStyle(Theme.ink)
             Picker("Property type", selection: $raw) {
                 ForEach(PropertyType.allCases) { Text($0.title).tag($0.rawValue) }
             }
@@ -82,7 +82,7 @@ struct CommercialRoomChips: View {
                                 name = model.floor.rooms.first(where: { $0.id == id })?.name ?? name
                             } label: {
                                 Text(kind.title)
-                                    .font(.system(size: 13, weight: on ? .semibold : .regular))
+                                    .font(.system(.footnote, weight: on ? .semibold : .regular))
                                     .foregroundStyle(on ? Color.white : Theme.ink)
                                     .padding(.horizontal, 12)
                                     .frame(height: 32)
@@ -95,7 +95,7 @@ struct CommercialRoomChips: View {
                 }
                 Toggle("Count in NLA", isOn: Binding(get: { !room.isExcludedFromNLA },
                                                      set: { model.setExcludedFromNLA(id, !$0) }))
-                    .font(.system(size: 14))
+                    .font(.system(.subheadline))
                     .tint(Theme.ink)
             }
         }
@@ -109,7 +109,7 @@ struct CommercialAreaCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Lettable area").font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.ink)
+            Text("Lettable area").font(.system(.subheadline, weight: .semibold)).foregroundStyle(Theme.ink)
             Picker("Area shown", selection: Binding(get: { model.project.basis }, set: { v in
                 model.editProject { $0.basis = v }
                 changed()

@@ -197,7 +197,7 @@ struct SitePlanScreen: View {
             }
             if site.source == .lot {
                 Text("Lot boundary from NSW Spatial Services land records. A guide only, not a survey.")
-                    .font(.caption2).foregroundStyle(Theme.muted)
+                    .font(.caption).foregroundStyle(Theme.muted)
             }
             HStack {
                 Button(site.source == .lot ? "Change source" : "Change image") {
@@ -214,7 +214,7 @@ struct SitePlanScreen: View {
             }
             if site.source == .satellite {
                 Text("Imagery © Apple Maps and its data providers. Used here for tracing only; the sheet shows a drawing.")
-                    .font(.caption2).foregroundStyle(Theme.muted)
+                    .font(.caption).foregroundStyle(Theme.muted)
             }
         }
         .padding(16)

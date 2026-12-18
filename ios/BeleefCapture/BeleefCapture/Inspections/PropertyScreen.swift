@@ -65,7 +65,7 @@ struct PropertyScreen: View {
 
     private func idCard(_ p: PropertyRecord) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Beleef property ID").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.muted)
+            Text("Beleef property ID").font(.system(.footnote, weight: .semibold)).foregroundStyle(Theme.muted)
             TextField("Not linked yet", text: $beleefID)
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
                 .padding(.horizontal, 12).frame(height: 42)
@@ -112,11 +112,11 @@ private struct PropertyTopBar: View {
     var body: some View {
         HStack(spacing: 6) {
             Button(action: back) {
-                Image(systemName: "chevron.left").font(.system(size: 17, weight: .semibold)).frame(width: 40, height: 40)
+                Image(systemName: "chevron.left").font(.system(.body, weight: .semibold)).frame(width: 40, height: 40)
             }
             .accessibilityLabel("Inspections")
             VStack(alignment: .leading, spacing: 0) {
-                Text(address).font(.system(size: 16, weight: .semibold)).lineLimit(1)
+                Text(address).font(.system(.callout, weight: .semibold)).lineLimit(1)
                 Text("Property").font(.footnote).foregroundStyle(Theme.muted)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -144,7 +144,7 @@ private struct TenancyCard: View {
             HStack(alignment: .firstTextBaseline) {
                 Text(tenancy.isOpen ? "Current tenancy" : "Tenancy").font(Theme.title(20))
                 Spacer()
-                Button("Edit", action: edit).font(.system(size: 15, weight: .medium))
+                Button("Edit", action: edit).font(.system(.subheadline, weight: .medium))
             }
             details
             ForEach(Array(entries.enumerated()), id: \.element.id) { n, e in
@@ -161,7 +161,7 @@ private struct TenancyCard: View {
     private var details: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(tenancy.tenants.isEmpty ? "Tenants not recorded" : tenancy.tenants.joined(separator: ", "))
-                .font(.system(size: 15, weight: .medium))
+                .font(.system(.subheadline, weight: .medium))
             let dates = [tenancy.start, tenancy.end].map { $0.isEmpty ? "…" : $0 }.joined(separator: " to ")
             Text("\(dates)\(tenancy.rent.isEmpty ? "" : " · " + tenancy.rent)").font(.footnote).foregroundStyle(Theme.muted)
         }
@@ -178,9 +178,9 @@ private struct InspectionRow: View {
     var body: some View {
         Button(action: open) {
             HStack(spacing: 12) {
-                Image(systemName: icon).font(.system(size: 15, weight: .semibold)).frame(width: 26)
+                Image(systemName: icon).font(.system(.subheadline, weight: .semibold)).frame(width: 26)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(entry.label).font(.system(size: 16, weight: .semibold))
+                    Text(entry.label).font(.system(.callout, weight: .semibold))
                     Text(detail).font(.footnote).foregroundStyle(Theme.muted)
                 }
                 Spacer()

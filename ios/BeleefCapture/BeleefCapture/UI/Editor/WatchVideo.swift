@@ -108,7 +108,7 @@ struct WatchButton: View {
                 model.watchingMoment = WatchMoment(time: moment, title: title)
             } label: {
                 Label("Watch", systemImage: "play.fill")
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.system(.footnote, weight: .semibold))
                     .foregroundStyle(.white)
                     .padding(.horizontal, 12)
                     .frame(height: 30)
@@ -134,7 +134,7 @@ struct ElementVideoSheet: View {
             HStack {
                 Button { dismiss() } label: {
                     Label("Back to plan", systemImage: "chevron.left")
-                        .font(.system(size: 15, weight: .semibold))
+                        .font(.system(.subheadline, weight: .semibold))
                         .foregroundStyle(.white)
                         .padding(.horizontal, 14).frame(height: 38)
                         .background(.white.opacity(0.16), in: Capsule())
@@ -151,7 +151,7 @@ struct ElementVideoSheet: View {
                 walk.seek(start)
                 walk.play(rewindAtEnd: false)
             }
-            .font(.system(size: 15, weight: .semibold))
+            .font(.system(.subheadline, weight: .semibold))
             .foregroundStyle(.white)
             .frame(maxWidth: .infinity, minHeight: 46)
             .background(.white.opacity(0.16), in: Capsule())
@@ -175,7 +175,7 @@ struct ElementVideoSheet: View {
                     .aspectRatio(walk.aspect, contentMode: .fit)
                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 if !walk.playing {
-                    Image(systemName: "play.fill").font(.system(size: 26, weight: .semibold)).foregroundStyle(.white)
+                    Image(systemName: "play.fill").font(.system(.title, weight: .semibold)).foregroundStyle(.white)
                         .frame(width: 64, height: 64).background(.black.opacity(0.5), in: Circle())
                 }
             }

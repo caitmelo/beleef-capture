@@ -29,7 +29,7 @@ struct ReportReviewView: View {
                 // No rooms: nothing to review, and a clear way back.
                 VStack(spacing: 12) {
                     Spacer()
-                    Text("This report has no rooms yet. Add one on the form.").font(.system(size: 15)).foregroundStyle(Theme.muted)
+                    Text("This report has no rooms yet. Add one on the form.").font(.system(.subheadline)).foregroundStyle(Theme.muted)
                         .multilineTextAlignment(.center)
                     Button("Back to the form") { done(nil) }.buttonStyle(PrimaryButton()).padding(.horizontal, 40)
                     Spacer()
@@ -52,9 +52,9 @@ struct ReportReviewView: View {
         return VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text("Room \(min(index + 1, total)) of \(rooms.count) · \(left == 0 ? "nothing left" : "\(left) left")")
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(.system(.subheadline, weight: .semibold))
                 Spacer()
-                Button("Finish") { finish() }.font(.system(size: 15, weight: .semibold))
+                Button("Finish") { finish() }.font(.system(.subheadline, weight: .semibold))
             }
             ProgressView(value: Double(min(index + 1, total)), total: Double(total)).tint(Theme.ink)
         }
@@ -67,7 +67,7 @@ struct ReportReviewView: View {
 
     @ViewBuilder private func roomBody(_ room: ReportRoom) -> some View {
         let r = model.report
-        Text(room.name).font(.system(size: 22, weight: .bold)).foregroundStyle(Theme.ink)
+        Text(room.name).font(.system(.title2, weight: .bold)).foregroundStyle(Theme.ink)
         if r.isNotApplicable(room) || r.isNotVisible(room) {
             Text(r.isNotApplicable(room) ? "Not applicable to this property. Printed as N/A." : "Marked as not clearly visible at this inspection.")
                 .font(.footnote).foregroundStyle(Theme.muted)
@@ -105,7 +105,7 @@ struct ReportReviewView: View {
                 Button("Not applicable to this property", systemImage: "nosign") { model.report.setNotApplicable(true, room: room.id) }
                 Button("Could not be seen clearly", systemImage: "eye.slash") { model.report.setNotVisible(true, room: room.id) }
             } label: {
-                Text("This room wasn't inspected…").font(.system(size: 14, weight: .medium)).foregroundStyle(Theme.ink)
+                Text("This room wasn't inspected…").font(.system(.subheadline, weight: .medium)).foregroundStyle(Theme.ink)
             }
             .padding(.top, 4)
         }
@@ -122,7 +122,7 @@ struct ReportReviewView: View {
             })
         let complete = model.report.isComplete(item)
         return VStack(alignment: .leading, spacing: 8) {
-            Text(item.title).font(.system(size: 14, weight: .medium))
+            Text(item.title).font(.system(.subheadline, weight: .medium))
             if model.report.isNotInspected(item) {
                 Text("Not inspected. Printed as NI.").font(.caption).foregroundStyle(Theme.muted)
             } else {

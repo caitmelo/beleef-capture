@@ -912,7 +912,7 @@ struct InspectionRecordView: View {
                             .position(x: box.midX * geo.size.width, y: box.midY * geo.size.height)
                         // The flag sits on the box's corner, so it is plain what was seen.
                         Image(systemName: "flag.fill")
-                            .font(.system(size: 13, weight: .bold))
+                            .font(.system(.footnote, weight: .bold))
                             .foregroundStyle(.white)
                             .frame(width: 26, height: 26)
                             .background(Color(red: 0.85, green: 0.25, blue: 0.2), in: Circle())
@@ -1020,13 +1020,13 @@ struct InspectionRecordView: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 Text(pickerLine)
-                    .font(.system(size: 14, weight: .semibold)).foregroundStyle(.white)
+                    .font(.system(.subheadline, weight: .semibold)).foregroundStyle(.white)
                     .lineLimit(2)
                     .padding(.horizontal, 12).padding(.vertical, 7)
                     .background(Color.black.opacity(0.6), in: Capsule())
                 Spacer(minLength: 0)
                 Button { showNoteHelp = true } label: {
-                    Text("What to note").font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
+                    Text("What to note").font(.system(.footnote, weight: .semibold)).foregroundStyle(.white)
                         .padding(.horizontal, 12).padding(.vertical, 7)
                         .background(Color.black.opacity(0.6), in: Capsule())
                 }
@@ -1068,10 +1068,10 @@ struct InspectionRecordView: View {
     private var liveChip: some View {
         if !recorder.liveItem.isEmpty, !recorder.paused {
             HStack(spacing: 6) {
-                Image(systemName: "tag.fill").font(.system(size: 11, weight: .semibold))
-                Text(recorder.liveItem).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                Image(systemName: "tag.fill").font(.system(.caption, weight: .semibold))
+                Text(recorder.liveItem).font(.system(.footnote, weight: .semibold)).lineLimit(1)
                 if recorder.liveNamed > 0 {
-                    Text("· \(recorder.liveNamed) filled").font(.system(size: 12, weight: .medium)).opacity(0.8)
+                    Text("· \(recorder.liveNamed) filled").font(.system(.caption, weight: .medium)).opacity(0.8)
                 }
             }
             .foregroundStyle(.white)
@@ -1091,8 +1091,8 @@ struct InspectionRecordView: View {
     private func nextChip(_ name: String) -> some View {
         Button { recorder.setRoom(name) } label: {
             HStack(spacing: 4) {
-                Text("Next: \(name)").font(.system(size: 15, weight: .bold))
-                Image(systemName: "chevron.right").font(.system(size: 12, weight: .bold))
+                Text("Next: \(name)").font(.system(.subheadline, weight: .bold))
+                Image(systemName: "chevron.right").font(.system(.caption, weight: .bold))
             }
             .foregroundStyle(.black)
             .padding(.horizontal, 16)
@@ -1111,7 +1111,7 @@ struct InspectionRecordView: View {
             }
         } label: {
             Label("Area", systemImage: "plus")
-                .font(.system(size: 15, weight: .semibold))
+                .font(.system(.subheadline, weight: .semibold))
                 .foregroundStyle(.white)
                 .padding(.horizontal, 14)
                 .frame(height: 42)
@@ -1124,7 +1124,7 @@ struct InspectionRecordView: View {
     private var suggestChip: some View {
         Button { recorder.setSuggestions(!recorder.suggestionsOn) } label: {
             Label(recorder.suggestionsOn ? "Suggest on" : "Suggest", systemImage: "sparkles")
-                .font(.system(size: 13, weight: .semibold))
+                .font(.system(.footnote, weight: .semibold))
                 .foregroundStyle(recorder.suggestionsOn ? Color.black : Color.white)
                 .padding(.horizontal, 12)
                 .frame(height: 42)
@@ -1172,13 +1172,13 @@ struct InspectionRecordView: View {
     private var suggestionCard: some View {
         HStack(spacing: 10) {
             Text("Looks like \(recorder.suggestion). Confirm?")
-                .font(.system(size: 15, weight: .semibold)).foregroundStyle(.black)
+                .font(.system(.subheadline, weight: .semibold)).foregroundStyle(.black)
                 .lineLimit(2)
             Spacer(minLength: 4)
             Button("Not now") { recorder.suggestion = "" }
-                .font(.system(size: 14, weight: .semibold)).foregroundStyle(.black)
+                .font(.system(.subheadline, weight: .semibold)).foregroundStyle(.black)
             Button("Confirm") { recorder.acceptSuggestion() }
-                .font(.system(size: 14, weight: .bold)).foregroundStyle(.white)
+                .font(.system(.subheadline, weight: .bold)).foregroundStyle(.white)
                 .padding(.horizontal, 14).frame(height: 36)
                 .background(.black, in: Capsule())
         }
@@ -1201,7 +1201,7 @@ struct InspectionRecordView: View {
 
     private func infoCapsule(_ text: String, symbol: String) -> some View {
         Label(text, systemImage: symbol)
-            .font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
+            .font(.system(.footnote, weight: .semibold)).foregroundStyle(.white)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, 14).padding(.vertical, 8)
             .background(Color.black.opacity(0.65), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -1217,9 +1217,9 @@ struct InspectionRecordView: View {
             ProgressView(value: Double(min(guideStep, steps.count)), total: Double(max(steps.count, 1)))
                 .tint(.white)
             Text(finished ? "All rooms filmed" : "Room \(guideStep + 1) of \(steps.count)")
-                .font(.system(size: 12, weight: .semibold)).foregroundStyle(.white.opacity(0.75))
+                .font(.system(.caption, weight: .semibold)).foregroundStyle(.white.opacity(0.75))
             Text(finished ? "Tap Finish inspection, or go back to a room you missed." : steps[guideStep].prompt)
-                .font(.system(size: 17, weight: .semibold)).foregroundStyle(.white)
+                .font(.system(.body, weight: .semibold)).foregroundStyle(.white)
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 8) {
                 if guideStep > 0 {
@@ -1241,7 +1241,7 @@ struct InspectionRecordView: View {
 
     private func guideButton(_ title: String, strong: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(title).font(.system(size: 15, weight: .semibold))
+            Text(title).font(.system(.subheadline, weight: .semibold))
                 .foregroundStyle(strong ? Color.black : Color.white)
                 .frame(maxWidth: .infinity, minHeight: 40)
                 .background(strong ? Color.white : Color.white.opacity(0.18), in: Capsule())
@@ -1274,13 +1274,13 @@ struct InspectionRecordView: View {
                 Spacer()
                 HStack(spacing: 8) {
                     if recorder.paused {
-                        Image(systemName: "pause.fill").font(.system(size: 10, weight: .bold))
+                        Image(systemName: "pause.fill").font(.system(.caption, weight: .bold))
                     } else {
                         Circle().fill(Color.red).frame(width: 8, height: 8)
                     }
                     Text("\(recorder.paused ? "Paused" : timeText) · \(recorder.room)\(recorder.roomIsManual || guided ? "" : " (auto)")").monospacedDigit().lineLimit(1)
                 }
-                .font(.system(size: 15, weight: .semibold))
+                .font(.system(.subheadline, weight: .semibold))
                 .foregroundStyle(.white)
                 .padding(.horizontal, 14)
                 .frame(height: 44)
@@ -1307,7 +1307,7 @@ struct InspectionRecordView: View {
 
             if speech.listening {
                 Text(speech.heard.isEmpty ? "Listening. Say what you see." : speech.heard)
-                    .font(.system(size: 13, weight: .medium))
+                    .font(.system(.footnote, weight: .medium))
                     .foregroundStyle(.white)
                     .lineLimit(2)
                     .multilineTextAlignment(.center)
@@ -1320,7 +1320,7 @@ struct InspectionRecordView: View {
                 pausedBanner
             } else if recorder.interrupted {
                 Text("Filming was interrupted. What you filmed is kept, and filming carries on here.")
-                    .font(.system(size: 14, weight: .semibold)).foregroundStyle(.white)
+                    .font(.system(.subheadline, weight: .semibold)).foregroundStyle(.white)
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 16).padding(.vertical, 10)
                     .background(Color.black.opacity(0.7), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -1340,7 +1340,7 @@ struct InspectionRecordView: View {
             } else if let kind = recorder.applianceCue, !recorder.paused {
                 // The plate is the evidence of the appliance's age: asked for once, on first sighting.
                 Text(ApplianceCuePicker.text(kind))
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(.system(.callout, weight: .semibold))
                     .foregroundStyle(Color.white)
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 18)
@@ -1350,7 +1350,7 @@ struct InspectionRecordView: View {
             } else if recorder.cue == .none, recorder.coachPrompt != .none, !recorder.paused {
                 // "Move closer", "Slow down" or "Get close to benchtops and marks": a nudge, never a stop.
                 Text(recorder.coachPrompt.text)
-                    .font(.system(size: 17, weight: .bold))
+                    .font(.system(.body, weight: .bold))
                     .foregroundStyle(Color.black)
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 20)
@@ -1358,7 +1358,7 @@ struct InspectionRecordView: View {
                     .background(recorder.coachPrompt == .getClose ? Color.white : Color.yellow, in: Capsule())
             } else if recorder.cue != .none {
                 Text(recorder.cue.text)
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(.system(.callout, weight: .semibold))
                     .foregroundStyle(Color.white)
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 18)
@@ -1376,7 +1376,7 @@ struct InspectionRecordView: View {
         HStack(spacing: 10) {
             Button { togglePause() } label: {
                 Label(recorder.paused ? "Resume" : "Pause", systemImage: recorder.paused ? "record.circle" : "pause.fill")
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(.system(.callout, weight: .semibold))
                     .foregroundStyle(recorder.paused ? Color.black : Color.white)
                     .frame(maxWidth: .infinity, minHeight: 54)
                     .background(recorder.paused ? Color.white : Color.black.opacity(0.6), in: Capsule())
@@ -1386,14 +1386,14 @@ struct InspectionRecordView: View {
             if !recorder.paused {
                 Button { recorder.markManual() } label: {
                     Label(recorder.marks == 0 ? "Mark" : "Mark (\(recorder.marks))", systemImage: "camera.fill")
-                        .font(.system(size: 16, weight: .semibold))
+                        .font(.system(.callout, weight: .semibold))
                         .foregroundStyle(.white)
                         .frame(maxWidth: .infinity, minHeight: 54)
                         .background(.black.opacity(0.6), in: Capsule())
                 }
             }
             Button("Finish") { finish() }
-                .font(.system(size: 17, weight: .semibold))
+                .font(.system(.body, weight: .semibold))
                 .foregroundStyle(recorder.paused ? Color.white : Color.black)
                 .frame(maxWidth: .infinity, minHeight: 54)
                 .background(recorder.paused ? Color.black.opacity(0.6) : Color.white, in: Capsule())
@@ -1411,11 +1411,11 @@ struct InspectionRecordView: View {
                     .monospacedDigit()
             }
             Text("Walk to the next area, then Resume, or tap Next area. Going back to an area adds to it.")
-                .font(.system(size: 13)).opacity(0.85)
+                .font(.system(.footnote)).opacity(0.85)
                 .fixedSize(horizontal: false, vertical: true)
             if let next = nextArea {
                 Button { nextAreaFromPause(next) } label: {
-                    Text("Next area: \(next)").font(.system(size: 15, weight: .bold)).foregroundStyle(.black)
+                    Text("Next area: \(next)").font(.system(.subheadline, weight: .bold)).foregroundStyle(.black)
                         .frame(maxWidth: .infinity, minHeight: 44)
                         .background(Color.yellow, in: Capsule())
                 }
@@ -1456,8 +1456,8 @@ struct InspectionRecordView: View {
     private func roomChip(_ title: String, selected: Bool, guessed: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 5) {
-                Text(title).font(.system(size: 15, weight: .semibold))
-                if guessed { Text("auto").font(.system(size: 11, weight: .semibold)).opacity(0.8) }
+                Text(title).font(.system(.subheadline, weight: .semibold))
+                if guessed { Text("auto").font(.system(.caption, weight: .semibold)).opacity(0.8) }
             }
             .foregroundStyle(selected ? Color.black : Color.white)
             .padding(.horizontal, 16)
@@ -1615,13 +1615,13 @@ private struct DamageFlag: View {
         Button(action: mark) {
             HStack(spacing: 8) {
                 Image(systemName: "flag.fill")
-                    .font(.system(size: 13, weight: .bold))
+                    .font(.system(.footnote, weight: .bold))
                     .foregroundStyle(Color(red: 0.85, green: 0.25, blue: 0.2))
                 Text(what.isEmpty ? "Looks damaged" : what.prefix(1).uppercased() + what.dropFirst())
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(.system(.subheadline, weight: .semibold))
                     .lineLimit(1)
                 Text("Tap to mark")
-                    .font(.system(size: 13))
+                    .font(.system(.footnote))
                     .foregroundStyle(Color(white: 0.4))
             }
             .foregroundStyle(.black)

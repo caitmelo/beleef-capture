@@ -136,7 +136,7 @@ struct AddPhotosButton: View {
                 }
             } label: {
                 Label("Add photos", systemImage: "camera.on.rectangle")
-                    .font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.ink)
+                    .font(.system(.subheadline, weight: .semibold)).foregroundStyle(Theme.ink)
             }
             if working {
                 ProgressView().controlSize(.small)
@@ -254,7 +254,7 @@ private struct AssetThumb: View {
             .frame(height: 96)
             .clipped()
             Image(systemName: on ? "checkmark.circle.fill" : "circle")
-                .font(.system(size: 18)).foregroundStyle(on ? Theme.ink : .white, .white).padding(4)
+                .font(.system(.title3)).foregroundStyle(on ? Theme.ink : .white, .white).padding(4)
         }
         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         .task { image = await CameraRoll.image(asset, side: 240) }

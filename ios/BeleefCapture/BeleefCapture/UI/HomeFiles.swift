@@ -222,7 +222,7 @@ struct HomeFilesScreen: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     Text(project.addressLine1.isEmpty ? "This home" : project.addressLine1)
-                        .font(.system(size: 20, weight: .semibold))
+                        .font(.system(.title3, weight: .semibold))
                     Text("Everything kept for this home. Share sends a file to Mail, Messages, AirDrop or Save to Files.")
                         .font(.footnote).foregroundStyle(Theme.muted)
                         .fixedSize(horizontal: false, vertical: true)
@@ -275,7 +275,7 @@ struct HomeFilesScreen: View {
             HStack(alignment: .top, spacing: 12) {
                 Image(systemName: icon(item.kind)).frame(width: 26).foregroundStyle(Theme.ink)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(item.title).font(.system(size: 16, weight: .semibold)).foregroundStyle(Theme.ink)
+                    Text(item.title).font(.system(.callout, weight: .semibold)).foregroundStyle(Theme.ink)
                     Text("\(item.detail) · \(item.sizeText)").font(.footnote).foregroundStyle(Theme.muted)
                         .fixedSize(horizontal: false, vertical: true)
                 }

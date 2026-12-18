@@ -1,0 +1,575 @@
+{
+  "": {
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/master.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/Tests/FloorPlanCoreTests/AccuracyTests.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/AccuracyTests.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/AccuracyTests.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/AccuracyTests~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/AccuracyTests.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/Tests/FloorPlanCoreTests/AddToScanTests.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/AddToScanTests.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/AddToScanTests.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/AddToScanTests~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/AddToScanTests.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/Tests/FloorPlanCoreTests/ApartmentRulesTests.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/ApartmentRulesTests.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/ApartmentRulesTests.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/ApartmentRulesTests~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/ApartmentRulesTests.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/Tests/FloorPlanCoreTests/AppleWallsTests.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/AppleWallsTests.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/AppleWallsTests.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/AppleWallsTests~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/AppleWallsTests.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/Tests/FloorPlanCoreTests/ApplianceRegisterTests.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/ApplianceRegisterTests.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/ApplianceRegisterTests.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/ApplianceRegisterTests~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/ApplianceRegisterTests.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/Tests/FloorPlanCoreTests/AreaBreakdownTests.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/AreaBreakdownTests.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/AreaBreakdownTests.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/AreaBreakdownTests~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/AreaBreakdownTests.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/Tests/FloorPlanCoreTests/AutoRulesTests.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/AutoRulesTests.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/AutoRulesTests.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/AutoRulesTests~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/AutoRulesTests.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/Tests/FloorPlanCoreTests/BackupRulesTests.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/BackupRulesTests.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/BackupRulesTests.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/BackupRulesTests~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/BackupRulesTests.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/Tests/FloorPlanCoreTests/BalconyKeepTests.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/BalconyKeepTests.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/BalconyKeepTests.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/BalconyKeepTests~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/BalconyKeepTests.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/Tests/FloorPlanCoreTests/Belmore164ATests.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/Belmore164ATests.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/Belmore164ATests.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/Belmore164ATests~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/Belmore164ATests.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/Tests/FloorPlanCoreTests/BuiltInTests.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/BuiltInTests.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/BuiltInTests.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/BuiltInTests~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/BuiltInTests.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/Tests/FloorPlanCoreTests/CeilingPlacementTests.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/CeilingPlacementTests.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/CeilingPlacementTests.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/CeilingPlacementTests~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/CeilingPlacementTests.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/Tests/FloorPlanCoreTests/ClarkeStTests.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/ClarkeStTests.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/ClarkeStTests.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/ClarkeStTests~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/ClarkeStTests.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/Tests/FloorPlanCoreTests/CommandPiecesTests.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/CommandPiecesTests.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/CommandPiecesTests.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/CommandPiecesTests~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/CommandPiecesTests.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/Tests/FloorPlanCoreTests/CommercialTests.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/CommercialTests.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/CommercialTests.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/CommercialTests~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/CommercialTests.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/Tests/FloorPlanCoreTests/DarkWatchTests.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/DarkWatchTests.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/DarkWatchTests.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/DarkWatchTests~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/DarkWatchTests.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/Tests/FloorPlanCoreTests/DoorAnchorTests.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/DoorAnchorTests.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/DoorAnchorTests.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/DoorAnchorTests~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/DoorAnchorTests.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/Tests/FloorPlanCoreTests/EdgeCaseTests.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/EdgeCaseTests.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/EdgeCaseTests.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/EdgeCaseTests~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/EdgeCaseTests.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/Tests/FloorPlanCoreTests/ElementWatchTests.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/ElementWatchTests.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/ElementWatchTests.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/ElementWatchTests~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/ElementWatchTests.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/Tests/FloorPlanCoreTests/FaithfulPlanTests.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/FaithfulPlanTests.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/FaithfulPlanTests.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/FaithfulPlanTests~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/FaithfulPlanTests.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/Tests/FloorPlanCoreTests/FastReadTests.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/FastReadTests.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/FastReadTests.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/FastReadTests~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/FastReadTests.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/Tests/FloorPlanCoreTests/FieldFeedbackTests.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/FieldFeedbackTests.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/FieldFeedbackTests.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/FieldFeedbackTests~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/FieldFeedbackTests.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/Tests/FloorPlanCoreTests/FloorFusionTests.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/FloorFusionTests.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/FloorFusionTests.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/FloorFusionTests~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/FloorFusionTests.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/Tests/FloorPlanCoreTests/FloorPlanCoreTests.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/FloorPlanCoreTests.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/FloorPlanCoreTests.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/FloorPlanCoreTests~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/FloorPlanCoreTests.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/Tests/FloorPlanCoreTests/FloorResumeTests.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/FloorResumeTests.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/FloorResumeTests.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/FloorResumeTests~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/FloorResumeTests.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/Tests/FloorPlanCoreTests/FloorRulesTests.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/FloorRulesTests.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/FloorRulesTests.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/FloorRulesTests~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/FloorRulesTests.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/Tests/FloorPlanCoreTests/FloorStartsTests.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/FloorStartsTests.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/FloorStartsTests.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/FloorStartsTests~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/FloorStartsTests.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/Tests/FloorPlanCoreTests/FloorSuggestionTests.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/FloorSuggestionTests.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/FloorSuggestionTests.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/FloorSuggestionTests~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/FloorSuggestionTests.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/Tests/FloorPlanCoreTests/FloorTrackerMovingTests.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/FloorTrackerMovingTests.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/FloorTrackerMovingTests.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/FloorTrackerMovingTests~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/FloorTrackerMovingTests.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/Tests/FloorPlanCoreTests/FloorsFlowTests.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/FloorsFlowTests.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/FloorsFlowTests.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/FloorsFlowTests~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/FloorsFlowTests.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/Tests/FloorPlanCoreTests/FootageEvidenceTests.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/FootageEvidenceTests.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/FootageEvidenceTests.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/FootageEvidenceTests~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/FootageEvidenceTests.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/Tests/FloorPlanCoreTests/ForestRdTests.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/ForestRdTests.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/ForestRdTests.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/ForestRdTests~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/ForestRdTests.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/Tests/FloorPlanCoreTests/GlassQuestionTests.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/GlassQuestionTests.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/GlassQuestionTests.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/GlassQuestionTests~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/GlassQuestionTests.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/Tests/FloorPlanCoreTests/IngoingCommentTests.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/IngoingCommentTests.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/IngoingCommentTests.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/IngoingCommentTests~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/IngoingCommentTests.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/Tests/FloorPlanCoreTests/IngoingFromPDFTests.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/IngoingFromPDFTests.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/IngoingFromPDFTests.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/IngoingFromPDFTests~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/IngoingFromPDFTests.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/Tests/FloorPlanCoreTests/IngoingLayoutTests.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/IngoingLayoutTests.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/IngoingLayoutTests.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/IngoingLayoutTests~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/IngoingLayoutTests.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/Tests/FloorPlanCoreTests/InspectionAutoTests.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/InspectionAutoTests.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/InspectionAutoTests.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/InspectionAutoTests~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/InspectionAutoTests.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/Tests/FloorPlanCoreTests/InspectionEdgeTests.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/InspectionEdgeTests.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/InspectionEdgeTests.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/InspectionEdgeTests~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/InspectionEdgeTests.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/Tests/FloorPlanCoreTests/InspectionFillTests.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/InspectionFillTests.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/InspectionFillTests.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/InspectionFillTests~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/InspectionFillTests.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/Tests/FloorPlanCoreTests/InspectionFixesTests.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/InspectionFixesTests.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/InspectionFixesTests.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/InspectionFixesTests~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/InspectionFixesTests.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/Tests/FloorPlanCoreTests/InspectionIssuesTests.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/InspectionIssuesTests.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/InspectionIssuesTests.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/InspectionIssuesTests~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/InspectionIssuesTests.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/Tests/FloorPlanCoreTests/InterruptionTests.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/InterruptionTests.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/InterruptionTests.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/InterruptionTests~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/InterruptionTests.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/Tests/FloorPlanCoreTests/KeptShapesTests.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/KeptShapesTests.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/KeptShapesTests.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/KeptShapesTests~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/KeptShapesTests.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/Tests/FloorPlanCoreTests/LevelHeightsTests.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/LevelHeightsTests.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/LevelHeightsTests.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/LevelHeightsTests~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/LevelHeightsTests.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/Tests/FloorPlanCoreTests/LevelNamesTests.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/LevelNamesTests.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/LevelNamesTests.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/LevelNamesTests~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/LevelNamesTests.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/Tests/FloorPlanCoreTests/LevelSeparationTests.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/LevelSeparationTests.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/LevelSeparationTests.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/LevelSeparationTests~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/LevelSeparationTests.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/Tests/FloorPlanCoreTests/LevelStepsTests.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/LevelStepsTests.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/LevelStepsTests.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/LevelStepsTests~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/LevelStepsTests.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/Tests/FloorPlanCoreTests/LiveLabelAITests.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/LiveLabelAITests.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/LiveLabelAITests.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/LiveLabelAITests~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/LiveLabelAITests.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/Tests/FloorPlanCoreTests/LiveLabelsTests.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/LiveLabelsTests.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/LiveLabelsTests.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/LiveLabelsTests~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/LiveLabelsTests.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/Tests/FloorPlanCoreTests/MirrorRobesTests.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/MirrorRobesTests.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/MirrorRobesTests.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/MirrorRobesTests~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/MirrorRobesTests.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/Tests/FloorPlanCoreTests/NotAccessedTests.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/NotAccessedTests.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/NotAccessedTests.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/NotAccessedTests~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/NotAccessedTests.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/Tests/FloorPlanCoreTests/OfficeFieldTestTests.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/OfficeFieldTestTests.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/OfficeFieldTestTests.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/OfficeFieldTestTests~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/OfficeFieldTestTests.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/Tests/FloorPlanCoreTests/OldHomeDecodingTests.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/OldHomeDecodingTests.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/OldHomeDecodingTests.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/OldHomeDecodingTests~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/OldHomeDecodingTests.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/Tests/FloorPlanCoreTests/OnePlanCleanTests.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/OnePlanCleanTests.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/OnePlanCleanTests.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/OnePlanCleanTests~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/OnePlanCleanTests.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/Tests/FloorPlanCoreTests/OutdoorSpottingTests.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/OutdoorSpottingTests.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/OutdoorSpottingTests.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/OutdoorSpottingTests~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/OutdoorSpottingTests.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/Tests/FloorPlanCoreTests/PeriodicReportTests.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/PeriodicReportTests.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/PeriodicReportTests.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/PeriodicReportTests~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/PeriodicReportTests.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/Tests/FloorPlanCoreTests/PhotoPlacementTests.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/PhotoPlacementTests.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/PhotoPlacementTests.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/PhotoPlacementTests~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/PhotoPlacementTests.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/Tests/FloorPlanCoreTests/PhotoPositionTests.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/PhotoPositionTests.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/PhotoPositionTests.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/PhotoPositionTests~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/PhotoPositionTests.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/Tests/FloorPlanCoreTests/PieceRoomTests.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/PieceRoomTests.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/PieceRoomTests.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/PieceRoomTests~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/PieceRoomTests.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/Tests/FloorPlanCoreTests/PlanDeterminismTests.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/PlanDeterminismTests.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/PlanDeterminismTests.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/PlanDeterminismTests~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/PlanDeterminismTests.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/Tests/FloorPlanCoreTests/PlanGateTests.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/PlanGateTests.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/PlanGateTests.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/PlanGateTests~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/PlanGateTests.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/Tests/FloorPlanCoreTests/PlanIssuesTests.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/PlanIssuesTests.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/PlanIssuesTests.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/PlanIssuesTests~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/PlanIssuesTests.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/Tests/FloorPlanCoreTests/PlanQualityTests.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/PlanQualityTests.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/PlanQualityTests.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/PlanQualityTests~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/PlanQualityTests.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/Tests/FloorPlanCoreTests/PropertyComparisonTests.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/PropertyComparisonTests.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/PropertyComparisonTests.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/PropertyComparisonTests~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/PropertyComparisonTests.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/Tests/FloorPlanCoreTests/QuestionShotTests.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/QuestionShotTests.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/QuestionShotTests.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/QuestionShotTests~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/QuestionShotTests.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/Tests/FloorPlanCoreTests/QuickStartTests.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/QuickStartTests.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/QuickStartTests.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/QuickStartTests~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/QuickStartTests.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/Tests/FloorPlanCoreTests/RealScanHomeTests.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/RealScanHomeTests.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/RealScanHomeTests.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/RealScanHomeTests~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/RealScanHomeTests.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/Tests/FloorPlanCoreTests/ReferenceFrontPageTests.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/ReferenceFrontPageTests.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/ReferenceFrontPageTests.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/ReferenceFrontPageTests~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/ReferenceFrontPageTests.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/Tests/FloorPlanCoreTests/ReferencePhotoTests.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/ReferencePhotoTests.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/ReferencePhotoTests.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/ReferencePhotoTests~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/ReferencePhotoTests.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/Tests/FloorPlanCoreTests/ReportAccuracyTests.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/ReportAccuracyTests.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/ReportAccuracyTests.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/ReportAccuracyTests~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/ReportAccuracyTests.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/Tests/FloorPlanCoreTests/ReportCompletenessTests.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/ReportCompletenessTests.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/ReportCompletenessTests.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/ReportCompletenessTests~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/ReportCompletenessTests.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/Tests/FloorPlanCoreTests/ReportEdgeTests.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/ReportEdgeTests.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/ReportEdgeTests.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/ReportEdgeTests~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/ReportEdgeTests.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/Tests/FloorPlanCoreTests/ReportMoreTests.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/ReportMoreTests.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/ReportMoreTests.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/ReportMoreTests~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/ReportMoreTests.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/Tests/FloorPlanCoreTests/ReportWebPhotoTests.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/ReportWebPhotoTests.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/ReportWebPhotoTests.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/ReportWebPhotoTests~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/ReportWebPhotoTests.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/Tests/FloorPlanCoreTests/ReviewSettleTests.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/ReviewSettleTests.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/ReviewSettleTests.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/ReviewSettleTests~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/ReviewSettleTests.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/Tests/FloorPlanCoreTests/RoomClosureStaysTests.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/RoomClosureStaysTests.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/RoomClosureStaysTests.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/RoomClosureStaysTests~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/RoomClosureStaysTests.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/Tests/FloorPlanCoreTests/RoutineReportTests.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/RoutineReportTests.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/RoutineReportTests.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/RoutineReportTests~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/RoutineReportTests.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/Tests/FloorPlanCoreTests/ScanDoublesTests.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/ScanDoublesTests.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/ScanDoublesTests.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/ScanDoublesTests~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/ScanDoublesTests.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/Tests/FloorPlanCoreTests/ScanMarkTests.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/ScanMarkTests.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/ScanMarkTests.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/ScanMarkTests~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/ScanMarkTests.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/Tests/FloorPlanCoreTests/ScanSortingTests.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/ScanSortingTests.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/ScanSortingTests.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/ScanSortingTests~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/ScanSortingTests.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/Tests/FloorPlanCoreTests/ScanTidyTests.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/ScanTidyTests.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/ScanTidyTests.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/ScanTidyTests~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/ScanTidyTests.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/Tests/FloorPlanCoreTests/ScanTipsTests.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/ScanTipsTests.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/ScanTipsTests.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/ScanTipsTests~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/ScanTipsTests.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/Tests/FloorPlanCoreTests/SecondPassTests.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/SecondPassTests.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/SecondPassTests.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/SecondPassTests~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/SecondPassTests.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/Tests/FloorPlanCoreTests/ShortStRepairTests.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/ShortStRepairTests.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/ShortStRepairTests.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/ShortStRepairTests~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/ShortStRepairTests.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/Tests/FloorPlanCoreTests/SignOffRulesTests.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/SignOffRulesTests.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/SignOffRulesTests.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/SignOffRulesTests~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/SignOffRulesTests.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/Tests/FloorPlanCoreTests/SimpleFlowTests.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/SimpleFlowTests.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/SimpleFlowTests.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/SimpleFlowTests~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/SimpleFlowTests.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/Tests/FloorPlanCoreTests/StairShelvesTests.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/StairShelvesTests.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/StairShelvesTests.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/StairShelvesTests~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/StairShelvesTests.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/Tests/FloorPlanCoreTests/StretchRulesTests.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/StretchRulesTests.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/StretchRulesTests.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/StretchRulesTests~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/StretchRulesTests.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/Tests/FloorPlanCoreTests/StretchSeamsTests.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/StretchSeamsTests.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/StretchSeamsTests.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/StretchSeamsTests~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/StretchSeamsTests.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/Tests/FloorPlanCoreTests/TapToNameTests.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/TapToNameTests.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/TapToNameTests.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/TapToNameTests~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/TapToNameTests.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/Tests/FloorPlanCoreTests/ThermalPolicyTests.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/ThermalPolicyTests.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/ThermalPolicyTests.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/ThermalPolicyTests~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/ThermalPolicyTests.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/Tests/FloorPlanCoreTests/TownhouseLowerLevelTests.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/TownhouseLowerLevelTests.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/TownhouseLowerLevelTests.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/TownhouseLowerLevelTests~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/TownhouseLowerLevelTests.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/Tests/FloorPlanCoreTests/TypeScaleTests.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/TypeScaleTests.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/TypeScaleTests.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/TypeScaleTests~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/TypeScaleTests.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/Tests/FloorPlanCoreTests/UploadSortingTests.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/UploadSortingTests.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/UploadSortingTests.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/UploadSortingTests~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/UploadSortingTests.swiftdeps"
+  },
+  "/home/claude/beleef-capture/ios/Tests/FloorPlanCoreTests/VideoUploadTests.swift": {
+    "dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/VideoUploadTests.d",
+    "object": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/VideoUploadTests.swift.o",
+    "swiftmodule": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/VideoUploadTests~partial.swiftmodule",
+    "swift-dependencies": "/home/claude/beleef-capture/ios/.build/x86_64-pc-linux-gnu/debug/FloorPlanCoreTests.build/VideoUploadTests.swiftdeps"
+  }
+}

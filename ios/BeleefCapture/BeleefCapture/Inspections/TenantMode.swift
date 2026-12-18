@@ -58,7 +58,7 @@ struct TenantHome: View {
                                 HStack(spacing: 14) {
                                     VStack(alignment: .leading, spacing: 3) {
                                         Text(report.address.isEmpty ? "Untitled" : report.address)
-                                            .font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.ink).lineLimit(1)
+                                            .font(.system(.body, weight: .semibold)).foregroundStyle(Theme.ink).lineLimit(1)
                                         Text("\(report.kind.title) · \(report.updatedAt.formatted(date: .abbreviated, time: .omitted))")
                                             .font(.footnote).foregroundStyle(Theme.muted)
                                     }
@@ -72,7 +72,7 @@ struct TenantHome: View {
                         }
                     }
                     Button("Leave tenant mode") { confirmLeave = true }
-                        .font(.system(size: 14, weight: .medium)).foregroundStyle(Theme.muted)
+                        .font(.system(.subheadline, weight: .medium)).foregroundStyle(Theme.muted)
                         .frame(maxWidth: .infinity, minHeight: 44)
                 }
                 .padding(20)

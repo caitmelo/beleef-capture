@@ -68,7 +68,7 @@ struct HomeView: View {
                                 .fixedSize(horizontal: false, vertical: true)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                             Button { reportFailed = false } label: {
-                                Image(systemName: "xmark").font(.system(size: 12, weight: .semibold)).frame(width: 28, height: 28)
+                                Image(systemName: "xmark").font(.system(.caption, weight: .semibold)).frame(width: 28, height: 28)
                             }
                             .foregroundStyle(Theme.muted)
                             .accessibilityLabel("Dismiss")
@@ -81,14 +81,14 @@ struct HomeView: View {
                     ForEach(store.unopened) { home in
                         VStack(alignment: .leading, spacing: 8) {
                             Text("A home couldn't be opened")
-                                .font(.system(size: 16, weight: .semibold)).foregroundStyle(Theme.ink)
+                                .font(.system(.callout, weight: .semibold)).foregroundStyle(Theme.ink)
                             Text("It is still on this phone and has not been deleted. Send it to support to recover it.")
                                 .font(.footnote).foregroundStyle(Theme.muted)
                                 .fixedSize(horizontal: false, vertical: true)
                             ShareLink(items: home.files) {
-                                Text("Send to support").font(.system(size: 15, weight: .semibold))
+                                Text("Send to support").font(.system(.subheadline, weight: .semibold))
                             }
-                            Text(home.reason).font(.caption2).foregroundStyle(Theme.muted).lineLimit(3)
+                            Text(home.reason).font(.caption).foregroundStyle(Theme.muted).lineLimit(3)
                         }
                         .padding(16)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -106,7 +106,7 @@ struct HomeView: View {
                             }
                             .buttonStyle(.plain)
                             Button { store.dismissRecovery(note.id) } label: {
-                                Image(systemName: "xmark").font(.system(size: 12, weight: .semibold)).frame(width: 28, height: 28)
+                                Image(systemName: "xmark").font(.system(.caption, weight: .semibold)).frame(width: 28, height: 28)
                             }
                             .foregroundStyle(Theme.muted)
                             .accessibilityLabel("Dismiss")
@@ -122,7 +122,7 @@ struct HomeView: View {
                         emptyState
                     } else {
                         Text("Recent")
-                            .font(.system(size: 13, weight: .semibold))
+                            .font(.system(.footnote, weight: .semibold))
                             .foregroundStyle(Theme.muted)
                             .textCase(.uppercase)
                             .padding(.top, 8)
@@ -310,7 +310,7 @@ struct HomeView: View {
                 }
             } label: {
                 Image(systemName: "ellipsis")
-                    .font(.system(size: 19, weight: .medium))
+                    .font(.system(.title3, weight: .medium))
                     .foregroundStyle(Theme.ink)
                     .frame(width: 44, height: 44)
                     .background(Color.white, in: Circle())
@@ -324,14 +324,14 @@ struct HomeView: View {
     private var scanCardNeedsPro: some View {
         VStack(alignment: .leading, spacing: 14) {
             Image(systemName: "viewfinder")
-                .font(.system(size: 28, weight: .medium))
+                .font(.system(.title, weight: .medium))
                 .foregroundStyle(Theme.muted)
             HStack(spacing: 4) {
                 Text("Scan a home").font(Theme.title(22)).foregroundStyle(Theme.muted)
                 HelpDot(text: "Floor plan scanning needs an iPhone Pro or Pro Max (iPhone 12 Pro or newer). Inspections work on this iPhone: tap Inspections below.")
             }
             Text("Needs iPhone Pro")
-                .font(.system(size: 17, weight: .semibold))
+                .font(.system(.body, weight: .semibold))
                 .foregroundStyle(Theme.muted)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 14)
@@ -473,7 +473,7 @@ struct HomeView: View {
         HStack(spacing: 14) {
             Image(systemName: "arrow.uturn.backward.circle.fill").font(.title2).foregroundStyle(Theme.accent)
             VStack(alignment: .leading, spacing: 2) {
-                Text("Discarded a scan by mistake?").font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.ink)
+                Text("Discarded a scan by mistake?").font(.system(.subheadline, weight: .semibold)).foregroundStyle(Theme.ink)
                 Text("It's still on this iPhone until you start your next scan.").font(.footnote).foregroundStyle(Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -485,7 +485,7 @@ struct HomeView: View {
                     ScanViewController.restoreDiscarded()
                     canUndiscard = false
                     recover()
-                }.font(.system(size: 15, weight: .semibold))
+                }.font(.system(.subheadline, weight: .semibold))
             }
         }
         .padding(16)
@@ -498,7 +498,7 @@ struct HomeView: View {
                 Image(systemName: "arrow.counterclockwise.circle.fill").font(.title2).foregroundStyle(Theme.accent)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(canCarryOn ? "Your scan was interrupted" : "Recover your last scan")
-                        .font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.ink)
+                        .font(.system(.subheadline, weight: .semibold)).foregroundStyle(Theme.ink)
                     Text(canCarryOn ? "The app closed mid-scan. Every room so far is kept: carry on scanning, or finish with what's there."
                                     : "The app closed before it was saved. What was scanned is still on this iPhone.")
                         .font(.footnote).foregroundStyle(Theme.muted)
@@ -508,7 +508,7 @@ struct HomeView: View {
                 if recovering {
                     ProgressView()
                 } else if !canCarryOn {
-                    Button("Open") { recover() }.font(.system(size: 15, weight: .semibold))
+                    Button("Open") { recover() }.font(.system(.subheadline, weight: .semibold))
                 }
             }
             if canCarryOn, !recovering { recoverButtons }
@@ -584,7 +584,7 @@ struct HomeCard: View {
                 .overlay(alignment: .topLeading) {
                     if project.isSample {
                         Text("Sample")
-                            .font(.caption2.weight(.semibold))
+                            .font(.caption.weight(.semibold))
                             .padding(.horizontal, 7)
                             .frame(height: 18)
                             .background(Theme.paper, in: Capsule())
@@ -592,7 +592,7 @@ struct HomeCard: View {
                     }
                 }
             VStack(alignment: .leading, spacing: 2) {
-                Text(project.title).font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.ink).lineLimit(1)
+                Text(project.title).font(.system(.subheadline, weight: .semibold)).foregroundStyle(Theme.ink).lineLimit(1)
                 Text(summary).font(.footnote).foregroundStyle(Theme.muted).lineLimit(1)
             }
             .padding(.horizontal, 2)
@@ -618,7 +618,7 @@ struct ReportProgressCard: View {
                     .frame(width: 64, height: 64)
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Preparing the inspection report…")
-                        .font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.ink)
+                        .font(.system(.subheadline, weight: .semibold)).foregroundStyle(Theme.ink)
                         .fixedSize(horizontal: false, vertical: true)
                     if !handoff.step.isEmpty {
                         Text(handoff.step).font(.footnote).foregroundStyle(Theme.muted).lineLimit(2)
@@ -649,7 +649,7 @@ struct ReportProgressRing: View {
                 .rotationEffect(.degrees(-90))
                 .animation(.easeOut(duration: 0.4), value: fraction)
             Text("\(Int((min(1, max(0, fraction)) * 100).rounded()))%")
-                .font(.system(size: 14, weight: .semibold).monospacedDigit())
+                .font(.system(.subheadline, weight: .semibold).monospacedDigit())
                 .foregroundStyle(Theme.ink)
         }
     }

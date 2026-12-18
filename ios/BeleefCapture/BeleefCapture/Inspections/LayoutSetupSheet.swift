@@ -96,7 +96,7 @@ struct LayoutCounterRow: View {
             Spacer()
             stepButton("minus", enabled: value > 0) { value -= 1 }
             Text(value == 0 ? "None" : "\(value)")
-                .font(.system(size: 16, weight: .semibold)).monospacedDigit()
+                .font(.system(.callout, weight: .semibold)).monospacedDigit()
                 .frame(minWidth: 44)
                 .foregroundStyle(value == 0 ? Theme.muted : Theme.ink)
             stepButton("plus", enabled: value < PropertyLayout.maxCount) { value += 1 }
@@ -111,7 +111,7 @@ struct LayoutCounterRow: View {
 
     private func stepButton(_ symbol: String, enabled: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: symbol).font(.system(size: 15, weight: .bold))
+            Image(systemName: symbol).font(.system(.subheadline, weight: .bold))
                 .frame(width: 36, height: 36)
                 .background(Theme.ink.opacity(enabled ? 0.08 : 0.03), in: Circle())
         }
@@ -130,7 +130,7 @@ struct AreaPreviewList: View {
             Text("No areas yet. Add at least one.").foregroundStyle(Theme.muted)
         } else {
             Text(names.joined(separator: " · "))
-                .font(.system(size: 15))
+                .font(.system(.subheadline))
                 .fixedSize(horizontal: false, vertical: true)
         }
     }

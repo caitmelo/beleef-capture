@@ -526,7 +526,7 @@ struct ExportScreen: View {
                     } label: {
                         HStack {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("All files").font(.system(size: 16, weight: .semibold)).foregroundStyle(Theme.ink)
+                                Text("All files").font(.system(.callout, weight: .semibold)).foregroundStyle(Theme.ink)
                                 Text("The scan video, 3D scan, scan file, photos and plans, each one shareable.")
                                     .font(.footnote).foregroundStyle(Theme.muted)
                                     .fixedSize(horizontal: false, vertical: true)
@@ -807,7 +807,7 @@ struct ExportScreen: View {
             }
         } label: {
             HStack {
-                Text(title).font(.system(size: 17, weight: .bold)).foregroundStyle(Theme.ink)
+                Text(title).font(.system(.body, weight: .bold)).foregroundStyle(Theme.ink)
                 Spacer()
                 Image(systemName: open ? "chevron.up" : "chevron.down").font(.footnote.weight(.semibold)).foregroundStyle(Theme.muted)
             }
@@ -821,7 +821,7 @@ struct ExportScreen: View {
     /// A titled white card.
     private func card<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(title).font(.system(size: 15, weight: .semibold))
+            Text(title).font(.system(.subheadline, weight: .semibold))
             content()
         }
         .padding(14)

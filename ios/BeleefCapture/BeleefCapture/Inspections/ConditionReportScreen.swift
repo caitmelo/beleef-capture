@@ -536,11 +536,11 @@ private struct ConditionReportContent: View {
     /// Shown instead of the type bar once the report is finalised.
     private var lockedBanner: some View {
         HStack(spacing: 10) {
-            Image(systemName: "lock.fill").font(.system(size: 12))
+            Image(systemName: "lock.fill").font(.system(.caption))
             Text("Finalised \(ReportSeal.dateText(model.report.finalisedAt ?? Date())). Read-only.")
-                .font(.system(size: 13, weight: .medium)).lineLimit(1).minimumScaleFactor(0.8)
+                .font(.system(.footnote, weight: .medium)).lineLimit(1).minimumScaleFactor(0.8)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            Button("Make a copy to edit") { makeCopy() }.font(.system(size: 13, weight: .semibold))
+            Button("Make a copy to edit") { makeCopy() }.font(.system(.footnote, weight: .semibold))
         }
         .foregroundStyle(Theme.ink)
         .padding(.horizontal, 14)
@@ -559,7 +559,7 @@ private struct ConditionReportContent: View {
                 Toggle("Changed since last visit", isOn: $sinceLastOnly)
             }
         }
-        .font(.system(size: 15))
+        .font(.system(.subheadline))
         .tint(Theme.ink)
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
@@ -575,22 +575,22 @@ private struct ConditionReportContent: View {
             VStack(alignment: .leading, spacing: 6) {
                 ForEach(areas) { area in
                     HStack(spacing: 8) {
-                        Image(systemName: "rectangle.dashed").font(.system(size: 13)).foregroundStyle(Color.red)
-                        Text("\(area.label) · noted on the video at \(area.timeLabel)").font(.system(size: 13))
+                        Image(systemName: "rectangle.dashed").font(.system(.footnote)).foregroundStyle(Color.red)
+                        Text("\(area.label) · noted on the video at \(area.timeLabel)").font(.system(.footnote))
                             .frame(maxWidth: .infinity, alignment: .leading)
                         Button { model.remove("Area note removed") { $0.removeArea(area.id) } } label: {
-                            Image(systemName: "trash").font(.system(size: 13)).frame(width: 30, height: 30)
+                            Image(systemName: "trash").font(.system(.footnote)).frame(width: 30, height: 30)
                         }
                         .accessibilityLabel("Remove area note")
                     }
                 }
                 ForEach(spoken) { said in
                     HStack(alignment: .top, spacing: 8) {
-                        Image(systemName: "mic").font(.system(size: 13)).foregroundStyle(Theme.muted).padding(.top, 2)
-                        Text("\(said.text) · said at \(said.timeLabel)").font(.system(size: 13))
+                        Image(systemName: "mic").font(.system(.footnote)).foregroundStyle(Theme.muted).padding(.top, 2)
+                        Text("\(said.text) · said at \(said.timeLabel)").font(.system(.footnote))
                             .frame(maxWidth: .infinity, alignment: .leading)
                         Button { model.remove("Spoken note removed") { $0.removeSpoken(said.id) } } label: {
-                            Image(systemName: "trash").font(.system(size: 13)).frame(width: 30, height: 30)
+                            Image(systemName: "trash").font(.system(.footnote)).frame(width: 30, height: 30)
                         }
                         .accessibilityLabel("Remove spoken note")
                     }
@@ -625,7 +625,7 @@ private struct ConditionReportContent: View {
                         Text("Printed as N/A.").font(.footnote).foregroundStyle(Theme.muted)
                         Spacer()
                         Button("This property has this room") { model.report.setNotApplicable(false, room: value.id) }
-                            .font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.ink).disabled(locked)
+                            .font(.system(.footnote, weight: .semibold)).foregroundStyle(Theme.ink).disabled(locked)
                     }
                     .padding(.horizontal, 14)
                 }
@@ -682,7 +682,7 @@ private struct ConditionReportContent: View {
                     let id = room.wrappedValue.id
                     model.change("\(blank) row\(blank == 1 ? "" : "s") marked Not seen in video") { $0.markRestNotSeen(room: id) }
                 } label: {
-                    Label("Rest not seen in the video (\(blank))", systemImage: "eye.slash").font(.system(size: 14, weight: .medium))
+                    Label("Rest not seen in the video (\(blank))", systemImage: "eye.slash").font(.system(.subheadline, weight: .medium))
                 }
                 .padding(.horizontal, 12)
             }
@@ -695,7 +695,7 @@ private struct ConditionReportContent: View {
             Button {
                 room.wrappedValue.items.append(ReportItem(name: "other"))
             } label: {
-                Label("Add an item", systemImage: "plus").font(.system(size: 14, weight: .medium))
+                Label("Add an item", systemImage: "plus").font(.system(.subheadline, weight: .medium))
             }
             Menu {
                 let value = room.wrappedValue
@@ -713,11 +713,11 @@ private struct ConditionReportContent: View {
                     model.remove(UndoLabels.removed(value.name)) { $0.rooms.removeAll { $0.id == value.id } }
                 }
             } label: {
-                Label("Room", systemImage: "ellipsis").font(.system(size: 14, weight: .medium))
+                Label("Room", systemImage: "ellipsis").font(.system(.subheadline, weight: .medium))
             }
             Spacer()
             Button { confirm(room.wrappedValue) } label: {
-                Label("Confirm room", systemImage: "checkmark").font(.system(size: 14, weight: .semibold))
+                Label("Confirm room", systemImage: "checkmark").font(.system(.subheadline, weight: .semibold))
             }
         }
         .foregroundStyle(Theme.ink)
@@ -737,7 +737,7 @@ private struct ConditionReportContent: View {
             newName = ""
             renaming = room.id
         } label: {
-            Label("Add a room", systemImage: "plus").font(.system(size: 15, weight: .semibold))
+            Label("Add a room", systemImage: "plus").font(.system(.subheadline, weight: .semibold))
                 .frame(maxWidth: .infinity, minHeight: 46)
         }
         .cardStyle()
@@ -761,7 +761,7 @@ private struct ConditionReportContent: View {
                 }
             }
         } label: {
-            Label("Add an area", systemImage: "plus").font(.system(size: 15, weight: .semibold))
+            Label("Add an area", systemImage: "plus").font(.system(.subheadline, weight: .semibold))
                 .frame(maxWidth: .infinity, minHeight: 46)
         }
         .cardStyle()
@@ -806,7 +806,7 @@ private struct ConditionReportContent: View {
                         withAnimation(.easeInOut(duration: 0.2)) { detailsOpen.toggle() }
                     } label: {
                         HStack {
-                            Text("Property details").font(.system(size: 17, weight: .bold))
+                            Text("Property details").font(.system(.body, weight: .bold))
                             Spacer()
                             Image(systemName: detailsOpen ? "chevron.up" : "chevron.down").font(.footnote.weight(.semibold)).foregroundStyle(Theme.muted)
                         }
@@ -880,12 +880,12 @@ private struct ConditionReportContent: View {
     private var topBar: some View {
         HStack(spacing: 6) {
             Button { model.saveNow(); dismiss() } label: {
-                Image(systemName: "chevron.left").font(.system(size: 17, weight: .semibold)).frame(width: 40, height: 40)
+                Image(systemName: "chevron.left").font(.system(.body, weight: .semibold)).frame(width: 40, height: 40)
             }
             .accessibilityLabel("Inspections")
             VStack(alignment: .leading, spacing: 0) {
                 Text(model.report.address.isEmpty ? "Condition report" : model.report.address)
-                    .font(.system(size: 16, weight: .semibold)).lineLimit(2)
+                    .font(.system(.callout, weight: .semibold)).lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
                 Text(model.report.displayTitle).font(.footnote).foregroundStyle(Theme.muted)
             }
@@ -897,7 +897,7 @@ private struct ConditionReportContent: View {
             }
             SavedTick(savedAt: model.savedAt)
             Button { model.undoStep() } label: {
-                Image(systemName: "arrow.uturn.backward").font(.system(size: 16)).frame(width: 34, height: 40)
+                Image(systemName: "arrow.uturn.backward").font(.system(.callout)).frame(width: 34, height: 40)
             }
             .disabled(!model.canUndo)
             .opacity(model.canUndo ? 1 : 0.3)
@@ -924,13 +924,13 @@ private struct ConditionReportContent: View {
                         }
                     }
                 } label: {
-                    Image(systemName: "ellipsis.circle").font(.system(size: 20)).frame(width: 40, height: 40)
+                    Image(systemName: "ellipsis.circle").font(.system(.title3)).frame(width: 40, height: 40)
                 }
                 .accessibilityLabel("More")
             }
             if tenantMode {
                 Button { export() } label: {
-                    Text("Share PDF").font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
+                    Text("Share PDF").font(.system(.subheadline, weight: .semibold)).foregroundStyle(.white)
                         .padding(.horizontal, 14).frame(height: 34).background(Theme.ink, in: Capsule())
                 }
             } else {
@@ -940,7 +940,7 @@ private struct ConditionReportContent: View {
                     Button("PDF and interactive report", systemImage: "doc.richtext") { send(.pdf) }
                     Button("Interactive report only", systemImage: "globe") { send(.web) }
                 } label: {
-                    Text("Share").font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
+                    Text("Share").font(.system(.subheadline, weight: .semibold)).foregroundStyle(.white)
                         .padding(.horizontal, 14).frame(height: 34).background(Theme.ink, in: Capsule())
                 }
                 .sheet(item: $labelCheck) { next in
@@ -965,7 +965,7 @@ private struct ConditionReportContent: View {
                 Text(exportProblem).font(.footnote.weight(.medium)).foregroundStyle(Color(uiColor: PlanRenderer.gapRed))
                     .fixedSize(horizontal: false, vertical: true)
             }
-            Text(routine ? routineSummary : r.summary).font(.system(size: 20, weight: .bold))
+            Text(routine ? routineSummary : r.summary).font(.system(.title3, weight: .bold))
             Text(summaryDetail).font(.footnote).foregroundStyle(Theme.muted).fixedSize(horizontal: false, vertical: true)
             // Why the video wasn't read, in the card itself rather than over the form, with a way to read it now.
             if scanReads.isRunning(r.id) {
@@ -984,7 +984,7 @@ private struct ConditionReportContent: View {
                 // No signal: it fills in by itself once there is one, so there is nothing to tap.
                 if r.analysisPending != nil, !(offline && net.state == .offline) {
                     Button(offline ? "Analyse now" : "Retry") { model.analyseNow() }
-                        .font(.system(size: 14, weight: .semibold)).foregroundStyle(.white)
+                        .font(.system(.subheadline, weight: .semibold)).foregroundStyle(.white)
                         .padding(.horizontal, 14).frame(height: 32)
                         .background(Theme.ink.opacity(net.state == .offline ? 0.35 : 1), in: Capsule())
                         .disabled(net.state == .offline)
@@ -1041,8 +1041,8 @@ private struct ConditionReportContent: View {
                 withAnimation(.snappy(duration: 0.2)) { openRoom = room.id }
             } label: {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(room.name).font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.ink)
-                    Text("\(ConditionReport.notFilmedWords) \u{2014} tap to add").font(.system(size: 12)).foregroundStyle(Theme.muted)
+                    Text(room.name).font(.system(.subheadline, weight: .semibold)).foregroundStyle(Theme.ink)
+                    Text("\(ConditionReport.notFilmedWords) \u{2014} tap to add").font(.system(.caption)).foregroundStyle(Theme.muted)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -1050,7 +1050,7 @@ private struct ConditionReportContent: View {
             Button {
                 model.remove(UndoLabels.removed(room.name)) { $0.rooms.removeAll { $0.id == room.id } }
             } label: {
-                Image(systemName: "trash").font(.system(size: 14)).foregroundStyle(Theme.muted).frame(width: 36, height: 36)
+                Image(systemName: "trash").font(.system(.subheadline)).foregroundStyle(Theme.muted).frame(width: 36, height: 36)
             }
             .accessibilityLabel("Take \(room.name) off the report")
         }
@@ -1070,10 +1070,10 @@ private struct ConditionReportContent: View {
             withAnimation(.snappy(duration: 0.2)) { openRoom = openRoom == room.id ? nil : room.id }
         } label: {
             HStack(spacing: 10) {
-                Text(room.name).font(.system(size: 16, weight: .semibold)).foregroundStyle(Theme.ink)
+                Text(room.name).font(.system(.callout, weight: .semibold)).foregroundStyle(Theme.ink)
                 Spacer()
-                Text(status).font(.system(size: 13, weight: .semibold)).foregroundStyle(bad > 0 ? Color.red : Theme.muted)
-                Image(systemName: "chevron.down").font(.system(size: 12, weight: .bold)).foregroundStyle(Theme.muted)
+                Text(status).font(.system(.footnote, weight: .semibold)).foregroundStyle(bad > 0 ? Color.red : Theme.muted)
+                Image(systemName: "chevron.down").font(.system(.caption, weight: .bold)).foregroundStyle(Theme.muted)
                     .rotationEffect(.degrees(openRoom == room.id ? 180 : 0))
             }
             .padding(.horizontal, 16)
@@ -1145,7 +1145,7 @@ private struct ConditionReportContent: View {
                             Image(uiImage: image).resizable().scaledToFit().frame(height: 54)
                             Text("\(slot.title) · \(sig.date)").font(.caption).foregroundStyle(Theme.muted)
                         } else {
-                            Text("Tap to sign: \(slot.title.lowercased())").font(.system(size: 15, weight: .medium)).foregroundStyle(Theme.muted)
+                            Text("Tap to sign: \(slot.title.lowercased())").font(.system(.subheadline, weight: .medium)).foregroundStyle(Theme.muted)
                         }
                     }
                     .frame(maxWidth: .infinity, minHeight: 84)
@@ -1310,7 +1310,7 @@ enum ReportTab: String, CaseIterable, Identifiable {
 }
 
 func sectionTitle(_ text: String) -> some View {
-    Text(text).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.muted).textCase(.uppercase)
+    Text(text).font(.system(.footnote, weight: .semibold)).foregroundStyle(Theme.muted).textCase(.uppercase)
 }
 
 struct ShareFile: Identifiable {
@@ -1364,7 +1364,7 @@ struct TriPill: View {
     var body: some View {
         Button { value = value.next(allowsNA: allowsNA) } label: {
             Text(label)
-                .font(.system(size: 11, weight: .semibold))
+                .font(.system(.caption, weight: .semibold))
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
                 .foregroundStyle(foreground)
@@ -1417,7 +1417,7 @@ private struct ItemRow: View {
         VStack(alignment: .leading, spacing: 8) {
             // The name has its own line and wraps; the three answers share the row beneath equally.
             TextField("Item", text: $item.name, axis: .vertical)
-                .font(.system(size: 14, weight: .medium))
+                .font(.system(.subheadline, weight: .medium))
                 .lineLimit(1...3)
             HStack(spacing: 6) {
                 TriPill(value: state.clean, yes: "Clean", no: "Not clean", unset: "Clean?", fills: true)
@@ -1430,12 +1430,12 @@ private struct ItemRow: View {
                 // The ingoing answer sits beside the outgoing one.
                 HStack(alignment: .top, spacing: 8) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("INGOING").font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.muted)
+                        Text("INGOING").font(.system(.caption, weight: .semibold)).foregroundStyle(Theme.muted)
                         Text(startSummary).font(.caption).foregroundStyle(Theme.ink)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("OUTGOING").font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.muted)
+                        Text("OUTGOING").font(.system(.caption, weight: .semibold)).foregroundStyle(Theme.muted)
                         Text(item.end.words.isEmpty ? "Not filled in" : item.end.words).font(.caption)
                             .foregroundStyle(worse ? Color.red : Theme.ink)
                     }
@@ -1444,7 +1444,7 @@ private struct ItemRow: View {
                 .padding(8)
                 .background(Theme.paper, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
                 if worse {
-                    Text("Worse than at the start").font(.system(size: 12, weight: .semibold)).foregroundStyle(Color.red)
+                    Text("Worse than at the start").font(.system(.caption, weight: .semibold)).foregroundStyle(Color.red)
                     if pair.before != nil || pair.after != nil {
                         // The same spot at the start of the tenancy and now.
                         HStack(alignment: .top, spacing: 8) {
@@ -1459,7 +1459,7 @@ private struct ItemRow: View {
                     Text("The video wasn't clear here. Check this one.").font(.caption).foregroundStyle(Theme.muted)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     Button("Looks right") { clearUncertain() }
-                        .font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.ink)
+                        .font(.system(.caption, weight: .semibold)).foregroundStyle(Theme.ink)
                         .padding(.horizontal, 10).frame(height: 28)
                         .background(Theme.paper, in: Capsule())
                         .buttonStyle(.plain)
@@ -1473,7 +1473,7 @@ private struct ItemRow: View {
                         // "?" on a photo whose row name the AI wasn't sure of: it is sent unnamed until kept.
                         PhotoThumb(reportID: reportID, photo: photo).overlay(alignment: .topTrailing) {
                             if !photo.labelShown {
-                                Image(systemName: "questionmark.circle.fill").font(.system(size: 14)).foregroundStyle(.white, .orange).padding(2)
+                                Image(systemName: "questionmark.circle.fill").font(.system(.subheadline)).foregroundStyle(.white, .orange).padding(2)
                             }
                         }
                     }
@@ -1487,7 +1487,7 @@ private struct ItemRow: View {
                     Button("From the video", systemImage: "film") { add(.video) }
                     Button("Take a photo", systemImage: "camera") { add(.camera) }
                 } label: {
-                    Image(systemName: "camera").font(.system(size: 15)).frame(width: 34, height: 34)
+                    Image(systemName: "camera").font(.system(.subheadline)).frame(width: 34, height: 34)
                         .background(Theme.paper, in: Circle())
                 }
                 .accessibilityLabel("Add a photo")
@@ -1496,7 +1496,7 @@ private struct ItemRow: View {
                 HStack(spacing: 8) {
                     TriPill(value: state.tenantAgrees, yes: "Tenant agrees", no: "Tenant disagrees", unset: "Tenant agrees?", noIsBad: false)
                     TextField("Tenant comments", text: state.tenantComment)
-                        .font(.system(size: 13))
+                        .font(.system(.footnote))
                         .padding(.horizontal, 10)
                         .frame(height: 34)
                         .background(Theme.paper, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
@@ -1513,7 +1513,7 @@ private struct ItemRow: View {
     @ViewBuilder
     private func pairPhoto(_ title: String, _ photo: ReportPhoto?) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(title.uppercased()).font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.muted)
+            Text(title.uppercased()).font(.system(.caption, weight: .semibold)).foregroundStyle(Theme.muted)
             if let photo, let image = UIImage(contentsOfFile: InspectionStore.photoURL(reportID, photo.fileName).path) {
                 Image(uiImage: image).resizable().scaledToFill()
                     .frame(maxWidth: .infinity).frame(height: 96)
@@ -1550,7 +1550,7 @@ struct PhotoThumb: View {
                 Theme.paper
             }
             if !photo.timeLabel.isEmpty {
-                Text(photo.timeLabel).font(.system(size: 9, weight: .semibold)).foregroundStyle(.white)
+                Text(photo.timeLabel).font(.system(.caption, weight: .semibold)).foregroundStyle(.white)
                     .padding(3).background(.black.opacity(0.5), in: RoundedRectangle(cornerRadius: 3))
                     .padding(2)
             }
@@ -1575,7 +1575,7 @@ private struct ReportQuestionsView: View {
                         if q.section == section {
                             VStack(alignment: .leading, spacing: 6) {
                                 HStack(alignment: .top, spacing: 10) {
-                                    Text(q.text).font(.system(size: 13)).frame(maxWidth: .infinity, alignment: .leading)
+                                    Text(q.text).font(.system(.footnote)).frame(maxWidth: .infinity, alignment: .leading)
                                     TriPill(value: $q.answer, yes: "Yes", no: "No", unset: "–", allowsNA: q.allowsNA, noIsBad: false)
                                 }
                                 if let label = q.dateLabel {
@@ -1671,7 +1671,7 @@ struct LabeledField: View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title).font(.caption).foregroundStyle(Theme.muted)
             TextField(placeholder, text: $text, axis: .vertical)
-                .font(.system(size: 15))
+                .font(.system(.subheadline))
                 .lineLimit(1...max(lines, 1))
                 .padding(.horizontal, 10)
                 .padding(.vertical, 9)
@@ -1754,7 +1754,7 @@ struct VideoFramePicker: View {
                             let on = abs(time - at) < 0.3
                             Button { time = min(max(0, at), max(duration, 1)) } label: {
                                 Text((entry.offset == 0 ? "Best · " : "") + WalkPlayer.clock(at))
-                                    .font(.system(size: 13, weight: .semibold)).monospacedDigit()
+                                    .font(.system(.footnote, weight: .semibold)).monospacedDigit()
                                     .foregroundStyle(on ? Color.white : Theme.ink)
                                     .padding(.horizontal, 12).frame(height: 32)
                                     .background(on ? Theme.ink : Color.white, in: Capsule())

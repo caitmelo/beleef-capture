@@ -31,7 +31,7 @@ struct ProgressRing: View {
                 }
                 .frame(width: 16, height: 16)
                 Text("\(label) \(percent)%")
-                    .font(.system(size: 13, weight: .semibold).monospacedDigit())
+                    .font(.system(.footnote, weight: .semibold).monospacedDigit())
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
             }
@@ -141,11 +141,11 @@ struct ReadyScreen: View {
     private var topBar: some View {
         HStack(spacing: 8) {
             Button { close() } label: {
-                Image(systemName: "xmark").font(.system(size: 16, weight: .semibold)).frame(width: 40, height: 40)
+                Image(systemName: "xmark").font(.system(.callout, weight: .semibold)).frame(width: 40, height: 40)
             }
             .accessibilityLabel("Close")
             VStack(alignment: .leading, spacing: 0) {
-                Text("Ready").font(.system(size: 17, weight: .semibold))
+                Text("Ready").font(.system(.body, weight: .semibold))
                 Text(address.isEmpty ? "No address" : address).font(.footnote).foregroundStyle(Theme.muted).lineLimit(1)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -199,7 +199,7 @@ struct ReadyScreen: View {
         HStack(spacing: 10) {
             Button { shareAll() } label: {
                 Label(waitingForReport ? "Share plan pack" : "Share", systemImage: "square.and.arrow.up")
-                    .font(.system(size: 17, weight: .semibold))
+                    .font(.system(.body, weight: .semibold))
                     .foregroundStyle(.white)
                     .frame(maxWidth: .infinity, minHeight: 52)
                     .background(Theme.ink, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
@@ -215,7 +215,7 @@ struct ReadyScreen: View {
                 Button("Fix something", systemImage: "pencil") { fixSomething() }
             } label: {
                 Text("More")
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(.system(.callout, weight: .semibold))
                     .foregroundStyle(Theme.ink)
                     .padding(.horizontal, 18)
                     .frame(minHeight: 52)
@@ -403,7 +403,7 @@ struct AddBuildingLine: View {
                 }
                 .buttonStyle(.plain)
                 Button { hiddenRaw += projectID.uuidString + "," } label: {
-                    Image(systemName: "xmark").font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.muted)
+                    Image(systemName: "xmark").font(.system(.caption, weight: .semibold)).foregroundStyle(Theme.muted)
                         .frame(width: 32, height: 32)
                 }
                 .buttonStyle(.plain)

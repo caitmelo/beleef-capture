@@ -144,7 +144,7 @@ struct InspectionsHome: View {
                     Button { showServer = true } label: {
                         Label(store.analysisOn ? "AI analysis on" : "Reports are filled in by hand in this version", systemImage: "sparkles")
                             .multilineTextAlignment(.center)
-                            .font(.system(size: 14, weight: .medium))
+                            .font(.system(.subheadline, weight: .medium))
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.top, 4)
@@ -340,7 +340,7 @@ struct InspectionsHome: View {
                     prepJob = nil
                     making = false
                 }
-                .font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.ink)
+                .font(.system(.subheadline, weight: .semibold)).foregroundStyle(Theme.ink)
                 .frame(maxWidth: .infinity, minHeight: 40)
             } else if let problem = scanProblem, let home = lastScan {
                 // The scan's video had no stills to read: say so plainly, with a way to try again or pick another.
@@ -350,7 +350,7 @@ struct InspectionsHome: View {
                     Button("Retry") { startScanReport(home) }
                         .buttonStyle(SecondaryButton())
                     Button("Choose another scan") { scanProblem = nil; pickScan = true }
-                        .font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.ink)
+                        .font(.system(.subheadline, weight: .semibold)).foregroundStyle(Theme.ink)
                 }
             } else {
                 HStack(spacing: 10) {
@@ -372,8 +372,8 @@ struct InspectionsHome: View {
     private func kindButton(_ k: InspectionKind, _ detail: String) -> some View {
         Button { kind = k } label: {
             VStack(alignment: .leading, spacing: 3) {
-                Text(k.title).font(.system(size: 16, weight: .semibold)).foregroundStyle(Theme.ink)
-                Text(detail).font(.system(size: 12)).foregroundStyle(Theme.muted).multilineTextAlignment(.leading)
+                Text(k.title).font(.system(.callout, weight: .semibold)).foregroundStyle(Theme.ink)
+                Text(detail).font(.system(.caption)).foregroundStyle(Theme.muted).multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
             }
             .padding(12)
@@ -387,7 +387,7 @@ struct InspectionsHome: View {
     private func row(_ report: ConditionReport) -> some View {
         HStack(spacing: 14) {
             VStack(alignment: .leading, spacing: 3) {
-                Text(report.address.isEmpty ? "Untitled" : report.address).font(.system(size: 17, weight: .semibold)).lineLimit(1)
+                Text(report.address.isEmpty ? "Untitled" : report.address).font(.system(.body, weight: .semibold)).lineLimit(1)
                 Text("\(report.kind.title) · \(report.updatedAt.formatted(date: .abbreviated, time: .omitted)) · \(report.summary)")
                     .font(.footnote).foregroundStyle(Theme.muted)
                 // A video filmed with no signal: queued, and read by itself once there is one.
@@ -514,7 +514,7 @@ struct PrepProgressView: View {
                     .frame(width: 64, height: 64)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(title)
-                        .font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.ink)
+                        .font(.system(.subheadline, weight: .semibold)).foregroundStyle(Theme.ink)
                         .fixedSize(horizontal: false, vertical: true)
                     if !prep.step.isEmpty {
                         Text(prep.step).font(.footnote).foregroundStyle(Theme.muted).lineLimit(2)

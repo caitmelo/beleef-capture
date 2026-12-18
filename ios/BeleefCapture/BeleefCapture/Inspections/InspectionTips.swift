@@ -25,8 +25,8 @@ struct InspectionTipsView: View {
                 tip("plus.magnifyingglass", "Zoom in on small things",
                     "Pinch the picture, or tap 0.5×, 1× or 2×.")
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("What to note").font(.system(size: 17, weight: .semibold))
-                    Text(InspectionTips.whatToNote).font(.system(size: 15))
+                    Text("What to note").font(.system(.body, weight: .semibold))
+                    Text(InspectionTips.whatToNote).font(.system(.subheadline))
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .foregroundStyle(Theme.ink)
@@ -44,10 +44,10 @@ struct InspectionTipsView: View {
 
     private func tip(_ icon: String, _ title: String, _ detail: String) -> some View {
         HStack(alignment: .top, spacing: 14) {
-            Image(systemName: icon).font(.system(size: 18, weight: .semibold)).frame(width: 28)
+            Image(systemName: icon).font(.system(.title3, weight: .semibold)).frame(width: 28)
             VStack(alignment: .leading, spacing: 3) {
-                Text(title).font(.system(size: 16, weight: .semibold))
-                Text(detail).font(.system(size: 14)).foregroundStyle(Theme.muted)
+                Text(title).font(.system(.callout, weight: .semibold))
+                Text(detail).font(.system(.subheadline)).foregroundStyle(Theme.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -133,7 +133,7 @@ struct CommentBox: View {
 
     var body: some View {
         TextField(placeholder, text: $text, axis: .vertical)
-            .font(.system(size: 16))
+            .font(.system(.callout))
             .lineLimit(focused ? 3...6 : (text.isEmpty ? 1...6 : 2...6))
             .focused($focused)
             .padding(.horizontal, 12)

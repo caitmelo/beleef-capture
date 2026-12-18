@@ -82,7 +82,7 @@ struct TenantSendFlow: ViewModifier {
                 if making {
                     HStack(spacing: 10) {
                         ProgressView().tint(.white)
-                        Text("Making the PDF and the interactive page…").font(.system(size: 15, weight: .medium)).foregroundStyle(.white)
+                        Text("Making the PDF and the interactive page…").font(.system(.subheadline, weight: .medium)).foregroundStyle(.white)
                     }
                     .padding(.horizontal, 18).frame(height: 48)
                     .background(Theme.ink, in: Capsule())
@@ -173,7 +173,7 @@ struct TenantSignOffCard: View {
     @ViewBuilder
     private var openPart: some View {
         if SignOffRules.isSigned(report) {
-            Label("The tenant has signed", systemImage: "checkmark.circle").font(.system(size: 15, weight: .medium)).foregroundStyle(Theme.ink)
+            Label("The tenant has signed", systemImage: "checkmark.circle").font(.system(.subheadline, weight: .medium)).foregroundStyle(Theme.ink)
         } else {
             Button("Sign on this phone") { signHere() }.buttonStyle(SecondaryButton())
         }
@@ -208,7 +208,7 @@ struct TenantSignOffCard: View {
 
     @ViewBuilder
     private var lockedPart: some View {
-        Text(report.lockReason?.text ?? LockReason.finalised.text).font(.system(size: 15, weight: .medium)).foregroundStyle(Theme.ink)
+        Text(report.lockReason?.text ?? LockReason.finalised.text).font(.system(.subheadline, weight: .medium)).foregroundStyle(Theme.ink)
         if let name = report.lockedPDF {
             Button("Share the locked PDF") { shareFile = ShareFile(url: InspectionStore.folder(report.id).appendingPathComponent(name)) }
                 .buttonStyle(SecondaryButton())
@@ -217,7 +217,7 @@ struct TenantSignOffCard: View {
             Text(line).font(.footnote).foregroundStyle(Theme.ink).fixedSize(horizontal: false, vertical: true)
         }
         TextField("Add an addendum (dated today)", text: $addendum, axis: .vertical)
-            .font(.system(size: 14))
+            .font(.system(.subheadline))
             .lineLimit(1...4)
             .padding(.horizontal, 10).padding(.vertical, 8)
             .background(Theme.paper, in: RoundedRectangle(cornerRadius: 9, style: .continuous))

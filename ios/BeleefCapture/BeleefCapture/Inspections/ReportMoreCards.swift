@@ -8,7 +8,7 @@ import UniformTypeIdentifiers
 // in more than one go, pairing with an earlier report, photos under a heading, and drawing on a photo.
 
 private func moreChip(_ title: String, on: Bool) -> some View {
-    Text(title).font(.system(size: 12, weight: .semibold))
+    Text(title).font(.system(.caption, weight: .semibold))
         .foregroundStyle(on ? Color.white : Theme.ink)
         .padding(.horizontal, 10).frame(height: 28)
         .background(on ? Theme.ink : Theme.paper, in: Capsule())
@@ -31,8 +31,8 @@ struct MarkNoteCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("Photo saved").font(.system(size: 15, weight: .semibold))
-                Text(line).font(.system(size: 12)).foregroundStyle(Color(white: 0.42))
+                Text("Photo saved").font(.system(.subheadline, weight: .semibold))
+                Text(line).font(.system(.caption)).foregroundStyle(Color(white: 0.42))
             }
             HStack(spacing: 8) {
                 TextField("Add a note (optional)", text: $text)
@@ -42,14 +42,14 @@ struct MarkNoteCard: View {
                     .frame(height: 40)
                     .background(Color(white: 0.95), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 Button("Done") { done(text) }
-                    .font(.system(size: 14, weight: .semibold)).foregroundStyle(.white)
+                    .font(.system(.subheadline, weight: .semibold)).foregroundStyle(.white)
                     .padding(.horizontal, 16)
                     .frame(height: 40)
                     .background(.black, in: Capsule())
                     .buttonStyle(.plain)
             }
             Text("You can also add or change notes later in the report.")
-                .font(.system(size: 11)).foregroundStyle(Color(white: 0.6))
+                .font(.system(.caption)).foregroundStyle(Color(white: 0.6))
         }
         .foregroundStyle(.black)
         .padding(14)
@@ -79,7 +79,7 @@ struct ReportSummaryExtras: View {
                 Text(line).font(.footnote.weight(.medium)).foregroundStyle(Theme.ink).fixedSize(horizontal: false, vertical: true)
                 if !locked, !model.analysing {
                     Button("Analyse the rest") { model.analyseRest() }
-                        .font(.system(size: 14, weight: .semibold)).foregroundStyle(.white)
+                        .font(.system(.subheadline, weight: .semibold)).foregroundStyle(.white)
                         .padding(.horizontal, 14).frame(height: 32)
                         .background(Theme.ink.opacity(net.state == .offline ? 0.35 : 1), in: Capsule())
                         .disabled(net.state == .offline)
@@ -142,7 +142,7 @@ struct LastVisitLine: View {
     var body: some View {
         HStack(alignment: .top, spacing: 6) {
             Text(value.changed ? "Changed" : "Last visit")
-                .font(.system(size: 10, weight: .bold)).foregroundStyle(.white)
+                .font(.system(.caption, weight: .bold)).foregroundStyle(.white)
                 .padding(.horizontal, 6).frame(height: 18)
                 .background(value.changed ? Theme.ink : Theme.muted, in: Capsule())
             Text([value.words, value.comment].filter { !$0.isEmpty }.joined(separator: ". "))
@@ -174,7 +174,7 @@ struct SitePhotoStrip: View {
             }
             Button { add() } label: {
                 Label(photos.isEmpty ? "Add a photo" : "Another", systemImage: "camera")
-                    .font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.ink)
+                    .font(.system(.footnote, weight: .medium)).foregroundStyle(Theme.ink)
             }
             .buttonStyle(.plain)
             Spacer(minLength: 0)
@@ -212,7 +212,7 @@ struct MeterAccessRow: View {
                 TextField("Why it could not be read", text: Binding(
                     get: { model.report.meterNoAccessReason(meter) },
                     set: { model.report.setMeterNoAccess(true, meter: meter, reason: $0) }))
-                    .font(.system(size: 13))
+                    .font(.system(.footnote))
                     .padding(.horizontal, 10).frame(height: 34)
                     .background(Theme.paper, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
             }
@@ -243,11 +243,11 @@ struct ReferenceCard: View {
             ForEach(files, id: \.self) { name in
                 HStack(spacing: 8) {
                     Image(systemName: name.lowercased().hasSuffix(".pdf") ? "doc.text" : "photo").foregroundStyle(Theme.muted)
-                    Text(name).font(.system(size: 14)).lineLimit(1).truncationMode(.middle)
+                    Text(name).font(.system(.subheadline)).lineLimit(1).truncationMode(.middle)
                     Spacer()
                     if !locked {
                         Button { remove(name) } label: {
-                            Image(systemName: "xmark").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.muted).frame(width: 30, height: 30)
+                            Image(systemName: "xmark").font(.system(.caption, weight: .semibold)).foregroundStyle(Theme.muted).frame(width: 30, height: 30)
                         }
                         .accessibilityLabel("Remove")
                     }
@@ -261,10 +261,10 @@ struct ReferenceCard: View {
                     .buttonStyle(SecondaryButton())
                 HStack(spacing: 16) {
                     Button { importing = true } label: {
-                        Label("Add a PDF", systemImage: "doc.badge.plus").font(.system(size: 14, weight: .medium)).foregroundStyle(Theme.ink)
+                        Label("Add a PDF", systemImage: "doc.badge.plus").font(.system(.subheadline, weight: .medium)).foregroundStyle(Theme.ink)
                     }
                     PhotosPicker(selection: $picked, maxSelectionCount: 20, matching: .images) {
-                        Label("Add photos of it", systemImage: "photo.badge.plus").font(.system(size: 14, weight: .medium)).foregroundStyle(Theme.ink)
+                        Label("Add photos of it", systemImage: "photo.badge.plus").font(.system(.subheadline, weight: .medium)).foregroundStyle(Theme.ink)
                     }
                 }
             }
@@ -483,7 +483,7 @@ struct PhotoMarkupView: View {
                     save(PhotoMarkup.render(image, strokes: strokes))
                     dismiss()
                 }
-                .font(.system(size: 15, weight: .semibold)).foregroundStyle(.black)
+                .font(.system(.subheadline, weight: .semibold)).foregroundStyle(.black)
                 .padding(.horizontal, 14).frame(height: 34)
                 .background(.white, in: Capsule())
                 .disabled(strokes.isEmpty)
@@ -530,7 +530,7 @@ struct PhotoMarkupView: View {
             HStack(spacing: 8) {
                 ForEach(MarkupStroke.Tool.allCases) { t in
                     Button { tool = t } label: {
-                        Text(t.rawValue).font(.system(size: 13, weight: .semibold))
+                        Text(t.rawValue).font(.system(.footnote, weight: .semibold))
                             .foregroundStyle(tool == t ? Color.black : Color.white)
                             .padding(.horizontal, 12).frame(height: 34)
                             .background(tool == t ? Color.white : Color.white.opacity(0.18), in: Capsule())
@@ -542,7 +542,7 @@ struct PhotoMarkupView: View {
                     HStack(spacing: 6) {
                         Circle().fill(white ? Color.white : Color.black).frame(width: 16, height: 16)
                             .overlay(Circle().stroke(Color.white, lineWidth: 1))
-                        Text(white ? "White" : "Black").font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
+                        Text(white ? "White" : "Black").font(.system(.footnote, weight: .semibold)).foregroundStyle(.white)
                     }
                     .padding(.horizontal, 12).frame(height: 34)
                     .background(Color.white.opacity(0.18), in: Capsule())

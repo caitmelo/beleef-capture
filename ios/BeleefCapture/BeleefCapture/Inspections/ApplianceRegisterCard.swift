@@ -25,7 +25,7 @@ struct ApplianceRegisterCard: View {
         let lines = report.applianceLines
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("Appliance register").font(.system(size: 17, weight: .bold))
+                Text("Appliance register").font(.system(.body, weight: .bold))
                 Spacer()
                 if !locked { addMenu }
             }
@@ -69,7 +69,7 @@ struct ApplianceRegisterCard: View {
                 Button(kind.title) { add(kind) }
             }
         } label: {
-            Label("Add", systemImage: "plus").font(.system(size: 14, weight: .semibold))
+            Label("Add", systemImage: "plus").font(.system(.subheadline, weight: .semibold))
         }
     }
 
@@ -84,11 +84,11 @@ struct ApplianceRegisterCard: View {
                 withAnimation(.snappy(duration: 0.2)) { open = open == c.id ? nil : c.id }
             } label: {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(title(shown)).font(.system(size: 15, weight: .semibold)).multilineTextAlignment(.leading)
+                    Text(title(shown)).font(.system(.subheadline, weight: .semibold)).multilineTextAlignment(.leading)
                     Spacer(minLength: 4)
                     if let status = line.status { statusBadge(status) }
                     if line.current != nil, !locked {
-                        Image(systemName: "chevron.down").font(.system(size: 11, weight: .bold)).foregroundStyle(Theme.muted)
+                        Image(systemName: "chevron.down").font(.system(.caption, weight: .bold)).foregroundStyle(Theme.muted)
                             .rotationEffect(.degrees(open == line.current?.id ? 180 : 0))
                     }
                 }
@@ -105,7 +105,7 @@ struct ApplianceRegisterCard: View {
             }
             if line.current == nil, let b = line.baseline, !locked {
                 Button("It's still here: add it") { addBack(b) }
-                    .font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.ink)
+                    .font(.system(.footnote, weight: .semibold)).foregroundStyle(Theme.ink)
                     .padding(.horizontal, 12).frame(height: 30)
                     .background(Theme.paper, in: Capsule())
                     .buttonStyle(.plain)
@@ -130,7 +130,7 @@ struct ApplianceRegisterCard: View {
     private func statusBadge(_ status: ApplianceStatus) -> some View {
         let strong = status == .replaced || status == .missing
         return Text(status.title)
-            .font(.system(size: 11, weight: .semibold))
+            .font(.system(.caption, weight: .semibold))
             .foregroundStyle(strong ? Color.white : Theme.ink)
             .padding(.horizontal, 9).frame(height: 22)
             .background(strong ? Theme.ink : Color.white, in: Capsule())
@@ -174,17 +174,17 @@ struct ApplianceRegisterCard: View {
 
     private func side(_ heading: String, _ date: String, _ r: ApplianceRecord?) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(date.isEmpty ? heading : "\(heading) · \(date)").font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.muted)
+            Text(date.isEmpty ? heading : "\(heading) · \(date)").font(.system(.caption, weight: .semibold)).foregroundStyle(Theme.muted)
             if let r = r {
                 if let p = r.platePhoto ?? r.photo {
                     PhotoThumb(reportID: model.id, photo: p)
                 }
                 Text([r.brandModelText, r.serial.text.isEmpty ? "" : "S/N \(r.serial.text)"].filter { !$0.isEmpty }.joined(separator: "\n"))
-                    .font(.caption2)
+                    .font(.caption)
                 let made = r.madeText()
-                if !made.isEmpty { Text(made).font(.caption2) }
+                if !made.isEmpty { Text(made).font(.caption) }
             } else {
-                Text("Not recorded").font(.caption2).foregroundStyle(Theme.muted)
+                Text("Not recorded").font(.caption).foregroundStyle(Theme.muted)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -288,7 +288,7 @@ private struct ApplianceEditor: View {
                 Text(String(format: "Seen at %d:%02d in the video", s / 60, s % 60)).font(.caption).foregroundStyle(Theme.muted)
             }
             Button(role: .destructive) { remove() } label: {
-                Label("Remove appliance", systemImage: "trash").font(.system(size: 13, weight: .medium))
+                Label("Remove appliance", systemImage: "trash").font(.system(.footnote, weight: .medium))
             }
             .foregroundStyle(Theme.ink)
         }
@@ -296,7 +296,7 @@ private struct ApplianceEditor: View {
     }
 
     private func chip(_ text: String) -> some View {
-        Text(text).font(.system(size: 12, weight: .semibold)).lineLimit(1)
+        Text(text).font(.system(.caption, weight: .semibold)).lineLimit(1)
             .padding(.horizontal, 10).frame(height: 28)
             .background(Theme.paper, in: Capsule())
     }
@@ -305,7 +305,7 @@ private struct ApplianceEditor: View {
         VStack(alignment: .leading, spacing: 3) {
             Text(title).font(.caption).foregroundStyle(Theme.muted)
             TextField("", text: text, axis: .vertical)
-                .font(.system(size: 14))
+                .font(.system(.subheadline))
                 .lineLimit(1...3)
                 .padding(.horizontal, 10).padding(.vertical, 7)
                 .background(Theme.paper, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
@@ -314,7 +314,7 @@ private struct ApplianceEditor: View {
 
     private func photoSlot(_ title: String, _ p: ReportPhoto?, plate: Bool) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(title.uppercased()).font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.muted)
+            Text(title.uppercased()).font(.system(.caption, weight: .semibold)).foregroundStyle(Theme.muted)
             HStack(spacing: 6) {
                 if let p = p { PhotoThumb(reportID: reportID, photo: p) }
                 Menu {
@@ -327,7 +327,7 @@ private struct ApplianceEditor: View {
                     }
                 } label: {
                     Image(systemName: p == nil ? "camera" : "arrow.triangle.2.circlepath.camera")
-                        .font(.system(size: 15)).frame(width: 34, height: 34)
+                        .font(.system(.subheadline)).frame(width: 34, height: 34)
                         .background(Theme.paper, in: Circle())
                 }
                 .accessibilityLabel(p == nil ? "Add \(title.lowercased()) photo" : "Retake \(title.lowercased()) photo")
@@ -355,7 +355,7 @@ private struct PlateFieldRow: View {
                         field = .notReadable
                     }
                 } label: {
-                    Text(tag).font(.system(size: 10, weight: .semibold))
+                    Text(tag).font(.system(.caption, weight: .semibold))
                         .foregroundStyle(field.isNotReadable ? Color.white : Theme.muted)
                         .padding(.horizontal, 7).frame(height: 20)
                         .background(field.isNotReadable ? Theme.ink : Theme.paper, in: Capsule())
@@ -364,7 +364,7 @@ private struct PlateFieldRow: View {
                 .accessibilityLabel(field.isNotReadable ? "Not readable. Tap to clear" : "Mark not readable")
             }
             TextField(field.isNotReadable ? "Not readable" : "", text: Binding(get: { field.value }, set: { field.edit($0) }))
-                .font(.system(size: 14))
+                .font(.system(.subheadline))
                 .textInputAutocapitalization(code ? TextInputAutocapitalization.characters : TextInputAutocapitalization.sentences)
                 .autocorrectionDisabled(code)
                 .padding(.horizontal, 10).padding(.vertical, 7)

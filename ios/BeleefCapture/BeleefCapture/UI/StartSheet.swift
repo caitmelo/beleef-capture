@@ -49,8 +49,8 @@ struct StartButton: View {
     var body: some View {
         Button { StartCenter.shared.asking = true } label: {
             HStack(spacing: 10) {
-                Image(systemName: icon).font(.system(size: 18, weight: .semibold))
-                Text(title).font(.system(size: 22, weight: .semibold))
+                Image(systemName: icon).font(.system(.title3, weight: .semibold))
+                Text(title).font(.system(.title2, weight: .semibold))
             }
             .foregroundStyle(.white)
             .frame(maxWidth: .infinity, minHeight: 64)
@@ -155,7 +155,7 @@ struct StartSheet: View {
                 Text("Floor plan style: ").foregroundColor(Theme.muted)
                 + Text(own ? "\(brand?.title ?? "Your template") template" : "Standard, no branding").foregroundColor(Theme.ink)
                 + Text(own ? "" : " · Upload template").foregroundColor(Theme.muted)
-                Image(systemName: "chevron.right").font(.caption2.weight(.semibold)).foregroundStyle(Theme.muted)
+                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Theme.muted)
                 Spacer(minLength: 0)
             }
             .font(.footnote)
@@ -171,11 +171,11 @@ struct StartSheet: View {
         Button { permitted.toggle() } label: {
             HStack(alignment: .top, spacing: 12) {
                 Image(systemName: permitted ? "checkmark.square.fill" : "square")
-                    .font(.system(size: 22))
+                    .font(.system(.title2))
                     .foregroundStyle(Theme.ink)
                 VStack(alignment: .leading, spacing: 3) {
                     Text("I have permission to film inside this property")
-                        .font(.system(size: 16, weight: .semibold))
+                        .font(.system(.callout, weight: .semibold))
                         .foregroundStyle(Theme.ink)
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
@@ -206,7 +206,7 @@ struct StartSheet: View {
 
     private var addressSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Address").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.muted)
+            Text("Address").font(.system(.footnote, weight: .semibold)).foregroundStyle(Theme.muted)
             TextField("Street address", text: $address)
                 .textContentType(.fullStreetAddress)
                 .focused($typing)
@@ -219,7 +219,7 @@ struct StartSheet: View {
             }
             Button { finder.locate() } label: {
                 Label(finder.locating ? "Finding you…" : "Use my location", systemImage: "location")
-                    .font(.system(size: 15, weight: .medium))
+                    .font(.system(.subheadline, weight: .medium))
                     .frame(minHeight: 40)
             }
             .disabled(finder.locating)
@@ -231,7 +231,7 @@ struct StartSheet: View {
 
     private var jobSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("What to do").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.muted)
+            Text("What to do").font(.system(.footnote, weight: .semibold)).foregroundStyle(Theme.muted)
             HStack(spacing: 8) {
                 ForEach(StartJob.allCases) { j in
                     ChoiceBox(title: j.title, on: job == j) { jobRaw = j.rawValue }
@@ -248,7 +248,7 @@ struct StartSheet: View {
     /// All three kinds, always: the one worked out from the address is picked, the others a tap away.
     private var kindSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Inspection").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.muted)
+            Text("Inspection").font(.system(.footnote, weight: .semibold)).foregroundStyle(Theme.muted)
             HStack(spacing: 8) {
                 ForEach([InspectionKind.ingoing, .outgoing, .periodic]) { k in
                     ChoiceBox(title: k.title, on: kind == k) { picked = k }
@@ -321,7 +321,7 @@ struct ChoiceBox: View {
     var body: some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: 15, weight: .semibold))
+                .font(.system(.subheadline, weight: .semibold))
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
                 .foregroundStyle(on ? Color.white : Theme.ink)
@@ -361,8 +361,8 @@ private struct AddressSuggestions: View {
                     Button { pick(row.text) } label: {
                         HStack(spacing: 10) {
                             Image(systemName: row.recent ? "clock.arrow.circlepath" : "mappin")
-                                .font(.system(size: 13)).foregroundStyle(Theme.muted).frame(width: 18)
-                            Text(row.text).font(.system(size: 15)).foregroundStyle(Theme.ink).lineLimit(1)
+                                .font(.system(.footnote)).foregroundStyle(Theme.muted).frame(width: 18)
+                            Text(row.text).font(.system(.subheadline)).foregroundStyle(Theme.ink).lineLimit(1)
                             Spacer(minLength: 0)
                         }
                         .padding(.horizontal, 12)

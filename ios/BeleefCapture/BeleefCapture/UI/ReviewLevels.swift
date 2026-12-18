@@ -106,7 +106,7 @@ struct LevelSwitcher: View {
     private func chip(_ title: String, on: Bool, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: 14, weight: .semibold))
+                .font(.system(.subheadline, weight: .semibold))
                 .lineLimit(1)
                 .fixedSize()
                 .foregroundStyle(on ? Color.white : Theme.ink)

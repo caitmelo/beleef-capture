@@ -15,7 +15,7 @@ struct EditPanel: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text(title.uppercased())
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.system(.footnote, weight: .semibold))
                     .kerning(0.4)
                     .foregroundStyle(Theme.muted)
                 // Plays the scan video where this was filmed, when the home has one.
@@ -25,7 +25,7 @@ struct EditPanel: View {
                     hideKeyboard()
                     model.closePanel()
                 }
-                .font(.system(size: 15, weight: .semibold))
+                .font(.system(.subheadline, weight: .semibold))
             }
             if model.under.count > 1, model.selection != nil {
                 // Several things were under the finger: pick the one meant.
@@ -36,7 +36,7 @@ struct EditPanel: View {
                                 model.openPopover(for: item.selection, at: item.at)
                             } label: {
                                 Text(item.title)
-                                    .font(.system(size: 13, weight: model.selection == item.selection ? .semibold : .regular))
+                                    .font(.system(.footnote, weight: model.selection == item.selection ? .semibold : .regular))
                                     .foregroundStyle(model.selection == item.selection ? Color.white : Theme.ink)
                                     .padding(.horizontal, 12)
                                     .frame(height: 30)
@@ -282,7 +282,7 @@ struct EditPanel: View {
                 Toggle(PlanItemGroups.fixedShort, isOn: Binding(get: { model.project.showFixtures }, set: { model.setShow(fixtures: $0) }))
                 Toggle(PlanItemGroups.movableShort, isOn: Binding(get: { model.project.showFurniture }, set: { model.setShow(furniture: $0) }))
             }
-            .font(.system(size: 14))
+            .font(.system(.subheadline))
             moreButtons
         }
     }
@@ -317,7 +317,7 @@ struct PanelChip: View {
     var body: some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: 14))
+                .font(.system(.subheadline))
                 .foregroundStyle(selected ? Color.white : Theme.ink)
                 .lineLimit(1)
                 .fixedSize()
@@ -359,7 +359,7 @@ struct PanelMoreBlock<Content: View>: View {
                     Text(open ? "Less" : "More")
                     Image(systemName: open ? "chevron.up" : "chevron.down").font(.caption.weight(.semibold))
                 }
-                .font(.system(size: 14, weight: .semibold))
+                .font(.system(.subheadline, weight: .semibold))
                 .foregroundStyle(Theme.ink)
                 .frame(minHeight: 32)
                 .contentShape(Rectangle())
@@ -481,9 +481,9 @@ private struct PanelField: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(label).font(.system(size: 11)).foregroundStyle(Theme.muted)
+            Text(label).font(.system(.caption)).foregroundStyle(Theme.muted)
             TextField(label, text: $text)
-                .font(.system(size: 16, weight: .semibold).monospacedDigit())
+                .font(.system(.callout, weight: .semibold).monospacedDigit())
                 .keyboardType(decimal ? .decimalPad : .default)
                 .autocorrectionDisabled()
                 .submitLabel(.done)
@@ -504,9 +504,9 @@ private struct SizeField: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(label).font(.system(size: 11)).foregroundStyle(Theme.muted)
+            Text(label).font(.system(.caption)).foregroundStyle(Theme.muted)
             TextField("0.00", text: $text)
-                .font(.system(size: 16, weight: .semibold).monospacedDigit())
+                .font(.system(.callout, weight: .semibold).monospacedDigit())
                 .keyboardType(.decimalPad)
                 .focused($isFocused)
                 .padding(.horizontal, 10)
@@ -526,7 +526,7 @@ private struct SaveButton: View {
     var body: some View {
         Button(action: action) {
             Text("Save")
-                .font(.system(size: 14, weight: .semibold))
+                .font(.system(.subheadline, weight: .semibold))
                 .foregroundStyle(.white)
                 .lineLimit(1)
                 .fixedSize()
@@ -609,7 +609,7 @@ private struct RoomPanel: View {
         HStack(alignment: .bottom, spacing: 8) {
             // The same two numbers as in the middle of the room, in the same order.
             SizeField(label: "Size m", text: $width, autofocus: true).frame(width: 84)
-            Text("×").font(.system(size: 16, weight: .semibold)).foregroundStyle(Theme.muted).padding(.bottom, 10)
+            Text("×").font(.system(.callout, weight: .semibold)).foregroundStyle(Theme.muted).padding(.bottom, 10)
             SizeField(label: " ", text: $depth, autofocus: false).frame(width: 84)
             Spacer(minLength: 0)
             SaveButton(action: save)
@@ -665,7 +665,7 @@ private struct RoomMore: View {
     private func chip(_ title: String, on: Bool, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: 13, weight: on ? .semibold : .regular))
+                .font(.system(.footnote, weight: on ? .semibold : .regular))
                 .lineLimit(1)
                 .foregroundStyle(on ? Color.white : Theme.ink)
                 .padding(.horizontal, 12)
@@ -715,7 +715,7 @@ private struct RoomMore: View {
         Toggle("Show on plan", isOn: Binding(get: { !room.isHiddenOnPlan }, set: { on in
             model.edit { f in if let i = f.rooms.firstIndex(where: { $0.id == id }) { f.rooms[i].hidden = on ? nil : true } }
         }))
-        .font(.system(size: 14))
+        .font(.system(.subheadline))
         if room.isHiddenOnPlan {
             Text("Hidden: a dashed outline here, and left off the finished plan.")
                 .font(.caption).foregroundStyle(Theme.muted)
@@ -724,7 +724,7 @@ private struct RoomMore: View {
         Toggle("Count in Internal Size", isOn: Binding(get: { model.floor.countsTowardInternal(room) }, set: { on in
             model.edit { f in if let i = f.rooms.firstIndex(where: { $0.id == id }) { f.rooms[i].countInInternal = on } }
         }))
-        .font(.system(size: 14))
+        .font(.system(.subheadline))
         .disabled(room.isHiddenOnPlan || room.isVoid)
     }
 

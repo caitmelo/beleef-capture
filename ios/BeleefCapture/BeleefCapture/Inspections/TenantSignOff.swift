@@ -47,7 +47,7 @@ struct TenantSignOffView: View {
                     Text(model.report.address).font(.footnote).foregroundStyle(Theme.muted).lineLimit(1)
                 }
                 Spacer()
-                Button("Back to agent") { close() }.font(.system(size: 15, weight: .medium)).foregroundStyle(Theme.ink)
+                Button("Back to agent") { close() }.font(.system(.subheadline, weight: .medium)).foregroundStyle(Theme.ink)
             }
             .padding(16)
             .background(Color.white)
@@ -143,7 +143,7 @@ struct TenantSignOffView: View {
                         n.comment = text
                         model.report.setTenantNote(n, item: item.id)
                     }), axis: .vertical)
-                    .font(.system(size: 13))
+                    .font(.system(.footnote))
                     .lineLimit(1...3)
                     .padding(.horizontal, 10).padding(.vertical, 7)
                     .background(Theme.paper, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
@@ -151,7 +151,7 @@ struct TenantSignOffView: View {
                     PhotoThumb(reportID: model.id, photo: photo)
                 } else {
                     Button { photoRow = item } label: {
-                        Image(systemName: "camera").font(.system(size: 14)).foregroundStyle(Theme.ink).frame(width: 34, height: 34)
+                        Image(systemName: "camera").font(.system(.subheadline)).foregroundStyle(Theme.ink).frame(width: 34, height: 34)
                             .background(Theme.paper, in: Circle())
                     }
                     .buttonStyle(.plain)
@@ -160,7 +160,7 @@ struct TenantSignOffView: View {
             }
         } else {
             Button("Comment on this") { openRows.insert(item.id) }
-                .font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.muted)
+                .font(.system(.caption, weight: .medium)).foregroundStyle(Theme.muted)
                 .buttonStyle(.plain)
         }
     }
@@ -171,14 +171,14 @@ struct TenantSignOffView: View {
         let current = answer(room.name)
         let showComment = commenting.contains(room.name) || !current.comment.isEmpty
         return VStack(alignment: .leading, spacing: 8) {
-            Text(room.name).font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.ink)
+            Text(room.name).font(.system(.body, weight: .semibold)).foregroundStyle(Theme.ink)
             ForEach(room.items) { item in
                 let s = item.state(phase)
                 if s.isChecked || !s.comment.isEmpty {
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(item.title).font(.system(size: 14, weight: .medium)).foregroundStyle(Theme.ink)
+                        Text(item.title).font(.system(.subheadline, weight: .medium)).foregroundStyle(Theme.ink)
                         Text([s.words, s.comment].filter { !$0.isEmpty }.joined(separator: ". "))
-                            .font(.system(size: 13)).foregroundStyle(s.needsAttention ? Color.red : Theme.muted)
+                            .font(.system(.footnote)).foregroundStyle(s.needsAttention ? Color.red : Theme.muted)
                             .fixedSize(horizontal: false, vertical: true)
                         rowNote(item)
                     }
@@ -201,7 +201,7 @@ struct TenantSignOffView: View {
                     if !text.isEmpty, a.agrees == .unset { a.agrees = .no }
                     record.set(a)
                 }), axis: .vertical)
-                .font(.system(size: 14))
+                .font(.system(.subheadline))
                 .lineLimit(1...4)
                 .padding(.horizontal, 10).padding(.vertical, 8)
                 .background(Theme.paper, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
@@ -213,7 +213,7 @@ struct TenantSignOffView: View {
 
     private func choice(_ title: String, on: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(title).font(.system(size: 14, weight: .semibold))
+            Text(title).font(.system(.subheadline, weight: .semibold))
                 .foregroundStyle(on ? Color.white : Theme.ink)
                 .frame(maxWidth: .infinity, minHeight: 38)
                 .background(on ? Theme.ink : Color.white, in: Capsule())
@@ -224,13 +224,13 @@ struct TenantSignOffView: View {
 
     private var signCard: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(turnTitle).font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.ink)
+            Text(turnTitle).font(.system(.body, weight: .semibold)).foregroundStyle(Theme.ink)
             if parties.count > 1 {
                 Text("Each \(party.lowercased()) signs in turn. The answers above are shared.")
                     .font(.caption).foregroundStyle(Theme.muted)
             }
             TextField("Your full name", text: $record.name)
-                .font(.system(size: 15))
+                .font(.system(.subheadline))
                 .textContentType(.name)
                 .padding(.horizontal, 10).frame(height: 40)
                 .background(Theme.paper, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
@@ -240,7 +240,7 @@ struct TenantSignOffView: View {
                         Image(uiImage: signature).resizable().scaledToFit().frame(height: 54)
                         Text("Tap to sign again").font(.caption).foregroundStyle(Theme.muted)
                     } else {
-                        Text("Tap to sign").font(.system(size: 15, weight: .medium)).foregroundStyle(Theme.muted)
+                        Text("Tap to sign").font(.system(.subheadline, weight: .medium)).foregroundStyle(Theme.muted)
                     }
                 }
                 .frame(maxWidth: .infinity, minHeight: 84)
@@ -276,9 +276,9 @@ struct TenantRoomNote: View {
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
             Image(systemName: answer.agrees == .yes ? "checkmark.circle" : "text.bubble")
-                .font(.system(size: 13)).foregroundStyle(answer.agrees == .yes ? Theme.muted : Color.red).padding(.top, 2)
+                .font(.system(.footnote)).foregroundStyle(answer.agrees == .yes ? Theme.muted : Color.red).padding(.top, 2)
             Text(answer.comment.isEmpty ? "Tenant agrees" : "Tenant: \(answer.comment)")
-                .font(.system(size: 13)).foregroundStyle(Theme.ink)
+                .font(.system(.footnote)).foregroundStyle(Theme.ink)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
         }

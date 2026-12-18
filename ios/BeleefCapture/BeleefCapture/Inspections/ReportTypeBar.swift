@@ -36,7 +36,7 @@ struct ReportTypeBar: View {
             HStack(alignment: .bottom, spacing: 8) {
                 // Several lines, growing as it fills; Return still adds it.
                 TextField("Type a note or a change", text: $text, axis: .vertical)
-                    .font(.system(size: 16))
+                    .font(.system(.callout))
                     .lineLimit(focused ? 3...5 : 1...5)
                     .foregroundStyle(Theme.ink)
                     .focused($focused)
@@ -51,7 +51,7 @@ struct ReportTypeBar: View {
                     .accessibilityLabel("Type a note or a change to the report")
                 Button(action: run) {
                     Image(systemName: "arrow.up")
-                        .font(.system(size: 15, weight: .bold))
+                        .font(.system(.subheadline, weight: .bold))
                         .foregroundStyle(.white)
                         .frame(width: 38, height: 38)
                         .background(isEmpty ? Color(white: 0.74) : Theme.ink, in: Circle())
@@ -83,13 +83,13 @@ struct ReportTypeBar: View {
     private func line(_ message: String, undo: Bool) -> some View {
         HStack(spacing: 10) {
             Text(message)
-                .font(.system(size: 13, weight: .medium))
+                .font(.system(.footnote, weight: .medium))
                 .foregroundStyle(.white)
                 .lineLimit(2)
                 .frame(maxWidth: .infinity, alignment: .leading)
             if undo {
                 Button("Undo") { model.undoLast() }
-                    .font(.system(size: 13, weight: .bold))
+                    .font(.system(.footnote, weight: .bold))
                     .foregroundStyle(.white)
             }
         }
@@ -102,12 +102,12 @@ struct ReportTypeBar: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .top, spacing: 8) {
                 Text(help.text)
-                    .font(.system(size: 14))
+                    .font(.system(.subheadline))
                     .foregroundStyle(Theme.ink)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Button { model.help = nil } label: {
                     Image(systemName: "xmark")
-                        .font(.system(size: 10, weight: .bold))
+                        .font(.system(.caption, weight: .bold))
                         .foregroundStyle(Theme.ink)
                         .frame(width: 24, height: 24)
                         .background(Color(white: 0.93), in: Circle())
@@ -118,7 +118,7 @@ struct ReportTypeBar: View {
                 ForEach(help.options) { option in
                     Button { model.choose(option) } label: {
                         Text(option.label)
-                            .font(.system(size: 13))
+                            .font(.system(.footnote))
                             .foregroundStyle(Theme.ink)
                             .lineLimit(1)
                             .padding(.horizontal, 11)

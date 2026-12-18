@@ -130,7 +130,7 @@ struct YardScreen: View {
                     if lasso { selected = nil; naming = nil; note = nil }
                 } label: {
                     Label(lasso ? "Drawing…" : "Select", systemImage: "lasso")
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(.system(.subheadline, weight: .semibold))
                         .foregroundStyle(lasso ? Color.white : Theme.ink)
                         .padding(.horizontal, 14).frame(height: 36)
                         .background(lasso ? Theme.ink : Color.white, in: Capsule())
@@ -155,8 +155,8 @@ struct YardScreen: View {
                 commit()
             } label: {
                 HStack(spacing: 5) {
-                    Image(systemName: on ? "eye" : "eye.slash").font(.system(size: 11))
-                    Text(title).font(.system(size: 14))
+                    Image(systemName: on ? "eye" : "eye.slash").font(.system(.caption))
+                    Text(title).font(.system(.subheadline))
                 }
                 .foregroundStyle(on ? Theme.ink : Theme.muted)
                 .padding(.horizontal, 12).frame(height: 36)
@@ -170,7 +170,7 @@ struct YardScreen: View {
         HStack(spacing: 8) {
             TextField(naming != nil ? "What goes here?" : (selected != nil ? "Type a change: make this oval, add a border…" : "Add a pool, a garden bed, pavers…"),
                       text: $text)
-                .font(.system(size: 15))
+                .font(.system(.subheadline))
                 .focused($typing)
                 .submitLabel(.done)
                 .autocorrectionDisabled()
@@ -178,7 +178,7 @@ struct YardScreen: View {
             if thinking { ProgressView() }
             Button(action: run) {
                 Image(systemName: "arrow.up")
-                    .font(.system(size: 15, weight: .bold)).foregroundStyle(.white)
+                    .font(.system(.subheadline, weight: .bold)).foregroundStyle(.white)
                     .frame(width: 38, height: 38)
                     .background(text.trimmingCharacters(in: .whitespaces).isEmpty ? Color(white: 0.74) : Theme.ink, in: Circle())
             }
@@ -355,14 +355,14 @@ struct ShapePanel: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text(naming ? "NEW AREA" : feature.kind.title.uppercased())
-                    .font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.muted)
+                    .font(.system(.caption, weight: .semibold)).foregroundStyle(Theme.muted)
                 if feature.check == true {
-                    Text("Check this one").font(.system(size: 11, weight: .semibold))
+                    Text("Check this one").font(.system(.caption, weight: .semibold))
                         .foregroundStyle(Color(red: 0.70, green: 0.15, blue: 0.12))
-                    Button("Looks right") { change { $0.check = nil } }.font(.system(size: 12, weight: .semibold))
+                    Button("Looks right") { change { $0.check = nil } }.font(.system(.caption, weight: .semibold))
                 }
                 Spacer()
-                Button("Remove", role: .destructive, action: remove).font(.system(size: 13))
+                Button("Remove", role: .destructive, action: remove).font(.system(.footnote))
             }
             if !feature.isTree {
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -396,14 +396,14 @@ struct ShapePanel: View {
                             f.border = (b ?? 0) > 0 ? min(b ?? 0, 2) : nil
                         }
                     }
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(.system(.subheadline, weight: .semibold))
                     .padding(.horizontal, 12).frame(height: 36)
                     .background(Theme.ink, in: Capsule()).foregroundStyle(.white)
                 }
             }
             HStack(spacing: 6) {
                 TextField(feature.kind.defaultLabel ?? "Name (optional)", text: $name)
-                    .font(.system(size: 14)).padding(.horizontal, 10).frame(height: 36)
+                    .font(.system(.subheadline)).padding(.horizontal, 10).frame(height: 36)
                     .background(Color.white, in: RoundedRectangle(cornerRadius: 10))
                     .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color(white: 0.87)))
                     .onSubmit { let n = name; change { $0.label = n.trimmingCharacters(in: .whitespaces).isEmpty ? nil : n } }
@@ -434,7 +434,7 @@ struct ShapePanel: View {
 
     private func chip(_ title: String, on: Bool, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(title).font(.system(size: 13)).lineLimit(1)
+            Text(title).font(.system(.footnote)).lineLimit(1)
                 .foregroundStyle(on ? Color.white : Theme.ink)
                 .padding(.horizontal, 11).frame(height: 32)
                 .background(on ? Theme.ink : Color(white: 0.95), in: Capsule())
@@ -443,9 +443,9 @@ struct ShapePanel: View {
 
     private func field(_ label: String, _ text: Binding<String>) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(label).font(.system(size: 10)).foregroundStyle(Theme.muted)
+            Text(label).font(.system(.caption)).foregroundStyle(Theme.muted)
             TextField("0.00", text: text)
-                .font(.system(size: 14, weight: .semibold).monospacedDigit())
+                .font(.system(.subheadline, weight: .semibold).monospacedDigit())
                 .keyboardType(.decimalPad)
                 .padding(.horizontal, 8).frame(height: 34)
                 .background(Color(white: 0.96), in: RoundedRectangle(cornerRadius: 8))

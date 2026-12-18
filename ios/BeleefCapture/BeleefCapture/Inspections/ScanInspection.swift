@@ -350,7 +350,7 @@ struct PreviousScanPicker: View {
                         pick(home)
                     } label: {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(home.title).font(.system(size: 16, weight: .semibold)).foregroundStyle(Theme.ink)
+                            Text(home.title).font(.system(.callout, weight: .semibold)).foregroundStyle(Theme.ink)
                             Text(home.updatedAt.formatted(date: .abbreviated, time: .omitted)).font(.footnote).foregroundStyle(Theme.muted)
                         }
                     }

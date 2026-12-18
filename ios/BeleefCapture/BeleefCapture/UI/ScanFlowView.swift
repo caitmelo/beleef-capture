@@ -199,7 +199,7 @@ struct ScanFlowView: View {
                     }
                     if session.wallCount > 0 { Text("· \(session.wallCount) walls") }
                 }
-                .font(.system(size: 15, weight: .semibold))
+                .font(.system(.subheadline, weight: .semibold))
                 .foregroundStyle(.white)
                 .padding(.horizontal, 14)
                 .frame(minHeight: 44)
@@ -208,7 +208,7 @@ struct ScanFlowView: View {
                 CoachVoiceButton()
                 if case .scanning = session.phase {
                     Button("Pause") { session.pause() }
-                        .font(.system(size: 15, weight: .semibold))
+                        .font(.system(.subheadline, weight: .semibold))
                         .foregroundStyle(.white)
                         .padding(.horizontal, 16)
                         .frame(height: 44)
@@ -224,7 +224,7 @@ struct ScanFlowView: View {
                     if session.roomDone {
                         // The walls just closed round the user (their lines turn bright white over the camera): said once a room.
                         Label("Room done", systemImage: "checkmark.circle.fill")
-                            .font(.system(size: 15, weight: .semibold))
+                            .font(.system(.subheadline, weight: .semibold))
                             .foregroundStyle(.black)
                             .padding(.horizontal, 16)
                             .frame(minHeight: 36)
@@ -233,7 +233,7 @@ struct ScanFlowView: View {
                     } else {
                         HStack(spacing: 2) {
                             Text("Walk every room")
-                                .font(.system(size: 14, weight: .semibold))
+                                .font(.system(.subheadline, weight: .semibold))
                             HelpDot(text: "Walk every room on every floor. Wall lines turn bright white when a room is done. Step onto balconies and into the yard as you go.", onDark: true)
                         }
                         .foregroundStyle(.white)
@@ -393,7 +393,7 @@ struct ScanFlowView: View {
                     // clothesline gets on the site plan.
                     Button { session.nameMiddle() } label: {
                         Image(systemName: "plus")
-                            .font(.system(size: 22, weight: .bold))
+                            .font(.system(.title2, weight: .bold))
                             .foregroundStyle(.black)
                             .frame(width: 52, height: 52)
                             .background(.white, in: Circle())
@@ -404,7 +404,7 @@ struct ScanFlowView: View {
                 if alsoInspect, !resting, session.damagePrompt == nil, !noting, session.labelling == nil, session.outdoorMode == nil {
                     // One tap: a photo of what the camera is on, for the report.
                     Button("Mark") { markDamage("") }
-                        .font(.system(size: 15, weight: .semibold))
+                        .font(.system(.subheadline, weight: .semibold))
                         .foregroundStyle(.black)
                         .padding(.horizontal, 18)
                         .frame(height: 44)
@@ -579,7 +579,7 @@ struct ScanFlowView: View {
 
     private func darkTag(_ text: String, light: Bool) -> some View {
         Text(text)
-            .font(.system(size: 12, weight: .semibold))
+            .font(.system(.caption, weight: .semibold))
             .foregroundStyle(light ? Color.black : Color.white)
             .padding(.horizontal, 12)
             .frame(height: 30)
@@ -603,7 +603,7 @@ struct ScanFlowView: View {
                     dictation.toggle()
                 } label: {
                     Image(systemName: dictation.listening ? "mic.fill" : "mic")
-                        .font(.system(size: 16, weight: .semibold))
+                        .font(.system(.callout, weight: .semibold))
                         .foregroundStyle(dictation.listening ? Color.white : Color.black)
                         .frame(width: 40, height: 40)
                         .background(dictation.listening ? Color.black : Color(white: 0.95), in: Circle())
@@ -611,7 +611,7 @@ struct ScanFlowView: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel(dictation.listening ? "Stop listening" : "Say it")
                 Button("Done") { finishLabel(id) }
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(.system(.subheadline, weight: .semibold))
                     .foregroundStyle(.white)
                     .padding(.horizontal, 14)
                     .frame(height: 40)
@@ -624,7 +624,7 @@ struct ScanFlowView: View {
                         markText = word
                         finishLabel(id)
                     }
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.system(.footnote, weight: .semibold))
                     .foregroundStyle(.black)
                     .padding(.horizontal, 12)
                     .frame(height: 32)
@@ -637,7 +637,7 @@ struct ScanFlowView: View {
                     markFocused = false
                     session.removeMark(id)
                 }
-                .font(.system(size: 13))
+                .font(.system(.footnote))
                 .foregroundStyle(Color(white: 0.4))
                 .buttonStyle(.plain)
             }
@@ -676,19 +676,19 @@ struct ScanFlowView: View {
     private func damageCard(_ prompt: ScanSession.DamagePrompt) -> some View {
         let thing = prompt.what.trimmingCharacters(in: .whitespaces).lowercased()
         return VStack(alignment: .leading, spacing: 10) {
-            Text(thing.isEmpty ? "This looks damaged" : "This \(thing) looks damaged").font(.system(size: 15, weight: .semibold))
+            Text(thing.isEmpty ? "This looks damaged" : "This \(thing) looks damaged").font(.system(.subheadline, weight: .semibold))
             Text(prompt.box == nil ? "Move closer, then tap Mark to record it."
                                    : "Move closer so it fills the glowing box, then tap Mark to record it.")
-                .font(.system(size: 13)).foregroundStyle(Color(white: 0.42))
+                .font(.system(.footnote)).foregroundStyle(Color(white: 0.42))
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 8) {
                 Button("Dismiss") { session.resolveDamage() }
-                    .font(.system(size: 15, weight: .semibold)).foregroundStyle(.black)
+                    .font(.system(.subheadline, weight: .semibold)).foregroundStyle(.black)
                     .frame(maxWidth: .infinity, minHeight: 44)
                     .overlay(Capsule().stroke(Color.black))
                     .buttonStyle(.plain)
                 Button("Mark") { markDamage(thing) }
-                    .font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
+                    .font(.system(.subheadline, weight: .semibold)).foregroundStyle(.white)
                     .frame(maxWidth: .infinity, minHeight: 44)
                     .background(.black, in: Capsule())
                     .buttonStyle(.plain)
@@ -719,9 +719,9 @@ struct ScanFlowView: View {
         let parts = [room, markedItem.isEmpty ? nil : markedItem, "marked damaged"].compactMap { $0 }
         return VStack(alignment: .leading, spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("Photo saved").font(.system(size: 15, weight: .semibold))
+                Text("Photo saved").font(.system(.subheadline, weight: .semibold))
                 Text(parts.joined(separator: " · ") + ". Keep scanning.")
-                    .font(.system(size: 12)).foregroundStyle(Color(white: 0.42))
+                    .font(.system(.caption)).foregroundStyle(Color(white: 0.42))
             }
             HStack(spacing: 8) {
                 TextField("Add a note (optional)", text: $noteText)
@@ -731,14 +731,14 @@ struct ScanFlowView: View {
                     .frame(height: 40)
                     .background(Color(white: 0.95), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 Button("Done") { finishNote() }
-                    .font(.system(size: 14, weight: .semibold)).foregroundStyle(.white)
+                    .font(.system(.subheadline, weight: .semibold)).foregroundStyle(.white)
                     .padding(.horizontal, 16)
                     .frame(height: 40)
                     .background(.black, in: Capsule())
                     .buttonStyle(.plain)
             }
             Text("You can also add or change notes later in the report.")
-                .font(.system(size: 11)).foregroundStyle(Color(white: 0.6))
+                .font(.system(.caption)).foregroundStyle(Color(white: 0.6))
         }
         .foregroundStyle(.black)
         .padding(14)
@@ -802,7 +802,7 @@ struct ScanFlowView: View {
     /// The floor the phone is on, worked out from its height. Opens the checklist.
     private var levelPill: some View {
         Text(session.outside && session.outdoorMode == nil ? "Outside" : session.levelName)
-            .font(.system(size: 13, weight: .semibold))
+            .font(.system(.footnote, weight: .semibold))
             .foregroundStyle(.white)
             .lineLimit(1)
             .padding(.horizontal, 14)
@@ -842,7 +842,7 @@ struct ScanFlowView: View {
             }
         } label: {
             Text("More")
-                .font(.system(size: 17, weight: .semibold))
+                .font(.system(.body, weight: .semibold))
                 .foregroundStyle(.white)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
@@ -862,14 +862,14 @@ struct ScanFlowView: View {
             listRow("Outdoor areas", (session.outdoorCount > 0 || session.outside) ? .done : (noOutdoor ? .none : .todo)) { noOutdoor.toggle() }
             listRow("Back where this floor started", session.backAtFloorStart ? .done : .todo, toggle: nil)
             Text("When you reach another floor the app asks; tap Yes. Tap a row to mark it as not here. Floors and outdoor areas are under More.")
-                .font(.system(size: 10)).opacity(0.7).fixedSize(horizontal: false, vertical: true)
+                .font(.system(.caption)).opacity(0.7).fixedSize(horizontal: false, vertical: true)
             if session.knownLevels.count > 1 {
                 Divider().overlay(Color.white.opacity(0.25))
                 ForEach(session.knownLevels) { level in
                     if renamingLevel == level.id {
                         HStack(spacing: 6) {
                             TextField("Floor name", text: $levelText)
-                                .font(.system(size: 13))
+                                .font(.system(.footnote))
                                 .padding(.horizontal, 8).frame(height: 30)
                                 .background(Color.white, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                                 .foregroundStyle(.black)
@@ -877,7 +877,7 @@ struct ScanFlowView: View {
                                 session.renameLevel(level.id, to: levelText.trimmingCharacters(in: .whitespaces))
                                 renamingLevel = nil
                             }
-                            .font(.system(size: 12, weight: .semibold)).buttonStyle(.plain)
+                            .font(.system(.caption, weight: .semibold)).buttonStyle(.plain)
                         }
                     } else {
                         Menu {
@@ -893,15 +893,15 @@ struct ScanFlowView: View {
                             HStack(spacing: 6) {
                                 Image(systemName: session.mapLevel == level.id ? "map.fill" : "square.stack.3d.up")
                                 Text(level.name)
-                                Image(systemName: "ellipsis").font(.system(size: 10))
+                                Image(systemName: "ellipsis").font(.system(.caption))
                             }
-                            .font(.system(size: 13))
+                            .font(.system(.footnote))
                         }
                     }
                 }
             }
             Button("Close") { withAnimation(.easeInOut(duration: 0.15)) { listOpen = false } }
-                .font(.system(size: 13, weight: .semibold)).buttonStyle(.plain)
+                .font(.system(.footnote, weight: .semibold)).buttonStyle(.plain)
         }
         .foregroundStyle(.white)
         .padding(.horizontal, 14).padding(.vertical, 12)
@@ -919,7 +919,7 @@ struct ScanFlowView: View {
                 Image(systemName: tick == .done ? "checkmark.circle.fill" : (tick == .none ? "minus.circle" : "circle"))
                 Text(title).strikethrough(tick == .none)
             }
-            .font(.system(size: 13))
+            .font(.system(.footnote))
             .opacity(tick == .none ? 0.6 : 1)
         }
         .buttonStyle(.plain)
@@ -983,7 +983,7 @@ struct ScanFlowView: View {
                 Image(systemName: symbol)
                 Text(title).lineLimit(1).minimumScaleFactor(0.8)
             }
-            .font(.system(size: 14, weight: .semibold))
+            .font(.system(.subheadline, weight: .semibold))
             .foregroundStyle(.white)
             .padding(.horizontal, 12)
             .frame(maxWidth: .infinity, minHeight: 44)
@@ -1072,7 +1072,7 @@ struct ScanFlowView: View {
 
     private func coachPill(_ text: String) -> some View {
         Text(text)
-            .font(.system(size: 16, weight: .semibold))
+            .font(.system(.callout, weight: .semibold))
             .foregroundStyle(.white)
             .multilineTextAlignment(.center)
             .padding(.horizontal, 18)
@@ -1866,7 +1866,7 @@ private struct FixRoomSheet: View {
                     TextField("Width m", text: $width).keyboardType(.decimalPad).fieldStyle()
                     TextField("Depth m", text: $depth).keyboardType(.decimalPad).fieldStyle()
                     Button("Set") { apply() }
-                        .font(.system(size: 16, weight: .semibold))
+                        .font(.system(.callout, weight: .semibold))
                         .foregroundStyle(.white)
                         .padding(.horizontal, 18).frame(height: 50)
                         .background(Theme.ink, in: Capsule())
@@ -2063,7 +2063,7 @@ struct StepPage<Content: View, Actions: View>: View {
                     if let back {
                         Button(action: back) {
                             Image(systemName: "chevron.left")
-                                .font(.system(size: 18, weight: .semibold))
+                                .font(.system(.title3, weight: .semibold))
                                 .foregroundStyle(Theme.ink)
                                 .frame(width: 44, height: 44, alignment: .leading)
                                 .contentShape(Rectangle())
@@ -2091,7 +2091,7 @@ struct StepPage<Content: View, Actions: View>: View {
 
 extension View {
     func fieldStyle() -> some View {
-        self.font(.system(size: 17))
+        self.font(.system(.body))
             .padding(.horizontal, 14)
             .frame(height: 50)
             .background(Color.white, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
